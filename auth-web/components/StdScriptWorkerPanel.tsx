@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { prepareScriptWorkerDocument } from '@/lib/stdScriptWorkerAppearance'
 
 type Worker = { worker_id: string; label: string; online: boolean }
 type Reply = { status: number; content_type: string; body: string; encoding: string }
@@ -91,7 +92,7 @@ export default function StdScriptWorkerPanel({ headers }: { headers: Record<stri
             const session = crypto.randomUUID()
             connection.current = session
             // Install transport before the console's scripts. No local token enters this page.
-            setHtml(response.body.replace('<head>', '<head><script>' + transport.replace('__SCRIPT_WEB_ORIGIN__', JSON.stringify(window.location.origin)).replace('__SCRIPT_WEB_SESSION__', JSON.stringify(session)) + '</script>'))
+            setHtml(prepareScriptWorkerDocument(response.body).replace('<head>', '<head><script>' + transport.replace('__SCRIPT_WEB_ORIGIN__', JSON.stringify(window.location.origin)).replace('__SCRIPT_WEB_SESSION__', JSON.stringify(session)) + '</script>'))
             setMessage('연결됨 · 웹에서 생성·검토·수정·단계별 확정이 가능합니다. 실제 작업은 선택한 컴퓨터가 수행합니다.')
         } catch (error) { setMessage(error instanceof Error ? error.message : '연결 실패') }
         finally { setLoading(false) }
