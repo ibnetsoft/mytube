@@ -25,6 +25,8 @@ import StdTtsReadinessNotice from '@/components/StdTtsReadinessNotice'
 import StdNonverbalPlan from '@/components/StdNonverbalPlan'
 import StdHorizontalWebtoonMode from '@/components/StdHorizontalWebtoonMode'
 import { isNonverbalProject } from '@/lib/stdNonverbal'
+import StdScriptWorkerPanel from '@/components/StdScriptWorkerPanel'
+import { canUseScriptWorker } from '@/lib/stdScriptWorkerEntitlement'
 import TopicSubmissionPanel from '@/components/TopicSubmissionPanel'
 import { isComicProject, isWebtoonVideoProject, comicSettingsForProject, comicSettingsWithUploadedVideo } from '@/lib/stdComic'
 import { sceneVideoGeneration, videoPromptWithRatio, videoRatioLabels } from '@/lib/stdVideoGeneration'
@@ -1047,8 +1049,8 @@ export default function StdPortalPage() {
     const [topicLengthFilter, setTopicLengthFilter] = useState('')
 
     // 3. 네비게이션: 유저앱 사이드바 및 스텝퍼와 100% 동일
-    type StdNavKey = 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
-    const STD_NAV_KEYS: StdNavKey[] = ['topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
+    type StdNavKey = 'script_worker' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
+    const STD_NAV_KEYS: StdNavKey[] = ['script_worker', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
     const normalizeStdNav = (value: string | null | undefined): StdNavKey | null => {
         if (value === 'subtitle_gen') return 'subtitle_vrew'
         if (value === 'tts') return 'subtitle_vrew'
@@ -9451,7 +9453,8 @@ export default function StdPortalPage() {
                             {sidebarProgress}
                     <nav className="std-sidebar-hidden-scrollbar flex-1 px-2 py-1 space-y-0 overflow-y-auto text-xs">
                                 {[
-                                    { id: 'topic_submissions', label: t('nav_topic_submissions') },
+                                    ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
+                            { id: 'topic_submissions', label: t('nav_topic_submissions') },
                                     { id: 'topics', label: t('nav_topics') },
                                     { id: 'image_gen', label: t('nav_image') },
                                     { id: 'subtitle_vrew', label: isWuxiaMovingtoon(selectedProject?.project) ? '음성·연출' : t('nav_subtitles') },
@@ -9549,6 +9552,7 @@ export default function StdPortalPage() {
                     {sidebarProgress}
                     <nav className="std-sidebar-hidden-scrollbar flex-1 px-2 py-1 space-y-0 overflow-y-auto text-xs">
                         {[
+                            ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
                             { id: 'topic_submissions', label: t('nav_topic_submissions') },
                             { id: 'topics', label: t('nav_topics') },
                             { id: 'image_gen', label: t('nav_image') },
@@ -11915,6 +11919,7 @@ export default function StdPortalPage() {
                     )}
 
                     {/* [주제 탐색 탭 (유저앱 topic.html 100% 동일 구현 + 상세 모달 + 프로젝트 자동 연동)] */}
+                    {currentNav === 'script_worker' && (canUseScriptWorker(user?.email) && !isImpersonating) && <StdScriptWorkerPanel headers={authedJsonHeaders} />}
                     {currentNav === 'topic_submissions' && <TopicSubmissionPanel headers={authedJsonHeaders} locale={currentLocale} />}
                     {currentNav === 'topics' && (
                         <div className="space-y-6 max-w-7xl mx-auto w-full pb-10">

@@ -678,6 +678,8 @@ def start_subtitle_translations():
     app.state.subtitle_translation_stop = start_translation_loop(jobs)
     from worker.script_preparation import start_preparation_loop
     app.state.preparation_stop = start_preparation_loop(jobs)
+    from worker.script_web_bridge import start as start_web_bridge
+    app.state.web_bridge_stop = start_web_bridge(store, jobs.worker_id, ORIGIN, TOKEN)
     from worker.wuxia_scene_review_queue import start_review_loop
     app.state.scene_image_review_stop = start_review_loop(jobs)
 
@@ -688,6 +690,7 @@ def stop_subtitle_translations():
     app.state.delivery_supervisor_stop.set()
     app.state.subtitle_translation_stop.set()
     app.state.preparation_stop.set()
+    app.state.web_bridge_stop.set()
     app.state.scene_image_review_stop.set()
 
 
