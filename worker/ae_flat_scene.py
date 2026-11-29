@@ -104,4 +104,7 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
     if plan.get('speech_bubbles') and not plan.get('wuxia_runtime'):
         from speech_bubble_shapes import BUBBLE_JSX
         script=script.replace('    var item=app.project.renderQueue.items.add(comp);', BUBBLE_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
+    if plan.get('editor_typography'):
+        from editor_typography import EDITOR_TYPOGRAPHY_JSX
+        script=script.replace('    var item=app.project.renderQueue.items.add(comp);', EDITOR_TYPOGRAPHY_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
     jsx.write_text('var S = '+json.dumps(data,ensure_ascii=True,allow_nan=False)+';\n'+script,encoding='utf-8')

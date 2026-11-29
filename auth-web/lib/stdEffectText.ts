@@ -1,0 +1,69 @@
+/** The same frozen coordinates and motion curve drive browser and native AE. */
+export type EffectText = {
+    text: string; preset: 'brush_glow' | 'ink'; color: string; x: number; y: number; size: number; angle: number
+    motion: 'right' | 'left' | 'up' | 'down' | 'still'; start: number; duration: number
+}
+
+export const EFFECT_MOTIONS = [
+    ['right', '오른쪽으로'], ['left', '왼쪽으로'], ['up', '위로'], ['down', '아래로'], ['still', '고정'],
+] as const
+
+export const NEW_EFFECT_TEXT: EffectText = {
+    text: '슈욱', preset: 'brush_glow', color: '#aa111f', x: .26, y: .43, size: .22, angle: -12, motion: 'right', start: 0, duration: .65,
+}
+
+const point = (x: number, y: number) => [x, y] as [number, number]
+// Original brush lettering, centered on a 400 × 580 design box. The reversed
+// inner contour in the circular stroke preserves the enclosed counter.
+const rushPaths = [
+    [point(-160,-76),point(-146,-113),point(-102,-163),point(-63,-214),point(19,-281),point(37,-287),point(23,-247),point(-1,-200),point(-30,-161),point(-79,-111),point(-132,-83)],
+    [point(-62,-159),point(-16,-139),point(67,-136),point(83,-125),point(59,-104),point(10,-83),point(-22,-127)],
+    [point(-185,-50),point(-131,-62),point(-56,-78),point(18,-102),point(119,-142),point(182,-171),point(170,-150),point(96,-93),point(9,-53),point(-61,-27),point(-186,-14)],
+    [point(-112,-22),point(-82,-33),point(-72,-18),point(-88,16),point(-124,59),point(-148,77),point(-138,43)],
+    [point(-35,-38),point(0,-47),point(6,-28),point(-22,15),point(-63,51),point(-80,58),point(-55,17)],
+    [point(-36,115),point(-34,84),point(-16,53),point(15,29),point(65,14),point(99,25),point(117,51),point(109,82),point(78,121),point(23,144),point(-15,137)],
+    [point(7,99),point(25,112),point(50,105),point(76,81),point(79,61),point(64,56),point(36,63),point(13,81)],
+    [point(-117,185),point(-61,164),point(10,143),point(72,122),point(153,93),point(186,71),point(168,104),point(104,147),point(22,188),point(-70,218),point(-131,216)],
+    [point(-12,198),point(28,186),point(65,170),point(100,162),point(100,180),point(79,220),point(44,258),point(-3,287),point(16,255),point(40,209),point(0,227),point(-21,222)],
+]
+const shift = { right: [-92,0], left: [92,0], up: [0,72], down: [0,-72], still: [0,0] } as const
+
+export function effectTextDesign(item: EffectText) {
+    const vector = item.preset === 'brush_glow' && item.text === '슈욱'
+    return { ...item, vector, paths: vector ? rushPaths : [], offset: shift[item.motion],
+        entry: Math.min(.10, item.duration * .26), fade: Math.min(.16, item.duration * .36),
+        scale: item.size * 1920 / (vector ? 400 : 600) }
+}
+
+export function effectTextPose(item: ReturnType<typeof effectTextDesign>, time: number) {
+    const t = time - item.start
+    const progress = Math.max(0, Math.min(1, t / item.entry))
+    return { x: item.x * 1920 + item.offset[0] * (1-progress), y: item.y * 1080 + item.offset[1] * (1-progress),
+        opacity: Math.max(0, Math.min(progress, (item.duration - t) / item.fade)), scale: item.scale * (.90 + .10 * progress) }
+}
+
+const inRange = (value: unknown, min: number, max: number): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+
+export function parseEffectTexts(value: unknown): EffectText[] {
+    if (!Array.isArray(value) || value.length > 12) throw Error('씬에 넣을 효과 글자를 확인해 주세요.')
+    return value.map(item => {
+        if (typeof item?.text !== 'string' || !item.text.trim() || item.text.trim().length > 12 || /[\r\n]/.test(item.text)
+            || !['brush_glow','ink'].includes(item.preset) || typeof item.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(item.color)
+            || !EFFECT_MOTIONS.some(([id]) => id === item.motion) || !inRange(item.x,0,1) || !inRange(item.y,0,1)
+            || !inRange(item.size,.04,.50) || !inRange(item.angle,-90,90)
+            || !inRange(item.start,0,3600) || !inRange(item.duration,.13,6)) {
+            throw Error('효과 글자, 위치, 크기 또는 표시 시간을 확인해 주세요.')
+        }
+        return { text:item.text.trim(), preset:item.preset, color:item.color.toLowerCase(),
+            x:item.x,y:item.y,size:item.size,angle:item.angle,motion:item.motion,start:item.start,duration:item.duration }
+    })
+}
+
+export function freezeEffectTexts(items: EffectText[], scene: number, duration: number, fps: number) {
+    return items.map(item => {
+        const visible = Math.min(item.duration, duration - item.start)
+        if (visible < 3 / fps - 1e-7) throw Error(scene + '씬 효과 글자를 표시할 시간이 부족합니다. 시작 시점을 앞당겨 주세요.')
+        return effectTextDesign({ ...item, duration: visible })
+    })
+}

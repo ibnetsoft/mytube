@@ -148,10 +148,10 @@ def replace_editor_bubbles(scene, snapshot):
     return manual
 
 
-def apply(runner,snapshot,scene,visual,directory,fresh,manual=None):
+def apply(runner,snapshot,scene,visual,directory,fresh,manual=None,typography=None):
     spec=scene.get('speech_bubble_plan') or {'contract':CONTRACT,'cues':[]}
     manual = manual or []
-    if not spec.get('cues') and not manual:return visual
+    if not spec.get('cues') and not manual and not typography:return visual
     from pathlib import Path
     from ae_media_utils import ffmpeg,run
     from ae_scene_production import _render_native, _video_info
@@ -191,7 +191,10 @@ def apply(runner,snapshot,scene,visual,directory,fresh,manual=None):
     layout['bubbles'].extend({**cue,'end_seconds':min(duration,cue['end_seconds'])} for cue in manual)
     identity={'fit':'contain','keys':[{'t':t,'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':100} for t in (0,1)],'effects':[]}
     prepared=prepare(visual,{**scene,'end':render_end,'source_kind':'video'},snapshot['motion'],identity)
-    prepared['plan']['speech_bubbles']=layout
+    if layout['bubbles']:
+        prepared['plan']['speech_bubbles']=layout
+    if typography:
+        prepared['plan']['editor_typography']=typography
     if snapshot.get('ae_playbook'):
         prepared['plan']['ae_playbook']=snapshot['ae_playbook']
     fresh()

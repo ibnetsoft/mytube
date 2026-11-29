@@ -35,6 +35,7 @@ function harness({ owned = true, authorized = true } = {}) {
         '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'recording', gcsPath: 'voice.wav' }) },
         '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
+        '@/lib/stdEffectText': load('lib/stdEffectText.ts'),
         '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
@@ -107,4 +108,26 @@ test('bubble styles remain bound to the selected utterance and survive later tex
     const cleared = await h.post([{ scene: 12, base: h.jobs[1].id, bubble_choices: [] }])
     assert.equal(cleared.status, 200)
     assert.equal(h.jobs[2].metadata.input.editor_bubbles, undefined)
+})
+
+test('effect typography freezes editable brush paths, timing and motion for only the changed scenes', async () => {
+    const h = harness()
+    const {NEW_EFFECT_TEXT} = load('lib/stdEffectText.ts')
+    const typed = {...NEW_EFFECT_TEXT, start: 1.60, duration:.65, motion:'down', angle:22, size:.25}
+    const plain = {...typed, start:0, text:'콰앙', preset:'ink'}
+    const wrong = await h.post([{scene: 11, base:null, effect_texts:[{...typed,start:2}]}])
+    assert.equal(wrong.status,400)
+    assert.deepEqual(await (await h.post([{scene: 11, base:null, effect_texts:[typed]},
+        {scene: 14, base:null, effect_texts:[plain]}])).json(),{registered:[11,14]})
+    const spec=h.jobs[0].metadata.input.editor_typography
+    assert.equal(spec.items[0].vector,true)
+    assert.equal(spec.items[0].paths.length,9)
+    assert.deepEqual(spec.items[0].offset,[0,-72])
+    assert.ok(Math.abs(spec.items[0].duration-.4)<.00001)
+    assert.equal(h.jobs[1].metadata.input.editor_typography.items[0].vector,false)
+    assert.deepEqual((await (await h.get()).json()).scenes[11].effect_texts,[typed])
+    await h.post([{scene:11, base:h.jobs[0].id, direction:'줌인'}])
+    assert.deepEqual(h.jobs[2].metadata.input.editor_typography,spec)
+    await h.post([{scene:11, base:h.jobs[2].id, effect_texts:[]}])
+    assert.equal(h.jobs[3].metadata.input.editor_typography,undefined)
 })

@@ -10286,7 +10286,7 @@ export default function StdPortalPage() {
                                                         <div className="min-w-0 flex-1 text-xs text-gray-400">
                                                             <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">씬 {sNum}</span>{sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음'} <span className="ml-2 text-cyan-300">미리보기 {duration.toFixed(1)}초</span>
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} />}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} imageUrl={group.image_url || sceneRecord?.image_url} />}
                                                         </div>
                                                     </div>
                                                 }

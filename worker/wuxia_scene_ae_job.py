@@ -167,10 +167,16 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     visual = render_base(snapshot, scene, plan, source, preview, runner, directory, fresh)
     if visual.resolve() == source.resolve():
         raise RuntimeError('After Effects가 새 씬 클립을 출력하지 못했습니다.')
-    if manual_bubbles or (scene.get('speech_bubble_plan') or {}).get('cues'):
+    typography = snapshot.get('editor_typography')
+    if typography and (typography.get('version') != 1 or not isinstance(typography.get('items'),list)):
+        raise ValueError('저장된 효과 글자 버전을 확인해 주세요.')
+    if typography or manual_bubbles or (scene.get('speech_bubble_plan') or {}).get('cues'):
         bubble_labels = list(dict.fromkeys(cue['label'] for cue in manual_bubbles))
-        report('말풍선 합성', bubble_labels or ['대사 말풍선'])
-        visual = apply_bubbles(runner, snapshot, scene, visual, directory, fresh, manual_bubbles)
+        text_labels = [f'효과 글자 “{item["text"]}”' for item in (typography or {}).get('items',[])]
+        report('효과 글자·말풍선 합성' if text_labels else '말풍선 합성',
+               text_labels + bubble_labels or ['대사 말풍선'])
+        visual = apply_bubbles(runner, snapshot, scene, visual, directory, fresh, manual_bubbles, typography)
+        effects.extend(text_labels)
         if (scene.get('_bubble_layout') or {}).get('bubbles'):
             effects.extend(bubble_labels or ['대사 말풍선'])
         elif revision.get('bubble'):

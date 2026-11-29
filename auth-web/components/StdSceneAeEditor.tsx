@@ -3,13 +3,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import StdSceneTypographyEditor from './StdSceneTypographyEditor'
+import type { EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 
-type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; state: string; heartbeat: string; activity: MotionActivity | null;
+type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; state: string; heartbeat: string; activity: MotionActivity | null;
     error: string | null; clip: string | null; effects: string[]; notes: string[] }
-type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; base: string | null }
+type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; base: string | null }
 
 export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean) {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
@@ -54,7 +56,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         setDrafts(previous => {
             const next = { ...previous }
             const draft = { ...previous[number], ...change, base: previous[number]?.base ?? status[number]?.id ?? null }
-            if (draft.direction === undefined && draft.bubble_choices === undefined) delete next[number]
+            if (draft.direction === undefined && draft.bubble_choices === undefined && draft.effect_texts === undefined) delete next[number]
             else next[number] = draft
             return next
         })
@@ -63,6 +65,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         update(number, { direction: saved.trim() === direction.trim() ? undefined : direction })
     const editBubbles = (number: number, choices: BubbleChoice[]) =>
         update(number, { bubble_choices: JSON.stringify(choices) === JSON.stringify(status[number]?.bubble_choices || []) ? undefined : choices })
+    const editEffectTexts = (number: number, items: EffectText[]) =>
+        update(number, { effect_texts: JSON.stringify(items) === JSON.stringify(status[number]?.effect_texts || []) ? undefined : items })
     const save = async (number?: number, retry = false) => {
         const chosen = Object.entries(drafts).filter(([scene]) => number === undefined || Number(scene) === number)
         const edits: ({ scene: number; retry?: boolean } & Draft)[] = chosen.map(([scene, draft]) => ({ scene: Number(scene), ...draft }))
@@ -94,7 +98,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         if (!res.ok) throw Error('결과 클립을 불러오지 못했습니다. 다시 시도해 주세요.')
         return (await res.json()).url as string
     }
-    return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, save, clipUrl }
+    return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, save, clipUrl }
 }
 
 export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl }: {
@@ -138,6 +142,9 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {expanded && lines.length > 0 && <StdSceneBubblePicker lines={lines} imageUrl={imageUrl}
             choices={draft?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}
+        {expanded && <StdSceneTypographyEditor imageUrl={imageUrl}
+            items={draft?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
+            onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
                 disabled={!draft || editor.saving} onClick={() => void editor.save(scene)}>저장하고 이 씬 렌더</button>
