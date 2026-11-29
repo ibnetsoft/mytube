@@ -10,14 +10,48 @@ import { withReviewedPayloadImages } from '@/lib/stdReviewedPayloadImages'
 import { createGcsSignedReadUrl } from '@/lib/gcsStorage'
 import { storageSourceForAsset } from '@/lib/stdSceneMedia'
 import { wuxiaStateSource } from '@/lib/stdWuxiaNative'
+import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice } from '@/lib/stdEditorBubbles'
 import { motionActivity } from '@/lib/stdMotionJobStatus'
 
 export const dynamic = 'force-dynamic'
 const kind = 'wuxia_scene_ae'
-const columns = 'id,scene_number,state:metadata->>state,direction:metadata->>direction,fingerprint:metadata->>fingerprint,heartbeat:metadata->>heartbeat_at,current_activity:metadata->current_activity,result:metadata->result,error:metadata->>error'
+const columns = 'id,scene_number,state:metadata->>state,direction:metadata->>direction,bubble_choices:metadata->bubble_choices,fingerprint:metadata->>fingerprint,heartbeat:metadata->>heartbeat_at,current_activity:metadata->current_activity,result:metadata->result,error:metadata->>error'
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-type Edit = { scene: number; direction: string; base: string | null; retry?: boolean }
+type Edit = { scene: number; direction?: string | null; base: string | null; retry?: boolean; bubble_choices?: BubbleChoice[] }
+const point = (value: unknown): value is [number, number] => Array.isArray(value) && value.length === 2
+    && value.every(coordinate => typeof coordinate === 'number' && Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 1)
+
+function bubbleChoices(raw: unknown): BubbleChoice[] {
+    if (!Array.isArray(raw) || raw.length > 50) throw Error('씬의 말풍선 대사를 확인해 주세요.')
+    const seen = new Set<number>()
+    return raw.map(choice => {
+        if (!Number.isSafeInteger(choice?.row) || choice.row < 0 || seen.has(choice.row)
+            || typeof choice.text !== 'string' || !choice.text.trim() || choice.text.length > 400
+            || !bubblePreset(choice.style) || !point(choice.center) || (choice.tail !== undefined && !point(choice.tail))) {
+            throw Error('말풍선 모양이나 원화 위 위치를 확인해 주세요.')
+        }
+        seen.add(choice.row)
+        return { row: choice.row, text: choice.text.trim(), style: choice.style, center: choice.center,
+            ...(choice.tail ? { tail: choice.tail } : {}) }
+    }).sort((a,b) => a.row-b.row)
+}
+
+function bindEditorBubbles(choices: BubbleChoice[], subtitles: any[], scene: any, fps: number) {
+    const byRow = new Map(subtitles.map(row => [row.editor_row, row]))
+    return choices.map(choice => {
+        const row = byRow.get(choice.row)
+        if (!row || row.dialogue_kind !== 'dialogue' || String(row.text).trim() !== choice.text)
+            throw Error(scene.number + '씬 대사가 변경되었습니다. 현재 대사에서 말풍선을 다시 선택해 주세요.')
+        const from = Math.max(0, Number(row.start) - scene.start), to = Math.min(scene.end - scene.start, Number(row.end) - scene.start)
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to - from < 1 / fps - 1e-7)
+            throw Error(scene.number + '씬 대사의 확정 음성 구간을 확인해 주세요.')
+        const preset = bubblePreset(choice.style)!
+        return { row: choice.row, text: String(row.text), style: preset.id, label: preset.label,
+            speaker: row.dialogue_speaker || row.editor_speaker?.name || '', start_seconds: from, end_seconds: to,
+            geometry: bubbleGeometry(preset.id, choice.text, choice.center, choice.tail) }
+    })
+}
 
 function response(error: string, status: number) {
     return NextResponse.json({ error }, { ...noStore, status })
@@ -40,7 +74,7 @@ function jobs(id: string) {
 
 function withStatus(row: any, previous: any) {
     return { id: row.id, direction: row.direction, state: row.state, heartbeat: row.heartbeat,
-        activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
+        bubble_choices: row.bubble_choices || [], activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
         clip: previous?.id || null, effects: previous?.result?.effects || [],
         notes: previous?.result?.notes || [] }
 }
@@ -88,10 +122,12 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         const revisions = new Map<number, Edit>()
         for (const edit of edits) {
             if (!Number.isSafeInteger(edit?.scene) || edit.scene < 1 || revisions.has(edit.scene)
-                || typeof edit.direction !== 'string' || edit.direction.length > 3000 || (edit.base !== null && (typeof edit.base !== 'string' || !uuid.test(edit.base)))) {
+                || (edit.direction !== undefined && (typeof edit.direction !== 'string' || edit.direction.length > 3000))
+                || (edit.direction === undefined && edit.bubble_choices === undefined && edit.retry !== true) || (edit.base !== null && (typeof edit.base !== 'string' || !uuid.test(edit.base)))) {
                 return response('씬 번호 또는 AE 지침을 확인해 주세요.', 400)
             }
-            revisions.set(edit.scene, { scene: edit.scene, direction: edit.direction.trim(), base: edit.base, retry: edit.retry === true })
+            revisions.set(edit.scene, { scene: edit.scene, direction: edit.direction?.trim(), base: edit.base, retry: edit.retry === true,
+                bubble_choices: edit.bubble_choices === undefined ? undefined : bubbleChoices(edit.bubble_choices) })
         }
         const [sceneRows, stored] = await Promise.all([
             db.from('std_project_scenes').select('*').eq('project_id', id).order('scene_number'),
@@ -107,7 +143,9 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         }
         for (const edit of revisions.values()) {
             const previous = latest.get(edit.scene)
-            if ((previous?.id || null) !== edit.base && previous?.metadata.direction !== edit.direction) {
+            if ((previous?.id || null) !== edit.base && (!previous ||
+                (edit.direction !== undefined && previous.metadata.direction !== edit.direction) ||
+                (edit.bubble_choices !== undefined && JSON.stringify(previous.metadata.bubble_choices || []) !== JSON.stringify(edit.bubble_choices)))) {
                 return response('새로운 AE 지침이 저장되었습니다. 갱신된 지침을 확인하고 다시 저장해 주세요.', 409)
             }
         }
@@ -116,18 +154,23 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         for (const scene of frozen.ordered) {
             const edit = revisions.get(scene.number)!
             const previous = latest.get(scene.number)
+            const direction = edit.direction ?? previous?.metadata.direction ?? null
+            const choices = edit.bubble_choices ?? previous?.metadata.bubble_choices ?? []
+            const subtitles = frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number)
+            const bubbles = bindEditorBubbles(choices, subtitles, scene, frozen.motion.fps)
             const source = storageSourceForAsset(frozen.audio)
             if (!source) return response('확정 음성 원본을 찾을 수 없습니다.', 400)
             const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
             const nextNumber = Number(scenes[index + 1]?.scene_number)
-            const nextAsset = /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(edit.direction)
+            const nextAsset = /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(direction || '')
                 && (assets.find(a => Number(a.scene_number) === nextNumber
                     && a.asset_type === 'image' && storageSourceForAsset(a)) || wuxiaStateSource(access.data, nextNumber))
             const input = { version: 1, ae_playbook: 'wuxia_ae_playbook/v1', project: { id },
                 scenes: [scene], audio: { id: frozen.audio.id, file_name: frozen.audio.file_name, metadata: {
                     sha256: frozen.audio.metadata.sha256, gcs_bucket: source.gcsBucket, gcs_path: source.gcsPath,
-                } }, motion: frozen.motion, subtitles: frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number),
-                editor_direction: edit.direction,
+                } }, motion: frozen.motion, subtitles,
+                editor_direction: direction || '',
+                ...(bubbles.length ? { editor_bubbles: { version: WUXIA_BUBBLE_VERSION, bubbles } } : {}),
                 ...(nextAsset ? { boundary: { scene: nextNumber, asset: nextAsset } } : {}),
             }
             const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
@@ -137,7 +180,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
                 id: [key.slice(0, 8), key.slice(8, 12), '5' + key.slice(13, 16), 'a' + key.slice(17, 20), key.slice(20, 32)].join('-'),
                 project_id: id, scene_number: scene.number, asset_type: 'other', status: 'uploaded',
                 file_name: 'scene-' + scene.number + '-ae.json', mime_type: 'application/json',
-                metadata: { kind, state: 'queued', direction: edit.direction, fingerprint, input },
+                metadata: { kind, state: 'queued', direction, ...(choices.length ? { bubble_choices: choices } : {}), fingerprint, input },
             })
         }
         if (rows.length) {

@@ -3,11 +3,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
+import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 
-type Status = { id: string; direction: string; state: string; heartbeat: string; activity: MotionActivity | null;
+type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; state: string; heartbeat: string; activity: MotionActivity | null;
     error: string | null; clip: string | null; effects: string[]; notes: string[] }
-type Draft = { direction: string; base: string | null }
+type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; base: string | null }
 
 export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean) {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
@@ -48,19 +50,24 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         if (active && projectId) return startVisiblePolling(refresh, 3000)
     }, [active, projectId, refresh])
 
-    const edit = (number: number, direction: string, saved: string) => {
+    const update = (number: number, change: Partial<Draft>) => {
         setDrafts(previous => {
             const next = { ...previous }
-            if (saved.trim() === direction.trim()) delete next[number]
-            else next[number] = { direction, base: previous[number]?.base ?? status[number]?.id ?? null }
+            const draft = { ...previous[number], ...change, base: previous[number]?.base ?? status[number]?.id ?? null }
+            if (draft.direction === undefined && draft.bubble_choices === undefined) delete next[number]
+            else next[number] = draft
             return next
         })
     }
+    const edit = (number: number, direction: string, saved: string) =>
+        update(number, { direction: saved.trim() === direction.trim() ? undefined : direction })
+    const editBubbles = (number: number, choices: BubbleChoice[]) =>
+        update(number, { bubble_choices: JSON.stringify(choices) === JSON.stringify(status[number]?.bubble_choices || []) ? undefined : choices })
     const save = async (number?: number, retry = false) => {
         const chosen = Object.entries(drafts).filter(([scene]) => number === undefined || Number(scene) === number)
         const edits: ({ scene: number; retry?: boolean } & Draft)[] = chosen.map(([scene, draft]) => ({ scene: Number(scene), ...draft }))
         const last = number === undefined ? null : status[number]
-        if (retry && last && number !== undefined) edits.push({ scene: number, direction: last.direction, base: last.id, retry: true })
+        if (retry && last && number !== undefined) edits.push({ scene: number, base: last.id, retry: true })
         if (posting.current || !edits.length) return
         posting.current = true
         setSaving(true); setNotice('')
@@ -87,14 +94,17 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         if (!res.ok) throw Error('결과 클립을 불러오지 못했습니다. 다시 시도해 주세요.')
         return (await res.json()).url as string
     }
-    return { status, drafts, saving, notice, loaded, offline, edit, save, clipUrl }
+    return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, save, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor }: { scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe> }) {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl }: {
+    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null
+}) {
     const job = editor.status[scene]
     const saved = job?.direction ?? baseline
     const draft = editor.drafts[scene]
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
+    const [expanded, setExpanded] = useState(false)
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -107,7 +117,7 @@ export function StdSceneAeEditor({ scene, baseline, editor }: { scene: number; b
         finally { setBusy(false) }
     }
     return <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
-        onClick={event => event.stopPropagation()}>
+        onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
             AE 연출 지침{draft ? ' · 저장 전' : ''}
             {job?.state === 'queued' ? ' · 작업 대기' : running ? ' · 작업 중' :
@@ -125,6 +135,9 @@ export function StdSceneAeEditor({ scene, baseline, editor }: { scene: number; b
                 placeholder="효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요."
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
+        {expanded && lines.length > 0 && <StdSceneBubblePicker lines={lines} imageUrl={imageUrl}
+            choices={draft?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
+            onChange={choices => editor.editBubbles(scene, choices)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
                 disabled={!draft || editor.saving} onClick={() => void editor.save(scene)}>저장하고 이 씬 렌더</button>

@@ -127,41 +127,76 @@ def track_layout(video,layout,directory,fps):
         return result
     finally:cap.release()
 
-def apply(runner,snapshot,scene,visual,directory,fresh):
-    spec=scene.get('speech_bubble_plan')
-    if not spec or not spec.get('cues'):return visual
+def replace_editor_bubbles(scene, snapshot):
+    """Keep the user's geometry and exact recording bounds from the editor."""
+    saved = snapshot.get('editor_bubbles')
+    if not saved:
+        return []
+    if saved.get('version') != 1 or not isinstance(saved.get('bubbles'), list):
+        raise ValueError('저장된 말풍선 프리셋 버전을 확인해 주세요.')
+    manual = saved['bubbles']
+    timeline = scene.get('wuxia_timeline') or {}
+    plain = lambda value: ''.join(str(value or '').split())
+    for sample in timeline.get('samples', []):
+        edits = [plain(cue['text']) for cue in manual if cue['start_seconds'] <= sample['at'] < cue['end_seconds']]
+        if not edits:
+            continue
+        def keep(pose):
+            graphic = (timeline.get('graphics') or {}).get(pose['id']) or {}
+            return graphic.get('kind') != 'speech_bubble' or plain(graphic.get('text')) not in edits
+        sample['graphics'] = [pose for pose in sample['graphics'] if keep(pose)]
+    return manual
+
+
+def apply(runner,snapshot,scene,visual,directory,fresh,manual=None):
+    spec=scene.get('speech_bubble_plan') or {'contract':CONTRACT,'cues':[]}
+    manual = manual or []
+    if not spec.get('cues') and not manual:return visual
     from pathlib import Path
     from ae_media_utils import ffmpeg,run
-    from ae_scene_production import _render_native
+    from ae_scene_production import _render_native, _video_info
     from ae_flat_scene import prepare
     from moviepy import VideoFileClip
     from PIL import Image
     work=directory/'speech-bubbles';work.mkdir(exist_ok=True)
+    duration=_video_info(visual)['duration']
+    if abs(duration-(scene['end']-scene['start']))>1/snapshot['motion']['fps']+.001:
+        raise ValueError('말풍선을 넣을 컷의 프레임 시계가 확정 시간과 다릅니다.')
+    render_end=scene['start']+duration
     rows=[r for r in snapshot['subtitles'] if int(r.get('scene_number') or 0)==scene['number']]
-    frozen=bind(spec,rows,scene['start'],scene['end'])
-    paths=[]
-    with VideoFileClip(str(visual),audio=False) as clip:
-        for i,c in enumerate(frozen['cues']):
-            for n,t in enumerate((math.floor(c['start_seconds']*snapshot['motion']['fps'])/snapshot['motion']['fps'],(c['start_seconds']+c['end_seconds'])/2,c['end_seconds']-1/snapshot['motion']['fps'])):
-                p=work/f'cue-{i}-{n}.png';Image.fromarray(clip.get_frame(max(0,min(t,clip.duration-1/clip.fps)))).save(p);paths.append(str(p.resolve()))
-    feedback=None
-    for attempt in range(3):
-        fresh()
-        response=runner._stage('bubble-'+str(scene['number'])+'-'+Path(directory).name,f'bubble_layout_{attempt}',{'_local_image_paths':paths,'scene':scene['text'],'frame_order':'For each frozen cue: first frame at floor(start*fps), middle, last displayed frame; final output coordinates','frozen_bubbles':frozen,'feedback':feedback},LAYOUT_TASK)
-        try:
-            layout=validate_layout(response,frozen,16/9 if snapshot['motion']['aspect']=='16:9' else 9/16)
-            layout=track_layout(visual,layout,work/f'tracking-{attempt}',snapshot['motion']['fps'])
-            break
-        except ValueError as error:
-            feedback=str(error)
-            if attempt==2:raise
+    frozen=bind(spec,rows,scene['start'],render_end)
+    def was_replaced(cue):
+        return any(max(cue['start_seconds'], editor['start_seconds']) < min(cue['end_seconds'], editor['end_seconds'])
+                   and (cue['speaker'] == editor['speaker'] or editor['text'].strip() in cue['text'])
+                   for editor in manual)
+    frozen['cues'] = [cue for cue in frozen['cues'] if not was_replaced(cue)]
+    layout = {'contract':CONTRACT,'bubbles':[],'render_version':2}
+    if frozen['cues']:
+        paths=[]
+        with VideoFileClip(str(visual),audio=False) as clip:
+            for i,c in enumerate(frozen['cues']):
+                for n,t in enumerate((math.floor(c['start_seconds']*snapshot['motion']['fps'])/snapshot['motion']['fps'],(c['start_seconds']+c['end_seconds'])/2,c['end_seconds']-1/snapshot['motion']['fps'])):
+                    p=work/f'cue-{i}-{n}.png';Image.fromarray(clip.get_frame(max(0,min(t,clip.duration-1/clip.fps)))).save(p);paths.append(str(p.resolve()))
+        feedback=None
+        for attempt in range(3):
+            fresh()
+            response=runner._stage('bubble-'+str(scene['number'])+'-'+Path(directory).name,f'bubble_layout_{attempt}',{'_local_image_paths':paths,'scene':scene['text'],'frame_order':'For each frozen cue: first frame at floor(start*fps), middle, last displayed frame; final output coordinates','frozen_bubbles':frozen,'feedback':feedback},LAYOUT_TASK)
+            try:
+                layout=validate_layout(response,frozen,16/9 if snapshot['motion']['aspect']=='16:9' else 9/16)
+                layout=track_layout(visual,layout,work/f'tracking-{attempt}',snapshot['motion']['fps'])
+                break
+            except ValueError as error:
+                feedback=str(error)
+                if attempt==2:raise
+    layout['bubbles'].extend({**cue,'end_seconds':min(duration,cue['end_seconds'])} for cue in manual)
     identity={'fit':'contain','keys':[{'t':t,'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':100} for t in (0,1)],'effects':[]}
-    prepared=prepare(visual,{**scene,'source_kind':'video'},snapshot['motion'],identity)
+    prepared=prepare(visual,{**scene,'end':render_end,'source_kind':'video'},snapshot['motion'],identity)
     prepared['plan']['speech_bubbles']=layout
     if snapshot.get('ae_playbook'):
         prepared['plan']['ae_playbook']=snapshot['ae_playbook']
-    native=_render_native(prepared,work,scene['end']-scene['start'])
+    fresh()
+    native=_render_native(prepared,work,duration)
     output=work/'bubbles.mp4'
-    run([ffmpeg(),'-v','error','-y','-i',str(native),'-an','-t',str(scene['end']-scene['start']),'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])
+    run([ffmpeg(),'-v','error','-y','-i',str(native),'-an','-frames:v',str(round(duration*snapshot['motion']['fps'])),'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])
     scene['_bubble_layout']=layout
     return output

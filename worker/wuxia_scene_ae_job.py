@@ -160,17 +160,19 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         effects.append({'fixed':'카메라 고정','zoom_in':'줌인','zoom_out':'줌아웃','left_right':'좌 → 우',
                         'right_left':'우 → 좌','up_down':'위 → 아래','down_up':'아래 → 위'}[revision['camera']])
     effects = list(dict.fromkeys(effects + timeline_effect_names(scene)))
+    from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
+    manual_bubbles = replace_editor_bubbles(scene, snapshot)
     report('After Effects 컷 렌더', effects)
     fresh()
     visual = render_base(snapshot, scene, plan, source, preview, runner, directory, fresh)
     if visual.resolve() == source.resolve():
         raise RuntimeError('After Effects가 새 씬 클립을 출력하지 못했습니다.')
-    if (scene.get('speech_bubble_plan') or {}).get('cues'):
-        from speech_bubbles import apply
-        report('말풍선 합성', ['대사 말풍선'])
-        visual = apply(runner, snapshot, scene, visual, directory, fresh)
+    if manual_bubbles or (scene.get('speech_bubble_plan') or {}).get('cues'):
+        bubble_labels = list(dict.fromkeys(cue['label'] for cue in manual_bubbles))
+        report('말풍선 합성', bubble_labels or ['대사 말풍선'])
+        visual = apply_bubbles(runner, snapshot, scene, visual, directory, fresh, manual_bubbles)
         if (scene.get('_bubble_layout') or {}).get('bubbles'):
-            effects.append('대사 말풍선')
+            effects.extend(bubble_labels or ['대사 말풍선'])
         elif revision.get('bubble'):
             raise ValueError('대사 말풍선의 표시 위치를 확정하지 못했습니다.')
     if revision.get('transition'):

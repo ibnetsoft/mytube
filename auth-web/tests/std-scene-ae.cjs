@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const projectId = '3fdf20be-170f-4536-a329-fba1f5607b9d'
 function load(path, resolver) {
     const exports = {}
-    const js = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: 1, target: 9 } }).outputText
+    const js = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: 1, target: 9, esModuleInterop: true } }).outputText
     new Function('exports', 'require', js)(exports, resolver || require)
     return exports
 }
@@ -35,10 +35,15 @@ function harness({ owned = true, authorized = true } = {}) {
         '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'recording', gcsPath: 'voice.wav' }) },
         '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
+        '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
+            ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
             scopes.push([...scope])
-            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number })),
-                audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect:'16:9', fps:24 }, subtitles: [] }
+            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3 })),
+                audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect:'16:9', fps:24 }, subtitles: [
+                    { scene_number: 12, editor_row: 4, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '서진', start: 1.2, end: 1.5 },
+                    { scene_number: 12, editor_row: 5, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '도겸', start: 2, end: 2.5 },
+                ] }
         } },
     }
     const route = load('app/api/std/projects/[projectId]/scene-ae/route.ts', name => stub[name] || require(name))
@@ -80,4 +85,26 @@ test('other users cannot edit directions or open clips', async () => {
     const h = harness({ owned: false })
     assert.equal((await h.post([{ scene: 12, direction: '횃불 흔들기', base: null }])).status, 404)
     assert.deepEqual(h.jobs, [])
+})
+
+test('bubble styles remain bound to the selected utterance and survive later text-only saves', async () => {
+    const h = harness()
+    const choices = [{ row: 4, style: 'thought_radial', text: '뭐지?', center: [.33, .27] },
+        { row: 5, style: 'whisper', text: '뭐지?', center: [.6, .34], tail: [.77, .48] }]
+    assert.deepEqual(await (await h.post([{ scene: 12, base: null, bubble_choices: choices }])).json(), { registered: [12] })
+    const first = h.jobs[0]
+    const frozen = first.metadata.input.editor_bubbles
+    assert.equal(first.metadata.input.editor_direction, '')
+    assert.deepEqual(frozen.bubbles.map(c => [c.style,c.speaker,Math.round(c.start_seconds*10)]),
+        [['thought_radial','서진',2],['whisper','도겸',10]])
+    assert.equal(frozen.bubbles[0].geometry.rays.length,110)
+    assert.deepEqual(frozen.bubbles[1].geometry.dash,[12,8])
+    assert.deepEqual((await (await h.get()).json()).scenes[12].bubble_choices, choices)
+    await h.post([{ scene: 12, direction: '줌아웃', base: first.id }])
+    assert.deepEqual(h.jobs[1].metadata.input.editor_bubbles, frozen)
+    const mismatched = await h.post([{ scene: 11, base: null, bubble_choices: [choices[0]] }])
+    assert.equal(mismatched.status, 400)
+    const cleared = await h.post([{ scene: 12, base: h.jobs[1].id, bubble_choices: [] }])
+    assert.equal(cleared.status, 200)
+    assert.equal(h.jobs[2].metadata.input.editor_bubbles, undefined)
 })

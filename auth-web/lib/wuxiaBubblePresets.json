@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "dialogue",
+      "label": "기본 타원",
+      "shape": "oval",
+      "tail": true
+    },
+    {
+      "id": "rounded",
+      "label": "둥근 상자",
+      "shape": "rounded",
+      "tail": true
+    },
+    {
+      "id": "shout",
+      "label": "외침",
+      "shape": "spike",
+      "teeth": 20,
+      "tail": true,
+      "stroke": 6
+    },
+    {
+      "id": "whisper",
+      "label": "속삭임",
+      "shape": "oval",
+      "tail": true,
+      "dash": [
+        12,
+        8
+      ]
+    },
+    {
+      "id": "thought",
+      "label": "구름형 속마음",
+      "shape": "cloud",
+      "tail": false
+    },
+    {
+      "id": "reaction",
+      "label": "놀람",
+      "shape": "spike",
+      "teeth": 9,
+      "tail": true
+    },
+    {
+      "id": "narration",
+      "label": "내레이션 상자",
+      "shape": "rect",
+      "tail": false
+    },
+    {
+      "id": "electronic",
+      "label": "전음·시스템",
+      "shape": "bevel",
+      "tail": true
+    },
+    {
+      "id": "thought_radial",
+      "label": "진한 방사형 속마음",
+      "shape": "radial",
+      "tail": false,
+      "stroke": 0,
+      "rays": 110
+    }
+  ]
+}

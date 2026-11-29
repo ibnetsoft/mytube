@@ -193,7 +193,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     })
     if(sceneScope){
         const subtitles=project.project_payload.subtitles.flatMap((row:any,index:number)=>
-            sceneScope.has(Number(row.scene_number))?[{...row,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}]:[])
+            sceneScope.has(Number(row.scene_number))?[{...row,editor_row:index,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}]:[])
         return {ordered,audio,subtitles,motion:{aspect:motion.aspect,fps:motion.fps}}
     }
     const settings=await persistTemplateOverlay(project.id,{...project.project_payload?.settings,...project.project_payload?.render_settings,...(isWuxiaMovingtoon(project)?{subtitles_enabled:false}:{})})

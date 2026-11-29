@@ -1660,7 +1660,7 @@ def _request_afterfx_close(process: subprocess.Popen[Any], *, timeout: float = 1
         return False
 
 
-def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, timeout: int = 240) -> None:
+def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, timeout: int = 240, isolated: bool = False) -> None:
     """Dispatch sequential scene JSX to the existing shared AE session.
 
     The worker lock serializes scripts; each script creates and saves a new
@@ -1679,12 +1679,31 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
     status_path = jsx_path.with_suffix(".status.txt")
     status_path.unlink(missing_ok=True)
     log_path = jsx_path.with_name("afterfx-launch.log")
+    launch_path = jsx_path
+    startup = {}
+    if isolated:
+        # A second JSX dispatch can be dropped by the existing GUI just after
+        # the base cut render. An owned session isolates this overlay pass.
+        launch_path = jsx_path.with_name('overlay-instance.jsx')
+        launch_path.write_text(
+            'try { $.evalFile(File(' + json.dumps(str(jsx_path), ensure_ascii=True) + ')); } '
+            'catch (e) { var s = File(' + json.dumps(str(status_path), ensure_ascii=True) + '); '
+            's.open("w"); s.write("error|" + e.toString()); s.close(); } '
+            'finally { app.scheduleTask("app.quit()", 1200, false); }',
+            encoding='utf-8',
+        )
+        if os.name == 'nt':
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = 0
+            startup['startupinfo'] = startupinfo
     with log_path.open("wb") as log:
         process = subprocess.Popen(
-            [str(candidate), "-r", str(jsx_path)],
+            [str(candidate), *(['-m'] if isolated else []), "-r", str(launch_path)],
             cwd=str(ROOT),
             stdout=log,
             stderr=subprocess.STDOUT,
+            **startup,
         )
         deadline = time.monotonic() + timeout
         last_recovery_check = 0.0
@@ -1696,6 +1715,11 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
                     if status_text.startswith("error|"):
                         raise AeWorkerError(f"After Effects script failed: {status_text[:800]}")
                     if status_text.startswith("success|") and project_path.is_file():
+                        if isolated:
+                            try:
+                                process.wait(timeout=15)
+                            except subprocess.TimeoutExpired:
+                                _stop_command(process)
                         return
                 now = time.monotonic()
                 if now - last_recovery_check >= 5:
@@ -1712,9 +1736,9 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
                         f"(exit={process.returncode}, log={log_path}): {_log_tail(log_path, 1200)}"
                     )
                 time.sleep(1)
-        except BaseException:
-            # The shared session may predate this dispatch; do not close it.
-            raise
+        finally:
+            if isolated:
+                _stop_command(process)
     raise AeWorkerError(
         f"After Effects timed out without a JSX status receipt for {project_path}; "
         f"log={log_path}: {_log_tail(log_path, 1200)}"

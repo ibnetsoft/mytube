@@ -199,7 +199,8 @@ def _render_native(prepared, directory, duration):
         # AE quantizes fractional composition lengths; include every frozen sample.
         render_duration = len(prepared['plan']['wuxia_runtime']['samples']) / prepared.get('fps', 24)
     writer(prepared['plan'], prepared['layers'], project, native, jsx, render_duration, prepared.get('fps', 24))
-    ae._run_afterfx_script(afterfx, jsx, project, timeout=240)
+    editor_overlay = any(cue.get('geometry') for cue in (prepared['plan'].get('speech_bubbles') or {}).get('bubbles', []))
+    ae._run_afterfx_script(afterfx, jsx, project, timeout=240, **({'isolated': True} if editor_overlay else {}))
     render_args=[str(aerender), '-project', str(project), '-comp', 'ae_scene', '-output', str(native)]
     if prepared['plan'].get('speech_bubbles') or prepared['plan'].get('ae_playbook'):
         # Observed AE MFR memory failure produced black bubble frames despite exit 0.
