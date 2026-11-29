@@ -94,7 +94,7 @@ export function selectNarrationAsset(project: any, assets: any[]) {
     assertAssetScope(project, asset)
     return asset
 }
-export function assertNarrationIdentity(project: any, audio: any, subtitles: any[]) {
+export function assertNarrationIdentity(project: any, audio: any, subtitles: any[], allowRecordedTail = false) {
     assertAssetScope(project, audio)
     const expectedSpeed = Number(project.project_payload?.tts_speed ?? project.progress_payload?.tts_speed ?? 1)
     const recordedSpeed = Number(audio.metadata?.tts_speed ?? 1)
@@ -136,7 +136,10 @@ export function assertNarrationIdentity(project: any, audio: any, subtitles: any
     }
     if (stored?.timeline_sha256 && stored.timeline_sha256 !== contentHash(recorded)) mismatch('음성 시간표가 생성 후 변경됐습니다.')
     const duration = recorded[recorded.length - 1].end
-    if (audio.metadata?.duration_seconds && Math.abs(Number(audio.metadata.duration_seconds) - duration) > .15)
+    const length = Number(audio.metadata?.duration_seconds)
+    const recordedTail = allowRecordedTail && /^[a-f0-9]{64}$/.test(String(audio.metadata?.sha256 || ''))
+        && Number.isFinite(length) && length >= duration && Array.isArray(audio.metadata?.scene_timing_starts)
+    if (length && Math.abs(length - duration) > .15 && !recordedTail)
         mismatch('음성 파일 길이와 녹음 시간표의 끝이 다릅니다.')
     return { audio_asset_id: audio.id, timeline_sha256: contentHash(recorded), duration_seconds: duration,
         verification: stored && !stored.basis ? 'generation_identity_and_recorded_timeline' : 'legacy_recorded_timeline' }

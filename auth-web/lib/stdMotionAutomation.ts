@@ -21,7 +21,7 @@ import filmcraftSource from './filmcraftSource.json'
 import filmcraftNativeContract from './filmcraftNativeContract.json'
 import { aeSceneSources, preparedAeScenes } from './stdAeScenePreparation'
 import { selectNarrationAsset } from './stdContentIdentity'
-import { lipSyncPlan, lipSyncSceneStarts, reviewedLipSyncAssets } from './stdLipSync'
+import { lipSyncPlan, lipSyncSceneStarts, recordedSceneClockEnd, reviewedLipSyncAssets } from './stdLipSync'
 import { storageSourceForAsset } from './stdSceneMedia'
 import { backgroundWindow } from './stdAudioMix'
 import { sfxNeedsReview, resolveSfxCues } from './stdSfxCues'
@@ -68,11 +68,11 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const workerTransitions=workerTransitionPlan(project)?.transitions||[]
     if((effectcraft||filmcraft)&&motion.web)throw new Error('브라우저 전용 타임라인·삽입 설정은 선택한 로컬 렌더러로 자동 변환하지 않습니다. 해당 설정은 브라우저 제작 방식에서 사용해 주세요.')
     if(!motion?.enabled || !motion.automation)throw new Error('자동 제작 모드를 선택해 주세요.')
-    lipSyncPlan(project,scenes,assets) // Exact finalized voice, script, cast and timing identity.
+    lipSyncPlan(project,scenes,assets,Boolean(sceneScope)) // Exact finalized voice, script, cast and timing identity.
     const audio=selectNarrationAsset(project,assets)
     if(!storageSourceForAsset(audio))throw new Error('확정 음성을 저장한 뒤 제출해 주세요.')
-    const starts=lipSyncSceneStarts(project,scenes,audio),timeline=audio.metadata.subtitle_timeline
-    const total=Number(timeline.at(-1)?.end)
+    const starts=lipSyncSceneStarts(project,scenes,audio,Boolean(sceneScope)),timeline=audio.metadata.subtitle_timeline
+    const total=recordedSceneClockEnd(audio,Boolean(sceneScope))
     const active=assets.filter(a=>['uploaded','assigned'].includes(a.status)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes

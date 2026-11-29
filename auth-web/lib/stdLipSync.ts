@@ -11,10 +11,10 @@ export function lipSyncEnabled(project: any) {
     return project.project_payload?.lipsync?.enabled === true
 }
 
-export function lipSyncPlan(project: any, scenes: any[], assets: any[]) {
+export function lipSyncPlan(project: any, scenes: any[], assets: any[], allowRecordedTail = false) {
     const subtitles = (project.project_payload?.subtitles || []).map((s: any) => ({ ...s, start: Number(s.start ?? s.start_num ?? s.start_time), end: Number(s.end ?? s.end_num ?? s.end_time), scene_number: Number(s.scene_number ?? s.scene ?? s.sceneNumber) }))
     const audio = selectNarrationAsset(project, assets)
-    assertNarrationIdentity(project, audio, subtitles)
+    assertNarrationIdentity(project, audio, subtitles, allowRecordedTail)
     const timeline = audio?.metadata?.subtitle_timeline
     if (!audio || !Array.isArray(timeline) || timeline.length !== subtitles.length) {
         throw new Error('자막의 저장+TTS를 먼저 완료해 대사별 실제 음성 시간을 확정해 주세요.')
@@ -34,8 +34,8 @@ export function lipSyncPlan(project: any, scenes: any[], assets: any[]) {
         if (recorded && String(s.direction || '') !== String(recorded.direction || '')) throw new Error('음성 연출이 바뀌었습니다. 저장+TTS로 다시 확정해 주세요.')
         if (i > 0 && t.start < timeline[i - 1].end - .01) throw new Error('음성 시간이 겹칩니다. 저장+TTS로 다시 확정해 주세요.')
     })
-    const total = timeline[timeline.length - 1]?.end || 0
-    const starts = lipSyncSceneStarts(project, scenes, audio)
+    const total = recordedSceneClockEnd(audio, allowRecordedTail)
+    const starts = lipSyncSceneStarts(project, scenes, audio, allowRecordedTail)
     if (starts.some((s, i) => !Number.isFinite(s) || (i > 0 && s < starts[i - 1]))) throw new Error('씬 순서와 음성 시간이 일치하지 않습니다.')
     return scenes.map((scene, index) => {
         const shots = subtitles.flatMap((s: any, i: number) => s.dialogue_kind === 'dialogue' && Number(s.scene_number) === Number(scene.scene_number)
@@ -51,7 +51,7 @@ export function lipSyncPlan(project: any, scenes: any[], assets: any[]) {
 
 export function reviewedLipSyncAssets(project: any, scenes: any[], assets: any[], sceneScope?: ReadonlySet<number>) {
     if (!lipSyncEnabled(project)) return new Map<number, any>()
-    const plan = lipSyncPlan(project, scenes, assets)
+    const plan = lipSyncPlan(project, scenes, assets, Boolean(sceneScope))
     const result = new Map<number, any>()
     for (const item of plan) {
         if (sceneScope && !sceneScope.has(item.scene_number)) continue
@@ -64,10 +64,18 @@ export function reviewedLipSyncAssets(project: any, scenes: any[], assets: any[]
     return result
 }
 
-export function lipSyncSceneStarts(project: any, scenes: any[], audio: any): number[] {
+export function recordedSceneClockEnd(audio: any, allowRecordedTail = false) {
+    const speechEnd = Number(audio?.metadata?.subtitle_timeline?.at(-1)?.end) || 0
+    const length = Number(audio?.metadata?.duration_seconds)
+    return allowRecordedTail && /^[a-f0-9]{64}$/.test(String(audio?.metadata?.sha256 || ''))
+        && Array.isArray(audio?.metadata?.scene_timing_starts) && Number.isFinite(length) && length >= speechEnd
+        ? length : speechEnd
+}
+
+export function lipSyncSceneStarts(project: any, scenes: any[], audio: any, allowRecordedTail = false): number[] {
     const subtitles = (project.project_payload?.subtitles || []).map((s: any) => ({ ...s, start: Number(s.start ?? s.start_num ?? s.start_time), end: Number(s.end ?? s.end_num ?? s.end_time), scene_number: Number(s.scene_number ?? s.scene ?? s.sceneNumber) }))
     const timeline = audio?.metadata?.subtitle_timeline || []
-    const total = timeline[timeline.length - 1]?.end || 0
+    const total = recordedSceneClockEnd(audio, allowRecordedTail)
     const explicit=audio?.metadata?.scene_timing_starts
     if (explicit != null) {
         if (!Array.isArray(explicit) || explicit.length !== scenes.length || explicit.some((v:any,i:number)=>
