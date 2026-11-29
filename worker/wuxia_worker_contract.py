@@ -4,6 +4,11 @@ SUPPORTED = {'wuxia_state_clip/v1', 'wuxia_cinematic/v1', 'wuxia_native_timeline
 def claim_acknowledgement(snapshot, metadata, token):
     required = metadata.get('required_worker_contract') or (metadata.get('input') or {}).get('required_worker_contract')
     timelines = [s['wuxia_timeline'] for s in snapshot.get('scenes', []) if s.get('wuxia_timeline')]
+    if required == 'wuxia_ae_playbook/v1':
+        from wuxia_ae_playbook import enabled
+        if not enabled(snapshot) or any(t.get('contract') not in SUPPORTED for t in timelines):
+            raise ValueError('Unsupported frozen wuxia AE playbook input')
+        return {'worker_contract_ack': {'contract': required, 'lease_token': token}}
     if any(t.get('state_clip_contract') for t in timelines) and required != 'wuxia_state_clip/v1':
         raise ValueError('State footage needs explicit worker acknowledgement')
     if any(t.get('contract') not in SUPPORTED for t in timelines):

@@ -42,7 +42,7 @@ def decode(raw,clean):
  with wave.open(str(temp),'rb') as wav:duration=wav.getnframes()/wav.getframerate()
  if not .02<=duration<=31:raise ValueError('Generated sound is silent, corrupt or outside duration limits')
  temp.replace(clean);return duration
-def ensure(plan,directory,*,ae=None,base=None,headers=None,fresh=None,existing=()):
+def ensure(plan,directory,*,ae=None,base=None,headers=None,fresh=None,existing=(),progress=None):
  cues=validate(plan)
  if not cues:return []
  if ae is None:
@@ -61,6 +61,7 @@ def ensure(plan,directory,*,ae=None,base=None,headers=None,fresh=None,existing=(
  suppressed={str(c.get('generated_sfx_id') or c.get('id')) for c in existing}
  for cue in cues:
   if cue['id'] in suppressed:continue
+  if progress:progress(cue)
   fresh()
   fingerprint=hashlib.sha256(json.dumps([MODEL,cue['prompt'],cue['duration_seconds']],ensure_ascii=False).encode()).hexdigest()
   asset_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'generated-sfx:'+plan['project_id']+':'+fingerprint))

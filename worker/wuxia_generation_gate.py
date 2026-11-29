@@ -10,11 +10,11 @@ LOCK=threading.RLock()
 
 def digest(v):return hashlib.sha256(json.dumps(v,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 def write(path,v):
- path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(v,ensure_ascii=False,indent=2));os.replace(tmp,path)
+ path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(v,ensure_ascii=False,indent=2),encoding='utf-8');os.replace(tmp,path)
 def policy():
- seed=json.loads(SEED.read_text());p=copy.deepcopy(seed)
+ seed=json.loads(SEED.read_text(encoding='utf-8'));p=copy.deepcopy(seed)
  if (STATE/'active.json').exists():
-  update=json.loads((STATE/'active.json').read_text())
+  update=json.loads((STATE/'active.json').read_text(encoding='utf-8'))
   merged={r['id']:r for r in p['rules']}
   merged.update({r['id']:r for r in update['rules']})
   p['rules']=list(merged.values());p['update_revision']=update['revision']

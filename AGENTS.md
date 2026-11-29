@@ -43,7 +43,7 @@
 
 - On 2026-10-29 the user required different facial identities across topics and among different characters within a topic. Compare actual stored reference imagery across all categories; hair, clothes, expression and wrinkles alone do not establish distinctness. Redesign similar new faces and preserve existing topic assets. Keep each character's approved identity consistent within its own topic.
 
-- On 2026-10-29 the user prohibited slow zooms. Never add slow or whole-scene gentle zooms. Prefer a fixed camera; when motivated, use a clearly visible medium-speed zoom with a short movement window and holds. Preserve uploaded footage; this rule governs added direction, not source footage already containing camera movement.
+- For unspecified camera direction, prefer a fixed camera or a visible shot accent with a short movement window and holds. Preserve uploaded footage. Apply the later 111-based continuous profile when the user chooses continuous camera motion.
 
 ## Confirm settings before new scripts
 
@@ -56,6 +56,9 @@
 - For authorized supervised production, continue through final assembly without waiting for user review or approval; inspect evidence, preserve truthful quality notes and recover execution failures as described above. Do not automatically publish or upload.
 
 ## Wuxia webtoon production defaults
+
+- Before executing submitted wuxia AE work, read `docs/WUXIA_AE_PRODUCTION_PLAYBOOK.md`. Match the complete saved script-worker direction and the user's current edits to effects in the frozen render input. Reuse unchanged source and voice checks, continue unaffected cuts during recovery, and report the exact scene, effect, and running action. Mark an effect complete from its actual output. Keep the shared playbook and each episode's rendered-work record current as corrections are made. Use `docs/WUXIA_EP02_FINAL_RENDER_RECORD.md` for the 129-scene episode 2 reference.
+- When the user selects continuous pan or zoom, follow the shared scene-clock profile described in the AE playbook from the first through the last displayed frame. The default choice for an unmotivated scene remains a fixed camera. Shot accents and transitions have their own timing.
 
 - For 무협 웹툰 productions, read `docs/wuxia-webtoon-production-defaults.md` and apply the defaults to the proposed settings and production. Confirm the effective settings and receive an explicit start action for each new script as required above; user overrides take precedence.
 - For the authorized `나 혼자 무공을 진화시킨다` series, follow `docs/WUXIA_SERIES_DELIVERY.md`. The user defined episode completion on 2026-11-04 as the complete episode package registered to the user web with readback verification. An explicit next-episode start inherits the already confirmed series settings. Do not end after script, artwork or a local preview and ask the user to restart the next authorized stage. Final voice, AE rendering, administrator publishing and YouTube upload are separate from this delivery endpoint.

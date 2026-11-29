@@ -172,7 +172,10 @@ def _video_info(path):
 def _render_native(prepared, directory, duration):
     from camera_speed_policy import constrain, VERSION as CAMERA_POLICY
     camera, suppressed=constrain(prepared['plan'].get('camera'),duration)
-    prepared['plan']['camera']=camera
+    if not prepared['plan'].get('continuous_editor_camera'):
+        prepared['plan']['camera']=camera
+    else:
+        suppressed=False
     prepared['plan']['camera_speed_policy']={'version':CAMERA_POLICY,'slow_zoom_suppressed':suppressed}
     import ae_highlight_worker as ae
     from adobe_tools import find_afterfx, find_aerender
@@ -181,7 +184,7 @@ def _render_native(prepared, directory, duration):
         raise ValueError('After Effects and aerender are required on the render worker; no substitute video was generated')
     from motion_media_storage import media_directory
     native_directory = media_directory(directory)
-    native_name = 'native.mp4' if prepared['plan'].get('wuxia_runtime') else 'native.avi'
+    native_name = 'native.mp4' if prepared['plan'].get('wuxia_runtime') or prepared['plan'].get('ae_playbook') else 'native.avi'
     project, native, jsx = directory / 'scene.aep', native_directory / native_name, directory / 'scene.jsx'
     # A native extension may be rewritten by the installed output-module template.
     for old in native_directory.glob('native.*'):
@@ -198,7 +201,7 @@ def _render_native(prepared, directory, duration):
     writer(prepared['plan'], prepared['layers'], project, native, jsx, render_duration, prepared.get('fps', 24))
     ae._run_afterfx_script(afterfx, jsx, project, timeout=240)
     render_args=[str(aerender), '-project', str(project), '-comp', 'ae_scene', '-output', str(native)]
-    if prepared['plan'].get('speech_bubbles'):
+    if prepared['plan'].get('speech_bubbles') or prepared['plan'].get('ae_playbook'):
         # Observed AE MFR memory failure produced black bubble frames despite exit 0.
         render_args+=['-mfr','OFF','100','-mem_usage','10','70']
     ae._run_checked(render_args, timeout=1200)

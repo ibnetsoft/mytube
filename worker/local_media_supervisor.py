@@ -58,6 +58,9 @@ def pending_roles():
     from worker.workflow_roles import PREPARATION, POSTPRODUCTION, asset_query
     from ae_scene_preparation import claimable_filter as simple_filter
     roles=[]
+    if exists('std_project_assets',{'metadata->>kind':'eq.wuxia_scene_ae','status':'in.(uploaded,assigned)',
+            'or':simple_filter(),'and':'(or(metadata->>retry_after.is.null,metadata->>retry_after.lte.'+now()+'))'}):
+        roles.append('scene_ae')
     if exists('std_project_assets',asset_query(PREPARATION,{'metadata->>kind':'eq.motion2d_render','or':simple_filter()})):
         roles.append('motion2d')
     for role,kind in [('filmcraft','filmcraft_automation'),('webtoon','horizontal_webtoon_automation'),('effectcraft','effectcraft_automation'),('motion_automation','motion_automation'),('motion_preview','motion_preview'),('region','region_motion_plan'),('ae','ae_mouth_job')]:
@@ -82,6 +85,17 @@ def pending_roles():
     if ids and exists('std_projects',{'id':'in.('+','.join(ids)+')','submitted_at':'not.is.null','status':'not.in.(approved,canceled,cancelled,completed,paid)'}):roles.append('render')
     return roles
 
+def ae_worker_source():
+    release = HOME/'ae-worker-release.json'
+    if not release.is_file():
+        return ROOT/'worker/motion_automation_worker.py', None
+    descriptor = json.loads(release.read_text(encoding='utf-8'))
+    worker = Path(descriptor['checkout']).resolve()/'worker/motion_automation_worker.py'
+    if not worker.is_file() or not (worker.parent/'wuxia_ae_playbook.py').is_file():
+        raise ValueError('The configured AE worker release is missing its source files')
+    return worker, descriptor['revision']
+
+
 def role_command(role):
     from worker.production_engine_policy import require_engine
     require_engine(role)
@@ -89,7 +103,8 @@ def role_command(role):
     if role=='webtoon': return [sys.executable,'-u',str(ROOT/'worker/motion_automation_worker.py'),'--engine','webtoon','--once']
     if role=='filmcraft': return [sys.executable,'-u',str(ROOT/'worker/motion_automation_worker.py'),'--engine','filmcraft','--once']
     if role=='effectcraft': return [sys.executable,'-u',str(ROOT/'worker/motion_automation_worker.py'),'--engine','effectcraft','--once']
-    if role=='motion_automation': return [sys.executable,'-u',str(ROOT/'worker/motion_automation_worker.py'),'--engine','ae','--once']
+    if role=='scene_ae': return [sys.executable,'-X','utf8','-u',str(ae_worker_source()[0]),'--scene-ae','--once']
+    if role=='motion_automation': return [sys.executable,'-u',str(ae_worker_source()[0]),'--engine','ae','--once']
     if role=='motion_preview': return [sys.executable,'-u',str(ROOT/'worker/motion_preview_worker.py'),'--once']
     if role=='region': return [sys.executable,'-u',str(ROOT/'worker/ae_region_motion_worker.py'),'--once']
     if role=='ae': return [sys.executable,'-u',str(ROOT/'worker/ae_mouth_worker.py'),'--once','--mouth-only']
@@ -141,7 +156,7 @@ class Supervisor:
     def choose(self,roles):
         if (HOME/'pause-render').exists():roles=[r for r in roles if r!='render']
         # Legacy topic/highlight discovery cannot bypass user submission.
-        roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','motion_preview','motion2d')]
+        roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','scene_ae','motion_preview','motion2d')]
         available=[r for r in roles if time.monotonic()>=self.retry_after.get(r,0)]
         if 'render' in available: return 'render'
         return next((r for r in available if r!=self.last_role),available[0] if available else None)
@@ -151,7 +166,10 @@ class Supervisor:
             log.write('\n'+now()+' started '+role+'\n');log.flush()
             kwargs={'cwd':str(ROOT),'stdin':subprocess.DEVNULL,'stdout':log,'stderr':log}
             if os.name=='nt':kwargs['creationflags']=subprocess.CREATE_NO_WINDOW
-            child=self.spawn(role_command(role),**kwargs)
+            command=role_command(role)
+            if role in ('scene_ae','motion_automation'):
+                kwargs['env']={**os.environ,'AIRWORKER_PROJECT_ROOT':str(worker_config.PROJECT_ROOT)}
+            child=self.spawn(command,**kwargs)
             self.state.update(status='working',active={'role':role,'pid':child.pid,'started_at':now(),'log':str(LOGS/(role+'.log'))})
             write_state(self.state)
             # Stop is graceful: finish the current job, then stop claiming new work.
@@ -164,6 +182,8 @@ class Supervisor:
         self.state.update(active=None,status='idle');self.last_role=role;write_state(self.state)
     def run(self,once=False):
         with singleton():
+            _,revision=ae_worker_source()
+            if revision:self.state['ae_worker_revision']=revision
             write_state(self.state)
             queue_failures = 0
             try:

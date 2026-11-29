@@ -49,7 +49,7 @@ def prepare(source, scene, motion, direction):
             for pose in ('closed','half','open'):
                 if digest(Path(speaker['layers'][pose]))!=speaker['layer_sha256'][pose]:raise ValueError('Reviewed mouth patch changed before AE rendering')
     plan = {'width':width,'height':height,'output':{'width':size[0],'height':size[1]},
-            'camera':keys,'fit':direction['fit'],'layers':[{'id':'original','role':'background','motion':identity}],
+            'camera':keys,'fit':direction['fit'],'layers':[{'id':'original','role':'background','z_index':0,'motion':identity}],
             'effects':copy.deepcopy(direction.get('effects',[])),'lights':validate_lights(direction.get('lights',[])),
             'mouth_runtime':copy.deepcopy(scene.get('_mouth_runtime')),
             'transition':{'in':'none','out':'none','fraction':0}}
@@ -68,6 +68,8 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
             'status':str(jsx.with_suffix('.status.txt').resolve())}
     script = SCENE_JSX.replace('/* SCENE_EFFECTS */', EFFECTS_JSX)
     graphic_js=''
+    if plan.get('wuxia_runtime') or plan.get('ae_playbook'):
+        script=script.replace('item.outputModule(1).file=new File(S.native);', 'var om=item.outputModule(1),lt=null; for(var ti=0;ti<om.templates.length;ti++){if(/^H\\.264/i.test(om.templates[ti]) && /15\\s*Mbps/i.test(om.templates[ti])){lt=om.templates[ti];break;}} if(!lt)throw new Error("Missing H.264 15Mbps template: "+om.templates.join(",")); om.applyTemplate(lt); om.file=new File(S.native);')
     if plan.get('wuxia_runtime'):
         from wuxia_native_timeline import jsx as wuxia_jsx
         # Each SHA-verified Wuxia state/patch is independently object-covered by wimage.
@@ -75,12 +77,15 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         script=script.replace('if(footage.width!==W || footage.height!==H) throw new Error("Layer canvas mismatch "+L.id);','')
         # Web vectors and PNG artwork use non-linear sRGB channel compositing.
         script=script.replace('    ownsProject=true;', '    ownsProject=true; app.project.workingSpace=""; app.project.linearBlending=false; app.project.linearizeWorkingSpace=false; app.project.bitsPerChannel=8;')
-        script=script.replace('item.outputModule(1).file=new File(S.native);', 'var om=item.outputModule(1),lt=null; for(var ti=0;ti<om.templates.length;ti++){if(/^H\\.264/i.test(om.templates[ti]) && /15\\s*Mbps/i.test(om.templates[ti])){lt=om.templates[ti];break;}} if(!lt)throw new Error("Missing H.264 15Mbps template: "+om.templates.join(",")); om.applyTemplate(lt); om.file=new File(S.native);')
         source_js,graphic_js=wuxia_jsx(plan['wuxia_runtime'],duration,fps)
         script=script.replace('    applySceneEffects(source,semanticLayers);',source_js+'\n    applySceneEffects(source,semanticLayers);')
     if plan.get('ambient_runtime'):
         from ambient_loop import jsx as ambient_jsx
         script=script.replace('    applySceneEffects(source,semanticLayers);',ambient_jsx(plan['ambient_runtime'],duration,fps)+'\n    applySceneEffects(source,semanticLayers);')
+    from wuxia_ae_playbook import native_jsx
+    authored_js = native_jsx(plan)
+    if authored_js:
+        script=script.replace('    applySceneEffects(source,semanticLayers);',authored_js+'\n    applySceneEffects(source,semanticLayers);')
     if plan.get('mouth_runtime'):
         from ae_mouth import mouth_jsx
         script=script.replace('var footage=app.project.importFile(new ImportOptions(f));', 'var footage=app.project.importFile(new ImportOptions(f)); footage=(function(footage){var DUR=S.duration,FPS=S.fps;'+mouth_jsx(plan['mouth_runtime'])+' return footage;})(footage);')

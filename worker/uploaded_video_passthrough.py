@@ -3,6 +3,10 @@ import math
 VERSION='uploaded_video_passthrough/v1'
 SOURCE_VERSION='unchanged_source_passthrough/v1'
 def eligible(scene,plan,*,runtime_resolved=False):
+    if scene.get('_force_ae_cut'):
+        return False
+    if any(key.startswith('_script_ae_') and value for key,value in scene.items()):
+        return False
     if scene.get('ambient_loops') or scene.get('wuxia_timeline'):
         return False
     if scene.get('source_kind') not in ('video','image') or scene.get('webtoon') or scene.get('wuxia_timeline') or plan.get('ai'):

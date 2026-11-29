@@ -49,11 +49,12 @@ export function lipSyncPlan(project: any, scenes: any[], assets: any[]) {
     }).filter(s => s.shots.length)
 }
 
-export function reviewedLipSyncAssets(project: any, scenes: any[], assets: any[]) {
+export function reviewedLipSyncAssets(project: any, scenes: any[], assets: any[], sceneScope?: ReadonlySet<number>) {
     if (!lipSyncEnabled(project)) return new Map<number, any>()
     const plan = lipSyncPlan(project, scenes, assets)
     const result = new Map<number, any>()
     for (const item of plan) {
+        if (sceneScope && !sceneScope.has(item.scene_number)) continue
         const ready = assets.find(a => a.asset_type === 'video' && ['uploaded', 'assigned'].includes(a.status)
             && a.metadata?.lipsync_fingerprint === item.fingerprint && a.metadata?.lipsync_reviewed === true
             && a.metadata?.ae_reviewed === true && a.metadata?.timing_locked === true)

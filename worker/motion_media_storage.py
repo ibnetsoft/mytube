@@ -2,7 +2,7 @@
 import os,shutil
 from pathlib import Path
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(os.environ.get('AIRWORKER_PROJECT_ROOT',Path(__file__).resolve().parents[1]))
 def media_directory(directory):
     directory=Path(directory).resolve()
     scope=(ROOT/'output/codex-local-console/motion-automation').resolve()

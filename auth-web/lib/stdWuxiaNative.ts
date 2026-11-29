@@ -27,7 +27,10 @@ export function freezeWuxiaScene(project:any,number:number,rows:any[],start:numb
    if(!scene||!/^[a-f0-9]{64}$/.test(sha)||!scene.gcs_path||!scene.gcs_bucket||scene.gcs_path!==(m.gcs_path||m.storage_path)||scene.gcs_bucket!==(m.gcs_bucket||m.storage_bucket)||(m.sha256&&String(m.sha256).toLowerCase()!==sha))
     throw Error(`${number}번 씬 원본 이미지의 저장 위치와 무결성을 확인해 주세요.`)
    const excluded=(structure.excluded_image_cut_ids||[]).includes(scene.cut_id)||['excluded','failed','uncertain'].includes(scene.image_use_status)||(scene.anatomy_review?.source_sha256===sha&&['fail','failed','uncertain','repair_required'].includes(scene.anatomy_review?.verdict||scene.anatomy_review?.decision))
-   source.metadata={...m,sha256:sha,wuxia_anatomy_check:{contract:'wuxia_source_anatomy/v1',source_sha256:sha,cut_id:scene.cut_id||String(number),excluded}}
+   const review=scene.anatomy_review||scene.anatomy_approval
+   const approved=!excluded&&review?.source_sha256===sha&&['pass','passed'].includes(review.decision||review.verdict)&&review.passed!==false
+   source.metadata={...m,sha256:sha,wuxia_anatomy_check:{contract:'wuxia_source_anatomy/v1',source_sha256:sha,cut_id:scene.cut_id||String(number),excluded,
+    ...(approved?{approval:{decision:'passed',passed:true,source_sha256:sha}}:{})}}
   }
   return null
  }

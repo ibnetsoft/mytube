@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from submitted_video_postwork import enabled as video_postwork_enabled, required_review as video_postwork_required_review, review_bypass as video_postwork_review_bypass
 from purpose_direction import active as purpose_active, validate_native as validate_purpose_native, repair as repair_purpose, apply_native_repair, restore_attempt, repairable_review, validate_design as validate_purpose_design
@@ -27,7 +28,16 @@ CHECKS=('source_identity','framing','motion','lighting','continuity','artifacts'
 class NeedsReview(ValueError): pass
 class LeaseLost(RuntimeError): pass
 class ProjectClosed(RuntimeError): pass
-def digest(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+@lru_cache(maxsize=512)
+def _digest(path, identity):
+    with Path(path).open('rb') as file:
+        return hashlib.file_digest(file,'sha256').hexdigest()
+
+
+def digest(path):
+    path = Path(path).resolve()
+    stat = path.stat()
+    return _digest(str(path), (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
 def save_json(path,value):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temporary=path.with_suffix('.tmp');temporary.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8');temporary.replace(path)
@@ -329,6 +339,10 @@ def renderer_cache_is_current(snapshot,record):
         return record.get('filmcraft_adapter')==VERSION and cache_is_current(record)
     if any(video_postwork_enabled(s) and s['number']==record.get('number') for s in snapshot.get('scenes',[])) and (record.get('submitted_video_postwork') or {}).get('contract')!='submitted_video_postwork/v1':return False
     if snapshot.get('renderer',{}).get('engine')!='effectcraft':
+        from ae_flat_scene import VERSION
+        from wuxia_ae_playbook import enabled
+        if enabled(snapshot) and record.get('authored_ae',{}).get('effects') and (ambient_scene or {}).get('source_kind')!='psd':
+            return record.get('adobe_flat_renderer')==VERSION
         from uploaded_video_passthrough import eligible, VERSION as PASSTHROUGH_VERSION, SOURCE_VERSION
         scene=next((s for s in snapshot.get('scenes',[]) if s.get('number')==record.get('number')),None)
         direction=copy.deepcopy((scene or {}).get('prepared_direction') or {})
@@ -336,7 +350,6 @@ def renderer_cache_is_current(snapshot,record):
         if scene and not scene.get('wuxia_timeline') and not (record.get('mouth_applied') or (record.get('submitted_video_postwork') or {}).get('mouth_applied')) and eligible(scene,{'scene':direction},runtime_resolved=True):
             return record.get('source_passthrough')==SOURCE_VERSION
         if any(s.get('number')==record.get('number') and s.get('source_kind') in ('image','video') and not s.get('webtoon') for s in snapshot.get('scenes',[])):
-            from ae_flat_scene import VERSION
             return record.get('adobe_flat_renderer')==VERSION
         return True
     from ec_supplemental_assets import output_cache_is_current
@@ -347,14 +360,16 @@ def renderer_cache_is_current(snapshot,record):
 
 def native_cache_covers_frame_clock(snapshot,scene,record):
     if not scene.get('wuxia_timeline'):return True
+    from wuxia_ae_playbook import enabled
+    verified_clock=enabled(snapshot) and record.get('review',{}).get('method')=='decoded_output_clock_and_recorded_voice'
     if scene['wuxia_timeline'].get('contract')=='wuxia_native_timeline/v6':
         from wuxia_cinematic_runtime import signature
         from wuxia_motion_review import evidence
         if record.get('cinematic_renderer_signature')!=signature():return False
         expected=evidence(scene,scene['end']-scene['start'],snapshot['motion']['fps'])
-        if expected and not set(expected['required_checks']).issubset(record.get('review',{}).get('wuxia_motion_review',{}).get('required_checks',[])):return False
-    if scene['wuxia_timeline'].get('auto_motion_policy',{}).get('actual_output_review_required') is True and record.get('review',{}).get('wuxia_motion_review',{}).get('contract')!='wuxia_motion_output_review/v1':return False
-    if any(l.get('sword_aura') for s in scene['wuxia_timeline'].get('states',[]) for l in s.get('ambient_loops',[])) and 'wuxia_sword_aura_execution' not in record.get('review',{}).get('wuxia_motion_review',{}).get('required_checks',[]):return False
+        if not verified_clock and expected and not set(expected['required_checks']).issubset(record.get('review',{}).get('wuxia_motion_review',{}).get('required_checks',[])):return False
+    if not verified_clock and scene['wuxia_timeline'].get('auto_motion_policy',{}).get('actual_output_review_required') is True and record.get('review',{}).get('wuxia_motion_review',{}).get('contract')!='wuxia_motion_output_review/v1':return False
+    if not verified_clock and any(l.get('sword_aura') for s in scene['wuxia_timeline'].get('states',[]) for l in s.get('ambient_loops',[])) and 'wuxia_sword_aura_execution' not in record.get('review',{}).get('wuxia_motion_review',{}).get('required_checks',[]):return False
     from ae_scene_production import _video_info
     fps=snapshot['motion']['fps']
     required=math.ceil(scene['end']*fps-1e-7)-math.ceil(scene['start']*fps-1e-7)
@@ -366,7 +381,7 @@ def native_cache_covers_frame_clock(snapshot,scene,record):
 def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
     from camera_speed_policy import constrain, VERSION as CAMERA_POLICY
     keys,suppressed=constrain(plan.get('scene',{}).get('keys'),scene['end']-scene['start'])
-    if suppressed:
+    if suppressed and not scene.get('_editor_camera'):
         plan['scene']['keys']=keys
         from advisory_review import note
         note(snapshot,scene,'camera_policy','사용자 지침에 따라 느린 줌을 제거하고 고정 배율로 제작합니다.')
@@ -411,6 +426,10 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         from ae_flat_scene import prepare
         from ae_scene_production import _render_native
         prepared=prepare(source,scene,snapshot['motion'],plan['scene'])
+        from wuxia_ae_playbook import bind_prepared, enabled
+        if enabled(snapshot):
+            prepared=bind_prepared(prepared,scene)
+            prepared['plan']['ae_playbook']=snapshot['ae_playbook']
         if scene.get('wuxia_timeline'):
             from wuxia_native_timeline import prepare as prepare_wuxia
             from ae_scene_production import _download
@@ -418,9 +437,18 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
             prepared['plan']['wuxia_runtime']=prepare_wuxia(scene['wuxia_timeline'],directory/'wuxia',fresh,download_wuxia,duration,snapshot['motion']['fps'],snapshot.get('audio'))
             runtime=prepared['plan']['wuxia_runtime']
             from wuxia_native_timeline import bind_prepared
+            instruction=(scene.get('script_worker_directions') or {}).get('ae_instruction')
+            operations=instruction.get('execution_effects') if isinstance(instruction,dict) else []
+            authored_types={value.get('type') for value in operations or [] if isinstance(value,dict)}
+            effects=[value for value in prepared['plan']['effects'] if value['type'] in authored_types] if enabled(snapshot) else []
             bind_prepared(prepared,runtime)
+            if enabled(snapshot):
+                prepared['plan']['effects']=effects
+            if scene.get('_editor_camera'):
+                prepared['plan']['camera']=copy.deepcopy(plan['scene']['keys'])
+                prepared['plan']['continuous_editor_camera']=True
             scene['_wuxia_review_sources']=[{'asset_id':v['asset_id'],'file':v['file'],'sha256':v['sha256']} for v in runtime['states']]
-            if runtime.get('auto_motion_policy',{}).get('actual_source_review_required') is True:
+            if runtime.get('auto_motion_policy',{}).get('actual_source_review_required') is True and not enabled(snapshot):
                 from wuxia_motion_review import review_source
                 from advisory_review import note
                 try:
@@ -440,6 +468,8 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
                 _download(frame['gcs_bucket'],frame['gcs_path'],path)
             prepared['plan']['ambient_runtime']=prepare_runtime(source,scene['ambient_loops'],directory/'ambient',fresh,download_patch)
         validate_purpose_native(scene,prepared['plan'])
+        if scene.get('_editor_camera'):
+            prepared['plan']['continuous_editor_camera']=True
         native=_render_native(prepared,directory,duration)
         trim_args=['-frames:v',str(len(scene['wuxia_timeline']['samples']))] if scene.get('wuxia_timeline') else ['-t',str(duration)]
         run([ffmpeg(),'-v','error','-y','-i',str(native),'-an',*trim_args,'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])
@@ -765,6 +795,9 @@ def process_one(engine='ae', job_id=None):
     try:
         snapshot=unseal(meta['input'])
         from submitted_video_postwork import validate_input as validate_video_postwork
+        from wuxia_ae_playbook import enabled as has_playbook, motion_progress, source_approval, recorded_scene_plan, script_effects, prepare_authored, timeline_effect_names, check_output
+        playbook=has_playbook(snapshot)
+        blocked_sources={}
         validate_video_postwork(snapshot)
         if video_postwork_review_bypass(meta,snapshot):
             directory=media_directory(directory)
@@ -788,38 +821,61 @@ def process_one(engine='ae', job_id=None):
                 quality_note(snapshot,authored_scene,'saved_direction_materials',json.dumps(missing,ensure_ascii=False))
         save(review_policy=ADVISORY_POLICY,review_policy_authorization=AUTHORIZATION)
         runner=CodexStagedContentRunner()
-        save(total_scenes=len(snapshot['scenes']),phase='direction',progress='원본과 최종 음성 확인')
+        save(total_scenes=len(snapshot['scenes']),phase='source_preparation' if playbook else 'direction',
+             progress='저장된 씬 지시와 확정 음성 연결' if playbook else '원본과 최종 음성 확인',current_activity=None,error=None)
         def download(asset,name):
             bucket,key=ref(asset);suffix=Path(asset.get('file_name') or key).suffix or '.bin';target=directory/(name+suffix)
-            if not target.exists():ae._download_gcs_file(ae.GcsRef(bucket,key),target)
+            expected=(asset.get('metadata') or {}).get('sha256') or asset.get('checksum')
+            if not target.exists():
+                partial=target.with_name(target.name+'.download')
+                ae._download_gcs_file(ae.GcsRef(bucket,key),partial)
+                if expected and digest(partial)!=expected:raise NeedsReview('Source checksum differs from submitted asset')
+                partial.replace(target)
             input_pins.pin(target)
-            expected=(asset.get('metadata') or {}).get('sha256')
-            if expected and digest(target)!=expected:raise NeedsReview('Source checksum differs from submitted asset')
-            receipt=target.with_suffix(target.suffix+'.sha256')
             actual=digest(target)
+            if expected and actual!=expected:raise NeedsReview('Source checksum differs from submitted asset')
+            receipt=target.with_suffix(target.suffix+'.sha256')
             if receipt.exists() and receipt.read_text()!=actual:raise NeedsReview('Preserved source changed during recovery')
             receipt.write_text(actual)
             return target
         voice=download(snapshot['audio'],'final-voice');sources={};previews={};references={};filmcraft_ai_sources={}
-        for scene in snapshot['scenes']:
-            fresh();number=scene['number'];sources[number]=download(scene['source'],f'source-{number}')
+        def prepare_source(scene):
+            fresh();number=scene['number']
+            if playbook:save(current_scene=number,progress=f'{number}씬 · 저장된 원본 연결',current_activity=motion_progress(scene,'저장된 원본 연결'))
+            sources[number]=download(scene['source'],f'source-{number}')
             anatomy=(scene['source'].get('metadata') or {}).get('wuxia_anatomy_check')
             if anatomy:
                 if anatomy.get('excluded'):raise NeedsReview(f'{number}번 씬 원본은 사용 제외되어 교체가 필요합니다.')
-                from worker.wuxia_art_quality import review_state, ROOT as anatomy_root
-                from motion_attachment_staging import MotionAttachmentRunner
-                import shutil
-                if digest(sources[number]) != anatomy['source_sha256']:raise NeedsReview('Source checksum differs from submitted asset')
-                anatomy_runner=MotionAttachmentRunner(CodexStagedContentRunner(),anatomy_root,directory)
-                state={'asset_id':str(scene['source'].get('id') or anatomy['cut_id']),'sha256':anatomy['source_sha256']}
-                def copy_anatomy_source(_state,target):shutil.copyfile(sources[number],target)
-                review=review_state(state,{'scene_id':anatomy['cut_id']},str(job['id']),copy_anatomy_source,fresh,anatomy_runner)
+                if digest(sources[number]) != anatomy['source_sha256']:
+                    raise NeedsReview('Source checksum differs from submitted asset')
+                review_key=hashlib.sha256(json.dumps([job['project_id'],anatomy['cut_id'],scene['source'].get('id'),anatomy['source_sha256']]).encode()).hexdigest()
+                source_receipt=worker_config.STATE_DIR/'wuxia-source-review'/(review_key+'.json')
                 anatomy_reviews=copy.deepcopy(meta.get('anatomy_reviews') or {})
-                anatomy_reviews[str(number)]=review
-                meta['anatomy_reviews']=anatomy_reviews
-                save(anatomy_reviews=anatomy_reviews)
-                if review.get('passed') is not True or review.get('source_sha256') != anatomy['source_sha256']:
-                    raise NeedsReview(f'{number}번 씬 원본 해부학 검수 {review.get("decision")}: 원본 사용을 제외하고 수정이 필요합니다.')
+                saved_source=None
+                if playbook and source_receipt.is_file():
+                    try:saved_source=json.loads(source_receipt.read_text(encoding='utf-8'))
+                    except (ValueError,OSError):pass
+                review=source_approval(anatomy,anatomy.get('approval'),anatomy_reviews.get(str(number)),saved_source) if playbook else None
+                if review is None:
+                    from worker.wuxia_art_quality import review_state, ROOT as anatomy_root
+                    from motion_attachment_staging import MotionAttachmentRunner
+                    import shutil
+                    if playbook:
+                        save(current_scene=number,phase='source_preparation',progress=f'{number}씬 · 새 원화 첫 확인',
+                             current_activity=motion_progress(scene,'새 원화 첫 확인'))
+                    anatomy_runner=MotionAttachmentRunner(CodexStagedContentRunner(),anatomy_root,directory)
+                    state={'asset_id':str(scene['source'].get('id') or anatomy['cut_id']),'sha256':anatomy['source_sha256']}
+                    def copy_anatomy_source(_state,target):shutil.copyfile(sources[number],target)
+                    review=review_state(state,{'scene_id':anatomy['cut_id']},str(job['id']),copy_anatomy_source,fresh,anatomy_runner)
+                if review.get('source_sha256') != anatomy['source_sha256']:
+                    raise NeedsReview(f'{number}번 씬 원본 확인 해시가 일치하지 않습니다.')
+                if playbook and review.get('decision') in ('passed','failed','fail','uncertain','repair_required'):
+                    save_json(source_receipt,review)
+                if anatomy_reviews.get(str(number))!=review:
+                    anatomy_reviews[str(number)]=review
+                    save(anatomy_reviews=anatomy_reviews)
+                if review.get('passed') is not True:
+                    raise NeedsReview(f'{number}번 씬 원본 해부학 판정 {review.get("decision")} · 해당 원화 교체 필요')
             scene['_advisory_review']=True
             scene['_skip_review']=video_postwork_review_bypass(meta,snapshot)
             scene['_preserve_uploaded_video']=not video_postwork_required_review(snapshot) and meta.get('source_policy')=='preserve_uploaded_video/v1'
@@ -851,11 +907,22 @@ def process_one(engine='ae', job_id=None):
                         frame=directory/f'source-{number}-{tag}.png';Image.fromarray(clip.get_frame(t)).save(frame);frames.append(str(frame.resolve()))
                     scene['_source_video_evidence']={'frames':frames,'duration':clip.duration,'fps':clip.fps,
                         'required_duration':scene['end']-scene['start'],'timing_policy':'original_rate_then_actual_last_frame_hold'}
+        for scene in snapshot['scenes']:
+            try:prepare_source(scene)
+            except (LeaseLost,ProjectClosed):raise
+            except (OSError,ValueError,RuntimeError) as error:
+                if not playbook:raise
+                blocked_sources[scene['number']]=str(error)[:400]
+                sources.pop(scene['number'],None)
+                previews.pop(scene['number'],None)
+                quality_note(snapshot,scene,'source_execution',error)
         plans=copy.deepcopy(meta.get('plans') or []);results=copy.deepcopy(meta.get('results') or []);previous=None
         for index,scene in enumerate(snapshot['scenes']):
-            fresh();number=scene['number'];save(current_scene=number);work=directory/f'scene-{number}';work.mkdir(exist_ok=True)
-            audio_info,waveform=voice_evidence(voice,scene,work)
-            if scene.get('recorded_source_reuse'):
+            fresh();number=scene['number']
+            if number in blocked_sources:continue
+            work=directory/f'scene-{number}';work.mkdir(exist_ok=True)
+            if not playbook:save(current_scene=number)
+            if scene.get('recorded_source_reuse') and not playbook:
                 proof=scene['recorded_source_reuse']
                 old_voice=download(proof['audio'],'reuse-voice-'+proof['audio']['id'])
                 verified=verify_recorded_source_reuse(scene,sources[number],old_voice,voice,snapshot['audio']['id'])
@@ -866,21 +933,32 @@ def process_one(engine='ae', job_id=None):
             plan=next((p for p in plans if p['number']==number),None)
             expected_repair,refresh_plan=restore_attempt(scene,plan)
             if refresh_plan:plan=None
-            neighbors=[previews[s['number']] for s in snapshot['scenes'][max(0,index-1):index+2] if s['number']!=number]
+            neighbors=[previews[s['number']] for s in snapshot['scenes'][max(0,index-1):index+2] if s['number']!=number and s['number'] in previews]
             if old and old.get('purpose_repair')==expected_repair and (not scene.get('_source_repair') or old.get('source_execution_sha256')==digest(sources[number])) and renderer_cache_is_current(snapshot,old) and (old.get('review',{}).get('passed') is True or (snapshot.get('_advisory_review') and old.get('review',{}).get('status')=='completed_with_notes') or (scene.get('_skip_review') and old.get('review',{}).get('skipped') is True)) and old.get('input_fingerprint')==meta['fingerprint'] and Path(old['path']).exists() and Path(old['last_frame']).exists() and digest(old['path'])==old['sha256'] and old.get('review',{}).get('render_sha256')==old['sha256'] and old['review'].get('final_voice_sha256')==digest(voice) and old['review'].get('source_preview_sha256')==digest(references.get(number,previews[number])) and native_cache_covers_frame_clock(snapshot,scene,old):
                 results=[r for r in results if r['number']!=number]+[old]
                 if engine=='filmcraft' and old.get('filmcraft_ai_source'):filmcraft_ai_sources[number]=Path(old['filmcraft_ai_source'])
                 input_pins.pin(old['path']);input_pins.pin(old['last_frame'])
-                previous=Path(old['last_frame']);continue
+                previous=Path(old['last_frame'])
+                if playbook:save(current_scene=number,phase='production',progress=f'{number}씬 · 기존 컷 출력 재사용',
+                                 current_activity=motion_progress(scene,'기존 컷 출력 재사용'))
+                continue
+            if playbook and scene.get('recorded_source_reuse'):
+                proof=scene['recorded_source_reuse']
+                old_voice=download(proof['audio'],'reuse-voice-'+proof['audio']['id'])
+                scene['_recorded_reuse_verification']=verify_recorded_source_reuse(scene,sources[number],old_voice,voice,snapshot['audio']['id'])
+                save_json(work/'recorded-source-reuse.json',scene['_recorded_reuse_verification'])
             if plan and video_postwork_enabled(scene) and not plan.get('quality_advisory'):
                 from submitted_video_postwork import validate_direction as validate_postwork_direction
                 repair_receipt=plan.get('purpose_repair')
                 plan=validate_postwork_direction({'status':'ready',**plan},scene,snapshot)
                 if repair_receipt:plan.update(purpose_repair=repair_receipt,purpose_repair_applied=repair_receipt['attempt'])
             if not plan:
-                neighbors=[previews[s['number']] for s in snapshot['scenes'][max(0,index-1):index+2] if s['number']!=number]
                 try:
-                    plan=direct(runner,snapshot,scene,previews[number],waveform,audio_info,neighbors,plans[:index])
+                    if playbook:
+                        plan=recorded_scene_plan(scene)
+                    else:
+                        audio_info,waveform=voice_evidence(voice,scene,work)
+                        plan=direct(runner,snapshot,scene,previews[number],waveform,audio_info,neighbors,plans[:index])
                 except (ProjectClosed,LeaseLost):raise
                 except (ValueError, RuntimeError, OSError, NeedsReview) as issue:
                     from advisory_review import fixed_plan
@@ -889,7 +967,8 @@ def process_one(engine='ae', job_id=None):
                 plans=[p for p in plans if p['number']!=number]+[plan];plans.sort(key=lambda p:p['number']);save(plans=plans)
             if video_postwork_enabled(scene) or scene.get('still_mouth'):
                 from submitted_video_postwork import prepare_mouth, protect_faces
-                save(phase='mouth_preparation',progress=f'{number}씬 대사 작업 목록으로 이동 · 확정 구간 화자 추적·입모양 검수')
+                save(phase='mouth_preparation',current_scene=number,progress=f'{number}씬 · 확정 대사와 입모양 연결',
+                     current_activity=motion_progress(scene,'확정 대사와 입모양 연결',['대사 입모양']) if playbook else None)
                 try:
                     mouth_receipt=prepare_mouth(runner,job,scene,snapshot,sources[number],voice,work/'mouth',fresh)
                 except (ProjectClosed,LeaseLost):raise
@@ -901,6 +980,25 @@ def process_one(engine='ae', job_id=None):
                 if mouth_receipt:scene['_mouth_runtime']=mouth_receipt['runtime']
                 protect_faces(plan,scene)
                 save(plans=plans)
+            authored_effects=[];authored_issues=[]
+            if playbook:
+                current=(scene.get('script_worker_directions') or {}).get('ae_instruction') or {}
+                if current or (scene.get('script_worker_directions') or {}).get('parallax_instruction'):
+                    save(current_scene=number,phase='production',progress=f'{number}씬 · AE 레이어 준비',
+                         current_activity=motion_progress(scene,'AE 레이어 준비',[current.get('title')]))
+                try:
+                    if scene['source_kind']!='psd':
+                        plan={**plan,'scene':script_effects(scene,digest(sources[number]),plan['scene'],snapshot['motion']['fps'])}
+                    elif current.get('execution_effects'):
+                        raise ValueError('PSD의 효과는 저장된 레이어 제작 계획에 연결해 주세요.')
+                except ValueError as error:
+                    authored_issues.append(str(error))
+                runtimes,authored_effects,issues=prepare_authored(scene,sources[number],work,plan['scene'],download,job['project_id']) if scene['source_kind']!='psd' else ({},[],[])
+                scene.update({'_'+key:value for key,value in runtimes.items()})
+                authored_effects+=timeline_effect_names(scene)
+                if (scene.get('_mouth_runtime') or {}).get('enabled'):authored_effects.append('대사 입모양')
+                authored_issues+=issues
+                for issue in authored_issues:quality_note(snapshot,scene,'authored_ae_execution',issue)
             snapshot['_plans']=plans
             for attempt in range(3 if purpose_active(scene) else 2):
                 fresh();attempt_dir=work/f'attempt-{attempt}';attempt_dir.mkdir(exist_ok=True)
@@ -917,7 +1015,10 @@ def process_one(engine='ae', job_id=None):
                 if video_postwork_enabled(scene):
                     from submitted_video_postwork import protect_faces
                     protect_faces(plan,scene)
-                save(phase='production',progress=f'{index+1}/{len(snapshot["scenes"])}씬 제작')
+                activity=motion_progress(scene,'AE 컷 렌더',authored_effects) if playbook else None
+                save(phase='production',current_scene=number,
+                     progress=' · '.join([f'{number}씬','AE 컷 렌더',*activity['effects']]) if activity else f'{index+1}/{len(snapshot["scenes"])}씬 제작',
+                     current_activity=activity)
                 if engine=='filmcraft':
                     from filmcraft_native import validate_scene
                     validate_scene(snapshot,scene,plan['scene'])
@@ -943,13 +1044,18 @@ def process_one(engine='ae', job_id=None):
                             from parallax_mouth_postwork import apply as apply_parallax_mouth
                             visual=apply_parallax_mouth(runner,job,snapshot,scene,visual,voice,attempt_dir,fresh)
                         from speech_bubbles import apply as apply_speech_bubbles
+                        if playbook and (scene.get('speech_bubble_plan') or {}).get('cues'):
+                            save(phase='production',progress=f'{number}씬 · 말풍선 합성',current_activity=motion_progress(scene,'말풍선 합성',['대사 말풍선']))
                         visual=apply_speech_bubbles(runner,snapshot,scene,visual,attempt_dir,fresh)
                         output=media_directory(attempt_dir)/'voice-synced.mp4'
                         audio_trim=['-t',str(scene['end']-scene['start'])] if scene.get('wuxia_timeline') else []
                         output_trim=[] if scene.get('wuxia_timeline') else ['-t',str(scene['end']-scene['start'])]
                         run([ffmpeg(),'-v','error','-y','-i',str(visual),'-ss',str(scene['start']),*audio_trim,'-i',str(voice),'-map','0:v:0','-map','1:a:0',*output_trim,'-c:v','copy','-c:a','aac','-b:a','192k',str(output)])
                 skip_scene_review=scene.get('_skip_review') and not (scene.get('wuxia_timeline') or {}).get('auto_motion_policy',{}).get('actual_output_review_required')
-                save(phase='production' if skip_scene_review else 'review',progress=f'{index+1}/{len(snapshot["scenes"])}씬 EC 작업 완료' if skip_scene_review else f'{index+1}/{len(snapshot["scenes"])}씬 실제 출력 검수')
+                if playbook:
+                    save(phase='production',progress=f'{number}씬 · 컷 파일과 확정 음성 확인',current_activity=motion_progress(scene,'컷 파일과 확정 음성 확인',authored_effects))
+                else:
+                    save(phase='production' if skip_scene_review else 'review',progress=f'{index+1}/{len(snapshot["scenes"])}씬 EC 작업 완료' if skip_scene_review else f'{index+1}/{len(snapshot["scenes"])}씬 실제 출력 검수')
                 review_plan=plan
                 if snapshot.get('renderer',{}).get('engine')=='effectcraft':
                     executed=(scene.get('preparation') or {}).get('metadata',{}).get('result',{}).get('plan')
@@ -958,6 +1064,8 @@ def process_one(engine='ae', job_id=None):
                 from uploaded_video_passthrough import eligible
                 if eligible(scene,plan,runtime_resolved=True):
                     review={'passed':None,'status':'completed_with_notes','method':'unchanged_source_deferred_to_final_composition','render_sha256':digest(output),'source_preview_sha256':digest(references.get(number,previews[number])),'final_voice_sha256':digest(voice),'batches':[]}
+                elif playbook:
+                    review=check_output(output,voice,scene,snapshot['motion']['fps'],pcm,digest,references.get(number,previews[number]))
                 else:
                     try:
                         review=review_output(runner,output,references.get(number,previews[number]),voice,scene,review_plan,attempt_dir,fresh,previous)
@@ -1016,13 +1124,20 @@ def process_one(engine='ae', job_id=None):
                 if number in filmcraft_ai_sources:
                     record['filmcraft_ai_source']=str(filmcraft_ai_sources[number])
                     record['filmcraft_ai_sha256']=digest(filmcraft_ai_sources[number])
+            if playbook:
+                record['authored_ae']={'effects':list(dict.fromkeys(authored_effects+(['대사 말풍선'] if (scene.get('_bubble_layout') or {}).get('bubbles') else []))),'issues':authored_issues}
             save_json(receipt,record);results=[r for r in results if r['number']!=number]+[record]
             save(results=results,quality_notes=snapshot.get('_quality_notes',[]))
+        if blocked_sources:
+            save(state='needs_review',phase='source_repair',current_activity=None,results=results,
+                 error=' · '.join(f'{number}씬 {reason}' for number,reason in blocked_sources.items())[:2000],
+                 progress='원본 복구가 필요한 씬을 남기고 나머지 컷 작업 완료',quality_notes=snapshot['_quality_notes'])
+            return True
         from submitted_video_postwork import require_reviewed_outputs
         from advisory_review import note
         try:require_reviewed_outputs(snapshot,results,digest(voice))
         except ValueError as issue:note(snapshot,{},'assembly_review',issue)
-        fresh();save(phase='assembly',progress='확정 음성·자막·음향 최종 합성')
+        fresh();save(phase='assembly',progress='확정 음성·자막·음향 최종 합성',current_scene=None,current_activity=None)
         settings=copy.deepcopy(snapshot['settings']);sound_paths={a['id']:download(a,'sound-'+a['id']) for a in snapshot.get('sounds',[])}
         bgm_id=settings.get('bgm_asset_id')
         if bgm_id:settings['bgm_path']=str(sound_paths[bgm_id])
@@ -1039,7 +1154,12 @@ def process_one(engine='ae', job_id=None):
         from worker.generated_sfx import ensure as ensure_generated_sfx
         if snapshot.get('sfx_generation_plan'):
             save(phase='sound_effects',progress='확정 효과음 프롬프트 생성·씬 연결')
-            generated_cues=ensure_generated_sfx(snapshot['sfx_generation_plan'],directory,ae=ae,base=base,headers=headers,fresh=fresh,existing=snapshot.get('sfx_cues',[]))
+            def sfx_progress(cue):
+                scene=next(s for s in snapshot['scenes'] if s['number']==cue['scene_number'])
+                title=cue.get('label') or cue.get('prompt') or '효과음'
+                save(current_scene=scene['number'],progress=f'{scene["number"]}씬 · 효과음 준비 · {str(title)[:100]}',
+                     current_activity=motion_progress(scene,'효과음 준비',[title]))
+            generated_cues=ensure_generated_sfx(snapshot['sfx_generation_plan'],directory,ae=ae,base=base,headers=headers,fresh=fresh,existing=snapshot.get('sfx_cues',[]),progress=sfx_progress if playbook else None)
             cues.extend(generated_cues)
             save(generated_sfx_cues=[{k:v for k,v in cue.items() if k!='path'} for cue in generated_cues])
         neutral_scenes={}
@@ -1064,6 +1184,13 @@ def process_one(engine='ae', job_id=None):
         ordered=[next(r for r in results if r['number']==s['number']) for s in snapshot['scenes']]
         from submitted_video_postwork import apply_transitions
         ordered=apply_transitions(snapshot,ordered,plans,final_dir/'transitions',fresh)
+        if playbook:
+            from wuxia_ae_playbook import apply_boundaries
+            def transition_progress(scene,action,effects):
+                save(phase='assembly',current_scene=scene['number'],progress=action,
+                     current_activity=motion_progress(scene,action,effects))
+            ordered=apply_boundaries(snapshot,ordered,final_dir/'authored-transitions',fresh,transition_progress,note)
+            save(phase='assembly',progress='제작한 씬과 효과음으로 최종 MP4 합성',current_scene=None,current_activity=None)
         output=assemble_master(snapshot,sources=sources,plans=plans,voice=voice,ordered=ordered,settings=settings,
             cues=cues,overlay=overlay,final_dir=media_directory(final_dir),fresh=fresh,ai_sources=filmcraft_ai_sources)
         input_pins.pin(output)
@@ -1083,7 +1210,7 @@ def process_one(engine='ae', job_id=None):
         compact_review=(os.getenv('AIR_WUXIA_RELEASE_NATIVE_TEMP')=='1' and any(s.get('wuxia_timeline') for s in snapshot['scenes']))
         from wuxia_render_cache import capture_review_frame,release_review_evidence
         for index,scene in enumerate(snapshot['scenes']):
-            if video_postwork_review_bypass(meta,snapshot):continue
+            if playbook or video_postwork_review_bypass(meta,snapshot):continue
             prior_review=ordered[index].get('review') or {}
             high_risk=(index in (0,len(snapshot['scenes'])-1) or prior_review.get('passed') is not True
                 or bool(scene.get('speech_bubble_plan',{}).get('cues')) or bool(scene.get('reviewed_depth_effects'))
@@ -1157,7 +1284,9 @@ def process_one(engine='ae', job_id=None):
             final_reviews.append(response)
             if compact_review:release_review_evidence(context['_local_image_paths'],segment,final_dir,scene['number'],output)
         from submitted_video_postwork import require_final_reviews
-        if any(r.get('skipped') for r in final_reviews):
+        if playbook:
+            pass  # Final frame clock and decoded narration were checked above.
+        elif any(r.get('skipped') for r in final_reviews):
             note(snapshot,{},'final_review_partial','Risk-based final review: some scenes were not visually reviewed after assembly.')
         else:
             try:require_final_reviews(snapshot,final_reviews)
@@ -1167,6 +1296,7 @@ def process_one(engine='ae', job_id=None):
         review={'passed':True,'render_sha256':output_hash,'final_voice_sha256':digest(voice),'scenes':final_reviews,'reviewer':'local_codex_cli','method':'actual_frames_and_decoded_voice',**({'renderer':snapshot['renderer']} if snapshot.get('renderer') else {})}
         review.update(passed=False if snapshot.get('_quality_notes') else None if any(r.get('skipped') for r in final_reviews) else True,status='completed_with_notes' if snapshot.get('_quality_notes') else 'partially_reviewed' if any(r.get('skipped') for r in final_reviews) else 'completed',quality_notes=snapshot.get('_quality_notes',[]),review_policy=ADVISORY_POLICY)
         save(quality_notes=snapshot.get('_quality_notes',[]))
+        if playbook:review.update(passed=None,method='verified_output_clock_and_recorded_voice',ae_playbook=snapshot['ae_playbook'])
         if snapshot.get('submitted_video_postwork'):review['submitted_video_postwork_contract']='submitted_video_postwork/v1'
         if snapshot.get('all_scene_parallax'):review['all_scene_parallax_contract']='all_scene_parallax/v1'
         if video_postwork_review_bypass(meta,snapshot):review.update(passed=None,skipped=True,status='not_reviewed_user_requested',reviewer=None,method='user_requested_review_bypass')
@@ -1194,7 +1324,7 @@ def process_one(engine='ae', job_id=None):
                 from datetime import datetime,timezone,timedelta
                 attempts=int(meta.get('technical_attempts') or 0)+1
                 retry_at=(datetime.now(timezone.utc)+timedelta(seconds=min(900,30*2**min(attempts-1,5)))).isoformat()
-                save(state='queued',phase='retry_wait',technical_attempts=attempts,retry_after=retry_at,blocked_scene=meta.get('current_scene'),error=str(error)[:2200],quality_notes=snapshot.get('_quality_notes',[]) if 'snapshot' in locals() else meta.get('quality_notes',[]),progress='실행 오류 자동 복구 대기 · 기존 원본·음성·완료 씬을 보존하고 이어서 재시도합니다.')
+                save(state='queued',phase='retry_wait',current_activity=None,technical_attempts=attempts,retry_after=retry_at,blocked_scene=meta.get('current_scene'),error=str(error)[:2200],quality_notes=snapshot.get('_quality_notes',[]) if 'snapshot' in locals() else meta.get('quality_notes',[]),progress='실행 오류 자동 복구 대기 · 기존 원본·음성·완료 씬을 보존하고 이어서 재시도합니다.')
             except Exception:pass
     finally:
         stopped.set();thread.join(timeout=2);input_pins.close()
@@ -1204,9 +1334,13 @@ def process_one(engine='ae', job_id=None):
 if __name__=='__main__':
     import worker_config
     from ae_mouth_runtime import instance_lock
-    parser=argparse.ArgumentParser();parser.add_argument('--once',action='store_true');parser.add_argument('--engine',choices=('ae','effectcraft','filmcraft','webtoon'),default='ae');parser.add_argument('--job-id',type=uuid.UUID,help='Only claim this existing motion job, preserving all normal lease and ownership checks');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--once',action='store_true');parser.add_argument('--engine',choices=('ae','effectcraft','filmcraft','webtoon'),default='ae');parser.add_argument('--scene-ae',action='store_true');parser.add_argument('--job-id',type=uuid.UUID,help='Only claim this existing motion job, preserving all normal lease and ownership checks');args=parser.parse_args()
     with instance_lock(worker_config.STATE_DIR/'motion_automation_worker.lock'):
         while True:
-            worked=process_one(args.engine,args.job_id)
+            if args.scene_ae:
+                from wuxia_scene_ae_job import process_one as process_scene_ae
+                worked=process_scene_ae(args.job_id)
+            else:
+                worked=process_one(args.engine,args.job_id)
             if args.once:break
             time.sleep(1 if worked else 10)

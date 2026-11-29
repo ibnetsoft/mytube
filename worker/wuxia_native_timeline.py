@@ -109,7 +109,9 @@ def jsx(timeline,duration,fps):
     if(WT.effect_samples.length){wrig=source.layers.addNull(S.duration);wrig.name='wuxia_art_impact_rig';var rt=wrig.property('ADBE Transform Group');rt.property('ADBE Anchor Point').setValue([W/2,H/2]);rt.property('ADBE Position').setValue([W/2,H/2]);}
     function wimage(d,name){var f=app.project.importFile(new ImportOptions(new File(d.file)));var l=source.layers.add(f);l.name=name;l.outPoint=S.duration;var tr=l.property('ADBE Transform Group'),fit=Math.max(W/f.width,H/f.height)*100;tr.property('ADBE Anchor Point').setValue([f.width/2,f.height/2]);tr.property('ADBE Position').setValue([W/2,H/2]);tr.property('ADBE Scale').setValue([fit,fit]);var op=l.property('Opacity');op.setValueAtTime(0,0);for(var k=0;k<d.keys.length;k++)op.setValueAtTime(d.keys[k][0],d.keys[k][1]);whold(op);if(wrig)l.parent=wrig;return l;}
     semanticLayers.original.enabled=false;
-    for(var wi=0;wi<WT.states.length;wi++){var ws=WT.states[wi];wimage(ws,'wuxia_state_'+wi);for(var wp=0;wp<ws.patches.length;wp++)wimage(ws.patches[wp],'wuxia_ambient_'+wi+'_'+wp);}
+    var authoredDepth=semanticLayers.parallax_background;
+    if(authoredDepth){semanticLayers.original.enabled=true;if(wrig){semanticLayers.parallax_background.parent=wrig;semanticLayers.parallax_character.parent=wrig;semanticLayers.parallax_foreground.parent=wrig;}}
+    for(var wi=0;wi<WT.states.length;wi++){var ws=WT.states[wi];if(!authoredDepth)wimage(ws,'wuxia_state_'+wi);for(var wp=0;wp<ws.patches.length;wp++)wimage(ws.patches[wp],'wuxia_ambient_'+wi+'_'+wp);}
     if(wrig){
       var tr=wrig.property('ADBE Transform Group'),pos=tr.property('ADBE Position'),sca=tr.property('ADBE Scale');
       for(var ei=0;ei<WT.effect_samples.length;ei++){

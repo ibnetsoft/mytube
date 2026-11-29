@@ -1,7 +1,9 @@
 'use client'
+import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
 import { scriptSceneSpeech, scriptSceneVisual } from '@/lib/stdScriptSceneFields'
 import { SubtitleWorkerTransition, SubtitleWorkerTransitionList } from '@/components/SubtitleWorkerTransition'
 import { StdFinalSceneEffects, StdFinalScenePlayer } from '@/components/StdFinalSceneEffects'
+import StdAeRenderProgress from '@/components/StdAeRenderProgress'
 import type { FinalSceneDelivery, FinalScenePlayback } from '@/lib/stdFinalSceneDelivery'
 import StdWuxiaMotionControls from '@/components/StdWuxiaMotionControls'
 import { WUXIA_MOTIONS, wuxiaMotionValue, wuxiaMotionSpeed, splitWuxiaMotion } from '@/lib/stdWuxiaMotion'
@@ -1900,6 +1902,21 @@ export default function StdPortalPage() {
         }
         return headers
     }, [token, isImpersonating, impersonateEmail])
+
+    const sceneAeEnabled = isWuxiaMovingtoon(selectedProject?.project)
+    const sceneAe = useStdSceneAe(sceneAeEnabled && token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, currentNav === 'subtitle_vrew')
+    const sceneAeDraftCount = Object.keys(sceneAe.drafts).length
+    const sceneAeBaseline = (scene: any, number: number) => {
+        const structure = selectedProject?.project?.project_payload?.structure
+        const payload = selectedProject?.project?.project_payload
+        const planned = structure?.scenes?.find((item: any) => Number(item.scene_number) === number)
+        const cut = scene?.metadata?.cut_id ?? planned?.cut_id
+        const manual = (payload?.manual_ae_directions ?? structure?.manual_ae_directions)?.directions
+        const authored = scene?.metadata?.ae_instruction ?? planned?.ae_instruction
+            ?? (cut && Array.isArray(manual) ? manual.find((entry: any) => entry.cut_id === cut) : null)
+        return finalSceneEffects.get(number)?.ae_directions?.join('\n')
+            || (typeof authored === 'string' ? authored : [authored?.title, ...(Array.isArray(authored?.effects) ? authored.effects : []).map((item: any) => [item.target, item.description || item.instruction].filter(Boolean).join(' · '))].filter(Boolean).join('\n'))
+    }
 
     useEffect(() => {
         if (!topicProjectOpen || !token) return
@@ -10179,12 +10196,18 @@ export default function StdPortalPage() {
                                             <span role="status" aria-live="polite" className={`min-w-0 max-w-full break-words text-[10px] ${subtitleSaveState === 'error' ? 'text-red-300' : 'text-gray-400'}`}>
                                                 {subtitleSaveState === 'idle' ? '' : ttsNoticeCopy(currentLocale).saveStatus[subtitleSaveState]}
                                             </span>
-                                            <button type="button" onClick={() => void handleSaveSubtitles().catch(() => {})}
-                                                disabled={subtitleSaveState === 'saving' || !localSubtitles.length}
-                                                title={ttsNoticeCopy(currentLocale).subtitleSaveHint}
-                                                aria-label={ttsNoticeCopy(currentLocale).subtitleSaveLabel}
+                                            <button type="button" onClick={() => void (async () => {
+                                                    if (!sceneAeDraftCount) return handleSaveSubtitles()
+                                                    if (subtitleSaveStateRef.current === 'dirty' || subtitleSaveStateRef.current === 'error') {
+                                                        await handleSaveSubtitles(false)
+                                                    }
+                                                    await sceneAe.save()
+                                                })().catch(() => {})}
+                                                disabled={sceneAe.saving || subtitleSaveState === 'saving' || (!localSubtitles.length && !sceneAeDraftCount)}
+                                                title={sceneAeDraftCount ? '편집한 ' + sceneAeDraftCount + '씬의 AE 작업 등록' : ttsNoticeCopy(currentLocale).subtitleSaveHint}
+                                                aria-label={sceneAeDraftCount ? '편집한 씬 AE 일괄 저장' : ttsNoticeCopy(currentLocale).subtitleSaveLabel}
                                                 className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">
-                                                {subtitleSaveState === 'saving' ? <RefreshCw size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
+                                                {subtitleSaveState === 'saving' || sceneAe.saving ? <RefreshCw size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
                                             </button>
                                             <button
                                                 type="button"
@@ -10211,6 +10234,9 @@ export default function StdPortalPage() {
                                     </div>
 
 
+                                    {sceneAeEnabled && (sceneAe.notice || sceneAeDraftCount > 0) && <p role="status" className="px-3 py-1 text-xs text-cyan-200">
+                                        {sceneAe.notice || '파란색 저장 버튼으로 편집한 ' + sceneAeDraftCount + '씬을 함께 등록합니다.'}
+                                    </p>}
                                     <SubtitleWorkerTransitionList project={selectedProject?.project} />
                                     {finalSceneDelivery && (
                                         <p className="px-3 py-1.5 text-xs font-semibold text-cyan-200">
@@ -10260,6 +10286,7 @@ export default function StdPortalPage() {
                                                         <div className="min-w-0 flex-1 text-xs text-gray-400">
                                                             <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">씬 {sNum}</span>{sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음'} <span className="ml-2 text-cyan-300">미리보기 {duration.toFixed(1)}초</span>
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} />}
                                                         </div>
                                                     </div>
                                                 }
@@ -10412,6 +10439,7 @@ export default function StdPortalPage() {
                                                         </div>
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} />}
                                                             <div className="mb-1 flex flex-wrap items-center gap-1 sm:gap-2">
                                                                 <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${isHook ? 'bg-orange-500/15 text-orange-300' : 'bg-blue-500/15 text-blue-300'}`}>
                                                                     {ui('씬')} {sNum}
@@ -13486,6 +13514,7 @@ export default function StdPortalPage() {
                     {/* [렌더로 생성 탭 (유저앱 render.html 100% 동일 구현)] */}
                     {currentNav === 'render' && selectedProject && (
                         <div className="space-y-5 max-w-7xl mx-auto w-full flex flex-col h-full pb-10">
+                            <StdAeRenderProgress key={selectedProject.project.id} projectId={selectedProject.project.id} headers={authedJsonHeaders} />
                             {/* 1. 상단 컨트롤 툴바 */}
                             <div className="flex items-center gap-3 p-3 bg-[#1c2027] rounded-xl shadow-sm border border-white/10 shrink-0 flex-wrap justify-between">
                                 <div className="flex items-center gap-4 flex-wrap">

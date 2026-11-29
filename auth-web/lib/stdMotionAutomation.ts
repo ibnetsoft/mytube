@@ -4,6 +4,7 @@ import { bindSavedSceneExecution, savedScene, hasSavedSceneExecution } from './s
 import { freezeAmbientLoops, hasAmbientLoops } from './stdAmbientLoop'
 import { isWuxiaMovingtoon } from './stdWuxiaPresentation'
 import { freezeWuxiaScene, wuxiaStateSource } from './stdWuxiaNative'
+import { workerTransitionPlan } from './stdWorkerTransitions'
 import { hasWuxiaMouths } from './stdWuxiaMouth'
 import scenePurposePolicy from './scenePurposePolicy.json'
 import { hasScriptSpeechBubbles, hasAllSceneParallax, freezeParallaxMouth } from './stdSubmittedVideoPostwork'
@@ -37,15 +38,23 @@ function requiresRecordedDirectionRender(project:any) {
 }
 
 export function motionAutomationEnabled(project:any) { const m=motionForProject(project);return Boolean(m?.enabled && m.automation)||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||requiresRecordedDirectionRender(project) }
-export async function registerMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission=false) {
+export function registerMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission=false) {
+    return buildMotionAutomation(project,scenes,assets,userId,resubmission)
+}
+
+export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScope: ReadonlySet<number>) {
+    return buildMotionAutomation(project,scenes,assets,'',false,sceneScope)
+}
+
+async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>) {
     project=withWuxiaStateClips(project,assets)
-    if(project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
+    if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
     const engineError=productionEngineError(project)
     if(engineError)throw new Error(engineError)
     const allParallax=hasAllSceneParallax(project)
     const videoPostwork=hasSubmittedVideoPostwork(project,scenes,assets)
     const postworkNumbers=new Set(videoPostwork?assets.filter(a=>originalPostworkVideo(a)&&Number(a.scene_number)>=1&&Number(a.scene_number)<=18).map(a=>Number(a.scene_number)):[])
-    assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))))
+    if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))))
     const savedMotion=motionForProject(project)
     const needsAutomaticDraft=requiresRecordedDirectionRender(project)&&!(savedMotion?.enabled&&savedMotion.automation)
     const motion=videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
@@ -54,6 +63,9 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
     const horizontalInputs=horizontal?webtoonInputs(project,scenes,assets):[]
     const effectcraft=motionProductionMethod(project)==='effectcraft'
     const filmcraft=motionProductionMethod(project)==='filmcraft'
+    const useAePlaybook=isWuxiaMovingtoon(project)&&!effectcraft&&!filmcraft&&!horizontal
+    const structure=project.project_payload?.structure||{}
+    const workerTransitions=workerTransitionPlan(project)?.transitions||[]
     if((effectcraft||filmcraft)&&motion.web)throw new Error('브라우저 전용 타임라인·삽입 설정은 선택한 로컬 렌더러로 자동 변환하지 않습니다. 해당 설정은 브라우저 제작 방식에서 사용해 주세요.')
     if(!motion?.enabled || !motion.automation)throw new Error('자동 제작 모드를 선택해 주세요.')
     lipSyncPlan(project,scenes,assets) // Exact finalized voice, script, cast and timing identity.
@@ -63,10 +75,12 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
     const total=Number(timeline.at(-1)?.end)
     const active=assets.filter(a=>['uploaded','assigned'].includes(a.status)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
     const psds=aeSceneSources(active)
-    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scenes,assets,postworkNumbers)
-    const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets)
+    const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
+    if(sceneScope&&!useAePlaybook)throw Error('무협웹툰 After Effects 제작 방식에서 씬 렌더를 지원합니다.')
+    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,postworkNumbers)
+    const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,sceneScope)
     const verticalOriginal=(project.project_payload?.render_settings?.comic||project.project_payload?.structure?.comic_plan?.render_settings)?.mode==='webtoon_video'
-    const ordered=scenes.map((scene,index)=>{
+    const ordered=scenes.map((scene,index)=>({scene,index})).filter(({scene})=>!sceneScope||sceneScope.has(Number(scene.scene_number))).map(({scene,index})=>{
         const n=Number(scene.scene_number)
         const candidates=active.filter(a=>(a.asset_type!=='video'||nativeVideoEligible(a))&&storageSourceForAsset(a)&&Number(a.scene_number)===n && (!a.metadata?.ae_mouth_fingerprint || recordedMotionSourceReuse(project,a,assets,audio)) && !a.metadata?.lipsync_fingerprint)
         const image=candidates.find(a=>a.asset_type==='image'),video=candidates.find(a=>a.asset_type==='video')
@@ -88,16 +102,17 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
         // Freeze the authored material with the submission so downstream execution
         // can verify it against the selected source rather than silently losing it.
         const authoredMetadata=scene.metadata||{}
-        const manualDirections=project.project_payload?.manual_ae_directions?.directions
-        const cutId=String(authoredMetadata.cut_id||planned?.cut_id||'')
+        const manualDirections=(project.project_payload?.manual_ae_directions||structure.manual_ae_directions)?.directions
+        const cutId=String(authoredMetadata.cut_id||scene.cut_id||planned?.cut_id||'')
         const manualDirection=Array.isArray(manualDirections)&&cutId
             ? manualDirections.find((item:any)=>String(item?.cut_id||'')===cutId)||null : null
-        const scriptAeDirection=authoredMetadata.ae_instruction||manualDirection||null
-        const scriptAeTypography=authoredMetadata.ae_typography_instruction||null
-        const scriptTransition=authoredMetadata.outgoing_transition||null
+        const scriptAeDirection=authoredMetadata.ae_instruction||planned?.ae_instruction||manualDirection||null
+        const scriptAeTypography=authoredMetadata.ae_typography_instruction||planned?.ae_typography_instruction||null
+        const scriptTransition=authoredMetadata.outgoing_transition||planned?.outgoing_transition||
+            (cutId?workerTransitions.find((transition:any)=>transition.from_cut_id===cutId):null)
         const manualParallax=project.project_payload?.structure?.manual_parallax_plan
-        const scriptParallax=Array.isArray(manualParallax?.directions)&&cutId
-            ? manualParallax.directions.find((item:any)=>String(item?.cut_id||'')===cutId)||null : null
+        const scriptParallax=authoredMetadata.parallax_instruction||planned?.parallax_instruction||(Array.isArray(manualParallax?.directions)&&cutId
+            ? manualParallax.directions.find((item:any)=>String(item?.cut_id||'')===cutId)||null : null)
         const parallaxFallback=planned?.parallax_plan?.enabled && ['image','video'].includes(source.asset_type)
         if(allParallax&&!planned?.parallax_plan?.enabled)throw new Error(`${n}번 씬의 전체 패럴럭스 연출·레이어 계획을 준비하세요.`)
         const authored=motion.scenes[String(n)]
@@ -111,7 +126,7 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
         const restoredBubblePlan=selectedBubbles.length?{contract:'speech_bubble_presets/v1',cues:selectedBubbles.map((bubble:any)=>{
             const row=recordedRows.find((item:any)=>item.dialogue_kind==='dialogue'&&item.text===bubble.text&&String(item.dialogue_speaker||item.editor_speaker?.name||'').trim()===String(bubble.speaker||'').trim())
             if(!row)throw new Error(`${n}번 씬의 저장된 말풍선 대사 또는 화자가 확정 대사와 다릅니다.`)
-            return {text:bubble.text,speaker:bubble.speaker,style:'dialogue',reason:'대본에서 선택해 저장한 대사 말풍선'}
+            return {text:bubble.text,speaker:bubble.speaker,style:bubble.style||'dialogue',reason:'대본에서 선택해 저장한 대사 말풍선'}
         })}:null
         const reviewedDepth=(preparation?.metadata?.result?.plan?.effects||[]).filter((e:any)=>['depth_background_blur','depth_foreground_blur','depth_background_haze'].includes(e.type))
         const effectivePurpose=purpose?{...purpose,...(recordedRows.some((r:any)=>r.dialogue_kind==='dialogue')?{...scenePurposePolicy.roles.dialogue,role:'dialogue'}:{})}:null
@@ -132,7 +147,7 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
         const ambientLoops=wuxiaTimeline?wuxiaTimeline.states.flatMap((s:any)=>s.ambient_loops):freezeAmbientLoops(project,n,source)
         if((ambientLoops.length||wuxiaTimeline)&&(sourceKind!=='image'||horizontal||effectcraft||filmcraft||postwork))throw new Error(`${n}번 씬의 보조 움직임은 PNG 원화와 기본 AE 제작 방식을 사용해 주세요.`)
         if(wuxiaTimeline&&motion.aspect!=='16:9')throw new Error('무협 원화·말풍선 보조 움직임은 기존 16:9 구도를 유지해 주세요.')
-        return {number:n,text:scene.scene_text||'',title:scene.scene_title||'',direction:motion.scenes[String(n)]?.direction||'',
+        return {number:n,cut_id:cutId,text:scene.scene_text||'',title:scene.scene_title||'',direction:motion.scenes[String(n)]?.direction||'',
             ...((scriptAeDirection||scriptAeTypography||scriptTransition||scriptParallax)?{script_worker_directions:{
                 ...(scriptAeDirection?{ae_instruction:scriptAeDirection}:{}),
                 ...(scriptAeTypography?{ae_typography_instruction:scriptAeTypography}:{}),
@@ -151,6 +166,11 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
             creative_reference:postwork||parallaxFallback?null:planned?.scene_direction_plan||planned?.ae_directorial_plan||null,
             ...(webtoon?{webtoon}:{}),...(stillMouth?{still_mouth:stillMouth}:{}),preparation,start,end,source,...(source.asset_type==='video'&&image&&!postwork?{source_reference_image:image}:{}),...(source.metadata?.ae_mouth_fingerprint?{recorded_source_reuse:recordedMotionSourceReuse(project,source,assets,audio)}:{}),source_kind:sourceKind}
     })
+    if(sceneScope){
+        const subtitles=project.project_payload.subtitles.flatMap((row:any,index:number)=>
+            sceneScope.has(Number(row.scene_number))?[{...row,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}]:[])
+        return {ordered,audio,subtitles,motion:{aspect:motion.aspect,fps:motion.fps}}
+    }
     const settings=await persistTemplateOverlay(project.id,{...project.project_payload?.settings,...project.project_payload?.render_settings,...(isWuxiaMovingtoon(project)?{subtitles_enabled:false}:{})})
     await templateOverlayPng(settings)
     const subtitles=project.project_payload.subtitles.map((row:any,index:number)=>({...row,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}))
@@ -167,6 +187,7 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
         model_ref:selected?{id:selected.config.id,fingerprint:selected.fingerprint,config:selected.config}:null}
     const editorialTransitionPlan=project.project_payload?.editorial_transition_plan
     if(editorialTransitionPlan)Object.assign(snapshot,{editorial_transition_plan:editorialTransitionPlan})
+    if(useAePlaybook)Object.assign(snapshot,{ae_playbook:'wuxia_ae_playbook/v1'})
     if(ordered.some(s=>s.speech_bubble_plan?.cues?.length)){
         if(effectcraft||filmcraft)throw new Error('새 말풍선 프리셋은 After Effects 렌더러로 제출해 주세요.')
         Object.assign(snapshot,{execution_policy:{review_policy:'required_actual_source_output/v1',video_playback_policy:'original_speed_no_freeze_no_loop/v1'}})
@@ -178,6 +199,7 @@ export async function registerMotionAutomation(project:any,scenes:any[],assets:a
     const fingerprint=createHash('sha256').update(snapshot_json).digest('hex')
     const manifest={version:1,project:{id:project.id},automation:{snapshot_json,fingerprint,
         ...(ordered.some(s=>s.source?.metadata?.wuxia_anatomy_check)?{required_worker_contract:'wuxia_source_anatomy/v1'}:ordered.some(s=>s.wuxia_timeline)?{required_worker_contract:ordered.some(s=>s.wuxia_timeline?.state_clip_contract)?'wuxia_state_clip/v1':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v6')?'wuxia_cinematic/v1':ordered.some(s=>s.wuxia_timeline?.states?.some((state:any)=>state.ambient_loops?.some((loop:any)=>loop.sword_aura)))?'wuxia_sword_aura/v1':ordered.some(s=>s.wuxia_timeline?.auto_motion_policy?.actual_output_review_required===true)?'wuxia_motion_auto/v1':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v5')?'wuxia_native_timeline/v5':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v4')?'wuxia_native_timeline/v4':'wuxia_native_timeline/v3'}:{})}}
+    if(useAePlaybook)Object.assign(manifest.automation,{required_worker_contract:'wuxia_ae_playbook/v1'})
     if(horizontal&&resubmission)throw Error('가로 웹툰 컷 모드의 재제출은 프로젝트를 다시 열고 준비한 뒤 제출해 주세요.')
     const result=await db.rpc(horizontal?'register_std_horizontal_webtoon_pipeline':resubmission?'register_std_motion_resubmission':filmcraft?'register_std_filmcraft_pipeline':effectcraft?'register_std_effectcraft_pipeline':'register_std_motion_pipeline',{p_project_id:project.id,p_user_id:userId,p_updated_at:project.updated_at,
         p_run_id:randomUUID(),p_job_id:randomUUID(),p_manifest:manifest,p_hash:fingerprint,...(resubmission?{p_engine:filmcraft?'filmcraft':effectcraft?'effectcraft':'ae'}:{})})
