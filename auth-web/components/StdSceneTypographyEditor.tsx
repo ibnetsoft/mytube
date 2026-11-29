@@ -1,10 +1,21 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { effectTextDesign, effectTextPose, EFFECT_MOTIONS, NEW_EFFECT_TEXT, type EffectText } from '@/lib/stdEffectText'
+import { useEffect, useMemo, useState } from 'react'
+import { effectTextDesign, effectTextPose, EFFECT_MOTIONS, NEW_EFFECT_TEXT, needsBrushOutline, type EffectBrushPaths, type EffectText } from '@/lib/stdEffectText'
 
-function TypographyPreview({ effect, time }: { effect: EffectText; time: number }) {
-    const design = effectTextDesign(effect)
+let browserOutline: Promise<(text: string) => EffectBrushPaths> | undefined
+function loadBrushOutline() {
+    browserOutline ??= import('@/lib/stdBrushGlyphs').then(async ({ BRUSH_FONT_URL, brushOutline, parseBrushFont }) => {
+        const response = await fetch(BRUSH_FONT_URL)
+        if (!response.ok) throw Error('붓글씨 글꼴을 불러오지 못했습니다.')
+        const font = parseBrushFont(await response.arrayBuffer())
+        return (text: string) => brushOutline(font,text)
+    }).catch(error => { browserOutline=undefined; throw error })
+    return browserOutline
+}
+
+function TypographyPreview({ effect, time, paths }: { effect: EffectText; time: number; paths?: EffectBrushPaths }) {
+    const design = effectTextDesign(effect, paths)
     const pose = effectTextPose(design,time)
     const path = design.paths.map(points => 'M' + points.map(p => p.join(' ')).join('L') + 'Z').join(' ')
     const glow = effect.preset === 'brush_glow'
@@ -30,6 +41,22 @@ export default function StdSceneTypographyEditor({ items, imageUrl, onChange, di
     const index = Math.min(selection,items.length-1)
     const selected = items[index]
     const duration = selected?.duration
+    const showBrush = !!selected && needsBrushOutline(selected)
+    const [outline, setOutline] = useState<((text: string) => EffectBrushPaths) | null>(null)
+    const [loadError,setLoadError] = useState(false)
+    useEffect(() => {
+        if (!showBrush || outline) return
+        let active = true
+        setLoadError(false)
+        loadBrushOutline().then(convert=>{if(active)setOutline(()=>convert)})
+            .catch(()=>{if(active)setLoadError(true)})
+        return ()=>{active=false}
+    }, [showBrush,outline])
+    const brush = useMemo(() => {
+        if (!showBrush || !outline) return { paths: undefined, error: '' }
+        try { return { paths: outline(selected.text), error: '' } }
+        catch { return { paths: undefined, error: '붓글씨로 표시할 수 없는 문자가 있습니다.' } }
+    }, [showBrush,outline,selected?.text])
     useEffect(() => {
         if (!play || duration === undefined) return
         let frame = 0
@@ -101,10 +128,14 @@ export default function StdSceneTypographyEditor({ items, imageUrl, onChange, di
                         y:clamp(selected.y+(event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:0))})
                 }}>
                 {imageUrl && <img src={imageUrl} alt="씬 원화" className="absolute inset-0 h-full w-full object-contain" />}
-                <TypographyPreview effect={selected} time={selected.start + (play ? elapsed ?? 0 : selected.duration * .45)} />
+                {(!showBrush || brush.paths) && <TypographyPreview effect={selected} paths={brush.paths}
+                    time={selected.start + (play ? elapsed ?? 0 : selected.duration * .45)} />}
             </button>
+            {showBrush && !brush.paths && <p role="status" className="text-cyan-100">
+                {brush.error || (loadError ? '붓글씨 미리보기를 불러오지 못했습니다.' : '붓글씨 모양을 불러오는 중입니다.')}
+            </p>}
             <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={button} disabled={disabled || selected.duration < .13}
+                <button type="button" className={button} disabled={disabled || selected.duration < .13 || (showBrush && !brush.paths)}
                     onClick={()=>{setElapsed(0);setPlay(Date.now())}}>움직임 미리보기</button>
                 <button type="button" className={button} disabled={disabled}
                     onClick={()=>{setPlay(0);onChange(items.filter((_,i)=>i!==index))}}>이 효과 글자 제거</button>

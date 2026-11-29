@@ -36,6 +36,8 @@ function harness({ owned = true, authorized = true } = {}) {
         '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
         '@/lib/stdEffectText': load('lib/stdEffectText.ts'),
+        '@/lib/stdBrushGlyphsServer': load('lib/stdBrushGlyphsServer.ts', name =>
+            name === './stdBrushGlyphs' ? load('lib/stdBrushGlyphs.ts') : require(name)),
         '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
@@ -130,4 +132,17 @@ test('effect typography freezes editable brush paths, timing and motion for only
     assert.deepEqual(h.jobs[2].metadata.input.editor_typography,spec)
     await h.post([{scene:11, base:h.jobs[2].id, effect_texts:[]}])
     assert.equal(h.jobs[3].metadata.input.editor_typography,undefined)
+})
+
+test('new Korean sounds in the brush preset freeze real contours instead of the bold text layer', async () => {
+    const h = harness()
+    const {NEW_EFFECT_TEXT} = load('lib/stdEffectText.ts')
+    const targets=['휙','콰앙','챙','힣']
+    assert.deepEqual(await (await h.post([{scene: 11, base:null,
+        effect_texts:targets.map(text=>({...NEW_EFFECT_TEXT,text}))}])).json(),{registered:[11]})
+    const frozen=h.jobs[0].metadata.input.editor_typography.items
+    assert.deepEqual(frozen.map(entry=>entry.text),targets)
+    assert(frozen.every(entry=>entry.vector && entry.paths.length > 0))
+    assert.notDeepEqual(frozen[0].paths,frozen[1].paths)
+    assert.equal((await (await h.get()).json()).scenes[11].effect_text_outline_version,1)
 })

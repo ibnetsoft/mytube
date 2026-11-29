@@ -4,12 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
 import StdSceneTypographyEditor from './StdSceneTypographyEditor'
-import type { EffectText } from '@/lib/stdEffectText'
+import { needsBrushOutline, type EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 
-type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; state: string; heartbeat: string; activity: MotionActivity | null;
+type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     error: string | null; clip: string | null; effects: string[]; notes: string[] }
 type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; base: string | null }
 
@@ -107,6 +107,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const job = editor.status[scene]
     const saved = job?.direction ?? baseline
     const draft = editor.drafts[scene]
+    const updatedBrush = job?.state === 'ready' && !job.effect_text_outline_version && job.effect_texts?.some(needsBrushOutline)
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const [expanded, setExpanded] = useState(false)
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
@@ -147,7 +148,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={!draft || editor.saving} onClick={() => void editor.save(scene)}>저장하고 이 씬 렌더</button>
+                disabled={(!draft && !updatedBrush) || editor.saving} onClick={() => void editor.save(scene, !draft && !!updatedBrush)}>저장하고 이 씬 렌더</button>
             {job?.state === 'failed' && !draft && <button type="button" className="rounded bg-slate-700 px-2 py-1"
                 disabled={editor.saving} onClick={() => void editor.save(scene, true)}>다시 시도</button>}
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}

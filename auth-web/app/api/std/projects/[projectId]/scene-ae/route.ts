@@ -11,12 +11,13 @@ import { createGcsSignedReadUrl } from '@/lib/gcsStorage'
 import { storageSourceForAsset } from '@/lib/stdSceneMedia'
 import { wuxiaStateSource } from '@/lib/stdWuxiaNative'
 import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice } from '@/lib/stdEditorBubbles'
-import { freezeEffectTexts, parseEffectTexts, type EffectText } from '@/lib/stdEffectText'
+import { loadServerBrushOutline } from '@/lib/stdBrushGlyphsServer'
+import { freezeEffectTexts, needsBrushOutline, parseEffectTexts, type EffectText } from '@/lib/stdEffectText'
 import { motionActivity } from '@/lib/stdMotionJobStatus'
 
 export const dynamic = 'force-dynamic'
 const kind = 'wuxia_scene_ae'
-const columns = 'id,scene_number,state:metadata->>state,direction:metadata->>direction,bubble_choices:metadata->bubble_choices,effect_texts:metadata->effect_texts,fingerprint:metadata->>fingerprint,heartbeat:metadata->>heartbeat_at,current_activity:metadata->current_activity,result:metadata->result,error:metadata->>error'
+const columns = 'id,scene_number,state:metadata->>state,direction:metadata->>direction,bubble_choices:metadata->bubble_choices,effect_texts:metadata->effect_texts,effect_text_outline_version:metadata->effect_text_outline_version,fingerprint:metadata->>fingerprint,heartbeat:metadata->>heartbeat_at,current_activity:metadata->current_activity,result:metadata->result,error:metadata->>error'
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 type Edit = { scene: number; direction?: string | null; base: string | null; retry?: boolean; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[] }
@@ -75,7 +76,7 @@ function jobs(id: string) {
 
 function withStatus(row: any, previous: any) {
     return { id: row.id, direction: row.direction, state: row.state, heartbeat: row.heartbeat,
-        bubble_choices: row.bubble_choices || [], effect_texts: row.effect_texts || [], activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
+        bubble_choices: row.bubble_choices || [], effect_texts: row.effect_texts || [], effect_text_outline_version: row.effect_text_outline_version, activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
         clip: previous?.id || null, effects: previous?.result?.effects || [],
         notes: previous?.result?.notes || [] }
 }
@@ -162,7 +163,10 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             const subtitles = frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number)
             const bubbles = bindEditorBubbles(choices, subtitles, scene, frozen.motion.fps)
             const texts = edit.effect_texts ?? previous?.metadata.effect_texts ?? []
-            const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps)
+            const outline = texts.some(needsBrushOutline) ? await loadServerBrushOutline().catch(() => {
+                throw Error('붓글씨 모양을 준비하지 못했습니다. 잠시 후 다시 저장해 주세요.')
+            }) : undefined
+            const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps, outline)
             const source = storageSourceForAsset(frozen.audio)
             if (!source) return response('확정 음성 원본을 찾을 수 없습니다.', 400)
             const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
@@ -187,7 +191,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
                 project_id: id, scene_number: scene.number, asset_type: 'other', status: 'uploaded',
                 file_name: 'scene-' + scene.number + '-ae.json', mime_type: 'application/json',
                 metadata: { kind, state: 'queued', direction, ...(choices.length ? { bubble_choices: choices } : {}),
-                    ...(texts.length ? { effect_texts: texts } : {}), fingerprint, input },
+                    ...(texts.length ? { effect_texts: texts, effect_text_outline_version: 1 } : {}), fingerprint, input },
             })
         }
         if (rows.length) {
