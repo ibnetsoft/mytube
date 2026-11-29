@@ -1,115 +1,76 @@
 'use client'
-
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { prepareScriptWorkerDocument } from '@/lib/stdScriptWorkerAppearance'
+import StdScriptWorkerExecutionPanel from './StdScriptWorkerExecutionPanel'
 
-type Worker = { worker_id: string; label: string; online: boolean }
-type Reply = { status: number; content_type: string; body: string; encoding: string }
-const endpoint = '/api/std/script-worker'
-const transport = `(() => {
- window.__SCRIPT_WEB__=true;const webOrigin=__SCRIPT_WEB_ORIGIN__,session=__SCRIPT_WEB_SESSION__;const pending=new Map();let serial=0;
- const nativeFetch=window.fetch.bind(window);
- const nativeInterval=window.setInterval.bind(window);window.setInterval=(fn,ms,...args)=>nativeInterval(fn,ms===15000?60000:ms,...args);
- function local(url){const u=new URL(url,document.baseURI);return (u.origin===webOrigin||u.hostname==='127.0.0.1')&&(u.pathname.startsWith('/api/')||u.pathname==='/health'||u.pathname.startsWith('/assets/')||u.pathname.startsWith('/production-settings'));}
- window.addEventListener('message',e=>{if(e.source!==parent||e.data?.channel!=='script-worker-reply'||e.data.session!==session)return;const entry=pending.get(e.data.id);if(!entry)return;pending.delete(e.data.id);if(e.data.error){entry.reject(new Error(e.data.error));return;}const r=e.data.response;const data=r.encoding==='base64'?Uint8Array.from(atob(r.body),c=>c.charCodeAt(0)):r.body;entry.resolve(new Response([204,205,304].includes(r.status)?null:data,{status:r.status,headers:{'content-type':r.content_type}}));});
- window.fetch=async(input,init)=>{const req=new Request(new URL(typeof input==='string'?input:input.url,document.baseURI),init);if(!local(req.url))return nativeFetch(input,init);const url=new URL(req.url);let body=null;if(!['GET','HEAD'].includes(req.method)){const bytes=new Uint8Array(await req.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.slice(i,i+8192));body={base64:btoa(binary)};}const id=++serial;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});parent.postMessage({channel:'script-worker-request',session,id,path:url.pathname+url.search,method:req.method,body,content_type:req.headers.get('content-type')||''},webOrigin);});};
- const mediaPending=new WeakSet();
- async function media(el){const src=el.getAttribute('src');if(!src||!local(src)||mediaPending.has(el))return;mediaPending.add(el);try{const r=await fetch(src);if(!r.ok)return;el.src=URL.createObjectURL(await r.blob());}catch{}finally{mediaPending.delete(el);}}
- new MutationObserver(records=>{for(const r of records){if(r.type==='attributes')media(r.target);for(const node of r.addedNodes||[]){if(node.nodeType!==1)continue;if(node.matches('img,video,audio,source'))media(node);node.querySelectorAll('img,video,audio,source').forEach(media);}}}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
- document.addEventListener('click',async e=>{const a=e.target.closest('a[href]');if(!a||!local(a.href))return;e.preventDefault();const r=await fetch(a.href);if(!r.ok)return;const link=document.createElement('a');link.href=URL.createObjectURL(await r.blob());link.download=a.download||'download';link.click();});
-})();`
-
-export default function StdScriptWorkerPanel({ headers }: { headers: Record<string, string> }) {
-    const [workers, setWorkers] = useState<Worker[]>([])
-    const [workerId, setWorkerId] = useState('')
-    const [html, setHtml] = useState('')
-    const [message, setMessage] = useState('연결된 대본워커를 확인하고 있습니다.')
-    const [loading, setLoading] = useState(false)
-    const frame = useRef<HTMLIFrameElement>(null)
-    const connection = useRef('')
-    const alive = useRef(true)
-    const pendingGets = useRef(new Map<string, Promise<Reply>>())
-    useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-    const api = useCallback(async (url: string, init?: RequestInit) => {
-        const res = await fetch(url, { ...init, headers: { ...headers, ...init?.headers }, cache: 'no-store' })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || '대본워커 요청 실패')
-        return data
-    }, [headers])
-    const refresh = useCallback(async () => {
-        try {
-            const data = await api(endpoint)
-            if (!alive.current) return
-            setWorkers(data.workers)
-            setWorkerId(current => current || data.workers.find((w: Worker) => w.online)?.worker_id || '')
-            if (!data.workers.some((w: Worker) => w.online)) setMessage('연결된 대본워커가 없습니다. 작업할 컴퓨터에서 대본워커를 실행한 뒤 다시 연결하세요.')
-        } catch (error) { if (alive.current) setMessage(error instanceof Error ? error.message : '연결 조회 실패') }
-    }, [api])
-    useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 20000); return () => clearInterval(timer) }, [refresh])
-    const relay = useCallback(async (request: { path: string; method: string; body?: unknown; content_type?: string }): Promise<Reply> => {
-        const run = async () => {
-            const created = await api(endpoint, { method: 'POST', body: JSON.stringify({ ...request, worker_id: workerId }) })
-            const deadline = Date.now() + 125000
-            while (Date.now() < deadline && alive.current) {
-                await new Promise(resolve => setTimeout(resolve, 900))
-                const result = await api(endpoint + '?id=' + encodeURIComponent(created.id))
-                if (result.state === 'completed') return result.response as Reply
-                if (result.state === 'failed') throw new Error(result.error || '요청 응답 확인 실패')
-            }
-            throw new Error('응답 대기 시간이 지났습니다. 작업 이력에서 실제 반영 여부를 확인하세요. 같은 생성 요청을 반복하지 마세요.')
-        }
-        const key = workerId + request.path
-        if (request.method !== 'GET') return run()
-        const existing = pendingGets.current.get(key)
-        if (existing) return existing
-        const promise = run().finally(() => pendingGets.current.delete(key))
-        pendingGets.current.set(key, promise)
-        return promise
-    }, [api, workerId])
-    useEffect(() => {
-        const onMessage = async (event: MessageEvent) => {
-            if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow || event.data?.channel !== 'script-worker-request' || event.data.session !== connection.current) return
-            const { id, path, method, body, content_type, session } = event.data
-            try {
-                const response = await relay({ path, method, body, content_type })
-                if (alive.current && connection.current === session) frame.current?.contentWindow?.postMessage({ channel: 'script-worker-reply', session, id, response }, window.location.origin)
-            } catch (error) {
-                const detail = error instanceof Error ? error.message : '대본워커 연결 실패'
-                if (alive.current && connection.current === session) {
-                    setMessage(detail)
-                    frame.current?.contentWindow?.postMessage({ channel: 'script-worker-reply', session, id, error: detail }, window.location.origin)
-                }
-            }
-        }
-        window.addEventListener('message', onMessage)
-        return () => window.removeEventListener('message', onMessage)
-    }, [relay])
-    const connect = async () => {
-        setLoading(true); setMessage('대본워커 작업 화면을 불러오고 있습니다.')
-        try {
-            const response = await relay({ path: '/', method: 'GET' })
-            if (response.status !== 200) throw new Error('작업 화면을 불러오지 못했습니다.')
-            const session = crypto.randomUUID()
-            connection.current = session
-            // Install transport before the console's scripts. No local token enters this page.
-            setHtml(prepareScriptWorkerDocument(response.body).replace('<head>', '<head><script>' + transport.replace('__SCRIPT_WEB_ORIGIN__', JSON.stringify(window.location.origin)).replace('__SCRIPT_WEB_SESSION__', JSON.stringify(session)) + '</script>'))
-            setMessage('연결됨 · 웹에서 생성·검토·수정·단계별 확정이 가능합니다. 실제 작업은 선택한 컴퓨터가 수행합니다.')
-        } catch (error) { setMessage(error instanceof Error ? error.message : '연결 실패') }
-        finally { setLoading(false) }
+type Props={headers:Record<string,string>;onToken?:(token:string)=>void;onSignIn?:()=>void}
+const labels=['대본','이미지 프롬프트','영상 씬·프롬프트','AE 지침','효과음 프롬프트']
+const stateName:Record<string,string>={review:'검토 대기',approved:'확정',pending:'다음 단계',stale:'앞 단계 변경 · 재검토',running:'생성 중',awaiting_approval:'검토 대기',completed:'완료',failed:'확인 필요',queued:'생성 대기'}
+const button='rounded-lg border border-white/15 bg-[#202632] px-3 py-2 text-sm hover:bg-[#2b3545] disabled:opacity-40'
+const input='w-full rounded-lg border border-white/15 bg-[#10141b] p-3 text-sm text-gray-100'
+export default function StdScriptWorkerPanel({headers,onToken,onSignIn}:Props){
+    const [mode,setMode]=useState<'data'|'execution'>('data'),[items,setItems]=useState<any[]>([]),[q,setQ]=useState(''),[page,setPage]=useState(0),[total,setTotal]=useState(0)
+    const [detail,setDetail]=useState<any>(null),[output,setOutput]=useState<any>(null),[step,setStep]=useState(1),[message,setMessage]=useState('저장된 대본을 조회하고 있습니다.'),[busy,setBusy]=useState(false),[authExpired,setAuthExpired]=useState(false),[dirty,setDirty]=useState(false)
+    const sessionChecked=useRef(false),sequence=useRef(0),listSequence=useRef(0)
+    const api=useCallback(async(path:string,body?:any)=>{
+        const r=await fetch('/api/std/script-worker/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'})
+        const a=await r.json()
+        if(!r.ok){if(r.status===401)setAuthExpired(true);throw new Error(a.error||'요청을 확인하지 못했습니다.')}
+        setAuthExpired(false);return a
+    },[headers])
+    useEffect(()=>{
+        if(sessionChecked.current)return;sessionChecked.current=true
+        void api('session',{}).then(a=>{if(a.session_token&&headers.Authorization!==`Bearer ${a.session_token}`){localStorage.setItem('std_session_token',a.session_token);onToken?.(a.session_token)}}).catch(e=>setMessage(e.message))
+    },[api,headers.Authorization,onToken])
+    const load=useCallback(async()=>{
+        const request=++listSequence.current
+        try{const a=await api('data?'+new URLSearchParams({page:String(page),q}));if(request!==listSequence.current)return;setItems(a.items||[]);setTotal(a.total||0);setMessage(`Database 조회 정상 · ${new Date(a.checked_at*1000).toLocaleTimeString('ko-KR')} · 워커 연결 없이 조회·수정·저장할 수 있습니다.`)}catch(e){if(request===listSequence.current)setMessage(e instanceof Error?e.message:'조회 응답 확인 필요')}
+    },[api,page,q])
+    useEffect(()=>{const timer=setTimeout(()=>void load(),250);return()=>clearTimeout(timer)},[load])
+    const open=async(id:string,nextStep=1)=>{
+        if(dirty&&!confirm('저장하지 않은 수정이 있습니다. 다른 내용을 여시겠습니까?'))return
+        const n=++sequence.current;setBusy(true)
+        try{const a=await api(`data?id=${id}&step=${nextStep}`);if(n!==sequence.current)return;setDetail(a);setStep(nextStep);setOutput(a.output);setDirty(false);setMessage('Database에서 저장본을 불러왔습니다. 생성 작업을 요청하기 전까지 워커를 사용하지 않습니다.')}
+        catch(e){setMessage(e instanceof Error?e.message:'대본 조회 응답 확인 필요')}finally{if(n===sequence.current)setBusy(false)}
     }
-    return <section className="space-y-3 p-4 text-gray-100">
-        <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-xl font-bold">대본워커</h1>
-            <label className="flex items-center gap-2 text-sm">작업 컴퓨터
-                <select disabled={loading} aria-label="대본워커 컴퓨터" value={workerId} onChange={e => { connection.current = ''; setWorkerId(e.target.value); setHtml('') }} className="rounded border border-white/20 bg-[#161a22] p-2">
-                    <option value="">선택하세요</option>
-                    {workers.map(w => <option key={w.worker_id} value={w.worker_id}>{w.label} · {w.online ? '연결 가능' : '연결 대기'}</option>)}
-                </select>
-            </label>
-            <button disabled={loading || !workers.some(w => w.worker_id === workerId && w.online)} onClick={() => void connect()} className="rounded bg-blue-600 px-4 py-2 text-sm disabled:opacity-40">{loading ? '연결 중…' : html ? '화면 다시 연결' : '작업 화면 열기'}</button>
-            <button onClick={() => void refresh()} className="rounded border border-white/20 px-3 py-2 text-sm">연결 확인</button>
+    const save=async(action:'save'|'approve')=>{
+        if(!detail)return
+        if(action==='approve'&&dirty){setMessage('수정 내용을 먼저 저장한 뒤 확정하세요.');return}
+        setBusy(true)
+        try{const a=await api('data',{action,id:detail.job.id,step,expected_revision:detail.revision,expected_hash:detail.job.candidate_hash,output});setDetail(a);setOutput(a.output);setDirty(false);setMessage(action==='save'?'Database 저장을 확인했습니다. 기존 버전은 보존했습니다.':'현재 단계를 확정했습니다. 다음 단계 생성은 직접 시작하세요.');setItems(prev=>prev.map(item=>item.id===a.job.id?{...item,updated_at:a.job.updated_at}:item))}
+        catch(e){setMessage(e instanceof Error?e.message:'저장 결과를 다시 확인하세요.')}finally{setBusy(false)}
+    }
+    const rowsKey=['scenes','cuts','selections','directions','cues'][step-1],rows=output?.[rowsKey]||[]
+    const edit=(i:number,key:string,value:any)=>{setOutput((old:any)=>({...old,[rowsKey]:old[rowsKey].map((r:any,n:number)=>n===i?{...r,[key]:value}:r)}));setDirty(true)}
+    return <section className="space-y-4 p-4 text-gray-100">
+        <div className="flex flex-wrap items-center gap-3"><h1 className="text-xl font-bold">대본워커</h1><button className={button} onClick={()=>setMode('data')}>저장된 대본·단계별 편집</button><button className={button} onClick={()=>{if(!dirty||confirm('저장하지 않은 수정이 있습니다. 생성 화면을 여시겠습니까?'))setMode('execution')}}>생성·연출 작업</button></div>
+        {mode==='execution'?<><p className="text-sm text-gray-400">생성을 실행할 때만 컴퓨터 연결이 필요합니다. 저장된 결과는 ‘저장된 대본·단계별 편집’에서 바로 확인하세요.</p><StdScriptWorkerExecutionPanel headers={headers}/></>:<>
+        <p role="status" className="rounded-lg border border-blue-500/20 bg-blue-500/5 p-3 text-sm text-blue-100">{message}</p>
+        {authExpired&&<button className="rounded-lg bg-blue-600 px-4 py-2" onClick={onSignIn}>다시 로그인</button>}
+        <div className="flex flex-wrap gap-2"><input aria-label="저장된 대본 검색" className={input+' max-w-md'} placeholder="대본 제목 검색" value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/><button className={button} onClick={()=>void load()}>목록 새로고침</button><span className="self-center text-sm text-gray-400">{total}개 작업</span></div>
+        <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+            <aside className="max-h-[75vh] space-y-2 overflow-auto rounded-xl border border-white/10 bg-[#161a22] p-3" aria-label="Database 대본 목록">
+                {items.map(item=><button key={item.id} className={`w-full rounded-lg border p-3 text-left ${detail?.job.id===item.id?'border-blue-500/50 bg-blue-500/10':'border-white/10 bg-[#10141b]'}`} onClick={()=>void open(item.id)}><strong className="block text-sm">{item.title||'제목 없음'}</strong><small className="mt-1 block text-gray-400">{stateName[item.status]||item.status} · {new Date(item.updated_at*1000).toLocaleDateString('ko-KR')}</small></button>)}
+                {!items.length&&<p className="p-3 text-sm text-gray-400">표시할 저장본이 없습니다.</p>}
+                <div className="flex justify-between gap-2"><button className={button} disabled={page===0} onClick={()=>setPage(v=>v-1)}>이전</button><span className="self-center text-xs">{page+1}페이지</span><button className={button} disabled={(page+1)*30>=total} onClick={()=>setPage(v=>v+1)}>다음</button></div>
+            </aside>
+            <div className="min-w-0 space-y-4 rounded-xl border border-white/10 bg-[#161a22] p-4">
+                {!detail?<p className="text-gray-400">왼쪽에서 대본을 선택하세요. 컴퓨터 연결 없이 저장된 내용을 엽니다.</p>:<>
+                <h2 className="text-lg font-semibold">{detail.job.title}</h2>
+                <div className="flex flex-wrap gap-2">{labels.map((label,i)=><button key={label} disabled={busy} className={button+(step===i+1?' border-blue-500 text-blue-300':'')} onClick={()=>void open(detail.job.id,i+1)}>{i+1}. {label} · {stateName[detail.stages[i]?.status]||'결과 없음'}</button>)}</div>
+                {output?<>
+                <div className="flex flex-wrap items-center gap-2"><button className="rounded-lg bg-blue-600 px-4 py-2 text-sm disabled:opacity-40" disabled={busy||!dirty} onClick={()=>void save('save')}>수정 저장</button><button className={button} disabled={busy||dirty||detail.stages[step-1]?.status==='approved'} onClick={()=>void save('approve')}>이 단계 확정</button><span className="text-xs text-gray-400">{dirty?'저장 전 수정본':'Database 저장본'} · {rows.length}개 항목</span></div>
+                <div className="max-h-[65vh] space-y-3 overflow-auto pr-1">{rows.map((row:any,i:number)=><details key={row.scene_id||row.cut_id||row.id||i} open={i===0} className="rounded-lg border border-white/10 bg-[#10141b] p-3"><summary className="cursor-pointer font-medium">{i+1}. {row.title||row.cut_id||row.id||'씬'}</summary><div className="mt-3 space-y-3">
+                    {step===1?<><label className="block text-sm">씬 제목<input className={input} value={row.title||''} onChange={e=>edit(i,'title',e.target.value)}/></label><label className="block text-sm">화면 설명<textarea rows={4} className={input} value={row.visual_action||''} onChange={e=>edit(i,'visual_action',e.target.value)}/></label>{(row.spoken_blocks||[]).map((block:any,j:number)=><div key={j} className="space-y-1"><label className="text-sm">{block.kind==='narration'?'내레이션':'대사 · '+block.speaker}</label>{block.kind==='dialogue'&&<input aria-label="대사 화자" className={input} value={block.speaker||''} onChange={e=>edit(i,'spoken_blocks',row.spoken_blocks.map((b:any,k:number)=>k===j?{...b,speaker:e.target.value}:b))}/>}<textarea aria-label={block.kind==='narration'?'내레이션':'대사'} rows={2} className={input} value={block.text||''} onChange={e=>edit(i,'spoken_blocks',row.spoken_blocks.map((b:any,k:number)=>k===j?{...b,text:e.target.value}:b))}/></div>)}{!row.spoken_blocks?.length&&<p className="text-sm text-gray-400">무음 씬</p>}<div className="flex gap-2"><button className={button} onClick={()=>edit(i,'spoken_blocks',[...(row.spoken_blocks||[]),{kind:'narration',text:''}])}>내레이션 추가</button><button className={button} onClick={()=>edit(i,'spoken_blocks',[...(row.spoken_blocks||[]),{kind:'dialogue',speaker:'',text:''}])}>대사 추가</button></div></>:null}
+                    {step>1&&Object.entries(row).filter(([key,value])=>typeof value==='string'&&!['id','scene_id','cut_id'].includes(key)).map(([key,value])=><label className="block text-sm" key={key}>{({image_prompt:'이미지 프롬프트',reason:'선택 근거',video_prompt:'영상 프롬프트',ae_instruction:'AE 지침',timing_note:'적용 시점',prompt:'효과음 프롬프트'} as Record<string,string>)[key]||key}<textarea rows={key.includes('prompt')||key==='ae_instruction'?5:2} className={input} value={String(value)} onChange={e=>edit(i,key,e.target.value)}/></label>)}
+                    {step===3&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={row.selected} onChange={e=>edit(i,'selected',e.target.checked)}/>영상 씬으로 선택</label>}
+                    {step===5&&(['duration_seconds','offset_seconds','volume_db'] as const).map(key=><label key={key} className="block text-sm">{key==='duration_seconds'?'길이(초)':key==='offset_seconds'?'시작 시점(초)':'음량(dB)'}<input type="number" step="0.1" className={input} value={row[key]} onChange={e=>edit(i,key,Number(e.target.value))}/></label>)}
+                </div></details>)}</div>
+                {step===1&&<button className={button} onClick={()=>{setOutput((old:any)=>({...old,scenes:[...old.scenes,{scene_id:'WEB_S'+Date.now(),title:'추가 씬',visual_action:'',spoken_blocks:[]}]}));setDirty(true)}}>씬 추가</button>}<details><summary className="cursor-pointer text-sm text-gray-400">전체 단계 데이터 확인</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-[#10141b] p-3 text-xs">{JSON.stringify(output,null,2)}</pre></details>
+                </>:<p className="text-sm text-gray-400">이 단계의 저장된 결과가 없습니다. 생성·연출 작업에서 해당 단계를 직접 시작하세요.</p>}
+                {detail.script&&<pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap text-sm">{detail.script}</pre>}
+                </>}
+            </div>
         </div>
-        <p role="status" aria-live="polite" className="text-sm text-gray-300">{message}</p>
-        {html && <iframe ref={frame} title="대본워커 작업 화면" srcDoc={html} sandbox="allow-scripts allow-same-origin allow-downloads allow-modals" className="h-[calc(100vh-13rem)] min-h-[640px] w-full rounded-xl border border-white/10 bg-[#10141b]" />}
+        </>}
     </section>
 }

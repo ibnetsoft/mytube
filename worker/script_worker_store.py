@@ -3,10 +3,12 @@
 Legacy queues are read-only. No renderer/manager imports or queue claims.
 """
 import os
+import copy
+import threading
 import re
 import time
 import requests
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, Future
 from worker.script_worker_media import media_summary, unknown_media, thumbnail
 
 TABLE = 'script_worker_jobs'
@@ -23,6 +25,16 @@ class ScriptStore:
     def __init__(self):
         self._stats = None
         self._stats_at = 0
+        self._history_cache = {}
+        self._history_inflight = {}
+        self._history_lock = threading.Lock()
+        self._history_epoch = 0
+
+    def invalidate_history(self):
+        with self._history_lock:
+            self._history_epoch += 1
+            self._history_cache.clear()
+            self._history_inflight.clear()
 
     def request(self, method, table, *, params=None, body=None, prefer='count=exact'):
         url = (os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL') or '').rstrip('/')
@@ -93,6 +105,7 @@ class ScriptStore:
                 'job_id': 'in.(' + ','.join(linked_ids) + ')'},
                 body={'job_id': job['id']}, prefer='return=minimal')
         self._stats_at = 0
+        self.invalidate_history()
         return saved_revision
 
     def stats(self):
@@ -101,7 +114,7 @@ class ScriptStore:
         _, total = self.request('GET', 'script_worker_history', params={'select': 'id', 'limit': 1, 'job_type': HISTORY_FILTER})
         _, approvals = self.request('GET', TABLE, params={'select': 'id', 'status': 'eq.awaiting_approval', 'limit': 1})
         active = self.active()
-        self._stats = {'total': total, 'approvals': approvals, 'active': len(active)}
+        self._stats = {'total': total, 'approvals': approvals, 'active': len(active), 'checked_at': time.time()}
         self._stats_at = time.monotonic()
         return dict(self._stats)
 
@@ -122,6 +135,38 @@ class ScriptStore:
         return rows
 
     def history(self, page=0, origin='all', q='', state='all', translation_root=None):
+        key = (page, origin, q.strip(), state, str(translation_root or ''))
+        with self._history_lock:
+            cached = self._history_cache.get(key)
+            if cached and time.monotonic() - cached[0] < 60:
+                return {**copy.deepcopy(cached[1]), 'cached': True}
+            future = self._history_inflight.get(key)
+            owner = future is None
+            if owner:
+                future = Future()
+                self._history_inflight[key] = future
+            epoch = self._history_epoch
+        if not owner:
+            return copy.deepcopy(future.result(timeout=65))
+        try:
+            result = self._read_history(page, origin, q, state, translation_root)
+            result.update(checked_at=time.time(), cached=False)
+            with self._history_lock:
+                if self._history_epoch == epoch:
+                    if len(self._history_cache) >= 12:
+                        self._history_cache.pop(next(iter(self._history_cache)))
+                    self._history_cache[key] = (time.monotonic(), copy.deepcopy(result))
+            future.set_result(result)
+            return result
+        except Exception as exc:
+            future.set_exception(exc)
+            raise
+        finally:
+            with self._history_lock:
+                if self._history_inflight.get(key) is future:
+                    self._history_inflight.pop(key, None)
+
+    def _read_history(self, page, origin, q, state, translation_root):
         params = {'select': '*', 'order': 'created_at.desc,id.desc', 'offset': page * 40, 'limit': 40,
                   'job_type': HISTORY_FILTER}
         if origin != 'all':

@@ -27,11 +27,11 @@ function notice(message) { $('notice').textContent = displayLabel(message); $('n
 async function api(path, body) {
   let response;
   try { response = await fetch('/api/'+path,{headers:{'X-Codex-Local':token,'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})}); }
-  catch { throw new Error('대본워커와 연결되지 않았습니다. 워커 상태를 확인하고 새로고침해 주세요.'); }
+  catch (cause) { const failure=new Error(cause?.message||'대본워커 응답을 확인하지 못했습니다.');failure.kind=cause?.kind||'worker_transport';throw failure; }
   let data;
   try { data = await response.json(); }
   catch { throw new Error(`서버 응답을 읽지 못했습니다 (HTTP ${response.status}). 워커 상태를 확인해 주세요.`); }
-  if (!response.ok) throw new Error(typeof data.detail === 'string'?data.detail: data.error || '요청 실패');
+  if (!response.ok) {const failure=new Error(typeof data.detail === 'string'?data.detail: data.error || '요청 실패');failure.kind=data.error_kind||(response.status===502&&/Database/.test(failure.message)?'database_read':'worker_request');throw failure;}
   return data;
 }
 function element(tag,text,className) { const node=document.createElement(tag); if(text!==undefined)node.textContent=text; if(className)node.className=className; return node; }
