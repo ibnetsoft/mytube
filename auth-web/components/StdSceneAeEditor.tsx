@@ -118,6 +118,7 @@ export function StdSceneAeEditor({ scene, baseline, editor }: { scene: number; b
             {scene}씬 · {job.activity.action}{job.activity.effects.length > 0 && ' · ' + job.activity.effects.join(' · ')}
             <span aria-hidden="true" className="ml-1 inline-flex gap-1">{[0, 1, 2].map(i => <span key={i} className="size-1 rounded-full bg-cyan-300 motion-safe:animate-bounce" style={{ animationDelay: (i * 150) + 'ms' }} />)}</span>
         </p>}
+        {editor.offline && <p role="status" className="mt-1 text-amber-200">작업 상태 연결을 다시 시도하고 있습니다.</p>}
         <label className="mt-2 block text-slate-300">씬 {scene} AE 지침
             <textarea className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"
                 rows={3} maxLength={3000} disabled={!editor.loaded || editor.saving}

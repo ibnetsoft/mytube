@@ -158,6 +158,8 @@ def apply(runner,snapshot,scene,visual,directory,fresh):
     identity={'fit':'contain','keys':[{'t':t,'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':100} for t in (0,1)],'effects':[]}
     prepared=prepare(visual,{**scene,'source_kind':'video'},snapshot['motion'],identity)
     prepared['plan']['speech_bubbles']=layout
+    if snapshot.get('ae_playbook'):
+        prepared['plan']['ae_playbook']=snapshot['ae_playbook']
     native=_render_native(prepared,work,scene['end']-scene['start'])
     output=work/'bubbles.mp4'
     run([ffmpeg(),'-v','error','-y','-i',str(native),'-an','-t',str(scene['end']-scene['start']),'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])

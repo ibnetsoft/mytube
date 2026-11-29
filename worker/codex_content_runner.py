@@ -2597,8 +2597,8 @@ class CodexStagedContentRunner:
         work_dir.mkdir(parents=True, exist_ok=True)
         # Changed instructions, rewritten text and QA feedback must never hit an old response.
         cache_key = [SENIOR_PROFILE, "astra-dialogue-v1", model, context, task]
-        inline_visual = (name.startswith(('03_ae_mouth', 'motion_final_review_'))
-                         or name in {'04_automatic_ae_review', 'motion_actual_output_review'})
+        inline_visual = (name.startswith(('03_ae_mouth', 'motion_final_review_', 'bubble_layout_'))
+                         or name in {'04_automatic_ae_review', 'motion_actual_output_review', 'scene_ae_editor'})
         inline_translation = name.startswith('02_subtitle_translation')
         if inline_visual or inline_translation:
             cache_key.append("inline-utf8-visual-v1")
@@ -2648,8 +2648,8 @@ class CodexStagedContentRunner:
             command = [self.config.executable, "exec", "--ephemeral", "--sandbox", "read-only", "--color", "never", "-C", str(PROJECT_ROOT), "--output-last-message", str(response_path)]
             if name == '00_documentary_research':
                 command[1:1] = ['--search']
-            if name.startswith('02_subtitle_translation'):
-                # Translation only needs the local input file. Do not start
+            if inline_translation or name=='scene_ae_editor' or name.startswith('bubble_layout_'):
+                # These stages use the prompt and their explicit attachments. Do not start
                 # unrelated cloud connectors or plugin processes for this task.
                 command.extend(['--disable', 'apps', '--disable', 'plugins'])
                 # An enabled=false override for an absent server creates a
