@@ -3,15 +3,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import StdSceneWhipEditor from './StdSceneWhipEditor'
+import type { SceneWhip } from '@/lib/stdSceneWhip'
 import StdSceneTypographyEditor from './StdSceneTypographyEditor'
 import { needsBrushOutline, type EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 
-type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
+type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     error: string | null; clip: string | null; effects: string[]; notes: string[] }
-type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; base: string | null }
+type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; base: string | null }
 
 export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean) {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
@@ -56,7 +58,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         setDrafts(previous => {
             const next = { ...previous }
             const draft = { ...previous[number], ...change, base: previous[number]?.base ?? status[number]?.id ?? null }
-            if (draft.direction === undefined && draft.bubble_choices === undefined && draft.effect_texts === undefined) delete next[number]
+            if (draft.direction === undefined && draft.bubble_choices === undefined && draft.effect_texts === undefined && draft.whip_pan === undefined) delete next[number]
             else next[number] = draft
             return next
         })
@@ -67,6 +69,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         update(number, { bubble_choices: JSON.stringify(choices) === JSON.stringify(status[number]?.bubble_choices || []) ? undefined : choices })
     const editEffectTexts = (number: number, items: EffectText[]) =>
         update(number, { effect_texts: JSON.stringify(items) === JSON.stringify(status[number]?.effect_texts || []) ? undefined : items })
+    const editWhipPan = (number: number, value: SceneWhip | null) =>
+        update(number, { whip_pan: JSON.stringify(value) === JSON.stringify(status[number]?.whip_pan ?? null) ? undefined : value })
     const save = async (number?: number, retry = false) => {
         const chosen = Object.entries(drafts).filter(([scene]) => number === undefined || Number(scene) === number)
         const edits: ({ scene: number; retry?: boolean } & Draft)[] = chosen.map(([scene, draft]) => ({ scene: Number(scene), ...draft }))
@@ -98,11 +102,11 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         if (!res.ok) throw Error('결과 클립을 불러오지 못했습니다. 다시 시도해 주세요.')
         return (await res.json()).url as string
     }
-    return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, save, clipUrl }
+    return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, save, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl }: {
-    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps }: {
+    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number
 }) {
     const job = editor.status[scene]
     const saved = job?.direction ?? baseline
@@ -140,6 +144,9 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 placeholder="효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요."
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
+        {expanded && <StdSceneWhipEditor imageUrl={imageUrl} aspect={aspect} fps={fps}
+            value={draft?.whip_pan !== undefined ? draft.whip_pan : job?.whip_pan ?? null}
+            disabled={!editor.loaded || editor.saving} onChange={value => editor.editWhipPan(scene,value)} />}
         {expanded && lines.length > 0 && <StdSceneBubblePicker lines={lines} imageUrl={imageUrl}
             choices={draft?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}

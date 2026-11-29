@@ -437,6 +437,10 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
             prepared['plan']['wuxia_runtime']=prepare_wuxia(scene['wuxia_timeline'],directory/'wuxia',fresh,download_wuxia,duration,snapshot['motion']['fps'],snapshot.get('audio'))
             runtime=prepared['plan']['wuxia_runtime']
             from wuxia_native_timeline import bind_prepared
+            if scene.get('_editor_whip_pan') and not prepared['plan'].get('script_ae_parallax_runtime'):
+                if len(runtime['states']) != 1 or runtime['states'][0].get('clip'):
+                    raise ValueError('빠른 화면 이동에는 한 장의 스틸 원화가 필요합니다.')
+                runtime['size'] = runtime['states'][0]['canvas_size']
             instruction=(scene.get('script_worker_directions') or {}).get('ae_instruction')
             operations=instruction.get('execution_effects') if isinstance(instruction,dict) else []
             authored_types={value.get('type') for value in operations or [] if isinstance(value,dict)}
@@ -470,6 +474,9 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         validate_purpose_native(scene,prepared['plan'])
         if scene.get('_editor_camera'):
             prepared['plan']['continuous_editor_camera']=True
+        if scene.get('_editor_whip_pan'):
+            from whip_pan import bind_pan
+            bind_pan(prepared['plan'],scene['_editor_whip_pan'],duration,snapshot['motion']['fps'])
         native=_render_native(prepared,directory,duration)
         trim_args=['-frames:v',str(len(scene['wuxia_timeline']['samples']))] if scene.get('wuxia_timeline') else ['-t',str(duration)]
         run([ffmpeg(),'-v','error','-y','-i',str(native),'-an',*trim_args,'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])

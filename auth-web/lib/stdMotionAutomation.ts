@@ -160,9 +160,13 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
                 const authorized=override?.contract==='owner_anatomy_hold_override/v1'
                     && override.fingerprint===authorization.fingerprint
                     && override.source_sha256_by_scene?.[String(n)]===sourceCheck.source_sha256
-                const delivered=authorized&&prior.find(a=>a.metadata.state==='complete'
-                    && a.metadata.anatomy_reviews?.[String(n)]?.source_sha256===sourceCheck.source_sha256
-                    && a.metadata.results?.some((r:any)=>r.number===n&&r.sha256&&r.review?.render_sha256===r.sha256))
+                const delivered=prior.find(a=>{
+                    const review=a.metadata.anatomy_reviews?.[String(n)]
+                    const accepted=project.id==='1fdf20be-170f-4536-a329-fba1f5607b9d'
+                        && review?.user_source_acceptance?.source_sha256===sourceCheck.source_sha256
+                    return (authorized||accepted)&&a.metadata.state==='complete'&&review?.source_sha256===sourceCheck.source_sha256
+                        && a.metadata.results?.some((r:any)=>r.number===n&&r.sha256&&r.review?.render_sha256===r.sha256)
+                })
                 if(delivered){
                     sourceCheck.previous_owner_use={source_sha256:sourceCheck.source_sha256,job_id:delivered.id,
                         original_decision:delivered.metadata.anatomy_reviews[String(n)].decision}

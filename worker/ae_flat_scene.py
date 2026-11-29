@@ -91,6 +91,9 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         script=script.replace('var footage=app.project.importFile(new ImportOptions(f));', 'var footage=app.project.importFile(new ImportOptions(f)); footage=(function(footage){var DUR=S.duration,FPS=S.fps;'+mouth_jsx(plan['mouth_runtime'])+' return footage;})(footage);')
     # Original footage remains at 1x; only saved camera transforms are animated.
     script = script.replace('layer.outPoint=S.duration;', 'layer.outPoint=S.duration; if(layer.hasAudio) layer.audioEnabled=false;')
+    if plan.get('editor_whip_pan'):
+        script=script.replace('    V.property("ADBE Position").setValue([O.width/2,O.height/2]);',
+            '    V.property("ADBE Position").setValue([O.width/2,O.height/2]); comp.motionBlur=true; comp.shutterAngle=180; comp.shutterPhase=-90; view.motionBlur=true;')
     if plan['fit'] == 'contain':
         script = script.replace('base=Math.max(O.width/W,O.height/H)', 'base=Math.min(O.width/W,O.height/H)')
     start = script.index('    var opacity=V.property("ADBE Opacity"),T=P.transition;')

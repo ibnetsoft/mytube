@@ -38,13 +38,14 @@ function harness({ owned = true, authorized = true } = {}) {
         '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
         '@/lib/stdEffectText': effectText(),
+        '@/lib/stdSceneWhip': load('lib/stdSceneWhip.ts'),
         '@/lib/stdBrushGlyphsServer': load('lib/stdBrushGlyphsServer.ts', name =>
             name === './stdBrushGlyphs' ? load('lib/stdBrushGlyphs.ts') : require(name)),
         '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
             scopes.push([...scope])
-            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3 })),
+            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, source_kind: s.scene_number === 13 ? 'video' : 'image' })),
                 audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect:'16:9', fps:24 }, subtitles: [
                     { scene_number: 12, editor_row: 4, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '서진', start: 1.2, end: 1.5 },
                     { scene_number: 12, editor_row: 5, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '도겸', start: 2, end: 2.5 },
@@ -164,4 +165,22 @@ test('each lettering preset freezes its own geometry and paint in AE job input',
     assert(frozen[4].paint.some(p=>p.paths?.length && /^#[0-9a-f]{6}$/.test(p.fill)))
     assert(frozen[6].paint.some(p=>p.offset))
     assert.deepEqual((await (await h.get()).json()).scenes[11].effect_texts.map(i=>i.preset),frozen.map(i=>i.preset))
+})
+
+test('fast pan freezes the four-frame move and preserves saved selection until explicitly cleared', async () => {
+    const h=harness()
+    const effects=[{scene:11,base:null,whip_pan:{direction:'left_right',start:.33,seconds:.16}},
+        {scene:12,base:null,whip_pan:{direction:'down_up',start:.5,seconds:.22}}]
+    const wrong=await h.post([{scene:13,base:null,whip_pan:effects[0].whip_pan}])
+    assert.equal(wrong.status,400)
+    assert.deepEqual(await (await h.post(effects)).json(),{registered:[11,12]})
+    const spec=h.jobs[0].metadata.input.editor_whip_pan
+    assert.deepEqual(spec,{version:1,direction:'left_right',fps:24,start_frame:8,move_frames:4})
+    assert.deepEqual((await(await h.get()).json()).scenes[12].whip_pan,effects[1].whip_pan)
+    await h.post([{scene:11,base:h.jobs[0].id,direction:'빛 추가'}])
+    assert.deepEqual(h.jobs[2].metadata.input.editor_whip_pan,spec)
+    await h.post([{scene:11,base:h.jobs[2].id,whip_pan:null}])
+    assert.equal(h.jobs[3].metadata.input.editor_whip_pan,undefined)
+    const late=await h.post([{scene:14,base:null,whip_pan:{...effects[0].whip_pan,start:1.98}}])
+    assert.equal(late.status,400)
 })

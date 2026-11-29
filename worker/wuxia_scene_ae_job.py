@@ -159,6 +159,13 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     if revision.get('camera'):
         effects.append({'fixed':'카메라 고정','zoom_in':'줌인','zoom_out':'줌아웃','left_right':'좌 → 우',
                         'right_left':'우 → 좌','up_down':'위 → 아래','down_up':'아래 → 위'}[revision['camera']])
+    whip = snapshot.get('editor_whip_pan')
+    if whip:
+        from whip_pan import DIRECTIONS
+        if scene['source_kind'] != 'image':
+            raise ValueError('빠른 화면 이동은 한 장의 스틸 원화에 적용할 수 있습니다.')
+        scene['_editor_whip_pan'] = whip
+        effects.append('빠른 화면 이동 ' + DIRECTIONS.get(whip.get('direction'), ''))
     effects = list(dict.fromkeys(effects + timeline_effect_names(scene)))
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
     manual_bubbles = replace_editor_bubbles(scene, snapshot)

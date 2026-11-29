@@ -52,6 +52,7 @@ def jsx(timeline):
       for(var fi=0;fi<WMC.length;fi++){var f=WMC[fi],dx=f.heat.length?f.heat[bi]:0;pos.setValueAtTime(f.at,[O.width/2+dx*O.width/1920,O.height/2]);}
       whold(pos);
     }
+    if(!P.editor_whip_pan){
     var cameraChildren=[];
     for(var ci=1;ci<=comp.numLayers;ci++){var layer=comp.layer(ci);if(!layer.parent&&layer.name!=='fade_backing')cameraChildren.push(layer);}
     var cameraRig=comp.layers.addNull(S.duration);cameraRig.name='wuxia_opening_camera_rig';
@@ -59,4 +60,5 @@ def jsx(timeline):
     for(var ci=0;ci<cameraChildren.length;ci++)cameraChildren[ci].parent=cameraRig;
     for(var fi=0;fi<WMC.length;fi++){var f=WMC[fi];mt.property('ADBE Position').setValueAtTime(f.at,[O.width/2+f.dx*O.width,O.height/2+f.dy*O.height]);mt.property('ADBE Scale').setValueAtTime(f.at,[f.scale*100,f.scale*100]);}
     whold(mt.property('ADBE Position'));whold(mt.property('ADBE Scale'));
+    }
 '''
