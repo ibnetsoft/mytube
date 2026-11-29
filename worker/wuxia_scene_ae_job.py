@@ -137,7 +137,10 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         except (OSError, ValueError):
             previous = None
         approval = source_approval(source_check, source_check.get('approval'), previous)
-        if source_check['source_sha256'] != source_hash or not (approval or {}).get('passed'):
+        previous_owner_use = source_check.get('previous_owner_use') or {}
+        same_published_source = (previous_owner_use.get('source_sha256') == source_hash
+                                 and bool(previous_owner_use.get('job_id')))
+        if source_check['source_sha256'] != source_hash or not ((approval or {}).get('passed') or same_published_source):
             raise ValueError('현재 원화의 사용 확인 기록이 필요합니다. 원화 준비 단계에서 확인해 주세요.')
     preview = original_preview(source, scene['source_kind'], directory / 'source-preview.png')
     # Nothing in this path runs anatomy review, waveform direction or TTS.
@@ -188,6 +191,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
          '-i', str(voice), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
          '-movflags', '+faststart', str(output)])
     health = check_output(output, voice, scene, snapshot['motion']['fps'], pcm, digest, preview)
+    if (source_check.get('previous_owner_use') or {}).get('original_decision') not in (None, 'passed'):
+        notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
     return output, {'sha256': health['render_sha256'], 'effects': list(dict.fromkeys(effects)), 'notes': notes,
                     'source_sha256': source_hash, 'audio_sha256': health['final_voice_sha256'],
                     'audio_start': scene['start'], 'audio_end': scene['end']}

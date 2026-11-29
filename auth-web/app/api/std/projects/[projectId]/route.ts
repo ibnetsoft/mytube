@@ -366,7 +366,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
 
     // Resolve private media on demand through the authorized asset reader. Signing every
     // historical TTS/image/video object here delays the entire project response.
-    const enrichedAssets = (assets || []).filter((asset: any) => !['content_revision', 'content_revision_backup', 'final_scene_delivery'].includes(asset?.metadata?.kind)
+    const enrichedAssets = (assets || []).filter((asset: any) => !['content_revision', 'content_revision_backup', 'final_scene_delivery', 'wuxia_scene_ae'].includes(asset?.metadata?.kind)
         && assetMatchesContentRevision(project, asset)).map((asset: any) => {
         const metadata = asset?.metadata || {}
         const storageBucket = metadata?.storage_bucket || CONTENT_ASSETS_BUCKET

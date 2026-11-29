@@ -144,6 +144,31 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const explicit=project.project_payload?.render_settings?.motion?.scenes?.[String(n)]
         const wuxiaTimeline=isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)?freezeWuxiaScene(project,n,recordedRows,start,end,motion.fps,source):null
         if(wuxiaTimeline?.states.some((s:any)=>s.dialogue_mouths.some((m:any)=>m.audio_asset_id!==audio.id||m.audio_sha256!==audio.metadata?.sha256)))throw new Error(`${n}번 씬 입모양의 확정 음성 파일이 변경되었습니다.`)
+        if(sceneScope){
+            const sourceCheck=source.metadata?.wuxia_anatomy_check
+            if(sourceCheck&&!sourceCheck.excluded&&!sourceCheck.approval){
+                const prior=assets.filter(a=>a.project_id===project.id&&a.metadata?.kind==='motion_automation')
+                const reports=prior.map(a=>a.metadata?.anatomy_reviews?.[String(n)])
+                const approved=reports.find(r=>r?.source_sha256===sourceCheck.source_sha256&&r.decision==='passed'&&r.passed===true)
+                if(approved)sourceCheck.approval={decision:'passed',passed:true,source_sha256:sourceCheck.source_sha256}
+                // EP02 has an explicit owner-use decision with the original
+                // negative result preserved. Reuse it only for the exact
+                // source used by a subsequent completed run of that project.
+                const authorization=project.id==='1fdf20be-170f-4536-a329-fba1f5607b9d'
+                    ? prior.find(a=>a.id==='5a03ad6b-4f4f-484b-a2d9-7e2f5f7a4d3e')?.metadata : null
+                const override=authorization?.owner_anatomy_hold_override
+                const authorized=override?.contract==='owner_anatomy_hold_override/v1'
+                    && override.fingerprint===authorization.fingerprint
+                    && override.source_sha256_by_scene?.[String(n)]===sourceCheck.source_sha256
+                const delivered=authorized&&prior.find(a=>a.metadata.state==='complete'
+                    && a.metadata.anatomy_reviews?.[String(n)]?.source_sha256===sourceCheck.source_sha256
+                    && a.metadata.results?.some((r:any)=>r.number===n&&r.sha256&&r.review?.render_sha256===r.sha256))
+                if(delivered){
+                    sourceCheck.previous_owner_use={source_sha256:sourceCheck.source_sha256,job_id:delivered.id,
+                        original_decision:delivered.metadata.anatomy_reviews[String(n)].decision}
+                }
+            }
+        }
         const ambientLoops=wuxiaTimeline?wuxiaTimeline.states.flatMap((s:any)=>s.ambient_loops):freezeAmbientLoops(project,n,source)
         if((ambientLoops.length||wuxiaTimeline)&&(sourceKind!=='image'||horizontal||effectcraft||filmcraft||postwork))throw new Error(`${n}번 씬의 보조 움직임은 PNG 원화와 기본 AE 제작 방식을 사용해 주세요.`)
         if(wuxiaTimeline&&motion.aspect!=='16:9')throw new Error('무협 원화·말풍선 보조 움직임은 기존 16:9 구도를 유지해 주세요.')
