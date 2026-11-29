@@ -5,23 +5,34 @@ function renderEditorTypography(comp) {
   function rgb(hex){
     return [parseInt(hex.substr(1,2),16)/255,parseInt(hex.substr(3,2),16)/255,parseInt(hex.substr(5,2),16)/255];
   }
-  function renderLayer(item, halo) {
-    var layer,color=halo?[1,.10,.17]:rgb(item.color),stroke=halo?[1,.10,.17]:item.preset==="brush_glow"?[1,.96,.93]:[.09,.07,.10];
-    if(item.vector) {
-      layer=comp.layers.addShape();
-      var group=layer.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");
-      for(var j=0;j<item.paths.length;j++){
-        var shape=new Shape(), zeros=[];
-        for(var n=0;n<item.paths[j].length;n++)zeros.push([0,0]);
-        shape.vertices=item.paths[j];shape.inTangents=zeros;shape.outTangents=zeros;shape.closed=true;
-        group.addProperty("ADBE Vector Shape - Group").property("ADBE Vector Shape").setValue(shape);
-      }
+  function shapeLayer(paths, color, stroke, width, offset) {
+    var layer=comp.layers.addShape();
+    var container=layer.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
+    var group=container.property("ADBE Vectors Group");
+    for(var j=0;j<paths.length;j++){
+      var shape=new Shape(), zeros=[];
+      for(var n=0;n<paths[j].length;n++)zeros.push([0,0]);
+      shape.vertices=paths[j];shape.inTangents=zeros;shape.outTangents=zeros;shape.closed=true;
+      group.addProperty("ADBE Vector Shape - Group").property("ADBE Vector Shape").setValue(shape);
+    }
+    if(color){
       var fill=group.addProperty("ADBE Vector Graphic - Fill");
       fill.property("ADBE Vector Fill Color").setValue(color);
       fill.property("ADBE Vector Fill Rule").setValue(2);
+    }
+    if(stroke&&width){
       var border=group.addProperty("ADBE Vector Graphic - Stroke");
       border.property("ADBE Vector Stroke Color").setValue(stroke);
-      border.property("ADBE Vector Stroke Width").setValue(halo?22:6);
+      border.property("ADBE Vector Stroke Width").setValue(width);
+      border.property("ADBE Vector Stroke Line Join").setValue(2);
+    }
+    if(offset)container.property("ADBE Vector Transform Group").property("ADBE Vector Position").setValue(offset);
+    return layer;
+  }
+  function renderLayer(item, halo) {
+    var layer,color=halo?[1,.10,.17]:rgb(item.color),stroke=halo?[1,.10,.17]:item.preset==="brush_glow"?[1,.96,.93]:[.09,.07,.10];
+    if(item.vector) {
+      layer=shapeLayer(item.paths,color,stroke,halo?22:6);
     } else {
       layer=comp.layers.addText(item.text);
       var prop=layer.property("ADBE Text Properties").property("ADBE Text Document"),doc=prop.value;
@@ -53,6 +64,17 @@ function renderEditorTypography(comp) {
   }
   for(var i=0;i<items.length;i++){
     var item=items[i];
+    if(item.paint&&item.vector){
+      for(var k=0;k<item.paint.length;k++){
+        var paint=item.paint[k];
+        var layer=shapeLayer(paint.paths||item.paths,paint.fill?rgb(paint.fill):null,
+          paint.stroke?rgb(paint.stroke):null,paint.width,paint.offset);
+        if(paint.blur)sceneFx(layer,"ADBE Gaussian Blur 2").property(1).setValue(paint.blur*W/1920);
+        layer.name="editor_effect_"+item.preset+"_"+i+"_"+k;
+        animateLayer(layer,item,(paint.opacity===undefined?1:paint.opacity)*100);
+      }
+      continue;
+    }
     if(item.preset==="brush_glow"){
       var halo=renderLayer(item,true);halo.name="editor_effect_glow_"+i;animateLayer(halo,item,88);
     }

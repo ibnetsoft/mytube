@@ -8,5 +8,5 @@ export async function loadServerBrushOutline() {
         .then(bytes => parseBrushFont(Uint8Array.from(bytes).buffer))
         .catch(error => { font = undefined; throw error })
     const ready = await font
-    return (text: string) => brushOutline(ready,text)
+    return (text: string, horizontal?: boolean) => brushOutline(ready,text,horizontal)
 }

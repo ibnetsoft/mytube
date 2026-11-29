@@ -42,11 +42,11 @@ function fit(path: Outline, width: number, height: number, x: number, y: number)
     ]))
 }
 
-export function brushOutline(font: Font, value: string): EffectBrushPaths {
+export function brushOutline(font: Font, value: string, horizontal = false): EffectBrushPaths {
     const text=value.trim().normalize('NFC')
     const letters=Array.from(text)
     if (letters.some(letter => !font.charToGlyphIndex(letter))) throw Error('붓글씨로 표시할 수 없는 문자가 있습니다.')
-    if (!/^[가-힣]{2,4}$/.test(text)) return fit(font.getPath(text,0,0,1000),390,360,0,0)
+    if (horizontal || !/^[가-힣]{2,4}$/.test(text)) return fit(font.getPath(text,0,0,1000),390,360,0,0)
     // Short sound words read like stacked brush lettering in a webtoon panel.
     const spacing=letters.length === 2 ? 195 : 400/(letters.length-1)
     const size=letters.length === 2 ? 285 : letters.length === 3 ? 222 : 198

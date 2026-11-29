@@ -7,6 +7,8 @@ function load(path, resolver) {
     new Function('exports', 'require', js)(exports, resolver || require)
     return exports
 }
+const effectText = () => load('lib/stdEffectText.ts', name =>
+    name === './stdEffectTextStyles' ? load('lib/stdEffectTextStyles.ts') : require(name))
 function harness({ owned = true, authorized = true } = {}) {
     const jobs = [], scopes = []
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
@@ -35,7 +37,7 @@ function harness({ owned = true, authorized = true } = {}) {
         '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'recording', gcsPath: 'voice.wav' }) },
         '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
-        '@/lib/stdEffectText': load('lib/stdEffectText.ts'),
+        '@/lib/stdEffectText': effectText(),
         '@/lib/stdBrushGlyphsServer': load('lib/stdBrushGlyphsServer.ts', name =>
             name === './stdBrushGlyphs' ? load('lib/stdBrushGlyphs.ts') : require(name)),
         '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
@@ -114,7 +116,7 @@ test('bubble styles remain bound to the selected utterance and survive later tex
 
 test('effect typography freezes editable brush paths, timing and motion for only the changed scenes', async () => {
     const h = harness()
-    const {NEW_EFFECT_TEXT} = load('lib/stdEffectText.ts')
+    const {NEW_EFFECT_TEXT} = effectText()
     const typed = {...NEW_EFFECT_TEXT, start: 1.60, duration:.65, motion:'down', angle:22, size:.25}
     const plain = {...typed, start:0, text:'콰앙', preset:'ink'}
     const wrong = await h.post([{scene: 11, base:null, effect_texts:[{...typed,start:2}]}])
@@ -136,7 +138,7 @@ test('effect typography freezes editable brush paths, timing and motion for only
 
 test('new Korean sounds in the brush preset freeze real contours instead of the bold text layer', async () => {
     const h = harness()
-    const {NEW_EFFECT_TEXT} = load('lib/stdEffectText.ts')
+    const {NEW_EFFECT_TEXT} = effectText()
     const targets=['휙','콰앙','챙','힣']
     assert.deepEqual(await (await h.post([{scene: 11, base:null,
         effect_texts:targets.map(text=>({...NEW_EFFECT_TEXT,text}))}])).json(),{registered:[11]})
@@ -145,4 +147,21 @@ test('new Korean sounds in the brush preset freeze real contours instead of the 
     assert(frozen.every(entry=>entry.vector && entry.paths.length > 0))
     assert.notDeepEqual(frozen[0].paths,frozen[1].paths)
     assert.equal((await (await h.get()).json()).scenes[11].effect_text_outline_version,1)
+})
+
+test('each lettering preset freezes its own geometry and paint in AE job input', async () => {
+    const h = harness()
+    const {NEW_EFFECT_TEXT}=effectText()
+    const {EFFECT_TEXT_STYLES}=load('lib/stdEffectTextStyles.ts')
+    const result=await h.post([{scene: 11, base:null, effect_texts:EFFECT_TEXT_STYLES.map(style=>({
+        ...NEW_EFFECT_TEXT,text:'콰앙',preset:style.id,color:style.color,
+    }))}])
+    assert.equal(result.status,200)
+    const frozen=h.jobs[0].metadata.input.editor_typography.items
+    assert.deepEqual(frozen.map(i=>i.preset),['brush_glow','ink','speed','impact','metal','aura','echo'])
+    assert(frozen.slice(2).every(i=>i.vector && i.paint.length>2))
+    assert.notDeepEqual(frozen[2].paths,frozen[3].paths)
+    assert(frozen[4].paint.some(p=>p.paths?.length && /^#[0-9a-f]{6}$/.test(p.fill)))
+    assert(frozen[6].paint.some(p=>p.offset))
+    assert.deepEqual((await (await h.get()).json()).scenes[11].effect_texts.map(i=>i.preset),frozen.map(i=>i.preset))
 })
