@@ -10,14 +10,35 @@ function load(path, resolver) {
 const effectText = () => load('lib/stdEffectText.ts', name =>
     name === './stdEffectTextStyles' ? load('lib/stdEffectTextStyles.ts') : require(name))
 function harness({ owned = true, authorized = true, selected = [] } = {}) {
-    const jobs = [], scopes = []
+    const jobs = [], scopes = [], drafts = new Map()
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
-    const db = { from(table) {
+    const db = { async rpc(name, params) {
+        if (name === 'std_scene_ae_project') return {data: owned ? {id:projectId,status:'review_requested',updated_at:'version'} : null}
+        if (name === 'std_scene_ae_history') return {data:{motion:[], latest:[...jobs].reverse().filter((r,i,all)=>all.findIndex(v=>v.scene_number===r.scene_number)===i)}}
+        assert.equal(name,'std_commit_scene_ae_requests')
+        const registered=[], saved={}
+        if (!owned) return {data:{error:'not_found'}}
+        for (const item of params.p_batch) {
+            const base=[...jobs].reverse().find(row=>row.scene_number===item.scene)?.id || null
+            if (base!==item.base || (drafts.get(item.scene)?.revision||null)!==item.draft_revision) return {data:{error:'stale'}}
+        }
+        for (const item of params.p_batch) {
+            if (params.p_mode==='draft') {
+                const next={...drafts.get(item.scene),...JSON.parse(JSON.stringify(item.fields)),revision:require('crypto').randomUUID()}
+                drafts.set(item.scene,next); saved[item.scene]=next
+            } else {
+                if (item.job) {jobs.push(JSON.parse(JSON.stringify(item.job)));registered.push(item.scene)}
+                drafts.delete(item.scene)
+            }
+        }
+        return {data:{success:true,registered,drafts:saved}}
+    }, from(table) {
         const conditions = {}
         const q = {
             select() { return q }, in() { return q }, eq(key, value) { conditions[key] = value; return q },
-            order() { return table === 'std_project_scenes' ? Promise.resolve({ data: scenes }) : q },
+            order() { return table === 'std_project_scenes' ? Promise.resolve({ data: scenes.map(scene=>({...scene,metadata:{scene_ae_draft:drafts.get(scene.scene_number)}})) }) : q },
+            not() {return Promise.resolve({data:[...drafts].map(([scene_number,draft])=>({scene_number,draft}))})},
             range(start, end) { return Promise.resolve({ data: [...jobs].reverse().slice(start, end + 1).map(projected) }) },
             async maybeSingle() {
                 if (table === 'std_projects') return { data: owned ? { id: projectId, status: 'completed' } : null }
@@ -53,13 +74,28 @@ function harness({ owned = true, authorized = true, selected = [] } = {}) {
                 ] }
         } },
     }
+    stub['@/lib/stdSceneAeQueue']=load('lib/stdSceneAeQueue.ts',name=>stub[name]||require(name))
     const route = load('app/api/std/projects/[projectId]/scene-ae/route.ts', name => stub[name] || require(name))
     const params = { projectId }
     const url = 'https://studio.test/api/std/projects/' + projectId + '/scene-ae'
     return { jobs, scopes,
+        put: edits => route.PUT(new Request(url,{method:'PUT',body:JSON.stringify({edits})}),{params}),
         post: edits => route.POST(new Request(url, { method: 'POST', body: JSON.stringify({ edits }) }), { params }),
         get: (clip) => route.GET(new Request(url + (clip ? '?clip=' + clip : '')), { params }) }
 }
+test('blue save only persists the draft; explicit AE requests use the checked order and latest draft and deduplicate retries',async()=>{
+    const h=harness(), choice={scene:12,base:null,draft_revision:null,direction:'약한 충격'}
+    const draft=await (await h.put([choice])).json()
+    assert.deepEqual(h.jobs,[]); assert.equal(draft.drafts[12].direction,'약한 충격')
+    const loaded=await (await h.get()).json(); assert.deepEqual(loaded.drafts,draft.drafts)
+    const submit=[{scene:14,base:null,draft_revision:null,request_render:true},{scene:12,base:null,draft_revision:draft.drafts[12].revision,request_render:true}]
+    assert.deepEqual(await (await h.post(submit)).json(),{registered:[14,12]})
+    assert.deepEqual(h.jobs.map(j=>j.scene_number),[14,12]); assert.equal(h.jobs[1].metadata.direction,'약한 충격')
+    assert.deepEqual((await(await h.get()).json()).drafts,{})
+    assert.deepEqual(await (await h.post(submit)).json(),{registered:[]})
+    assert.deepEqual(await (await h.post(h.jobs.map(j=>({scene:j.scene_number,base:j.id,draft_revision:null,request_render:true})))).json(),{registered:[]})
+})
+
 test('a saved picker direction reaches AE separately from the editable narration and a change can render alone', async () => {
     const selected=[{kind:'direction',id:'glow',label:'글로우',x:.26,y:.52,at:.47,note:'불씨만'}]
     const h=harness({selected})

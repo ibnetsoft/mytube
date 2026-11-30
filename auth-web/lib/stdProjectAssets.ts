@@ -1,6 +1,6 @@
 import { appendGeneratedSpeakerAssets } from './stdGeneratedSpeakerGeometry'
 /** Read every active asset, including original clips older than the REST row limit. */
-export async function loadStdProjectAssets(db: any, projectId: string, columns: string, options?: { excludeContentRevisions?: boolean }) {
+export async function loadStdProjectAssets(db: any, projectId: string, columns: string, options?: { excludeContentRevisions?: boolean; sceneAeSources?: boolean }) {
     const assets: any[] = []
     const pageSize = 500
     for (let start = 0; ; start += pageSize) {
@@ -9,6 +9,7 @@ export async function loadStdProjectAssets(db: any, projectId: string, columns: 
             .eq('project_id', projectId)
             .in('status', ['uploaded', 'assigned'])
         if (options?.excludeContentRevisions) query = query.or('metadata->>kind.is.null,and(metadata->>kind.neq.content_revision,metadata->>kind.neq.content_revision_backup)')
+        if (options?.sceneAeSources) query = query.or('metadata->>kind.is.null,metadata->>kind.not.in.(motion_automation,wuxia_scene_ae,final_scene_delivery)')
         const { data, error } = await query
             .order('created_at', { ascending: false })
             .order('id', { ascending: false })
