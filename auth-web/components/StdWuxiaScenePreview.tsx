@@ -1,9 +1,10 @@
 'use client'
 import StdWuxiaStateVideo from './StdWuxiaStateVideo'
 import StdWuxiaCinematic from './StdWuxiaCinematic'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { mergeWuxiaMouthRefresh, preparationEnabled } from '@/lib/stdWuxiaMouthRefresh'
 import { wuxiaSceneFrame } from '@/lib/stdWuxiaPresentation'
+import { projectForAttachedPlate } from '@/lib/stdWuxiaClips'
 import { wuxiaBubbleContour } from '@/lib/stdWuxiaBubble'
 
 import { wuxiaFontFamily, wuxiaTextLines, wuxiaGraphicPose } from '@/lib/stdWuxiaGraphic'
@@ -29,8 +30,8 @@ export function StdWuxiaGraphics({ graphics, animate = true }: { graphics: any[]
   })}
  </svg>
 }
-export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, seconds, headers, playing = false, audioClock }: {
-    project: any; sceneNumber: number; subtitles: any[]; seconds: number; headers: Record<string, string>; playing?: boolean; audioClock?: { current: (() => number | null) | null }
+export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, seconds, headers, playing = false, audioClock, silentClock, stillSource = true }: {
+    project: any; sceneNumber: number; subtitles: any[]; seconds: number; headers: Record<string, string>; playing?: boolean; audioClock?: { current: (() => number | null) | null }; silentClock?: {start:number;duration:number}|null; stillSource?: boolean
 }) {
     const [preciseSeconds,setPreciseSeconds]=useState<number|null>(null)
     const fps=project?.project_payload?.render_settings?.motion?.fps||24
@@ -55,15 +56,21 @@ export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, 
     const previewSeconds=playing && preciseSeconds!==null ? preciseSeconds : seconds
     const audibleRow=playing?subtitles.find(r=>previewSeconds>=Number(r.start_num??r.start_time??r.start)&&previewSeconds<Number(r.end_num??r.end_time??r.end)):null
     const previewScene=Number(audibleRow?.scene_number)||sceneNumber
-    let frame: ReturnType<typeof wuxiaSceneFrame> = null, frameError = ''
-    try { frame = wuxiaSceneFrame(mergeWuxiaMouthRefresh(project,mouthUpdate), previewScene, subtitles, previewSeconds) }
+    const clockStart=silentClock?.start || 0, clockDuration=silentClock?.duration || 0
+    const adapted=useMemo(()=>{
+        try { return {project:projectForAttachedPlate(project,previewScene,clockStart,clockDuration,stillSource && previewScene===sceneNumber),error:''} }
+        catch(e){return {project,error:e instanceof Error?e.message:'씬 원화 연결을 확인해 주세요.'}}
+    },[project,previewScene,sceneNumber,clockStart,clockDuration,stillSource])
+    const sceneProject=adapted.project
+    let frame: ReturnType<typeof wuxiaSceneFrame> = null, frameError = adapted.error
+    try { if(!frameError)frame = wuxiaSceneFrame(mergeWuxiaMouthRefresh(sceneProject,mouthUpdate), previewScene, subtitles, previewSeconds) }
     catch(error:any) { frameError = error.message || '상태 컷 영상 구간을 확인해 주세요.' }
     const source = String(frame?.state?.media_url || frame?.state?.image_url || '')
     const backdrop=String(frame?.transition.source?.media_url||frame?.transition.source?.image_url||'')
     // Fetch each authored still ahead of the cut, so a slow download does not
     // leave the previous state visible over the next spoken segment.
     const nextScene=payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===previewScene+1)
-    const visibleScene=payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===previewScene)
+    const visibleScene=sceneProject.project_payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===previewScene)
     const preloadClipStates=[...(visibleScene?.states||[]),...(nextScene?.states||[])]
     const preloadClips=preloadClipStates.map((s:any)=>payload?.wuxia_state_clips?.[s.asset_id]).filter(Boolean)
     const sourcesKey = JSON.stringify([...new Set([...(frame?.sources||[]),...(nextScene?.states||[]).map((s:any)=>s.media_url||s.image_url).filter(Boolean)])])

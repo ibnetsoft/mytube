@@ -9,7 +9,7 @@ function load(path, resolver) {
 }
 const effectText = () => load('lib/stdEffectText.ts', name =>
     name === './stdEffectTextStyles' ? load('lib/stdEffectTextStyles.ts') : require(name))
-function harness({ owned = true, authorized = true } = {}) {
+function harness({ owned = true, authorized = true, selected = [] } = {}) {
     const jobs = [], scopes = []
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
@@ -37,6 +37,7 @@ function harness({ owned = true, authorized = true } = {}) {
         '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'recording', gcsPath: 'voice.wav' }) },
         '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
+        '@/lib/stdSceneEffectChoice': require('./load-ts-module.cjs')('lib/stdSceneEffectChoice.ts'),
         '@/lib/stdEffectText': effectText(),
         '@/lib/stdSceneWhip': load('lib/stdSceneWhip.ts'),
         '@/lib/stdBrushGlyphsServer': load('lib/stdBrushGlyphsServer.ts', name =>
@@ -45,7 +46,7 @@ function harness({ owned = true, authorized = true } = {}) {
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
             scopes.push([...scope])
-            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, source_kind: s.scene_number === 13 ? 'video' : 'image' })),
+            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, editor_effect_directions: selected, source_kind: s.scene_number === 13 ? 'video' : 'image' })),
                 audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect:'16:9', fps:24 }, subtitles: [
                     { scene_number: 12, editor_row: 4, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '서진', start: 1.2, end: 1.5 },
                     { scene_number: 12, editor_row: 5, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '도겸', start: 2, end: 2.5 },
@@ -59,6 +60,17 @@ function harness({ owned = true, authorized = true } = {}) {
         post: edits => route.POST(new Request(url, { method: 'POST', body: JSON.stringify({ edits }) }), { params }),
         get: (clip) => route.GET(new Request(url + (clip ? '?clip=' + clip : '')), { params }) }
 }
+test('a saved picker direction reaches AE separately from the editable narration and a change can render alone', async () => {
+    const selected=[{kind:'direction',id:'glow',label:'글로우',x:.26,y:.52,at:.47,note:'불씨만'}]
+    const h=harness({selected})
+    await h.post([{scene:12,direction:'기존 지시',base:null}])
+    assert.equal(h.jobs[0].metadata.direction,'기존 지시')
+    assert.match(h.jobs[0].metadata.input.editor_direction,/기존 지시\n글로우.*47%.*26%, 52%.*불씨만/)
+    assert.deepEqual((await (await h.get()).json()).scenes[12].scene_effect_directions,selected)
+    selected.splice(0)
+    assert.deepEqual(await (await h.post([{scene:12,base:h.jobs[0].id,retry:true}])).json(),{registered:[12]})
+    assert.equal(h.jobs[1].metadata.input.editor_direction,'기존 지시')
+})
 test('the one-cut save registers 12 only, and the batch save registers only its changes', async () => {
     const h = harness()
     const torch = { scene: 12, direction: '횃불 불꽃만 약하게 흔들기', base: null }

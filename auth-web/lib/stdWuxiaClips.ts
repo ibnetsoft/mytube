@@ -1,12 +1,89 @@
 import reviewedPrompts from './wuxiaStateClipPrompts.json'
 /** Source-bound, optional footage inside an existing still-state window. */
 export const WUXIA_CLIP = 'wuxia_state_clip/v1'
+export function canEditWuxiaClip(status: string, completedDelivery: boolean) {
+    if (['approved','canceled','cancelled'].includes(status)) return false
+    return status !== 'review_requested' || completedDelivery
+}
+/** Earlier webtoon deliveries store one source-bound still per cut rather than a state package. */
+function legacyClipState(scene: any, number: number, excluded: any[]) {
+    const sha = String(scene.source_image_sha256 || '').toLowerCase()
+    if (!/^[a-f0-9]{64}$/.test(sha) || !scene.gcs_bucket || !scene.gcs_path || !number) return null
+    const review = scene.anatomy_review || scene.anatomy_approval
+    if (excluded.includes(scene.cut_id) || scene.anatomy_hold || ['excluded','failed','uncertain','review_required','repair_required'].includes(scene.image_use_status)
+        || (review?.source_sha256 === sha && ['failed','fail','uncertain','review_required','repair_required'].includes(review.decision || review.verdict))) return null
+    return {
+        scene_number: number, asset_id: `scene-plate-${number}`, sha256: sha,
+        ...(review?.source_sha256 === sha && review.passed !== false && ['pass','passed'].includes(review.decision || review.verdict)
+            ? { anatomy_approval: { ...review, decision: 'passed', source_sha256: sha } } : {}),
+        gcs_bucket: scene.gcs_bucket, gcs_path: scene.gcs_path, start: 0, end: 1,
+        media_url: `/api/std/assets/gcs-file?bucket=${encodeURIComponent(scene.gcs_bucket)}&path=${encodeURIComponent(scene.gcs_path)}`,
+        description: scene.visual_action || scene.scene_title || '', preview_duration_seconds: Number(scene.duration_seconds || scene.target_duration) || 0,
+    }
+}
 export function wuxiaClipStates(project: any, sceneNumber?: number): any[] {
     const payload = project?.project_payload || project || {}
-    return (payload.structure?.wuxia_ae_package?.scenes || []).flatMap((scene: any) => {
+    const structure = payload.structure || {}, pkg = structure.wuxia_ae_package || payload.wuxia_ae_package
+    if (!pkg) {
+        if ((structure.image_style || payload.image_style || structure.effective_user_settings?.image_style) !== 'wuxia_webtoon') return []
+        return (structure.scenes || []).flatMap((scene: any, index: number) => {
+            const number = Number(scene.scene_number || scene.scene_order || index + 1)
+            const state = (!sceneNumber || number === sceneNumber) && legacyClipState(scene, number, structure.excluded_image_cut_ids || [])
+            return state ? [state] : []
+        })
+    }
+    return (pkg.scenes || []).flatMap((scene: any) => {
         const number = Number(String(scene.scene_id).match(/S(\d+)$/)?.[1])
         return sceneNumber && number !== sceneNumber ? [] : (scene.states || []).map((state: any) => ({ ...state, scene_number: number }))
     })
+}
+
+export function legacyAttachedPlate(project: any, number: number) {
+    const p = project?.project_payload || {}
+    if (p.structure?.wuxia_ae_package || p.wuxia_ae_package || !p.wuxia_state_clips?.[`scene-plate-${number}`]) return null
+    return wuxiaClipStates(project, number)[0] || null
+}
+
+/** Isolate explicitly picked native settings; a delivery's historical values may already be baked into its footage. */
+function legacyPickerRow(project: any, number: number) {
+    const p = project?.project_payload
+    if (!p || p.structure?.wuxia_ae_package || p.wuxia_ae_package) return null
+    const row = (p.structure?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === number)
+    const meta = row?.metadata || {}
+    const camera = meta.picker_camera_selected || row?.picker_camera_selected
+    const transition = meta.picker_transition_selected || row?.picker_transition_selected
+    if (!camera && !transition) return null
+    return {
+        scene_number: number,
+        image_effect: camera ? (meta.image_effect ?? row.image_effect ?? 'none') : 'none',
+        motion_speed: meta.motion_speed ?? row.motion_speed,
+        transition_effect: transition ? (meta.transition_effect ?? row.transition_effect ?? 'none') : 'none',
+    }
+}
+
+export function legacyPickerPlate(project: any, number: number) {
+    return legacyPickerRow(project, number) ? wuxiaClipStates(project, number)[0] || null : null
+}
+
+/** In-memory adapter for just the cut being previewed/frozen, never saved into the project. */
+export function projectForAttachedPlate(project: any, number: number, start: number, duration: number, stillSource = true) {
+    const p = project?.project_payload
+    if (!p || p.structure?.wuxia_ae_package || p.wuxia_ae_package) return project
+    const attached = legacyAttachedPlate(project, number)
+    const picked = stillSource && legacyPickerRow(project, number)
+    if (!attached && !picked) return project
+    const plate = attached || wuxiaClipStates(project, number)[0]
+    if (!plate) throw Error(`${number}번 씬 원화의 사용 상태와 저장 위치·SHA를 확인해 주세요.`)
+    const previous = number > 1 && wuxiaClipStates(project, number - 1)[0]
+    if (number > 1 && !previous && picked && /^(wipe_(left|right|up|down)|dissolve)$/.test(picked.transition_effect))
+        throw Error(`${number - 1}번 씬의 전환 배경으로 사용할 원화를 확인해 주세요.`)
+    const scenes = [
+        ...(previous ? [{ scene_id: `S${number-1}`, states: [previous], graphics: [] }] : []),
+        { scene_id: `S${number}`, states: [plate], graphics: [], preview_start_seconds: start, preview_duration_seconds: duration || plate.preview_duration_seconds },
+    ]
+    return { ...project, project_payload: { ...p, structure: { ...p.structure,
+        ...(picked ? {scenes: [picked]} : {}),
+        wuxia_ae_package: { contract: 'wuxia_still_ae_episode/v1', scenes } } } }
 }
 export function validWuxiaClip(clip: any): boolean {
     const finite = (v: any) => typeof v === 'number' && Number.isFinite(v)

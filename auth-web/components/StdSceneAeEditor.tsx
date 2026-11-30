@@ -10,8 +10,9 @@ import { needsBrushOutline, type EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
+import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 
-type Status = { id: string; direction: string | null; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
+type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     error: string | null; clip: string | null; effects: string[]; notes: string[] }
 type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; base: string | null }
 
@@ -75,7 +76,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         const chosen = Object.entries(drafts).filter(([scene]) => number === undefined || Number(scene) === number)
         const edits: ({ scene: number; retry?: boolean } & Draft)[] = chosen.map(([scene, draft]) => ({ scene: Number(scene), ...draft }))
         const last = number === undefined ? null : status[number]
-        if (retry && last && number !== undefined) edits.push({ scene: number, base: last.id, retry: true })
+        if (retry && number !== undefined && !chosen.length) edits.push({ scene: number, base: last?.id ?? null, retry: true })
         if (posting.current || !edits.length) return
         posting.current = true
         setSaving(true); setNotice('')
@@ -105,12 +106,17 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, save, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps }: {
-    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, effectDirections = [] }: {
+    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; effectDirections?: StdSceneEffectDirection[]
 }) {
     const job = editor.status[scene]
     const saved = job?.direction ?? baseline
     const draft = editor.drafts[scene]
+    const previousDirections = job?.scene_effect_directions || []
+    const selectedChanged = effectDirections.length !== previousDirections.length || effectDirections.some((d, i) => {
+        const previous = previousDirections[i]
+        return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y || d.at !== previous.at
+    })
     const updatedBrush = job?.state === 'ready' && !job.effect_text_outline_version && job.effect_texts?.some(needsBrushOutline)
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const [expanded, setExpanded] = useState(false)
@@ -128,9 +134,9 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     return <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
         onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
-            AE 연출 지침{draft ? ' · 저장 전' : ''}
+            AE 연출 지침{draft ? ' · 저장 전' : selectedChanged ? ' · 선택 연출 변경' : ''}
             {job?.state === 'queued' ? ' · 작업 대기' : running ? ' · 작업 중' :
-                job?.state === 'processing' ? ' · 워커 응답 대기' : job?.state === 'failed' ? ' · 작업 오류' : job?.state === 'ready' ? ' · 재생 가능' : ''}
+                job?.state === 'processing' ? ' · 워커 응답 대기' : job?.state === 'failed' ? ' · 작업 오류' : job?.state === 'ready' && !selectedChanged ? ' · 재생 가능' : ''}
             {running && job.activity && ' · ' + (job.activity.effects[0] || job.activity.action)}
         </summary>
         {running && job.activity && <p role="status" className="my-1 text-cyan-100">
@@ -155,11 +161,11 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={(!draft && !updatedBrush) || editor.saving} onClick={() => void editor.save(scene, !draft && !!updatedBrush)}>저장하고 이 씬 렌더</button>
+                disabled={(!draft && !updatedBrush && !selectedChanged) || !editor.loaded || editor.saving} onClick={() => void editor.save(scene, !draft && (!!updatedBrush || selectedChanged))}>저장하고 이 씬 렌더</button>
             {job?.state === 'failed' && !draft && <button type="button" className="rounded bg-slate-700 px-2 py-1"
                 disabled={editor.saving} onClick={() => void editor.save(scene, true)}>다시 시도</button>}
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
-                onClick={() => void open()}>{player?.clip === job.clip ? '클립 닫기' : job.clip === job.id ? 'AE 결과 재생' : '이전 결과 재생'}</button>}
+                onClick={() => void open()}>{player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !selectedChanged ? 'AE 결과 재생' : '이전 결과 재생'}</button>}
         </div>
         {job?.error && <p className="mt-2 text-amber-200">{job.error}</p>}
         {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.join(' · ')}</p>}

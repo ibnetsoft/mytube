@@ -1,5 +1,6 @@
 import { freezeGeneratedSfx } from './stdGeneratedSfx'
-import { withWuxiaStateClips } from './stdWuxiaClips'
+import { sceneEffectDirectionText, type StdSceneEffectDirection } from './stdSceneEffectChoice'
+import { legacyAttachedPlate, withWuxiaStateClips, wuxiaClipStates } from './stdWuxiaClips'
 import { bindSavedSceneExecution, savedScene, hasSavedSceneExecution } from './stdSavedSceneExecution'
 import { freezeAmbientLoops, hasAmbientLoops } from './stdAmbientLoop'
 import { isWuxiaMovingtoon } from './stdWuxiaPresentation'
@@ -64,6 +65,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const effectcraft=motionProductionMethod(project)==='effectcraft'
     const filmcraft=motionProductionMethod(project)==='filmcraft'
     const useAePlaybook=isWuxiaMovingtoon(project)&&!effectcraft&&!filmcraft&&!horizontal
+    const attachedClipScenes=new Set<number>(useAePlaybook?wuxiaClipStates(project)
+        .filter(s=>project.project_payload?.wuxia_state_clips?.[s.asset_id]).map(s=>s.scene_number):[])
     const structure=project.project_payload?.structure||{}
     const workerTransitions=workerTransitionPlan(project)?.transitions||[]
     if((effectcraft||filmcraft)&&motion.web)throw new Error('브라우저 전용 타임라인·삽입 설정은 선택한 로컬 렌더러로 자동 변환하지 않습니다. 해당 설정은 브라우저 제작 방식에서 사용해 주세요.')
@@ -84,13 +87,16 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const n=Number(scene.scene_number)
         const candidates=active.filter(a=>(a.asset_type!=='video'||nativeVideoEligible(a))&&storageSourceForAsset(a)&&Number(a.scene_number)===n && (!a.metadata?.ae_mouth_fingerprint || recordedMotionSourceReuse(project,a,assets,audio)) && !a.metadata?.lipsync_fingerprint)
         const image=candidates.find(a=>a.asset_type==='image'),video=candidates.find(a=>a.asset_type==='video')
-        if(!video&&active.some(a=>Number(a.scene_number)===n&&a.asset_type==='video'&&!nativeVideoEligible(a)))throw new Error(`${n}번 씬에는 정지·반복 수정본만 있습니다. 원본 영상을 준비해 주세요.`)
+        const hasStateClip=attachedClipScenes.has(n)
+        if(!hasStateClip&&!video&&active.some(a=>Number(a.scene_number)===n&&a.asset_type==='video'&&!nativeVideoEligible(a)))throw new Error(`${n}번 씬에는 정지·반복 수정본만 있습니다. 원본 영상을 준비해 주세요.`)
         const choice=motion.scenes[String(n)]?.source||'auto'
         const selected=effectcraft?(choice==='psd'&&psds.get(n)?psds.get(n):video||image||psds.get(n)):filmcraft&&choice==='auto'?(verticalOriginal?image||video:video||image):choice==='psd'?psds.get(n):choice==='image'?image:choice==='video'?video:psds.get(n)||(verticalOriginal?image||video:video||image)
         const webtoonInput=horizontalInputs.find(item=>item.number===n)
         const webtoon=webtoonInput?readyWebtoonPlan(webtoonInput,assets):null
         const uploadedPostwork=videoPostwork&&n>=1&&n<=18?candidates.find(a=>originalPostworkVideo(a)):null
-        const source=allParallax?psds.get(n):uploadedPostwork||webtoonInput?.asset||lipSync.get(n)||selected||((isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project))&&!horizontal&&!effectcraft&&!filmcraft&&choice==='auto'?wuxiaStateSource(project,n):null)
+        const plate=useAePlaybook&&legacyAttachedPlate(project,n)
+        const plateSource=plate?{id:`wuxia-${plate.asset_id}-${plate.sha256}`,asset_type:'image',scene_number:n,status:'assigned',file_name:`${plate.asset_id}.png`,metadata:{gcs_bucket:plate.gcs_bucket,gcs_path:plate.gcs_path,sha256:plate.sha256}}:hasStateClip?wuxiaStateSource(project,n):null
+        const source=plateSource||(allParallax?psds.get(n):uploadedPostwork||webtoonInput?.asset||lipSync.get(n)||selected||((isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project))&&!horizontal&&!effectcraft&&!filmcraft&&choice==='auto'?wuxiaStateSource(project,n):null))
         if(filmcraft&&source?.asset_type==='original')throw new Error(`${n}번 씬: FilmCraft는 이미지·영상 소스를 사용합니다. PSD는 준비된 영상으로 저장한 뒤 선택해 주세요.`)
         if(!source||!storageSourceForAsset(source))throw new Error(`${n}번 씬의 이미지·영상 또는 원본 PSD가 필요합니다.`)
         const start=index===0?0:starts[index],end=starts[index+1]??total
@@ -102,6 +108,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         // Freeze the authored material with the submission so downstream execution
         // can verify it against the selected source rather than silently losing it.
         const authoredMetadata=scene.metadata||{}
+        const chosenDirections: StdSceneEffectDirection[] = Array.isArray(authoredMetadata.scene_effect_directions)
+            ? authoredMetadata.scene_effect_directions : []
         const manualDirections=(project.project_payload?.manual_ae_directions||structure.manual_ae_directions)?.directions
         const cutId=String(authoredMetadata.cut_id||scene.cut_id||planned?.cut_id||'')
         const manualDirection=Array.isArray(manualDirections)&&cutId
@@ -134,7 +142,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const executable=directedScene(creative)&&Array.isArray(reviewedCamera)
             ? {...creative,execution_design:{...creative.execution_design,camera:{...creative.execution_design.camera,keys:reviewedCamera.map((k:any)=>({...k,opacity:100}))}}}
             : creative
-        const postwork=uploadedPostwork?freezeVideoPostwork(project,n,source,recordedRows,assets,creative):null
+        const postwork=uploadedPostwork&&!plateSource?freezeVideoPostwork(project,n,source,recordedRows,assets,creative):null
         const generated=horizontal||postwork||parallaxFallback?null:bindSceneDirection(executable,sourceKind,recordedRows,start,end,motion.fps)
         const stillMouth=!allParallax&&videoPostwork&&!postwork?freezePreparedStillMouth(project,n,source,recordedRows,assets,scenes):null
         const savedBinding=parallaxFallback?{direction:null,binding:{status:'needs_layers',scene_number:n,
@@ -176,7 +184,10 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const ambientLoops=wuxiaTimeline?wuxiaTimeline.states.flatMap((s:any)=>s.ambient_loops):freezeAmbientLoops(project,n,source)
         if((ambientLoops.length||wuxiaTimeline)&&(sourceKind!=='image'||horizontal||effectcraft||filmcraft||postwork))throw new Error(`${n}번 씬의 보조 움직임은 PNG 원화와 기본 AE 제작 방식을 사용해 주세요.`)
         if(wuxiaTimeline&&motion.aspect!=='16:9')throw new Error('무협 원화·말풍선 보조 움직임은 기존 16:9 구도를 유지해 주세요.')
-        return {number:n,cut_id:cutId,text:scene.scene_text||'',title:scene.scene_title||'',direction:motion.scenes[String(n)]?.direction||'',
+        return {number:n,cut_id:cutId,text:scene.scene_text||'',title:scene.scene_title||'',direction:[
+            motion.scenes[String(n)]?.direction, sceneEffectDirectionText(chosenDirections),
+        ].filter(Boolean).join('\n'),
+            ...(chosenDirections.length ? {editor_effect_directions:chosenDirections} : {}),
             ...((scriptAeDirection||scriptAeTypography||scriptTransition||scriptParallax)?{script_worker_directions:{
                 ...(scriptAeDirection?{ae_instruction:scriptAeDirection}:{}),
                 ...(scriptAeTypography?{ae_typography_instruction:scriptAeTypography}:{}),

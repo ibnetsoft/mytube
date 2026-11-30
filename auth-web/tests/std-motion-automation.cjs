@@ -4,6 +4,7 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  const project={id:'qa-project',updated_at:'now',employee_email:'owner@test',project_payload:{render_settings:{motion:{version:1,enabled:true,aspect:'9:16',fps:24,scenes:{},automation:{mode,max_ai_clips:1,max_ai_seconds:5}}},subtitles:[{text:'Final voice',scene_number:1,start:0,end:20}]}}
  const audio={id:'voice',asset_type:'audio',status:'uploaded',metadata:{gcs_path:'voice.wav',subtitle_timeline:[{start:0,end:20}]}},image={id:'image',asset_type:'image',scene_number:1,status:'uploaded',created_at:'now',metadata:{gcs_path:'source.png'}}
  new Function('exports','require',ts.transpileModule(fs.readFileSync('lib/stdMotionAutomation.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(exports,name=>{
+  if(['./stdSceneEffectChoice','./stdWorkerTransitions'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
  if(name.includes('stdGeneratedSfx'))return {freezeGeneratedSfx:()=>[]}
  if(name.includes('stdAmbientLoop'))return require('./load-ts-module.cjs')('lib/stdAmbientLoop.ts');
  if(name.includes('stdWuxiaClips'))return require('./load-ts-module.cjs')('lib/stdWuxiaClips.ts');
@@ -23,7 +24,7 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
   if(name.includes('stdHorizontalWebtoon'))return {horizontalWebtoon:p=>p.project_payload.render_settings.motion.edit_mode==='horizontal_webtoon',webtoonInputs:()=>[{number:1,asset:image,start:0,end:20}],readyWebtoonPlan:()=>({source_sha256:'a'.repeat(64),plan:{version:1,shots:[{start:0,end:1,panels:[]}],evidence:['fixture']}})}
   if(name.includes('stdAeScenePreparation'))return {aeSceneSources:()=>calls.psds,preparedAeScenes:()=>calls.prepared}
   if(name.includes('stdContentIdentity'))return {selectNarrationAsset:()=>audio}
-  if(name.includes('stdLipSync'))return {lipSyncPlan:()=>{calls.voice++},lipSyncSceneStarts:()=>[.005],reviewedLipSyncAssets:()=>new Map()}
+  if(name.includes('stdLipSync'))return {recordedSceneClockEnd:require('./load-ts-module.cjs')('lib/stdLipSync.ts').recordedSceneClockEnd,lipSyncPlan:()=>{calls.voice++},lipSyncSceneStarts:()=>[.005],reviewedLipSyncAssets:()=>new Map()}
   if(name.includes('stdSceneMedia'))return {storageSourceForAsset:a=>a.metadata.gcs_path}
   if(name.includes('stdAudioMix'))return {backgroundWindow:()=>({valid:true})}
   if(name.includes('stdSfxCues'))return {sfxNeedsReview:()=>false,resolveSfxCues:c=>c.map(x=>({...x,start:3}))}
@@ -32,8 +33,15 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
   throw Error(name)
  })
  const assets=[audio,image]
- return {calls,project,audio,image,assets,run:()=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'Source scene'}],assets,'owner-id')}
+ return {calls,project,audio,image,assets,run:(overrides={})=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'Source scene',...overrides}],assets,'owner-id')}
 }
+test('picker directions survive full submission together with the selected scene and source',async()=>{
+ const f=fixture(),direction={kind:'direction',id:'glow',label:'글로우',note:'불꽃 끝',at:.1,x:.3,y:.6}
+ await f.run({metadata:{scene_effect_directions:[direction]}})
+ const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json).scenes[0]
+ assert.equal(s.number,1);assert.equal(s.source.id,'image')
+ assert.deepEqual(s.editor_effect_directions,[direction]);assert.match(s.direction,/글로우.*10%.*30%, 60%.*불꽃 끝/)
+})
 test('AE-only submission freezes voice and original without reading a provider key',async()=>{
  const f=fixture();await f.run();assert.equal(f.calls.voice,1);assert.equal(f.calls.models,0)
  const args=f.calls.rpc[0].args,raw=args.p_manifest.automation.snapshot_json,s=JSON.parse(raw)
@@ -56,7 +64,7 @@ test('wuxia submission never substitutes an unreviewed still when state directio
  f.image.metadata.gcs_bucket='bucket'
  await f.run()
  const automation=f.calls.rpc[0].args.p_manifest.automation
- assert.equal(automation.required_worker_contract,'wuxia_source_anatomy/v1')
+ assert.equal(automation.required_worker_contract,'wuxia_ae_playbook/v1')
  assert.equal(JSON.parse(automation.snapshot_json).scenes[0].source.metadata.wuxia_anatomy_check.source_sha256,sha)
 })
 test('horizontal webtoon freezes the inspected plan and uses a queue older workers cannot claim',async()=>{
@@ -65,7 +73,7 @@ test('horizontal webtoon freezes the inspected plan and uses a queue older worke
  await f.run();const call=f.calls.rpc[0],s=JSON.parse(call.args.p_manifest.automation.snapshot_json)
  assert.equal(call.name,'register_std_horizontal_webtoon_pipeline');assert.deepEqual(s.renderer,{engine:'ae_horizontal_webtoon',version:1})
  assert.equal(s.scenes[0].source.id,'image');assert.equal(s.scenes[0].webtoon.source_sha256,'a'.repeat(64));assert.equal(f.calls.models,0)
- assert.equal(s.execution_policy.review_policy,'complete_with_notes/v1');assert.equal(s.execution_policy.video_playback_policy,'original_speed_no_freeze_no_loop/v1')
+ assert.equal(s.execution_policy.review_policy,'skip_scene_final_ai/v1');assert.equal(s.execution_policy.video_playback_policy,'original_speed_no_freeze_no_loop/v1')
 })
 test('hybrid freezes selected model configuration but excludes its secret',async()=>{
  const f=fixture('hybrid');await f.run();assert.equal(f.calls.models,1)
@@ -109,7 +117,7 @@ test('EC defaults to existing stored video despite stale image choice and freeze
  f.assets.push({...f.image,id:'stored-video',asset_type:'video',metadata:{gcs_path:'stored.mp4'}});
  await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json);
  assert.equal(s.scenes[0].source.id,'stored-video');assert.equal(s.scenes[0].source_kind,'video');assert.equal(s.scenes[0].source_reference_image.id,'image');
- assert.equal(s.execution_policy.review_policy,'complete_with_notes/v1');assert.equal(s.motion.automation.mode,'ae_only');assert.equal(f.calls.models,0);assert.equal(s.model_ref,null);
+ assert.equal(s.execution_policy.review_policy,'skip_scene_final_ai/v1');assert.equal(s.motion.automation.mode,'ae_only');assert.equal(f.calls.models,0);assert.equal(s.model_ref,null);
  assert.deepEqual(s.subtitles.map(x=>[x.start,x.end]),[[0,20]]);
 });
 test('EC falls back to stored image when video has no storage',async()=>{
@@ -131,7 +139,7 @@ test('only frozen video is reported instead of silently substituting image',asyn
 
 test('disabled alternatives cannot register a queue or read provider secrets',async()=>{for(const method of ['effectcraft','filmcraft','motion_studio']){const f=fixture();f.project.project_payload.render_settings.motion.production_method=method;await assert.rejects(f.run(),/비활성화/);assert.equal(f.calls.rpc.length,0);assert.equal(f.calls.models,0)}});
 
-test('ordinary uploaded dialogue videos enter mandatory reviewed postwork even with automation disabled',async()=>{const f=fixture();f.project.project_payload.render_settings.motion.enabled=false;delete f.project.project_payload.render_settings.motion.automation;f.project.project_payload.subtitles[0].dialogue_kind='dialogue';f.project.project_payload.subtitles[0].dialogue_speaker='주인공';f.assets.push({...f.image,id:'submitted-clip',asset_type:'video',metadata:{gcs_path:'clip.mp4',video_tail_policy:'original_speed_no_freeze_no_loop/v1'}});await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json);assert.equal(s.submitted_video_postwork,'submitted_video_postwork/v1');assert.equal(s.scenes[0].source.id,'submitted-clip');assert.equal(s.scenes[0].postwork.mouth_required,true);assert.equal(s.scenes[0].postwork.dialogue[0].end,20);assert.equal(s.motion.automation.mode,'ae_only');assert.equal(s.execution_policy.review_policy,'complete_with_notes/v1');assert.equal(f.calls.models,0);});
+test('ordinary uploaded dialogue videos enter mandatory reviewed postwork even with automation disabled',async()=>{const f=fixture();f.project.project_payload.render_settings.motion.enabled=false;delete f.project.project_payload.render_settings.motion.automation;f.project.project_payload.subtitles[0].dialogue_kind='dialogue';f.project.project_payload.subtitles[0].dialogue_speaker='주인공';f.assets.push({...f.image,id:'submitted-clip',asset_type:'video',metadata:{gcs_path:'clip.mp4',video_tail_policy:'original_speed_no_freeze_no_loop/v1'}});await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json);assert.equal(s.submitted_video_postwork,'submitted_video_postwork/v1');assert.equal(s.scenes[0].source.id,'submitted-clip');assert.equal(s.scenes[0].postwork.mouth_required,true);assert.equal(s.scenes[0].postwork.dialogue[0].end,20);assert.equal(s.motion.automation.mode,'ae_only');assert.equal(s.execution_policy.review_policy,'skip_scene_final_ai/v1');assert.equal(f.calls.models,0);});
 
 test('selective parallax with no PSD uses the existing visual and records the missing layers',async()=>{
  for(const kind of ['image','video']){
@@ -156,7 +164,7 @@ test('all-scene parallax automatically registers prepared PSD with exact dialogu
  f.calls.prepared.set(1,{metadata:{state:'prepared',result:{plan:{effects:[approvedDepth],camera:[{t:0,x:.5,y:.5,scale:1,rotation:0},{t:1,x:.5,y:.5,scale:1,rotation:0}]}}}});
  await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json);
  assert.deepEqual(s.scenes[0].reviewed_depth_effects,[approvedDepth]);assert.equal(s.scenes[0].purpose_policy.role,'dialogue');assert.equal(s.scenes[0].purpose_policy.max_move_ratio,.006);
- assert.equal(s.all_scene_parallax,'all_scene_parallax/v1');assert.equal(s.scenes[0].source_kind,'psd');assert.equal(s.scenes[0].parallax_mouth.dialogue[0].start,0);assert.equal(s.scenes[0].parallax_mouth.dialogue[0].end,20);assert.equal(s.scenes[0].parallax_mouth.dialogue[0].speaker,'hero');assert.equal(s.execution_policy.review_policy,'complete_with_notes/v1');assert.equal(f.calls.models,0);
+ assert.equal(s.all_scene_parallax,'all_scene_parallax/v1');assert.equal(s.scenes[0].source_kind,'psd');assert.equal(s.scenes[0].parallax_mouth.dialogue[0].start,0);assert.equal(s.scenes[0].parallax_mouth.dialogue[0].end,20);assert.equal(s.scenes[0].parallax_mouth.dialogue[0].speaker,'hero');assert.equal(s.execution_policy.review_policy,'skip_scene_final_ai/v1');assert.equal(f.calls.models,0);
 });
 
 test('script bubble choices freeze into the AE scene with mandatory output review',async()=>{
@@ -164,7 +172,7 @@ test('script bubble choices freeze into the AE scene with mandatory output revie
  f.project.project_payload.structure={scenes:[{scene_number:1,scene_direction_plan:{speech_bubble_plan:plan}}]}
  await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json)
  assert.deepEqual(s.scenes[0].speech_bubble_plan,plan)
- assert.equal(s.execution_policy.review_policy,'complete_with_notes/v1')
+ assert.equal(s.execution_policy.review_policy,'skip_scene_final_ai/v1')
  assert.equal(s.scenes[0].start,0);assert.equal(s.scenes[0].end,20)
 })
 
@@ -173,7 +181,7 @@ test('script bubble-only still projects automatically enter native AE without mo
  f.project.project_payload.structure={scenes:[{scene_number:1,scene_direction_plan:{speech_bubble_plan:{contract:'speech_bubble_presets/v1',cues:[{text:'Final voice',speaker:'A',style:'dialogue',reason:'spoken'}]}}}]}
  await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json)
  assert.equal(s.motion.enabled,true);assert.equal(s.motion.automation.mode,'ae_only')
- assert.equal(s.execution_policy.review_policy,'complete_with_notes/v1')
+ assert.equal(s.execution_policy.review_policy,'skip_scene_final_ai/v1')
 })
 
 test('saved numbered v1 direction reaches the frozen production snapshot',async()=>{const f=fixture();f.project.project_payload.structure={scenes:[{scene_number:1,ae_directorial_plan:{contract:'scene_direction_plan/v1',ae_operations:['camera_move'],effect_limits:{max_scale_delta:.04}}}]};await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json);assert.equal(s.scenes[0].saved_direction_binding.contract,'saved_scene_execution/v1');assert.equal(s.scenes[0].prepared_direction.keys.at(-1).scale,1.04);assert.deepEqual(s.scenes[0].saved_direction_binding.applied_operations,['camera_move']);});
@@ -199,12 +207,12 @@ test('automatic wuxia scenes require a worker that acknowledges actual motion re
  const f=fixture();f.project.project_payload.render_settings.motion.enabled=false;f.project.project_payload.render_settings.motion.aspect='16:9';const hash='a'.repeat(64);f.image.metadata={...f.image.metadata,gcs_bucket:'bucket',gcs_path:'source.png',sha256:hash};
  f.project.project_payload.structure={wuxia_motion_policy:{contract:'wuxia_motion_auto/v1',enabled:true,actual_source_review_required:true,actual_output_review_required:true},scenes:[{scene_number:1,image_effect:'none',wuxia_motion_selection:{reason:'대사 가독성을 위한 고정'}}],wuxia_ae_package:{contract:'wuxia_still_ae_episode/v1',scenes:[{scene_id:'S001',states:[{asset_id:'state',sha256:hash,start:0,end:1,face_exclusion_boxes:[]}]}]}};
  await f.run();const m=f.calls.rpc[0].args.p_manifest.automation,t=JSON.parse(m.snapshot_json).scenes[0].wuxia_timeline;
- assert.equal(m.required_worker_contract,'wuxia_motion_auto/v1');assert.equal(t.contract,'wuxia_native_timeline/v5');assert.equal(t.auto_motion_policy.actual_output_review_required,true);assert.equal(t.motion_selection.reason,'대사 가독성을 위한 고정');assert.ok(t.samples.every(s=>Object.keys(s.motion).length===0));assert.equal(f.calls.models,0);
+ assert.equal(m.required_worker_contract,'wuxia_ae_playbook/v1');assert.equal(t.contract,'wuxia_native_timeline/v5');assert.equal(t.auto_motion_policy.actual_output_review_required,true);assert.equal(t.motion_selection.reason,'대사 가독성을 위한 고정');assert.ok(t.samples.every(s=>Object.keys(s.motion).length===0));assert.equal(f.calls.models,0);
 });
 test('state footage freezes its exact clock and requires an updated worker without reading video provider keys',async()=>{
  const f=fixture();f.project.project_payload.render_settings.motion.enabled=false;f.project.project_payload.render_settings.motion.aspect='16:9';const hash='a'.repeat(64);f.image.metadata={...f.image.metadata,gcs_bucket:'bucket',gcs_path:'source.png',sha256:hash};
  f.project.project_payload.structure={wuxia_ae_package:{contract:'wuxia_still_ae_episode/v1',scenes:[{scene_id:'S001',states:[{asset_id:'state',sha256:hash,start:0,end:1}]}]}};
  f.assets.push({id:'clip',asset_type:'other',status:'uploaded',created_at:'2026-11-16',metadata:{kind:'wuxia_state_clip',ready:true,enabled:true,clip:{contract:'wuxia_state_clip/v1',asset_id:'clip',state_asset_id:'state',source_state_sha256:hash,sha256:'b'.repeat(64),gcs_bucket:'bucket',gcs_path:'clip.mp4',width:1280,height:720,duration_seconds:5,source_in_seconds:1,play_seconds:2,start_offset_seconds:3}}});
  await f.run();const m=f.calls.rpc[0].args.p_manifest.automation,t=JSON.parse(m.snapshot_json).scenes[0].wuxia_timeline;
- assert.equal(m.required_worker_contract,'wuxia_state_clip/v1');assert.equal(t.states[0].clip.sha256,'b'.repeat(64));assert.equal(t.samples[72].video.source_seconds,1);assert.equal(t.samples.filter(s=>s.video).length,48);assert.equal(t.samples[120].video,undefined);assert.equal(f.calls.models,0);
+ assert.equal(m.required_worker_contract,'wuxia_ae_playbook/v1');assert.equal(t.states[0].clip.sha256,'b'.repeat(64));assert.equal(t.samples[72].video.source_seconds,1);assert.equal(t.samples.filter(s=>s.video).length,48);assert.equal(t.samples[120].video,undefined);assert.equal(f.calls.models,0);
 });

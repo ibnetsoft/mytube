@@ -14,15 +14,18 @@ function fixture(method='filmcraft'){
   if(name.includes('supabaseAdmin'))return {supabaseAdmin:{rpc:async(name,args)=>{calls.push({name,args});return {data:{job_id:'queued'}}}}}
   if(name.includes('stdMotionStudio'))return motion
   if(name.includes('stdWorkflowBoundary'))return {assertPreparationFinished:()=>{}}
-  if(name.includes('stdSceneExecution'))return {directedScene:()=>false,bindSceneDirection:()=>null}
+  // Exercise the adapter wiring with the optional test engines enabled.
+  if(name.includes('stdProductionEnginePolicy'))return {productionEngineError:()=>null}
+  if(name.includes('stdSceneExecution'))return {directedScene:()=>false,bindSceneDirection:()=>null,firstPendingRecordedSceneDirection:()=>null}
   if(name.includes('stdAeScenePreparation'))return {aeSceneSources:()=>new Map([[1,assets.find(a=>a.asset_type==='original')]]),preparedAeScenes:()=>new Map()}
   if(name.includes('stdContentIdentity'))return {selectNarrationAsset:()=>audio}
-  if(name.includes('stdLipSync'))return {lipSyncPlan:()=>{},lipSyncSceneStarts:()=>[0],reviewedLipSyncAssets:()=>new Map()}
+  if(name.includes('stdLipSync'))return {recordedSceneClockEnd:load('lib/stdLipSync.ts').recordedSceneClockEnd,lipSyncPlan:()=>{},lipSyncSceneStarts:()=>[0],reviewedLipSyncAssets:()=>new Map()}
   if(name.includes('stdSceneMedia'))return {storageSourceForAsset:a=>a?.metadata?.gcs_path}
   if(name.includes('stdAudioMix'))return {backgroundWindow:()=>({valid:true})}
   if(name.includes('stdSfxCues'))return {sfxNeedsReview:()=>false,resolveSfxCues:c=>c}
   if(name.includes('stdTemplateOverlayPng'))return {persistTemplateOverlay:async(_,s)=>s,templateOverlayPng:async()=>null}
   if(name.includes('stdVideoModelStore'))return {selectedVideoModel:async()=>{throw Error('No video API in non-hybrid mode')}}
+  if(name.startsWith('./std'))return load('lib/'+name.slice(2)+'.ts')
   throw Error(name)
  })
  return {project,assets,calls,run:()=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'recorded'}],assets,'owner')}

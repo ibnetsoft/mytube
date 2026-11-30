@@ -15,6 +15,7 @@ import { loadServerBrushOutline } from '@/lib/stdBrushGlyphsServer'
 import { freezeEffectTexts, needsBrushOutline, parseEffectTexts, type EffectText } from '@/lib/stdEffectText'
 import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
 import { motionActivity } from '@/lib/stdMotionJobStatus'
+import { sceneEffectDirectionText } from '@/lib/stdSceneEffectChoice'
 
 export const dynamic = 'force-dynamic'
 const kind = 'wuxia_scene_ae'
@@ -71,12 +72,12 @@ async function project(req: Request, id: string, full = false) {
 }
 
 function jobs(id: string) {
-    return db.from('std_project_assets').select(columns).eq('project_id', id)
+    return db.from('std_project_assets').select(columns + ',scene_effect_directions:metadata->scene_effect_directions').eq('project_id', id)
         .eq('metadata->>kind', kind).in('status', ['uploaded', 'assigned'])
 }
 
 function withStatus(row: any, previous: any) {
-    return { id: row.id, direction: row.direction, state: row.state, heartbeat: row.heartbeat,
+    return { id: row.id, direction: row.direction, state: row.state, heartbeat: row.heartbeat, scene_effect_directions: row.scene_effect_directions || [],
         bubble_choices: row.bubble_choices || [], effect_texts: row.effect_texts || [], whip_pan: row.whip_pan ?? null, effect_text_outline_version: row.effect_text_outline_version, activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
         clip: previous?.id || null, effects: previous?.result?.effects || [],
         notes: previous?.result?.notes || [] }
@@ -162,6 +163,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             const edit = revisions.get(scene.number)!
             const previous = latest.get(scene.number)
             const direction = edit.direction ?? previous?.metadata.direction ?? null
+            const selected = scene.editor_effect_directions || []
+            const renderDirection = [direction, sceneEffectDirectionText(selected)].filter(Boolean).join('\n')
             const choices = edit.bubble_choices ?? previous?.metadata.bubble_choices ?? []
             const subtitles = frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number)
             const bubbles = bindEditorBubbles(choices, subtitles, scene, frozen.motion.fps)
@@ -179,14 +182,14 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             if (!source) return response('확정 음성 원본을 찾을 수 없습니다.', 400)
             const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
             const nextNumber = Number(scenes[index + 1]?.scene_number)
-            const nextAsset = /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(direction || '')
+            const nextAsset = /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(renderDirection)
                 && (assets.find(a => Number(a.scene_number) === nextNumber
                     && a.asset_type === 'image' && storageSourceForAsset(a)) || wuxiaStateSource(access.data, nextNumber))
             const input = { version: 1, ae_playbook: 'wuxia_ae_playbook/v1', project: { id },
                 scenes: [scene], audio: { id: frozen.audio.id, file_name: frozen.audio.file_name, metadata: {
                     sha256: frozen.audio.metadata.sha256, gcs_bucket: source.gcsBucket, gcs_path: source.gcsPath,
                 } }, motion: frozen.motion, subtitles,
-                editor_direction: direction || '',
+                editor_direction: renderDirection,
                 ...(camera ? { editor_whip_pan: camera } : {}),
                 ...(typography.length ? { editor_typography: { version: 1, items: typography } } : {}),
                 ...(bubbles.length ? { editor_bubbles: { version: WUXIA_BUBBLE_VERSION, bubbles } } : {}),
@@ -199,7 +202,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
                 id: [key.slice(0, 8), key.slice(8, 12), '5' + key.slice(13, 16), 'a' + key.slice(17, 20), key.slice(20, 32)].join('-'),
                 project_id: id, scene_number: scene.number, asset_type: 'other', status: 'uploaded',
                 file_name: 'scene-' + scene.number + '-ae.json', mime_type: 'application/json',
-                metadata: { kind, state: 'queued', direction, ...(choices.length ? { bubble_choices: choices } : {}),
+                metadata: { kind, state: 'queued', direction, ...(selected.length ? {scene_effect_directions:selected} : {}), ...(choices.length ? { bubble_choices: choices } : {}),
                     ...(texts.length ? { effect_texts: texts, effect_text_outline_version: 1 } : {}),
                     ...(whip ? { whip_pan: whip } : {}), fingerprint, input },
             })

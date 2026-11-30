@@ -19,7 +19,7 @@ export function StdFinalSceneEffects({ scene, onPlay }: {
             <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className={playStyle} aria-label={`씬 ${scene.number} 최종본 재생`}
                     onClick={() => onPlay({ label: `씬 ${scene.number} · ${scene.title}`, start_ms: scene.start_ms, end_ms: scene.end_ms })}>
-                    <Play size={12} aria-hidden="true" /> 씬 재생
+                    <Play size={12} aria-hidden="true" /> 최종본 씬 재생
                 </button>
                 <span className="tabular-nums text-slate-300">{timeLabel(scene.start_ms)}–{timeLabel(scene.end_ms)}</span>
                 {transition && <button type="button" className={playStyle}

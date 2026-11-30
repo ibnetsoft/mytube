@@ -1,14 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('../node_modules/typescript')
 const load=require('./load-ts-module.cjs'),clips=load(path.resolve(__dirname,'../lib/stdWuxiaClips.ts'))
-function fixture(){
+function fixture(completedDelivery=false){
  const project={id:'p',employee_email:'owner@test',status:'claimed',project_payload:{structure:{wuxia_ae_package:{scenes:[{scene_id:'E01_S01',states:[{asset_id:'s',sha256:'a'.repeat(64)}]}]}}}}
  let stored,updated=[],count=0
- const supabaseAdmin={rpc:async()=>({data:project,error:null}),from:table=>{
+ const supabaseAdmin={rpc:async(name)=>({data:name==='std_has_completed_scene_delivery'?completedDelivery:project,error:null}),from:table=>{
   const q={eq:()=>q,maybeSingle:async()=>({data:stored,error:null}),select:()=>q,
    insert:value=>{stored=value;count++;return Promise.resolve({error:null})},
    update:value=>{updated.push({table,value});if(table==='std_project_assets')stored={...stored,...value};return q},
    then:fn=>Promise.resolve({error:null}).then(fn)};return q}}
- const deps={'next/server':{NextResponse:{json:(v,o)=>Response.json(v,o)}},'node:crypto':require('node:crypto'),
+ const deps={'next/server':{NextResponse:{json:(v,o)=>Response.json(v,o)}},'node:crypto':require('node:crypto'),'@/lib/stdWuxiaPresentation':{isWuxiaMovingtoon:p=>p.project_payload.structure.image_style==='wuxia_webtoon'},
   '@/lib/stdWeb':{requireStdUser:async()=>({ok:true,requester:{email:'owner@test'}})},'@/lib/supabaseAdmin':{supabaseAdmin},
   '@/lib/gcsStorage':{buildStdGcsObjectPath:()=> 'projects/p/clip.mp4',createGcsSignedUploadUrl:async()=>({bucket:'private',signedUrl:'https://storage.test/upload'}),getGcsObjectMetadata:async()=>({size:100,contentType:'video/mp4'})},
   '@/lib/stdContentIdentity':{assetContentIdentity:()=>({script_sha256:'d'.repeat(64)})},'@/lib/stdWuxiaClips':clips}
@@ -31,4 +31,15 @@ test('ownership, project finality and source checksum are enforced before prepar
  const other=fixture();other.project.employee_email='someone@test';assert.equal((await other.post()).status,404);assert.equal(other.count,0)
  const locked=fixture();locked.project.status='approved';assert.equal((await locked.post()).status,409);assert.equal(locked.count,0)
  const stale=fixture();stale.body.source_state_sha256='c'.repeat(64);assert.equal((await stale.post()).status,422);assert.equal(stale.count,0)
+})
+test('only a delivered wuxia review project can attach a new clip while the submitted master stays frozen',async()=>{
+ for(const [status,delivery,style,http] of [['review_requested',true,'wuxia_webtoon',200],['review_requested',false,'wuxia_webtoon',409],['review_requested',true,'other',409],['approved',true,'wuxia_webtoon',409],['canceled',true,'wuxia_webtoon',409]]){
+  const f=fixture(delivery);f.project.status=status;f.project.project_payload.structure.image_style=style
+  assert.equal((await f.post()).status,http)
+  if(http!==200){assert.equal(f.count,0);continue}
+  assert.equal((await f.patch('complete')).status,200)
+  assert.equal((await f.patch('disable')).status,200)
+  f.project.status='approved';assert.equal((await f.patch('complete')).status,409)
+  assert.ok(f.updated.every(row=>['std_projects','std_project_assets'].includes(row.table)))
+ }
 })

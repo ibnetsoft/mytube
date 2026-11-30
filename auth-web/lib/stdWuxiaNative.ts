@@ -1,4 +1,5 @@
 import { assertWuxiaArtUsable } from './stdWuxiaArtQuality'
+import { legacyPickerPlate, projectForAttachedPlate } from './stdWuxiaClips'
 import { cinematicPlan, cinematicReviewMatches } from './stdWuxiaCinematic'
 /** Freeze the same authored state/lettering schedule the editor displays. */
 import { correctedWuxiaPackage, isWuxiaMovingtoon, wuxiaSceneFrame } from './stdWuxiaPresentation'
@@ -8,7 +9,7 @@ import { ambientLoopsForState, validAmbientLoop } from './stdAmbientLoop'
 import { mouthMatchesRecording, hasWuxiaMouths } from './stdWuxiaMouth'
 export function wuxiaStateSource(project:any,number:number) {
  const scene=project.project_payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===number)
- const state=scene?.states?.[0]
+ const state=scene?.states?.[0] || legacyPickerPlate(project,number)
  if(!state?.sha256)return null
  const url=new URL(state.media_url||state.image_url||'','https://studio.airing.work')
  const path=state.gcs_path||url.searchParams.get('path'),bucket=state.gcs_bucket||url.searchParams.get('bucket')
@@ -18,7 +19,7 @@ export function wuxiaStateSource(project:any,number:number) {
 export function freezeWuxiaScene(project:any,number:number,rows:any[],start:number,end:number,fps:number,source:any) {
  if(!isWuxiaMovingtoon(project))return null
  const payload=project.project_payload||project,structure=payload.structure||{}
- const rawPackage=structure.wuxia_ae_package||payload.wuxia_ae_package
+ let rawPackage=structure.wuxia_ae_package||payload.wuxia_ae_package
  // Submission records the exact source and defers anatomy inspection to the worker.
  if(!rawPackage){
   if(source?.asset_type==='image'){
@@ -32,7 +33,10 @@ export function freezeWuxiaScene(project:any,number:number,rows:any[],start:numb
    source.metadata={...m,sha256:sha,wuxia_anatomy_check:{contract:'wuxia_source_anatomy/v1',source_sha256:sha,cut_id:scene.cut_id||String(number),excluded,
     ...(approved?{approval:{decision:'passed',passed:true,source_sha256:sha}}:{})}}
   }
-  return null
+  const clipProject=projectForAttachedPlate(project,number,start,end-start,source?.asset_type==='image')
+  if(clipProject===project)return null
+  project=clipProject
+  rawPackage=project.project_payload.structure.wuxia_ae_package
  }
  // Final recording times override provisional editor row fields.
  const timedRows=rows.map(r=>({...r,start_num:r.start??r.start_num??r.start_time,end_num:r.end??r.end_num??r.end_time}))

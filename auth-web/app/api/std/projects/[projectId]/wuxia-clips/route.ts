@@ -4,7 +4,8 @@ import { requireStdUser } from '@/lib/stdWeb'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { buildStdGcsObjectPath, createGcsSignedUploadUrl, getGcsObjectMetadata } from '@/lib/gcsStorage'
 import { assetContentIdentity } from '@/lib/stdContentIdentity'
-import { validWuxiaClip, wuxiaClipStates, WUXIA_CLIP } from '@/lib/stdWuxiaClips'
+import { canEditWuxiaClip, validWuxiaClip, wuxiaClipStates, WUXIA_CLIP } from '@/lib/stdWuxiaClips'
+import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -17,7 +18,13 @@ async function context(req: Request, projectId: string) {
     if (error) return { response: NextResponse.json({ error: '프로젝트를 불러오지 못했습니다.' }, { status: 503 }) }
     if (!project || String(project.employee_email).toLowerCase() !== auth.requester.email.toLowerCase())
         return { response: NextResponse.json({ error: '프로젝트를 찾을 수 없습니다.' }, { status: 404 }) }
-    if (['approved', 'canceled', 'review_requested'].includes(project.status))
+    let completedDelivery=false
+    if(project.status==='review_requested'&&isWuxiaMovingtoon(project)){
+        const check=await supabaseAdmin.rpc('std_has_completed_scene_delivery',{p_project_id:project.id})
+        if(check.error)return {response:NextResponse.json({error:'등록된 최종본을 확인하지 못했습니다.'},{status:503})}
+        completedDelivery=check.data===true
+    }
+    if (!canEditWuxiaClip(project.status,completedDelivery))
         return { response: NextResponse.json({ error: '편집 가능한 상태로 프로젝트를 다시 연 뒤 영상을 연결해 주세요.' }, { status: 409 }) }
     if (!wuxiaClipStates(project).length)
         return { response: NextResponse.json({ error: '무협 상태 원화가 없습니다.' }, { status: 422 }) }

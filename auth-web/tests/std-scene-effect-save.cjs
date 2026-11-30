@@ -2,7 +2,8 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 function route(auth, rpc) {
  const src=fs.readFileSync(path.join(__dirname,'../app/api/std/projects/[projectId]/scene-effects/route.ts'),'utf8')
  const exports={}
- const mocks={'next/server':{NextResponse:Response},'@/lib/stdWeb':{requireStdUser:auth},'@/lib/supabaseAdmin':{supabaseAdmin:{rpc}}}
+ const mocks={'next/server':{NextResponse:Response},'@/lib/stdWeb':{requireStdUser:auth},'@/lib/supabaseAdmin':{supabaseAdmin:{rpc}},
+  '@/lib/stdSceneEffectChoice':require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdSceneEffectChoice.ts'))}
  new Function('exports','require',ts.transpileModule(src,{compilerOptions:{module:1,target:9}}).outputText)(exports,n=>mocks[n]||require(n))
  return exports
 }
@@ -28,4 +29,19 @@ test('reports locked or missing projects without reporting success',async()=>{
   const api=route(user,async()=>({data:{error},error:null}))
   assert.equal((await api.PATCH(request({field:'image_effect',value:'none',scene_numbers:[21]}),{params:{projectId:id}})).status,status)
  }
+})
+
+test('picker sends a single validated owner-scoped mutation and reads back row-specific settings',async()=>{
+ const writes=[],saved=[{scene_number:1,image_effect:'zoom_in+heat'},{scene_number:2,image_effect:'zoom_in'}]
+ const api=route(user,async(name,p)=>{assert.equal(name,'std_apply_scene_effect_choice');writes.push(p);return {data:{success:true,scenes:saved}}})
+ const apply=choice=>api.PATCH(request({scene_numbers:[1,2],choice}),{params:{projectId:id}})
+ const camera=await apply({kind:'camera',id:'zoom_in',speed:1.5})
+ assert.deepEqual((await camera.json()).scenes,saved)
+ assert.deepEqual(writes[0],{p_project_id:id,p_owner:'owner@example.test',p_numbers:[1,2],p_choice:{kind:'camera',id:'zoom_in',speed:1.5}})
+ const effect={kind:'direction',id:'glow',label:'fake',note:'  약하게  ',x:.3,y:.4,at:.7}
+ assert.equal((await apply(effect)).status,200)
+ assert.equal(writes[1].p_choice.label,'글로우');assert.equal(writes[1].p_choice.note,'약하게')
+ for(const bad of [{...effect,id:'unknown'},{...effect,x:1.1},{kind:'camera',id:'zoom_in',speed:9},{kind:'transition',id:'unknown'}])assert.equal((await apply(bad)).status,400)
+ assert.equal(writes.length,2)
+ assert.equal((await apply({kind:'remove_direction',id:'glow'})).status,200)
 })
