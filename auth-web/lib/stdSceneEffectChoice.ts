@@ -2,6 +2,7 @@ import { SCENE_MOTIONS } from './stdSceneMotion'
 import { WUXIA_MOTIONS } from './stdWuxiaMotion'
 import { WUXIA_TRANSITIONS } from './stdWuxiaTransition'
 import { STD_SCENE_DIRECTIONS } from './stdSceneEffectCatalog'
+import { impactShakeFits, isImpactShakeSeconds } from './stdImpactShakeTiming'
 
 export type StdSceneEffectDirection = {
     kind: 'direction'
@@ -11,6 +12,7 @@ export type StdSceneEffectDirection = {
     x: number
     y: number
     at: number
+    duration_seconds?: number
 }
 export type StdSceneEffectChoice =
     | { kind: 'transition'; id: string }
@@ -28,6 +30,8 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
     if (!raw || typeof raw !== 'object') return null
     const v = raw as Record<string, unknown>
     if (typeof v.id !== 'string') return null
+    if (v.duration_seconds !== undefined && (v.kind !== 'direction' || v.id !== 'impact_shake'
+        || !isImpactShakeSeconds(v.duration_seconds))) return null
     if (v.kind === 'transition' && transitions.has(v.id)) return { kind: 'transition', id: v.id }
     if (v.kind === 'camera' && motions.has(v.id)) {
         if (v.speed === undefined) return { kind: 'camera', id: v.id }
@@ -40,12 +44,23 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
         || typeof v.note !== 'string' || v.note.length > 600) return null
     const preset = STD_SCENE_DIRECTIONS.find(item => item.id === v.id)
     if (!preset) return null
-    return { kind: 'direction', id: preset.id, label: preset.label, note: v.note.trim(), x: v.x, y: v.y, at: v.at }
+    return { kind: 'direction', id: preset.id, label: preset.label, note: v.note.trim(), x: v.x, y: v.y, at: v.at,
+        ...(typeof v.duration_seconds === 'number' && { duration_seconds: v.duration_seconds }) }
+}
+
+export function assertSceneEffectTiming(directions: StdSceneEffectDirection[], sceneNumber: number, seconds: number, fps: number) {
+    for (const direction of directions) {
+        if (direction.id === 'impact_shake' && direction.duration_seconds !== undefined
+            && !impactShakeFits(direction.duration_seconds, seconds, fps, direction.at)) {
+            throw new Error(`${sceneNumber}번 씬의 충격 흔들림이 확정된 씬 구간에 맞지 않습니다. 시작 지점을 앞당기거나 지속시간을 줄여 주세요.`)
+        }
+    }
 }
 
 export function sceneEffectDirectionText(directions: StdSceneEffectDirection[]): string {
-    return directions.map(({ label, note, x, y, at }) => {
+    return directions.map(({ label, note, x, y, at, duration_seconds }) => {
         const percent = (n: number) => Math.round(n * 10000) / 100 + '%'
-        return label + ' · 씬 시작 기준 ' + percent(at) + ', 화면 왼쪽·위 기준 (' + percent(x) + ', ' + percent(y) + ')' + (note ? ' · ' + note : '')
+        return label + ' · 씬 시작 기준 ' + percent(at) + ', 화면 왼쪽·위 기준 (' + percent(x) + ', ' + percent(y) + ')'
+            + (duration_seconds === undefined ? '' : ' · 지속시간 ' + duration_seconds + '초') + (note ? ' · ' + note : '')
     }).join('\n')
 }

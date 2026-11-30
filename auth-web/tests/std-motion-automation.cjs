@@ -48,6 +48,26 @@ test('AE-only submission freezes voice and original without reading a provider k
  assert.equal(s.scenes[0].start,0);assert.equal(s.audio.id,'voice');assert.equal(s.scenes[0].source.id,'image');assert.equal(s.model_ref,null)
  assert.equal(crypto.createHash('sha256').update(raw).digest('hex'),args.p_hash)
 })
+test('freezing explicit shake seconds checks the original anchor against the recorded cut clock',async()=>{
+ const f=fixture()
+ const shake={kind:'direction',id:'impact_shake',label:'충격 흔들림',note:'화면 전체 흔들림',x:.5,y:.5,at:.99,duration_seconds:.60}
+ const metadata={scene_effect_directions:[shake]}
+ await assert.rejects(f.run({metadata}),/1번 씬의 충격 흔들림/)
+ assert.equal(f.calls.rpc.length,0)
+ shake.at=.29
+ await f.run({metadata})
+ const snapshot=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json)
+ assert.deepEqual(snapshot.scenes[0].editor_effect_directions,[shake])
+ assert.match(snapshot.scenes[0].direction,/지속시간 0\.6초/)
+})
+test('the maximum duration displayed by the picker fits the last rendered neutral frame',()=>{
+ const {impactShakeWindow,impactShakeFits}=require('./load-ts-module.cjs')('lib/stdImpactShakeTiming.ts')
+ for(const fps of [24,30])for(const duration of [.10,.2,1.95,2.586122449,3.5])for(const at of [0,.29,.5,.95,1]){
+  const {maxSeconds}=impactShakeWindow(duration,fps,at)
+  if(maxSeconds>=.1)assert.equal(impactShakeFits(maxSeconds,duration,fps,at),true)
+  assert.equal(impactShakeFits(maxSeconds+.01,duration,fps,at),false)
+ }
+})
 test('wuxia submission without a state direction package freezes a reviewed original',async()=>{
  const f=fixture(),sha='a'.repeat(64)
  f.project.project_payload.structure={image_style:'wuxia_webtoon',scenes:[{scene_number:1,cut_id:'C001',image_use_status:'approved',source_image_sha256:sha,gcs_bucket:'bucket',gcs_path:'source.png',anatomy_review:{contract:'wuxia_anatomy_review/v1',verdict:'pass',source_sha256:sha,cut_id:'C001'}}]}

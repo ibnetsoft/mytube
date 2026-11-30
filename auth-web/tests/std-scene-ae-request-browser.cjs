@@ -7,13 +7,17 @@ const projectId = 'e9233112-f0d7-4b35-91bf-2f892844eb30'
 const path = '/api/std/projects/' + projectId
 const clipId = 'bd944adc-ab60-4e76-aca0-82f0d6cd46dd'
 const draftRevision = '11c77d33-499e-4e03-919e-9a6041aa22f0'
-const effect = { kind: 'direction', id: 'impact_shake', label: '충격 흔들림', x: .5, y: .5, at: .4, note: '' }
+const effect = { kind: 'direction', id: 'impact_shake', label: '충격 흔들림', x: .5, y: .5, at: .99, note: '' }
 const scenes = [1, 2].map(n => ({
     scene_number: n, image_url: '/fixture/still.svg', duration_seconds: 3,
     source_image_sha256: String(n).repeat(64), gcs_bucket: 'fixture', gcs_path: n + '.png',
     metadata: { scene_effect_directions: n === 2 ? [effect] : [] },
 }))
-const rows = scenes.map(({ scene_number: n }) => ({ scene_number: n, text: '대사 ' + n, start_num: (n - 1) * 3, end_num: n * 3, start_time: (n - 1) * 3, end_time: n * 3 }))
+const rows = scenes.map(({ scene_number: n }) => ({ scene_number: n, text: '대사 ' + n, start_num: n === 1 ? 0 : 2.65, end_num: n === 1 ? 2 : 3, start_time: n === 1 ? 0 : 2.65, end_time: n === 1 ? 2 : 3 }))
+const audio = { id: 'fixture-audio', asset_type: 'audio', status: 'assigned', metadata: {
+    sha256: 'a'.repeat(64), scene_timing_starts: [0, 2.586], duration_seconds: 3.15,
+    subtitle_timeline: rows.map(row => ({ ...row, start: row.start_num, end: row.end_num })),
+} }
 const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progress', project_payload: { subtitles: rows, structure: { image_style: 'wuxia_webtoon', scenes } } }
 
 ;(async () => {
@@ -22,7 +26,7 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
     const browser = await chromium.launch({ channel: 'chrome', headless: true })
     const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
     let drafts = {}, jobs = {}, published = false
-    const writes = [], errors = []
+    const writes = [], effectWrites = [], errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.addInitScript(() => { localStorage.setItem('std_session_token', 'fixture'); localStorage.setItem('std_current_nav', 'subtitle_vrew') })
     await page.route('**/*', async route => {
@@ -35,10 +39,16 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         let body = { success: true }
         if (url.pathname.endsWith('/me')) body = { user: { id: 'fixture', email: 'fixture@example.invalid' } }
         else if (url.pathname.endsWith('/projects')) body = { projects: [project] }
-        else if (url.pathname === path) body = { project, scenes, assets: [] }
+        else if (url.pathname === path) body = { project, scenes, assets: [audio] }
         else if (url.pathname.endsWith('/speaker-coordinates')) body = { count: 0, completed: 0, confirmed: 0, scenes: [] }
         else if (url.pathname.endsWith('/topics')) body = { topics: [] }
         else if (url.pathname.endsWith('/voices')) body = { voices: [] }
+        else if (url.pathname === path + '/scene-effects' && request.method() === 'PATCH') {
+            const edit = request.postDataJSON()
+            effectWrites.push(edit)
+            for (const n of edit.scene_numbers) scenes[n - 1].metadata.scene_effect_directions = [edit.choice]
+            body = { success: true, scenes: edit.scene_numbers.map(n => ({ scene_number: n, ...scenes[n - 1].metadata })) }
+        }
         else if (url.pathname === path + '/scene-ae') {
             if (url.searchParams.has('clip')) {
                 assert.equal(url.searchParams.get('clip'), clipId)
@@ -93,7 +103,53 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         await page.waitForFunction(() => document.querySelector('video[aria-label="씬 1 AE 결과 미리보기"]')?.readyState >= 2)
         assert.equal(await result.getAttribute('src'), base + '/fixture/ready.mp4')
         assert.deepEqual(writes.map(item => item.method), ['PUT', 'POST'])
+
+        const dialog = page.getByRole('dialog'), save = dialog.getByRole('button', { name: '작업 지시 저장' })
+        const seconds = dialog.getByRole('spinbutton', { name: '지속시간 (초)' })
+        const editShake = n => page.getByLabel('씬 ' + n + ' AE 연출 지시').getByRole('button', { name: '충격 흔들림 지시 편집' })
+        const chooseShake = async () => {
+            await page.getByRole('button', { name: '효과', exact: true }).click()
+            await dialog.getByRole('button', { name: /^시각 효과/ }).click()
+            await dialog.getByRole('button', { name: '충격·액션' }).click()
+            await dialog.getByRole('button', { name: /^충격 흔들림/ }).click()
+        }
+        await editShake(2).click()
+        assert.equal(await seconds.inputValue(), '0.25')
+        await dialog.getByLabel('세부 지시').fill('전체 화면')
+        await save.click()
+        await dialog.waitFor({ state: 'detached' })
+        assert.equal(effectWrites[0].choice.at, .99)
+        assert.equal(Object.hasOwn(effectWrites[0].choice, 'duration_seconds'), false)
+
+        const target = n => page.getByLabel('씬 ' + n + ' 선택', { exact: true })
+        await target(1).check()
+        await target(2).check()
+        await chooseShake()
+        await dialog.getByLabel('시작 지점').fill('29')
+        await seconds.fill('0.60')
+        await dialog.getByText(/2번 씬에서 최대/).waitFor()
+        assert(await save.isDisabled())
+        await dialog.getByRole('button', { name: '연출 팝업 닫기' }).click()
+        await target(2).uncheck()
+        await chooseShake()
+        await dialog.getByLabel('시작 지점').fill('29')
+        await seconds.fill('')
+        assert(await save.isDisabled())
+        await seconds.fill('0.09')
+        assert(await save.isDisabled())
+        await seconds.fill('0.60')
+        await dialog.getByText('적용 구간 0.75초 ~ 1.33초 · 14프레임 (24fps)').waitFor()
+        await save.click()
+        await dialog.waitFor({ state: 'detached' })
+        assert.equal(effectWrites[1].choice.duration_seconds, .6)
+        assert.deepEqual(effectWrites[1].scene_numbers, [1])
+        assert.equal(effectWrites[1].choice.at, .29)
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        assert.match(await editShake(1).textContent(), /0\.60초/)
+        await editShake(1).click()
+        assert.equal(await seconds.inputValue(), '0.6')
+        assert.deepEqual(writes.map(item => item.method), ['PUT', 'POST'])
         assert.deepEqual(errors, [])
-        console.log('Saved draft survived reload, only explicit AE requested selected order, and uploaded result decoded in the right player.')
+        console.log('Passed draft/AE request/clip playback and impact duration: recorded frame range, multi-scene bounds, legacy timing, saved chip and reopen.')
     } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

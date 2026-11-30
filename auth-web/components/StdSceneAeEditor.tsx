@@ -140,7 +140,8 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const previousDirections = job?.scene_effect_directions || []
     const selectedChanged = effectDirections.length !== previousDirections.length || effectDirections.some((d, i) => {
         const previous = previousDirections[i]
-        return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y || d.at !== previous.at
+        return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y
+            || d.at !== previous.at || d.duration_seconds !== previous.duration_seconds
     })
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const [expanded, setExpanded] = useState(false)

@@ -42,6 +42,9 @@ def compile_editor(text, scene, snapshot, art, runner, key):
        'unavailable: [brief Korean missing requirement]}. Coordinates and color are normalized from 0 to 1. '
        'Use the torch box only for requested movement of existing flame pixels, tightly around the flame only, never walls or support. '
        'Use restrained intensity for subtle motion. Preserve everything the editor did not ask to change. '
+       'A structured impact_shake with duration_seconds uses a single whole-frame decaying shake starting at the selected time fraction. '
+       'Return one impact_shake with the intensity from the note. The worker sets its exact frame window. '
+       'If the note requires a different or localized motion that this envelope cannot perform, report it in unavailable. '
        'Only select bubble style for actual spoken lines. For custom pose, mouth, bubble lettering, replacement or motion needing unavailable layers, '
        'describe the missing input in unavailable. For an outgoing transition use only the frozen following cut boundary. '
        'Every positive request must either have a matching operation or an unavailable reason. No empty success.')
@@ -68,17 +71,28 @@ def editor_revision(scene, snapshot, preview, runner, key):
 
     text = snapshot.get('editor_direction') or ''
     selected = scene.get('editor_effect_directions') or []
-    if selected and 'editor_freeform_direction' in snapshot:
-        text = snapshot.get('editor_freeform_direction') or ''
+    custom_timed_shake = None
+    timed_shake = any(c.get('id') == 'impact_shake' and 'duration_seconds' in c for c in selected)
+    if selected and ('editor_freeform_direction' in snapshot or timed_shake):
+        text = snapshot.get('editor_freeform_direction', text) or ''
         remaining = []
         for choice in selected:
             if is_default_shake(choice):
                 scene['_editor_impact_shake'] = freeze_shake(choice, scene['end'] - scene['start'], snapshot['motion']['fps'])
             else:
                 remaining.append(choice)
+                if choice.get('id') == 'impact_shake' and 'duration_seconds' in choice:
+                    custom_timed_shake = choice
         if remaining:
             text += '\n사용자가 선택한 연출입니다. x, y는 화면 왼쪽·위 기준 위치, at은 씬 시작 기준 시간 비율입니다.\n' + json.dumps(remaining, ensure_ascii=False)
     revision = compile_editor(text.strip(), scene, snapshot, preview, runner, key)
+    if custom_timed_shake is not None:
+        shakes = [e for e in revision.get('effects', []) if e['type'] == 'impact_shake']
+        if len(shakes) != 1:
+            raise ValueError('세부 지시에 맞는 충격 흔들림을 한 구간으로 지정해 주세요.')
+        scene['_editor_impact_shake'] = freeze_shake(
+            custom_timed_shake, scene['end'] - scene['start'], snapshot['motion']['fps'],
+            intensity=shakes[0].get('intensity'))
     if scene.get('_editor_impact_shake'):
         # The structured choice owns its frame and location even if repeated
         # in free text. Applying the native shake twice would distort the cut.
@@ -268,7 +282,7 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
                                           'render_version': snapshot['delivery_audio']['render_version'],
                                           'start': audio_start, 'end': audio_start + duration,
                                           'audio_relative_error': health['audio_relative_error']}} if mix else {}),
-                    **({'editor_impact_shake': {k: shake[k] for k in ('start_frame', 'end_frame', 'fps')}} if shake else {}),
+                    **({'editor_impact_shake': {k: shake[k] for k in ('start_frame', 'end_frame', 'fps', 'duration_seconds') if k in shake}} if shake else {}),
                     'source_sha256': source_hash, 'audio_sha256': health['final_voice_sha256'],
                     'audio_start': scene['start'], 'audio_end': scene['end']}
 

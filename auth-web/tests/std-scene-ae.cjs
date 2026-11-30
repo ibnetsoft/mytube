@@ -108,6 +108,19 @@ test('a saved picker direction reaches AE separately from the editable narration
     assert.deepEqual(await (await h.post([{scene:12,base:h.jobs[0].id,retry:true}])).json(),{registered:[12]})
     assert.equal(h.jobs[1].metadata.input.editor_direction,'기존 지시')
 })
+test('a duration-only change queues a new scene revision and a retry preserves its identity', async () => {
+    const shake={kind:'direction',id:'impact_shake',label:'충격 흔들림',x:.5,y:.5,at:.29,note:'',duration_seconds:.6}
+    const h=harness({selected:[shake]})
+    const request=(base)=>h.post([{scene:12,base,request_render:true}])
+    assert.deepEqual(await (await request(null)).json(),{registered:[12]})
+    assert.equal(h.jobs[0].metadata.input.scenes[0].editor_effect_directions[0].duration_seconds,.6)
+    assert.match(h.jobs[0].metadata.input.editor_direction,/지속시간 0\.6초/)
+    shake.duration_seconds=.8
+    assert.deepEqual(await (await request(h.jobs[0].id)).json(),{registered:[12]})
+    assert.notEqual(h.jobs[1].metadata.fingerprint,h.jobs[0].metadata.fingerprint)
+    assert.deepEqual(await (await request(h.jobs[1].id)).json(),{registered:[]})
+})
+
 test('the one-cut save registers 12 only, and the batch save registers only its changes', async () => {
     const h = harness()
     const torch = { scene: 12, direction: '횃불 불꽃만 약하게 흔들기', base: null }

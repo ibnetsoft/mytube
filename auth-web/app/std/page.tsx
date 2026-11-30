@@ -10,6 +10,7 @@ import { WUXIA_MOTIONS, wuxiaMotionValue, wuxiaMotionSpeed, splitWuxiaMotion } f
 import { WUXIA_TRANSITIONS } from '@/lib/stdWuxiaTransition'
 import StdWuxiaScenePreview from '@/components/StdWuxiaScenePreview'
 import StdSceneEffectPicker from '@/components/StdSceneEffectPicker'
+import { recordedSceneDurations } from '@/lib/stdRecordedSceneClock'
 import type { StdSceneEffectMutation, StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
@@ -3526,7 +3527,7 @@ export default function StdPortalPage() {
             {directions.map(direction => <span key={direction.id} className="inline-flex items-center rounded border border-violet-400/30 bg-violet-500/10 text-xs text-violet-200">
                 <button type="button" disabled={isSceneEffectSaving} className="px-1.5 py-1" aria-label={`${direction.label} 지시 편집`}
                     onClick={() => { setEditingSceneDirection({ number, direction }); setIsTransitionPickerOpen(true) }}>
-                    {direction.label} · AE 지시
+                    {direction.label}{typeof direction.duration_seconds === 'number' && ` · ${direction.duration_seconds.toFixed(2)}초`} · AE 지시
                 </button>
                 <button type="button" disabled={isSceneEffectSaving} className="px-1.5" aria-label={`${direction.label} 지시 삭제`}
                     onClick={() => void saveSceneEffectChoice({ kind: 'remove_direction', id: direction.id }, [number]).catch(e => setMessage(e.message))}>×</button>
@@ -3551,6 +3552,7 @@ export default function StdPortalPage() {
             {open && selectedProject && createPortal(<StdSceneEffectPicker
                 key={selectedProject.project.id + ':' + targets.join(',') + ':' + (editingSceneDirection?.direction.id || '')}
                 scenes={effectPickerScenes} wuxia={isWuxiaMovingtoon(selectedProject.project)}
+                fps={selectedProject.project.project_payload?.render_settings?.motion?.fps===30 ? 30 : 24}
                 initialDirection={editingSceneDirection?.direction} mediaHeaders={authedJsonHeaders}
                 transitions={isWuxiaMovingtoon(selectedProject.project) ? WUXIA_TRANSITIONS : SCENE_TRANSITION_EFFECTS}
                 previewTransitionStyle={previewTransitionLayerStyle}
@@ -7630,6 +7632,7 @@ export default function StdPortalPage() {
         const rows = new Map(scenes.map((scene, index) => [Number(scene.scene_number || index + 1), scene]))
         const sources = new Map<number, any>((structure.scenes || []).map((s: any, i: number) => [Number(s.scene_number || i + 1), s]))
         const groups = new Map(displayedSubtitleSceneGroups.map(g => [Number(g.scene_number), g]))
+        const recordedDurations = recordedSceneDurations(project, scenes, selectedProject.assets)
         const byNumber = sceneClipSources
         const selected = editingSceneDirection ? [editingSceneDirection.number] : selectedSubtitleSceneNumbers
         const art = (number: number) => {
@@ -7654,7 +7657,7 @@ export default function StdPortalPage() {
                 imageUrl, previousImageUrl: art(number - 1),
                 videoUrl: wuxia && (!states.length || states[0]?.anatomy_hold) ? undefined : runtimeAssetUrl(videoUrl) || undefined,
                 ...(clip && { videoStart: clip.source_in_seconds, videoEnd: clip.source_in_seconds + clip.play_seconds, videoOffset: (clipState.start || 0) * (duration || 0) + clip.start_offset_seconds }),
-                duration: duration > 0 ? duration : undefined,
+                duration: duration > 0 ? duration : undefined, recordedDuration: recordedDurations.get(number),
                 motion: wuxia ? wuxiaMotionValue(scene) : sceneMotion(scene), speed: wuxia ? wuxiaMotionSpeed(scene) : sceneMotionSpeed(scene),
                 transition: scene?.metadata?.transition_effect || scene?.transition_effect || 'none',
                 cameraLocked: (!wuxia && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),

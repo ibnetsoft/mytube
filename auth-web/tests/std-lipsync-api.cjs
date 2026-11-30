@@ -1,6 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),ts=require('../node_modules/typescript');
+const lib=require('./load-ts-module.cjs')('lib/stdLipSync.ts');
 function load(auth,db){
- const exports={},lib={};new Function('exports','require',ts.transpile(fs.readFileSync('lib/stdLipSync.ts','utf8'),{module:1,target:7}))(lib,require);
+ const exports={};
  new Function('exports','require',ts.transpile(fs.readFileSync('app/api/std/projects/[projectId]/lipsync/route.ts','utf8'),{module:1,target:7}))(exports,name=>{
   if(name==='next/server')return {NextResponse:{json:(body,options)=>({body,status:options?.status||200})}};
   if(name.includes('supabaseAdmin'))return {supabaseAdmin:db};
@@ -27,7 +28,6 @@ test('status exposes credential presence, never the key, and explains missing TT
  assert.equal(JSON.stringify(r.body).includes('private-hedra-key'),false);
 });
 test('concurrent retries share one atomic claim and enqueue only one paid generation',async()=>{
- const lib={};new Function('exports','require',ts.transpile(fs.readFileSync('lib/stdLipSync.ts','utf8'),{module:1,target:7}))(lib,require);
  const subs=[{text:'대사',start:0,end:1,voice_id:'v',dialogue_kind:'dialogue',dialogue_speaker:'소녀',scene_number:1}];
  const project={id:'p',updated_at:'now',project_payload:{subtitles:subs}},scenes=[{id:'s',scene_number:1}];
  const assets=[{id:'audio',asset_type:'audio',status:'assigned',metadata:{subtitle_timeline:subs}},

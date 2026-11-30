@@ -1,3 +1,4 @@
+import { narrationForSceneClock } from './stdRecordedSceneClock'
 import { createHash } from 'node:crypto'
 
 // This is content identity, not an authorization token. It must be captured
@@ -82,15 +83,8 @@ export function assertAssetScope(project: any, asset: any, scene?: any) {
     if (owner && owner[1] !== String(project.id) && !sharedLibrary) mismatch('저장 파일의 프로젝트 번호가 다릅니다.')
 }
 export function selectNarrationAsset(project: any, assets: any[]) {
-    const active = assets.filter(a => a.asset_type === 'audio' && ['uploaded', 'assigned'].includes(a.status)
-        && !['bgm', 'sfx', 'background'].includes(a.metadata?.audio_role) && assetMatchesContentRevision(project, a))
-    const payload = project.project_payload || {}, progress = project.progress_payload || {}
-    const url = String(payload.audio_url || payload.tts_url || '')
-    const urlId = url.match(/[?&]assetId=([^&]+)/)?.[1]
-    const ids = [progress.tts_asset_id, urlId && decodeURIComponent(urlId)].filter(Boolean).map(String)
-    if (new Set(ids).size > 1) mismatch('확정 음성 ID와 음성 URL이 서로 다릅니다.')
-    const asset = ids.length ? active.find(a => String(a.id) === ids[0]) : active.length === 1 ? active[0] : null
-    if (!asset) mismatch('확정 음성을 하나로 지정해야 합니다. 여러 음성 중 첫 파일을 자동 선택하지 않습니다.')
+    const { asset, error } = narrationForSceneClock(project, assets, a => assetMatchesContentRevision(project, a))
+    if (error) mismatch(error)
     assertAssetScope(project, asset)
     return asset
 }

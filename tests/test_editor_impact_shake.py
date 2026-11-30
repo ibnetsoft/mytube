@@ -64,6 +64,62 @@ def test_final_frame_selection_stays_within_scene():
         freeze_shake(choice(), .08, 24)
 
 
+@pytest.mark.parametrize('fps,total,at,seconds,frames', [
+    (24, 2.6, .29, .5, (18, 30)),
+    (24, 2.6, .29, .6, (18, 32)),
+    (24, 2.6, .29, 1.81, (18, 61)),
+    (24, 1.375, .5, .25, (17, 23)),  # exact half-frame start
+    (30, 2, .25, .25, (15, 23)),     # exact half-frame duration
+    (24, .125, 0, .1, (0, 2)),       # neutral, impulse, neutral
+])
+def test_explicit_shake_uses_requested_anchor_and_frame_span(fps, total, at, seconds, frames):
+    scene = {'start':0, 'end':total, 'editor_effect_directions':[choice(at=at, duration_seconds=seconds)]}
+    editor_revision(scene, {'editor_freeform_direction':'', 'motion':{'fps':fps}}, None, None, 'cut')
+    shake = scene['_editor_impact_shake']
+    first, last = frames
+    assert shake['duration_seconds'] == seconds
+    assert (shake['start_frame'], shake['end_frame']) == frames
+    assert [k['frame'] for k in shake['keys']] == list(range(first, last + 1))
+    assert all(k['scale'] == 1 and k['dx'] == k['dy'] == 0 for k in (shake['keys'][0], shake['keys'][-1]))
+    assert all(k['scale'] > 1 and k['dx'] != 0 for k in shake['keys'][1:-1])
+
+
+@pytest.mark.parametrize('at,seconds', [
+    (1, .25), (.29, 1.82), (0, .09), (0, False), (0, None), (0, '0.60'),
+    (0, float('nan')), (0, float('inf')), (0, 1e308),
+])
+def test_explicit_duration_cannot_shift_start_or_overrun_last_displayed_frame(at, seconds):
+    with pytest.raises(ValueError, match='충격 흔들림'):
+        freeze_shake(choice(at=at, duration_seconds=seconds), 2.6, 24)
+
+
+def test_timed_shake_uses_compiled_note_strength_once_and_keeps_other_edits(monkeypatch):
+    from unittest.mock import Mock
+    choice_with_note = choice(at=.29, duration_seconds=.6, note='전체 화면을 아주 약하게 흔들어 줘')
+    extra = {'type':'focus_glow'}
+    compiler = Mock(return_value={'effects':[{'type':'impact_shake', 'intensity':.1}, extra]})
+    monkeypatch.setattr('wuxia_scene_ae_job.compile_editor', compiler)
+    scene = {'start':0, 'end':2.6, 'editor_effect_directions':[choice_with_note]}
+    snapshot = {'editor_freeform_direction':'불빛도 강조', 'motion':{'fps':24}}
+    revision = editor_revision(scene, snapshot, None, None, 'cut')
+    text = compiler.call_args.args[0]
+    assert '불빛도 강조' in text and choice_with_note['note'] in text
+    assert json.loads(text.splitlines()[-1]) == [choice_with_note]
+    shake = scene['_editor_impact_shake']
+    assert (shake['start_frame'], shake['end_frame']) == (18, 32)
+    assert 0 < shake['keys'][1]['dx'] < freeze_shake(choice_with_note, 2.6, 24)['keys'][1]['dx']
+    assert revision['effects'] == [extra] and revision['remove'] == ['impact_shake']
+
+
+@pytest.mark.parametrize('effects', [[], [{'type':'impact_shake'}],
+                                      [{'type':'impact_shake', 'intensity':.3}] * 2])
+def test_unresolved_custom_shake_does_not_fall_back_to_preset(monkeypatch, effects):
+    monkeypatch.setattr('wuxia_scene_ae_job.compile_editor', lambda *args: {'effects':effects})
+    scene = {'start':0, 'end':2.6, 'editor_effect_directions':[choice(duration_seconds=.6, note='약하게')]}
+    with pytest.raises(ValueError, match='세부 지시'):
+        editor_revision(scene, {'editor_freeform_direction':'', 'motion':{'fps':24}}, None, None, 'cut')
+
+
 def test_visual_edit_reuses_only_a_matching_master_mix_and_scene_clock():
     from wuxia_scene_ae_job import delivery_audio_reference
     master = {'id':'registered-final', 'metadata':{'gcs_bucket':'media', 'gcs_path':'final.mp4', 'sha256':'a'*64}}

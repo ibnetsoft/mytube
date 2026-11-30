@@ -1,3 +1,5 @@
+import { lipSyncSceneStarts, recordedSceneClockEnd } from './stdRecordedSceneClock'
+export { lipSyncSceneStarts, recordedSceneClockEnd } from './stdRecordedSceneClock'
 import { selectNarrationAsset, assertNarrationIdentity } from './stdContentIdentity'
 import { createHash } from 'crypto'
 
@@ -62,51 +64,4 @@ export function reviewedLipSyncAssets(project: any, scenes: any[], assets: any[]
         result.set(item.scene_number, ready)
     }
     return result
-}
-
-export function recordedSceneClockEnd(audio: any, allowRecordedTail = false) {
-    const speechEnd = Number(audio?.metadata?.subtitle_timeline?.at(-1)?.end) || 0
-    const length = Number(audio?.metadata?.duration_seconds)
-    return allowRecordedTail && /^[a-f0-9]{64}$/.test(String(audio?.metadata?.sha256 || ''))
-        && Array.isArray(audio?.metadata?.scene_timing_starts) && Number.isFinite(length) && length >= speechEnd
-        ? length : speechEnd
-}
-
-export function lipSyncSceneStarts(project: any, scenes: any[], audio: any, allowRecordedTail = false): number[] {
-    const subtitles = (project.project_payload?.subtitles || []).map((s: any) => ({ ...s, start: Number(s.start ?? s.start_num ?? s.start_time), end: Number(s.end ?? s.end_num ?? s.end_time), scene_number: Number(s.scene_number ?? s.scene ?? s.sceneNumber) }))
-    const timeline = audio?.metadata?.subtitle_timeline || []
-    const total = recordedSceneClockEnd(audio, allowRecordedTail)
-    const explicit=audio?.metadata?.scene_timing_starts
-    if (explicit != null) {
-        if (!Array.isArray(explicit) || explicit.length !== scenes.length || explicit.some((v:any,i:number)=>
-            typeof v!=='number'||!Number.isFinite(v)||v<0||v>=total||(i>0&&v<=explicit[i-1])) || Math.abs(explicit[0]||0)>.001)
-            throw new Error('확정 음성의 씬별 재생시간을 확인해 주세요.')
-        subtitles.forEach((row:any,i:number)=>{
-            const index=scenes.findIndex((scene:any)=>Number(scene.scene_number)===row.scene_number)
-            const end=explicit[index+1]??total
-            if(index<0||timeline[i].start<explicit[index]-.001||timeline[i].end>end+.001)
-                throw new Error(`${row.scene_number}번 씬의 확정 음성이 씬 시간과 맞지 않습니다.`)
-        })
-        return [...explicit]
-    }
-    // Allocate silent scenes only after the preceding recorded speech has ended.
-    const starts: (number | null)[] = scenes.map(s => {
-        const indices = subtitles.map((t: any, i: number) => Number(t.scene_number) === Number(s.scene_number) ? i : -1).filter((i: number) => i >= 0)
-        return indices.length ? timeline[indices[0]].start : null
-    })
-    if (starts.length && starts[0] == null) starts[0] = 0
-    for (let i = 0; i < starts.length; i++) {
-        if (starts[i] != null) continue
-        const left = i - 1
-        let right = i
-        while (right < starts.length && starts[right] == null) right++
-        const end = right < starts.length ? starts[right]! : total
-        const previousEnds = subtitles.flatMap((t: any, k: number) => Number(t.scene_number) === Number(scenes[left].scene_number) ? [Number(timeline[k]?.end)] : [])
-        const speechEnd = Math.max(starts[left]!, ...previousEnds.filter(Number.isFinite))
-        if (speechEnd > end + .001) throw new Error('Recorded speech overlaps the next scene')
-        const gapStart = Math.min(end, speechEnd)
-        for (let j = i; j < right; j++) starts[j] = gapStart + (end - gapStart) * (j - i) / (right - i)
-        i = right - 1
-    }
-    return starts as number[]
 }

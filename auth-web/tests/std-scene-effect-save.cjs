@@ -45,3 +45,23 @@ test('picker sends a single validated owner-scoped mutation and reads back row-s
  assert.equal(writes.length,2)
  assert.equal((await apply({kind:'remove_direction',id:'glow'})).status,200)
 })
+
+test('the picker persists optional impact duration in seconds only for the impact shake preset',async()=>{
+ const writes=[]
+ const api=route(user,async(name,p)=>{
+  assert.equal(name,'std_apply_scene_effect_choice')
+  writes.push(p.p_choice)
+  return {data:{success:true,scenes:p.p_numbers.map(scene_number=>({scene_number,scene_effect_directions:[p.p_choice]}))}}
+ })
+ const shake={kind:'direction',id:'impact_shake',label:'충격 흔들림',note:'화면 전체 흔들림',x:.48,y:.45,at:.29}
+ const apply=choice=>api.PATCH(request({scene_numbers:[1,2],choice}),{params:{projectId:id}})
+ const legacy=await apply(shake)
+ assert.deepEqual((await legacy.json()).scenes[1].scene_effect_directions,[shake])
+ const longer={...shake,duration_seconds:.60}
+ const saved=await apply(longer)
+ assert.deepEqual((await saved.json()).scenes.map(s=>s.scene_effect_directions),[[longer],[longer]])
+ for(const seconds of [.09,-.2,0,null,'0.6',Number.MAX_VALUE])
+  assert.equal((await apply({...shake,duration_seconds:seconds})).status,400)
+ assert.equal((await apply({...longer,id:'glow'})).status,400)
+ assert.equal(writes.length,2)
+})

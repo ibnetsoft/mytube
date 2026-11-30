@@ -1,5 +1,5 @@
 import { freezeGeneratedSfx } from './stdGeneratedSfx'
-import { sceneEffectDirectionText, type StdSceneEffectDirection } from './stdSceneEffectChoice'
+import { assertSceneEffectTiming, sceneEffectDirectionText, type StdSceneEffectDirection } from './stdSceneEffectChoice'
 import { legacyAttachedPlate, withWuxiaStateClips, wuxiaClipStates } from './stdWuxiaClips'
 import { bindSavedSceneExecution, savedScene, hasSavedSceneExecution } from './stdSavedSceneExecution'
 import { freezeAmbientLoops, hasAmbientLoops } from './stdAmbientLoop'
@@ -110,6 +110,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const authoredMetadata=scene.metadata||{}
         const chosenDirections: StdSceneEffectDirection[] = Array.isArray(authoredMetadata.scene_effect_directions)
             ? authoredMetadata.scene_effect_directions : []
+        assertSceneEffectTiming(chosenDirections, n, end - start, motion.fps)
         const manualDirections=(project.project_payload?.manual_ae_directions||structure.manual_ae_directions)?.directions
         const cutId=String(authoredMetadata.cut_id||scene.cut_id||planned?.cut_id||'')
         const manualDirection=Array.isArray(manualDirections)&&cutId

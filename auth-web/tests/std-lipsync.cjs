@@ -1,6 +1,5 @@
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), ts = require('../node_modules/typescript');
-const lib = {};
-new Function('exports', 'require', ts.transpile(fs.readFileSync('lib/stdLipSync.ts', 'utf8'), {module:1,target:7}))(lib, require);
+const test = require('node:test'), assert = require('node:assert/strict');
+const lib = require('./load-ts-module.cjs')('lib/stdLipSync.ts');
 function fixture() {
  const subtitles = [{text:'설명', voice_id:'n',scene_number:1,start:0,end:1,dialogue_kind:'narration'},
   {text:'어머니',voice_id:'a',scene_number:1,start:1,end:2,dialogue_kind:'dialogue',dialogue_speaker:'소녀'},

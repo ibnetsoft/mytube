@@ -7,6 +7,7 @@ import { splitWuxiaMotion, WUXIA_MOTIONS, wuxiaMotionFrame } from '@/lib/stdWuxi
 import { wuxiaTransitionFrame } from '@/lib/stdWuxiaTransition'
 import type { StdSceneEffectChoice, StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import { SCENE_DIRECTION_GROUPS as directions } from '@/lib/stdSceneEffectCatalog'
+import { DEFAULT_IMPACT_SHAKE_SECONDS, MIN_IMPACT_SHAKE_SECONDS, impactShakeFits, impactShakeWindow, isImpactShakeSeconds } from '@/lib/stdImpactShakeTiming'
 
 export type { StdSceneEffectChoice } from '@/lib/stdSceneEffectChoice'
 
@@ -17,6 +18,7 @@ export type SceneEffectPreviewSource = {
     videoUrl?: string | null
     previousImageUrl?: string | null
     duration?: number
+    recordedDuration?: number
     motion?: string
     speed?: number
     transition?: string
@@ -33,6 +35,7 @@ type Props = {
     scenes: readonly SceneEffectPreviewSource[]
     transitions: readonly Option[]
     wuxia: boolean
+    fps: 24 | 30
     previewTransitionStyle?: (id: string, exiting: boolean) => CSSProperties
     mediaHeaders?: Record<string, string>
     initialDirection?: StdSceneEffectDirection | null
@@ -269,13 +272,16 @@ export default function StdSceneEffectPicker(props: Props) {
     const [index,setIndex]=useState(0)
     const [speed,setSpeed]=useState<number>()
     const [point,setPoint]=useState<Point>({x:Math.round((initialDirection?.x ?? .5)*100),y:Math.round((initialDirection?.y ?? .5)*100)})
-    const [at,setAt]=useState(Math.round((initialDirection?.at ?? 0)*100))
+    const [at,setAt]=useState((initialDirection?.at ?? 0)*100)
+    const [durationInput,setDurationInput]=useState(String(initialDirection?.duration_seconds ?? DEFAULT_IMPACT_SHAKE_SECONDS))
+    const [legacyTiming,setLegacyTiming]=useState(initialDirection?.id==='impact_shake' && initialDirection.duration_seconds===undefined)
     const [note,setNote]=useState(initialDirection?.note || '')
     const [busy,setBusy]=useState(false)
     const [error,setError]=useState('')
     const committing=useRef(false)
     const dialog=useRef<HTMLDialogElement>(null)
     const title=useId()
+    const durationHelp=useId()
     const stepHeading=useRef<HTMLHeadingElement>(null)
     const previousStep=useRef(step)
     useEffect(()=>{
@@ -294,18 +300,52 @@ export default function StdSceneEffectPicker(props: Props) {
     const section=group.find(g=>g.label===groupLabel) || group[0]
     const activeFamily=families.find(c=>c.id===family)!
     const cameraBlocked=choice?.kind==='camera' && scenes.some(isCameraLocked)
+    const impact=choice?.id==='impact_shake' && choice.kind==='direction'
+    const seconds=Number(durationInput)
+    const anchor=at/100
+    const fps=props.fps
+    const impactSceneSeconds=(s:SceneEffectPreviewSource)=>s.recordedDuration ?? s.duration
+    const sceneSeconds=impact ? impactSceneSeconds(scene) : scene.duration
+    const startSeconds=sceneSeconds===undefined ? null : sceneSeconds*anchor
+    let durationError=''
+    let impactReadout=''
+    let maxSeconds: number | undefined
+    if(impact && !legacyTiming) {
+        let limitingScene: SceneEffectPreviewSource | undefined
+        for(const target of scenes) {
+            const length=impactSceneSeconds(target)
+            if(length===undefined)continue
+            const window=impactShakeWindow(length,fps,anchor)
+            if(maxSeconds===undefined || window.maxSeconds<maxSeconds) {
+                maxSeconds=window.maxSeconds
+                limitingScene=target
+            }
+        }
+        if(!isImpactShakeSeconds(seconds))durationError='지속시간을 0.10초 이상의 숫자로 입력해 주세요.'
+        else if(limitingScene && !impactShakeFits(seconds,impactSceneSeconds(limitingScene)!,fps,anchor)) {
+            durationError=maxSeconds!<MIN_IMPACT_SHAKE_SECONDS
+                ? `${limitingScene.number}번 씬에서 흔들릴 시간이 부족합니다. 시작 지점을 앞당겨 주세요.`
+                : `${limitingScene.number}번 씬에서 최대 ${maxSeconds!.toFixed(2)}초까지 가능합니다. 시작 지점을 앞당기거나 지속시간을 줄여 주세요.`
+        } else if(sceneSeconds!==undefined) {
+            const {startFrame}=impactShakeWindow(sceneSeconds,fps,anchor)
+            const span=Math.round(seconds*fps)
+            impactReadout=`${scene.recordedDuration===undefined?'예상 구간':'적용 구간'} ${(startFrame/fps).toFixed(2)}초 ~ ${((startFrame+span)/fps).toFixed(2)}초 · ${span}프레임 (${fps}fps)`
+        }
+    }
     const saved=(p: Preset)=>scenes.every(s=>p.kind==='camera'?splitWuxiaMotion(s.motion ?? 'none').id===p.id:p.kind==='transition'?s.transition===p.id:false)
     const native=choice && choice.kind!=='direction'
     const boundary=choice?.kind==='transition' ? choice.id==='fade_out'?'씬 '+scene.number+' 끝':scene.number===1?'첫 씬 시작':'씬 '+(scene.number-1)+' → '+scene.number : null
     function choose(p: Preset) {
         setChoice(p);setStep(3);setError('');setSpeed(undefined)
+        setDurationInput(String(DEFAULT_IMPACT_SHAKE_SECONDS));setLegacyTiming(false)
         setNote('');setAt(0);setPoint({x:50,y:50})
     }
     async function apply() {
-        if(!choice||committing.current||cameraBlocked)return
+        if(!choice||committing.current||cameraBlocked||durationError)return
         committing.current=true;setBusy(true);setError('')
         const value: StdSceneEffectChoice=choice.kind==='direction' ? {
             kind:'direction',id:choice.id,label:choice.label,note:note.trim(),x:point.x/100,y:point.y/100,at:at/100,
+            ...(impact && !legacyTiming && {duration_seconds:seconds}),
         } : choice.kind==='camera' ? {kind:'camera',id:choice.id,...(speed===undefined?{}:{speed})} : {kind:'transition',id:choice.id}
         try{await onApply(value);onClose()}
         catch(e){setError(e instanceof Error?e.message:'씬 연출을 저장하지 못했습니다. 다시 시도해 주세요.')}
@@ -332,7 +372,7 @@ export default function StdSceneEffectPicker(props: Props) {
                     <select className={fieldStyle} disabled={busy} value={index} onChange={e=>setIndex(Number(e.target.value))}>
                         {scenes.map((item,i)=><option key={item.number} value={i}>씬 {item.number}{item.title?' · '+item.title:''}</option>)}
                     </select></label>}
-                <SourcePreview scene={scene} choice={step===3?choice:null} wuxia={wuxia} point={point} at={at} onPoint={setPoint}
+                <SourcePreview scene={impact && scene.recordedDuration!==undefined ? {...scene,duration:scene.recordedDuration} : scene} choice={step===3?choice:null} wuxia={wuxia} point={point} at={at} onPoint={setPoint}
                     speed={speed} transitionStyle={props.previewTransitionStyle} mediaHeaders={props.mediaHeaders}/>
                 {step===3 && boundary && <p className="mt-3 border-t border-white/10 pt-2 text-xs text-sky-200">{boundary}</p>}
             </div>
@@ -370,11 +410,21 @@ export default function StdSceneEffectPicker(props: Props) {
                                 <input type="range" min={0} max={100} value={point[axis]} onChange={e=>setPoint({...point,[axis]:Number(e.target.value)})}
                                     className="mt-2 block w-full accent-violet-300"/></label>)}
                         </fieldset>
-                        <label className="block">시작 지점 {at}% · 이 씬 {(durationOf(scene)*at/100).toFixed(2)}초
-                            <input type="range" min={0} max={99} value={at} disabled={busy} onChange={e=>setAt(Number(e.target.value))} className="mt-2 block w-full accent-violet-300"/></label>
+                        <label className="block">시작 지점 {Number(at.toFixed(2))}%{startSeconds!==null && ` · 이 씬 ${startSeconds.toFixed(2)}초`}
+                            <input type="range" min={0} max={99} value={at} disabled={busy} onChange={e=>{setAt(Number(e.target.value));setLegacyTiming(false)}} className="mt-2 block w-full accent-violet-300"/></label>
+                        {impact && <div>
+                            <label className="block">지속시간 (초)
+                                <input type="number" inputMode="decimal" min={MIN_IMPACT_SHAKE_SECONDS} max={maxSeconds} step={0.01}
+                                    value={durationInput} disabled={busy} aria-invalid={Boolean(durationError)} aria-describedby={durationHelp}
+                                    onChange={e=>{setDurationInput(e.target.value);setLegacyTiming(false)}} className={fieldStyle+' tabular-nums'}/>
+                            </label>
+                            <p id={durationHelp} aria-live="polite" className={'mt-1.5 '+(durationError?'text-amber-200':'text-slate-400')}>
+                                {durationError || (legacyTiming?'기존 기본값 0.25초 · 시간을 수정하면 새 구간을 적용합니다.':impactReadout || '확정 음성의 씬 구간을 기준으로 적용합니다.')}
+                            </p>
+                        </div>}
                         <label className="block">세부 지시<textarea rows={3} maxLength={600} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}
                             placeholder="대상, 움직임 또는 표시할 문구" className={fieldStyle}/></label>
-                        {scenes.length>1&&<p className="text-violet-200">선택한 모든 씬에 같은 위치·시점 비율을 저장합니다.</p>}
+                        {scenes.length>1&&<p className="text-violet-200">{impact?'선택한 모든 씬에 같은 시작 비율과 지속시간을 적용합니다.':'선택한 모든 씬에 같은 위치·시점 비율을 저장합니다.'}</p>}
                     </>}
                 </div>}
                 {error&&<p role="alert" className="mt-3 rounded border border-red-400/30 p-2 text-xs text-red-200">{error}</p>}
@@ -384,7 +434,7 @@ export default function StdSceneEffectPicker(props: Props) {
             <span className="text-xs text-violet-200">{scenes.length===1?'씬 '+scene.number+' 선택됨':'씬 '+scenes.length+'개 선택됨'}</span>
             <div className="flex items-center gap-2">
                 <button type="button" className={buttonStyle} disabled={busy} onClick={back}>{step===1?'닫기':<span className="inline-flex items-center gap-1"><ArrowLeft size={13}/>이전</span>}</button>
-                {step===3&&<button type="button" disabled={busy||cameraBlocked} onClick={()=>void apply()}
+                {step===3&&<button type="button" disabled={busy||cameraBlocked||Boolean(durationError)} onClick={()=>void apply()}
                     className="inline-flex items-center gap-1.5 rounded-md bg-violet-300 px-3 py-2 text-xs font-bold text-violet-950 hover:bg-violet-200 disabled:opacity-40">
                     <Check size={15}/>{busy?'저장 중…':choice?.kind==='direction'?'작업 지시 저장':scenes.length>1?scenes.length+'개 씬에 적용':'이 씬에 적용'}
                 </button>}
