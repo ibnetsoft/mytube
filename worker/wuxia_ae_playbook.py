@@ -167,7 +167,7 @@ def native_jsx(plan):
                      for module_name, key, _ in SOURCE_EFFECTS if plan.get(key))
 
 
-def check_output(output, voice, scene, fps, pcm, digest, reference):
+def check_output(output, voice, scene, fps, pcm, digest, reference, *, mix_reference=None):
     import numpy as np
     from ae_scene_production import _video_info
 
@@ -175,15 +175,16 @@ def check_output(output, voice, scene, fps, pcm, digest, reference):
     video = _video_info(output)
     if video['frames'] < 1 or abs(video['fps'] - fps) > .01 or abs(video['duration'] - duration) > 2/fps:
         raise ValueError('AE 컷 출력의 프레임 속도 또는 길이가 확정 시계와 다릅니다.')
-    expected = pcm(voice, scene['start'], duration)
+    audio_path, audio_start = mix_reference or (voice, scene['start'])
+    expected = pcm(audio_path, audio_start, duration)
     actual = pcm(output)
     length = min(len(expected), len(actual))
-    if not length or abs(len(actual)/8000 - duration) > .12:
+    if not length or abs(len(actual)/8000 - duration) > .12 or (mix_reference and abs(len(expected)/8000 - duration) > .12):
         raise ValueError('AE 컷 출력의 오디오 길이가 확정 시계와 다릅니다.')
     error = float(np.mean((expected[:length] - actual[:length]) ** 2) / max(1, np.mean(expected[:length] ** 2)))
-    if not math.isfinite(error) or error > .12:
-        raise ValueError('AE 컷 출력의 확정 음성이 원본과 다릅니다.')
-    return {'passed': None, 'status': 'completed_with_notes', 'method': 'decoded_output_clock_and_recorded_voice',
+    if not math.isfinite(error) or error > (.025 if mix_reference else .12):
+        raise ValueError('AE 컷 출력의 오디오가 등록된 최종 믹스와 다릅니다.' if mix_reference else 'AE 컷 출력의 확정 음성이 원본과 다릅니다.')
+    return {'passed': None, 'status': 'completed_with_notes', 'method': 'decoded_output_clock_and_delivered_mix' if mix_reference else 'decoded_output_clock_and_recorded_voice',
             'audio_relative_error': error, 'render_sha256': digest(output), 'source_preview_sha256': digest(reference),
             'final_voice_sha256': digest(voice), 'batches': []}
 

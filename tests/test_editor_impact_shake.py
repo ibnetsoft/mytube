@@ -62,3 +62,34 @@ def test_final_frame_selection_stays_within_scene():
     assert shake['end_frame'] == 4 and shake['start_frame'] == 0
     with pytest.raises(ValueError):
         freeze_shake(choice(), .08, 24)
+
+
+def test_visual_edit_reuses_only_a_matching_master_mix_and_scene_clock():
+    from wuxia_scene_ae_job import delivery_audio_reference
+    master = {'id':'registered-final', 'metadata':{'gcs_bucket':'media', 'gcs_path':'final.mp4', 'sha256':'a'*64}}
+    scene = {'number':1, 'start':0, 'end':2.586122449}
+    binding = {'master':master, 'scene_number':1, 'start_ms':0, 'end_ms':2604,
+               'render_version':14, 'voice_sha256':'b'*64, 'source_sha256':'c'*64}
+    snapshot = {'audio':{'metadata':{'sha256':'b'*64}}, 'motion':{'fps':24}, 'delivery_audio':binding}
+    assert delivery_audio_reference(snapshot,scene,'c'*64) == (master,0)
+    for invalid in ({'scene_number':2},{'source_sha256':'d'*64},{'voice_sha256':'d'*64},
+                    {'start_ms':2,'end_ms':2584},{'end_ms':2680},{'render_version':None}):
+        with pytest.raises(ValueError):
+            delivery_audio_reference({**snapshot,'delivery_audio':{**binding,**invalid}},scene,'c'*64)
+    assert delivery_audio_reference({**snapshot,'delivery_audio':None},scene,'c'*64) is None
+
+
+def test_decoded_versioned_audio_verification_uses_master_in_and_current_voice_identity(monkeypatch):
+    import numpy as np
+    from wuxia_ae_playbook import check_output
+    monkeypatch.setattr('ae_scene_production._video_info', lambda _: {'duration':2, 'frames':48, 'fps':24})
+    signal = np.arange(16000, dtype=float) % 317
+    def pcm(path, *args):
+        if path == 'mix':
+            assert args == (4.012, 2)
+        return signal if path in ('mix','output') else -signal
+    health = check_output('output','dry',dict(start=4,end=6),24,pcm,lambda path:'hash-'+path,'src',mix_reference=('mix',4.012))
+    assert health['method'] == 'decoded_output_clock_and_delivered_mix'
+    assert health['final_voice_sha256'] == 'hash-dry' and health['audio_relative_error'] == 0
+    with pytest.raises(ValueError,match='최종 믹스'):
+        check_output('wrong','dry',dict(start=4,end=6),24,pcm,lambda path:path,'src',mix_reference=('mix',4.012))

@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -135,6 +136,30 @@ def revise(scene, snapshot, plan, revision, source_sha, rendered_source, work):
     return plan
 
 
+def delivery_audio_reference(snapshot, scene, source_sha):
+    """Verify that the submitted master excerpt belongs to this exact voice, plate and cut."""
+    delivery = snapshot.get('delivery_audio')
+    if delivery is None:
+        return None
+    if not isinstance(delivery, dict):
+        raise ValueError('등록된 최종 믹스 정보의 형식을 확인해 주세요.')
+    master = delivery.get('master') or {}
+    metadata = master.get('metadata') or {}
+    start, end = delivery.get('start_ms'), delivery.get('end_ms')
+    fps = snapshot['motion']['fps']
+    voice_sha = (snapshot['audio'].get('metadata') or {}).get('sha256')
+    if (not re.fullmatch('[0-9a-f]{64}', str(metadata.get('sha256') or ''))
+            or not master.get('id') or not metadata.get('gcs_bucket') or not metadata.get('gcs_path')
+            or not re.fullmatch('[0-9a-f]{64}', str(voice_sha or '')) or delivery.get('voice_sha256') != voice_sha
+            or not re.fullmatch('[0-9a-f]{64}', source_sha) or delivery.get('source_sha256') != source_sha
+            or delivery.get('scene_number') != scene['number'] or type(delivery.get('render_version')) is not int
+            or delivery['render_version'] < 1 or type(start) is not int or type(end) is not int or not 0 <= start < end
+            or abs(start / 1000 - scene['start']) > 1/fps + .001 or abs(end / 1000 - scene['end']) > 1/fps + .001
+            or (end - start) / 1000 + .001 < scene['end'] - scene['start']):
+        raise ValueError('최종 믹스의 버전·원화·녹음·씬 구간이 현재 편집본과 맞지 않습니다.')
+    return master, start / 1000
+
+
 def execute(snapshot, directory, download, report, fresh, key, runner=None):
     from ae_media_utils import ffmpeg, run
     from codex_content_runner import CodexStagedContentRunner
@@ -148,6 +173,7 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     source = download(scene['source'], 'original')
     voice = download(snapshot['audio'], 'recorded-voice')
     source_hash = digest(source)
+    mix = delivery_audio_reference(snapshot, scene, source_hash)
     source_check = (scene['source'].get('metadata') or {}).get('wuxia_anatomy_check') or {}
     if source_check.get('excluded') or source_check.get('decision') in ('failed','fail','uncertain','repair_required'):
         raise ValueError('사용 보류된 원화입니다. 해당 씬에 사용할 원화를 지정해 주세요.')
@@ -225,17 +251,23 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         visual, transition_name = outgoing_boundary(scene, visual, boundary, hint, transition, directory, snapshot['motion']['fps'])
         effects.append(transition_name)
     fresh()
-    report('확정 음성 구간 합성 · 클립 저장', effects)
+    report('최종 믹스 구간 합성 · 클립 저장' if mix else '확정 음성 구간 합성 · 클립 저장', effects)
     output = media_directory(directory) / 'scene-ae.mp4'
     duration = scene['end'] - scene['start']
-    run([ffmpeg(), '-v', 'error', '-y', '-i', str(visual), '-ss', str(scene['start']), '-t', str(duration),
-         '-i', str(voice), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+    audio_file, audio_start = (download(mix[0], 'delivery-master'), mix[1]) if mix else (voice, scene['start'])
+    run([ffmpeg(), '-v', 'error', '-y', '-i', str(visual), '-ss', str(audio_start), '-t', str(duration),
+         '-i', str(audio_file), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
          '-movflags', '+faststart', str(output)])
-    health = check_output(output, voice, scene, snapshot['motion']['fps'], pcm, digest, preview)
+    health = check_output(output, voice, scene, snapshot['motion']['fps'], pcm, digest, preview,
+                          mix_reference=(audio_file, audio_start) if mix else None)
     if (source_check.get('previous_owner_use') or {}).get('original_decision') not in (None, 'passed'):
         notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
     shake = scene.get('_editor_impact_shake')
     return output, {'sha256': health['render_sha256'], 'effects': list(dict.fromkeys(effects)), 'notes': notes,
+                    **({'delivery_audio': {'master_asset_id': mix[0]['id'], 'master_sha256': mix[0]['metadata']['sha256'],
+                                          'render_version': snapshot['delivery_audio']['render_version'],
+                                          'start': audio_start, 'end': audio_start + duration,
+                                          'audio_relative_error': health['audio_relative_error']}} if mix else {}),
                     **({'editor_impact_shake': {k: shake[k] for k in ('start_frame', 'end_frame', 'fps')}} if shake else {}),
                     'source_sha256': source_hash, 'audio_sha256': health['final_voice_sha256'],
                     'audio_start': scene['start'], 'audio_end': scene['end']}
