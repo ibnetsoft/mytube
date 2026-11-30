@@ -431,7 +431,7 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         from ae_scene_production import _render_native
         prepared=prepare(source,scene,snapshot['motion'],plan['scene'])
         from wuxia_ae_playbook import bind_prepared, enabled
-        if enabled(snapshot):
+        if enabled(snapshot) or snapshot.get('ae_playbook') == 'scene_editor_ae/v1':
             prepared=bind_prepared(prepared,scene)
             prepared['plan']['ae_playbook']=snapshot['ae_playbook']
         if scene.get('wuxia_timeline'):

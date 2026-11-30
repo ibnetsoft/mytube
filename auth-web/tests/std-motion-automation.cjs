@@ -4,7 +4,7 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  const project={id:'qa-project',updated_at:'now',employee_email:'owner@test',project_payload:{render_settings:{motion:{version:1,enabled:true,aspect:'9:16',fps:24,scenes:{},automation:{mode,max_ai_clips:1,max_ai_seconds:5}}},subtitles:[{text:'Final voice',scene_number:1,start:0,end:20}]}}
  const audio={id:'voice',asset_type:'audio',status:'uploaded',metadata:{gcs_path:'voice.wav',subtitle_timeline:[{start:0,end:20}]}},image={id:'image',asset_type:'image',scene_number:1,status:'uploaded',created_at:'now',metadata:{gcs_path:'source.png'}}
  new Function('exports','require',ts.transpileModule(fs.readFileSync('lib/stdMotionAutomation.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(exports,name=>{
-  if(['./stdSceneEffectChoice','./stdWorkerTransitions'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
+  if(['./stdSceneEffectChoice','./stdWorkerTransitions','./stdSceneMotion','./stdSceneAeEditing'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
  if(name.includes('stdGeneratedSfx'))return {freezeGeneratedSfx:()=>[]}
  if(name.includes('stdAmbientLoop'))return require('./load-ts-module.cjs')('lib/stdAmbientLoop.ts');
  if(name.includes('stdWuxiaClips'))return require('./load-ts-module.cjs')('lib/stdWuxiaClips.ts');
@@ -33,8 +33,24 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
   throw Error(name)
  })
  const assets=[audio,image]
- return {calls,project,audio,image,assets,run:(overrides={})=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'Source scene',...overrides}],assets,'owner-id')}
+ return {calls,project,audio,image,assets,freeze:(scene)=>exports.freezeMotionCuts(project,[scene],assets,new Set([1])),
+     run:(overrides={})=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'Source scene',...overrides}],assets,'owner-id')}
 }
+test('fantasy project freezes a single native AE cut without setting a Wuxia package or changing the normal renderer', async()=>{
+ const f=fixture()
+ const {usesStandardSubtitles}=require('./load-ts-module.cjs')('lib/stdWuxiaPresentation.ts')
+ f.project.scene_ae_editing=true
+ f.project.project_payload.image_style='korean_webtoon'
+ delete f.project.project_payload.render_settings.motion
+ const scene={scene_number:1,metadata:{image_effect:'pan_left',motion_speed:2}}
+ const frozen=await f.freeze(scene), cut=frozen.ordered[0]
+ assert.equal(cut.source.id,f.image.id)
+ assert.deepEqual(cut.editor_image_motion,{id:'pan_left',from:{x:12,y:0,scale:1.24},to:{x:-12,y:0,scale:1.24}})
+ assert.equal(cut.wuxia_timeline,undefined);assert.equal(frozen.audio.id,f.audio.id)
+ assert.equal(usesStandardSubtitles(f.project),true)
+ assert.equal(f.project.project_payload.render_settings.motion,undefined)
+ assert.equal(f.calls.rpc.length,0)
+})
 test('picker directions survive full submission together with the selected scene and source',async()=>{
  const f=fixture(),direction={kind:'direction',id:'glow',label:'글로우',note:'불꽃 끝',at:.1,x:.3,y:.6}
  await f.run({metadata:{scene_effect_directions:[direction]}})

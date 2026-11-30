@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { loadDeliveredSceneAudio } from './stdSceneAeDeliveryAudio'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
 import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
+import { sceneAeEditingEnabled } from '@/lib/stdSceneAeEditing'
 import { loadStdProjectAssets } from '@/lib/stdProjectAssets'
 import { freezeMotionCuts } from '@/lib/stdMotionAutomation'
 import { withReviewedPayloadImages } from '@/lib/stdReviewedPayloadImages'
@@ -11,7 +12,7 @@ import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice }
 import { loadServerBrushOutline, loadServerInkOutline, loadServerPointCaptionOutline } from '@/lib/stdBrushGlyphsServer'
 import { freezeEffectTexts, needsBrushOutline, needsInkOutline, parseEffectTexts, readSavedEffectTexts, type EffectText } from '@/lib/stdEffectText'
 import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
-import { sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
+import { ordinaryTransitions, sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
 
 export class SceneAeError extends Error {
@@ -54,6 +55,15 @@ function bindEditorBubbles(choices: BubbleChoice[], subtitles: any[], scene: any
     })
 }
 
+function assertBoundarySource(asset: any) {
+    const check = asset?.metadata?.wuxia_anatomy_check
+    if (!check) return
+    const sha = asset.metadata.sha256 || asset.metadata.reviewed_source_sha256
+    if (!sha || check.source_sha256 !== sha || check.excluded || ['failed','fail','uncertain','repair_required'].includes(check.decision)
+        || !(check.approval?.decision === 'passed' && check.approval.passed && check.approval.source_sha256 === sha
+            || check.previous_owner_use?.job_id && check.previous_owner_use.source_sha256 === sha))
+        throw new SceneAeError('화면 전환에 사용할 이웃 씬의 원화 확인이 필요합니다.', 400)
+}
 
 async function loadSceneAeProject(id: string, owner: string, numbers: number[]) {
     const { data: project, error } = await db.rpc('std_scene_ae_project', { p_project_id: id, p_owner: owner, p_numbers: numbers })
@@ -116,11 +126,23 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             throw new SceneAeError('새로운 AE 지침이 저장되었습니다. 갱신된 지침을 확인하고 다시 저장해 주세요.', 409)
         }
     }
-    const frozen = await freezeMotionCuts(sourceProject, scenes, assets, new Set(revisions.keys()))
+    const wuxia = isWuxiaMovingtoon(sourceProject)
+    const scope = new Set(revisions.keys())
+    const incoming = new Map<number,{ effect:string; previous:number }>()
+    if (!wuxia) scenes.forEach((scene,index) => {
+        const number = Number(scene.scene_number), effect = scene.metadata?.transition_effect ?? scene.transition_effect
+        if (index > 0 && revisions.has(number) && effect !== 'none' && ordinaryTransitions.includes(effect)) {
+            const previous = Number(scenes[index - 1].scene_number)
+            incoming.set(number, {effect,previous})
+            scope.add(previous)
+        }
+    })
+    const frozen = await freezeMotionCuts(sourceProject, scenes, assets, scope)
     const deliveredAudio = await loadDeliveredSceneAudio(db,id,assets,frozen)
     const rows = new Map<number, any>()
     for (const scene of frozen.ordered) {
-        const edit = revisions.get(scene.number)!
+        const edit = revisions.get(scene.number)
+        if (!edit) continue
         const previous = latest.get(scene.number)
         const draft = drafts.get(edit.scene)
         const direction = edit.direction ?? draft?.direction ?? previous?.metadata.direction ?? null
@@ -152,11 +174,17 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const timedTransition = selected.some(item => item.duration_seconds !== undefined && isOutgoingEffectDirection(item.id))
         const needsBoundary = timedTransition || /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(renderDirection)
         const nextImage = needsBoundary && assets.find(a => Number(a.scene_number) === nextNumber
-            && a.asset_type === 'image' && (!timedTransition || ['assigned','uploaded'].includes(a.status)) && storageSourceForAsset(a))
-        const nextAsset = needsBoundary && (timedTransition ? timedBoundarySource(sourceProject,nextNumber,nextImage)
-            : nextImage || wuxiaStateSource(sourceProject,nextNumber))
+            && a.asset_type === 'image' && (wuxia && !timedTransition || ['assigned','uploaded'].includes(a.status)) && storageSourceForAsset(a))
+        const nextAsset = needsBoundary && (timedTransition && wuxia ? timedBoundarySource(sourceProject,nextNumber,nextImage)
+            : nextImage || (wuxia ? wuxiaStateSource(sourceProject,nextNumber) : null))
         if (timedTransition && !nextAsset) throw new SceneAeError(`${scene.number}번 씬의 전환에 사용할 다음 씬 원화가 필요합니다.`, 400)
-        const input = { version: 1, ae_playbook: 'wuxia_ae_playbook/v1', project: { id },
+        const entry = incoming.get(scene.number)
+        const priorScene = entry && frozen.ordered.find((other:any) => other.number === entry.previous)
+        if (!wuxia) {
+            assertBoundarySource(nextAsset)
+            assertBoundarySource(priorScene?.source)
+        }
+        const input = { version: 1, ae_playbook: wuxia ? 'wuxia_ae_playbook/v1' : 'scene_editor_ae/v1', project: { id },
             scenes: [scene], audio: { id: frozen.audio.id, file_name: frozen.audio.file_name, metadata: {
                 sha256: frozen.audio.metadata.sha256, gcs_bucket: source.gcsBucket, gcs_path: source.gcsPath,
             } }, motion: frozen.motion, subtitles,
@@ -167,6 +195,8 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             ...(typography.length ? { editor_typography: { version: 1, items: typography } } : {}),
             ...(bubbles.length ? { editor_bubbles: { version: WUXIA_BUBBLE_VERSION, bubbles } } : {}),
             ...(nextAsset ? { boundary: { scene: nextNumber, asset: nextAsset } } : {}),
+            ...(entry && priorScene ? { incoming_transition:{effect:entry.effect, previous:entry.previous, asset:priorScene.source,
+                kind:priorScene.source_kind, duration:priorScene.end - priorScene.start, fit:priorScene.prepared_direction.fit} } : {}),
         }
         const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
         if (previous?.metadata.fingerprint === fingerprint && !(edit.retry && previous.metadata.state === 'failed')) continue
@@ -208,8 +238,8 @@ export async function submitSceneAe(id: string, owner: string, edits: any[]) {
     const revisions = validatedEdits(edits, true)
     for (let attempt = 0; ; attempt++) {
         const project = await loadSceneAeProject(id, owner, [...revisions.keys()])
-        if (!isWuxiaMovingtoon(project)) {
-            throw new SceneAeError('무협웹툰 프로젝트의 씬 AE 편집 기능입니다.', 400)
+        if (!sceneAeEditingEnabled(project)) {
+            throw new SceneAeError('프로젝트에서 씬별 AE 편집을 켠 뒤 요청해 주세요.', 400)
         }
         try { return await commitSceneAe(project, owner, revisions) }
         catch (e) {

@@ -4,6 +4,8 @@ import { legacyAttachedPlate, withWuxiaStateClips, wuxiaClipStates } from './std
 import { bindSavedSceneExecution, savedScene, hasSavedSceneExecution } from './stdSavedSceneExecution'
 import { freezeAmbientLoops, hasAmbientLoops } from './stdAmbientLoop'
 import { isWuxiaMovingtoon } from './stdWuxiaPresentation'
+import { sceneAeEditingEnabled } from './stdSceneAeEditing'
+import { SCENE_MOTIONS, sceneMotionPose, sceneMotionSpeed } from './stdSceneMotion'
 import { freezeWuxiaScene, wuxiaStateSource } from './stdWuxiaNative'
 import { workerTransitionPlan } from './stdWorkerTransitions'
 import { hasWuxiaMouths } from './stdWuxiaMouth'
@@ -50,20 +52,22 @@ export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScop
 async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>) {
     project=withWuxiaStateClips(project,assets)
     if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
-    const engineError=productionEngineError(project)
+    // A scene-only request uses the AE editor independently of the full project's renderer.
+    const ordinarySceneEdit=Boolean(sceneScope) && !isWuxiaMovingtoon(project) && sceneAeEditingEnabled(project)
+    const engineError=!ordinarySceneEdit && productionEngineError(project)
     if(engineError)throw new Error(engineError)
-    const allParallax=hasAllSceneParallax(project)
-    const videoPostwork=hasSubmittedVideoPostwork(project,scenes,assets)
+    const allParallax=!ordinarySceneEdit && hasAllSceneParallax(project)
+    const videoPostwork=!ordinarySceneEdit && hasSubmittedVideoPostwork(project,scenes,assets)
     const postworkNumbers=new Set(videoPostwork?assets.filter(a=>originalPostworkVideo(a)&&Number(a.scene_number)>=1&&Number(a.scene_number)<=18).map(a=>Number(a.scene_number)):[])
     if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))))
     const savedMotion=motionForProject(project)
     const needsAutomaticDraft=requiresRecordedDirectionRender(project)&&!(savedMotion?.enabled&&savedMotion.automation)
-    const motion=videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
+    const motion=ordinarySceneEdit||videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
     if(allParallax)motion.edit_mode=undefined
-    const horizontal=!allParallax&&horizontalWebtoon(project)
+    const horizontal=!ordinarySceneEdit&&!allParallax&&horizontalWebtoon(project)
     const horizontalInputs=horizontal?webtoonInputs(project,scenes,assets):[]
-    const effectcraft=motionProductionMethod(project)==='effectcraft'
-    const filmcraft=motionProductionMethod(project)==='filmcraft'
+    const effectcraft=!ordinarySceneEdit&&motionProductionMethod(project)==='effectcraft'
+    const filmcraft=!ordinarySceneEdit&&motionProductionMethod(project)==='filmcraft'
     const useAePlaybook=isWuxiaMovingtoon(project)&&!effectcraft&&!filmcraft&&!horizontal
     const attachedClipScenes=new Set<number>(useAePlaybook?wuxiaClipStates(project)
         .filter(s=>project.project_payload?.wuxia_state_clips?.[s.asset_id]).map(s=>s.scene_number):[])
@@ -79,7 +83,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const active=assets.filter(a=>['uploaded','assigned'].includes(a.status)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
-    if(sceneScope&&!useAePlaybook)throw Error('무협웹툰 After Effects 제작 방식에서 씬 렌더를 지원합니다.')
+    if(sceneScope&&!ordinarySceneEdit&&!useAePlaybook)throw Error('씬별 AE 편집을 켜고 After Effects 제작 방식을 확인해 주세요.')
     const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,postworkNumbers)
     const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,sceneScope)
     const verticalOriginal=(project.project_payload?.render_settings?.comic||project.project_payload?.structure?.comic_plan?.render_settings)?.mode==='webtoon_video'
@@ -90,13 +94,15 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const hasStateClip=attachedClipScenes.has(n)
         if(!hasStateClip&&!video&&active.some(a=>Number(a.scene_number)===n&&a.asset_type==='video'&&!nativeVideoEligible(a)))throw new Error(`${n}번 씬에는 정지·반복 수정본만 있습니다. 원본 영상을 준비해 주세요.`)
         const choice=motion.scenes[String(n)]?.source||'auto'
+        const editorClip=ordinarySceneEdit && choice==='auto' && scene.metadata?.video_asset_id
+            ? candidates.find(a=>a.asset_type==='video' && a.id===scene.metadata.video_asset_id) : null
         const selected=effectcraft?(choice==='psd'&&psds.get(n)?psds.get(n):video||image||psds.get(n)):filmcraft&&choice==='auto'?(verticalOriginal?image||video:video||image):choice==='psd'?psds.get(n):choice==='image'?image:choice==='video'?video:psds.get(n)||(verticalOriginal?image||video:video||image)
         const webtoonInput=horizontalInputs.find(item=>item.number===n)
         const webtoon=webtoonInput?readyWebtoonPlan(webtoonInput,assets):null
         const uploadedPostwork=videoPostwork&&n>=1&&n<=18?candidates.find(a=>originalPostworkVideo(a)):null
         const plate=useAePlaybook&&legacyAttachedPlate(project,n)
         const plateSource=plate?{id:`wuxia-${plate.asset_id}-${plate.sha256}`,asset_type:'image',scene_number:n,status:'assigned',file_name:`${plate.asset_id}.png`,metadata:{gcs_bucket:plate.gcs_bucket,gcs_path:plate.gcs_path,sha256:plate.sha256}}:hasStateClip?wuxiaStateSource(project,n):null
-        const source=plateSource||(allParallax?psds.get(n):uploadedPostwork||webtoonInput?.asset||lipSync.get(n)||selected||((isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project))&&!horizontal&&!effectcraft&&!filmcraft&&choice==='auto'?wuxiaStateSource(project,n):null))
+        const source=plateSource||editorClip||(allParallax?psds.get(n):uploadedPostwork||webtoonInput?.asset||lipSync.get(n)||selected||((isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project))&&!horizontal&&!effectcraft&&!filmcraft&&choice==='auto'?wuxiaStateSource(project,n):null))
         if(filmcraft&&source?.asset_type==='original')throw new Error(`${n}번 씬: FilmCraft는 이미지·영상 소스를 사용합니다. PSD는 준비된 영상으로 저장한 뒤 선택해 주세요.`)
         if(!source||!storageSourceForAsset(source))throw new Error(`${n}번 씬의 이미지·영상 또는 원본 PSD가 필요합니다.`)
         const start=index===0?0:starts[index],end=starts[index+1]??total
@@ -185,10 +191,15 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const ambientLoops=wuxiaTimeline?wuxiaTimeline.states.flatMap((s:any)=>s.ambient_loops):freezeAmbientLoops(project,n,source)
         if((ambientLoops.length||wuxiaTimeline)&&(sourceKind!=='image'||horizontal||effectcraft||filmcraft||postwork))throw new Error(`${n}번 씬의 보조 움직임은 PNG 원화와 기본 AE 제작 방식을 사용해 주세요.`)
         if(wuxiaTimeline&&motion.aspect!=='16:9')throw new Error('무협 원화·말풍선 보조 움직임은 기존 16:9 구도를 유지해 주세요.')
+        const selectedCamera=authoredMetadata.image_effect ?? scene.image_effect ?? planned?.metadata?.image_effect ?? planned?.image_effect
+        const cameraSpeed=sceneMotionSpeed({ image_effect:selectedCamera, motion_speed:authoredMetadata.motion_speed ?? scene.motion_speed ?? planned?.metadata?.motion_speed ?? planned?.motion_speed })
+        const camera=ordinarySceneEdit && sourceKind!=='video' && SCENE_MOTIONS.some(item=>item.id===selectedCamera)
+            ? {id:selectedCamera, from:sceneMotionPose(selectedCamera,0,0,1,cameraSpeed), to:sceneMotionPose(selectedCamera,1,0,1,cameraSpeed)} : null
         return {number:n,cut_id:cutId,text:scene.scene_text||'',title:scene.scene_title||'',direction:[
             motion.scenes[String(n)]?.direction, sceneEffectDirectionText(chosenDirections),
         ].filter(Boolean).join('\n'),
             ...(chosenDirections.length ? {editor_effect_directions:chosenDirections} : {}),
+            ...(camera ? {editor_image_motion:camera} : {}),
             ...((scriptAeDirection||scriptAeTypography||scriptTransition||scriptParallax)?{script_worker_directions:{
                 ...(scriptAeDirection?{ae_instruction:scriptAeDirection}:{}),
                 ...(scriptAeTypography?{ae_typography_instruction:scriptAeTypography}:{}),

@@ -8,20 +8,20 @@ export const SCENE_MOTIONS = [
     { id: 'none', label: '없음 · 정지' },
 ] as const
 
-export function sceneMotion(scene: any): string {
+export function sceneMotion(scene: any, fallback: 'zoom_in' | 'none' = 'zoom_in'): string {
     const value = scene?.metadata?.image_effect || scene?.image_effect
-    return SCENE_MOTIONS.some(item => item.id === value) ? value : 'zoom_in'
+    return SCENE_MOTIONS.some(item => item.id === value) ? value : fallback
 }
 
-export function sceneMotionSpeed(scene: any): number {
+export function sceneMotionSpeed(scene: any, fallback: 'zoom_in' | 'none' = 'zoom_in'): number {
     const raw = scene?.metadata?.motion_speed ?? scene?.motion_speed
     const value = Number(raw)
     return raw != null && raw !== '' && Number.isFinite(value) && value > 0
-        ? Math.max(0.5, Math.min(3, value)) : sceneMotion(scene).startsWith('zoom_') ? 1.5 : 1
+        ? Math.max(0.5, Math.min(3, value)) : sceneMotion(scene, fallback).startsWith('zoom_') ? 1.5 : 1
 }
 
 /** Use scene time (not subtitle time), so wrapping a sentence never restarts motion. */
-export function sceneMotionStyle(effect: string, time: number, start: number, end: number, speed = effect.startsWith('zoom_') ? 1.5 : 1) {
+export function sceneMotionPose(effect: string, time: number, start: number, end: number, speed = effect.startsWith('zoom_') ? 1.5 : 1) {
     const progress = Math.max(0, Math.min(1, (time - start) / Math.max(0.001, end - start)))
     const eased = (1 - Math.cos(Math.PI * progress)) / 2
     speed = Number.isFinite(speed) ? Math.max(0.5, Math.min(3, speed)) : 1
@@ -38,5 +38,10 @@ export function sceneMotionStyle(effect: string, time: number, start: number, en
         if (effect === 'pan_up') y = offset
         if (effect === 'pan_down') y = -offset
     }
+    return { x, y, scale }
+}
+
+export function sceneMotionStyle(effect: string, time: number, start: number, end: number, speed = effect.startsWith('zoom_') ? 1.5 : 1) {
+    const {x,y,scale}=sceneMotionPose(effect,time,start,end,speed)
     return { transform: `translate(${x}%, ${y}%) scale(${scale})`, transformOrigin: 'center', willChange: 'transform' }
 }

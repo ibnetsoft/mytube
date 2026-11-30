@@ -26,6 +26,12 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
     const browser = await chromium.launch({ channel: 'chrome', headless: true })
     const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
     let drafts = {}, jobs = {}, published = false
+    let ordinary = false, rejectSetting = false
+    const ordinaryScenes = [...scenes, { scene_number: 102, duration_seconds: 2, image_url: '/fixture/last.svg', metadata: {} }]
+    const ordinaryProject = { ...project, title: '판타지 웹툰 테스트', scene_ae_editing: false, project_payload: {
+        subtitles: rows, subtitles_saved: true, render_settings:{ subtitles_enabled: true },
+        structure: { image_style: 'korean_webtoon', required_video_scene_count: 0, scenes: ordinaryScenes },
+    } }
     const writes = [], effectWrites = [], errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.addInitScript(() => { localStorage.setItem('std_session_token', 'fixture'); localStorage.setItem('std_current_nav', 'subtitle_vrew') })
@@ -38,8 +44,16 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         if (!url.pathname.startsWith('/api/')) return route.continue()
         let body = { success: true }
         if (url.pathname.endsWith('/me')) body = { user: { id: 'fixture', email: 'fixture@example.invalid' } }
-        else if (url.pathname.endsWith('/projects')) body = { projects: [project] }
-        else if (url.pathname === path) body = { project, scenes, assets: [audio] }
+        else if (url.pathname.endsWith('/projects')) body = { projects: [ordinary ? ordinaryProject : project] }
+        else if (url.pathname === path) body = { project: ordinary ? ordinaryProject : project, scenes: ordinary ? ordinaryScenes : scenes, assets: [audio] }
+        else if (url.pathname === path + '/scene-ae-settings') {
+            assert.equal(request.method(), 'PATCH')
+            if (rejectSetting) return route.fulfill({ status: 409, json: { error: '테스트 저장 실패' } })
+            const edit = request.postDataJSON()
+            assert.deepEqual(Object.keys(edit), ['enabled'])
+            ordinaryProject.scene_ae_editing = edit.enabled
+            body = { success: true, enabled: edit.enabled }
+        }
         else if (url.pathname.endsWith('/speaker-coordinates')) body = { count: 0, completed: 0, confirmed: 0, scenes: [] }
         else if (url.pathname.endsWith('/topics')) body = { topics: [] }
         else if (url.pathname.endsWith('/voices')) body = { voices: [] }
@@ -57,7 +71,7 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
                 assert.equal(url.searchParams.get('clip'), clipId)
                 body = { url: base + '/fixture/ready.mp4' }
             } else if (request.method() === 'GET') {
-                if (published) jobs[1] = { ...jobs[1], id: clipId, clip: clipId, state: 'ready' }
+                if (published) jobs[1] = { created_at: '2026-11-30T01:00:00Z', effects: [], notes: [], ...jobs[1], id: clipId, clip: clipId, state: 'ready' }
                 body = { scenes: jobs, drafts }
             } else {
                 const { edits } = request.postDataJSON()
@@ -68,7 +82,8 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
                 } else {
                     jobs = Object.fromEntries(edits.map(({ scene }) => [scene, {
                         id: scene === 1 ? clipId : 'other-clip', state: 'queued', clip: null,
-                        direction: drafts[scene]?.direction ?? null, scene_effect_directions: scenes[scene - 1].metadata.scene_effect_directions,
+                        direction: drafts[scene]?.direction ?? null,
+                        scene_effect_directions: (ordinary ? ordinaryScenes : scenes).find(s => s.scene_number === scene)?.metadata.scene_effect_directions ?? [],
                         created_at: '2026-11-30T01:00:00Z', effects: [], notes: [],
                     }]))
                     drafts = {}
@@ -228,7 +243,53 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         await dialog.getByText('적용 구간 2.04초 ~ 2.63초 · 14프레임 (24fps)').waitFor()
         await dialog.getByRole('button', { name: '연출 팝업 닫기' }).click()
         assert.deepEqual(writes.map(item => item.method), ['PUT', 'POST'])
+        ordinary = true
+        drafts = {}; jobs = {}
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        const toggle = page.getByRole('switch', { name: '씬별 AE 편집 사용' })
+        await toggle.waitFor()
+        assert(!await toggle.isChecked())
+        assert.equal(await ae.count(), 0)
+        const last = page.getByLabel('씬 102 선택', { exact: true })
+        const originalSceneCount = await last.count()
+        rejectSetting = true
+        await toggle.click()
+        await page.getByRole('alert').filter({ hasText: '테스트 저장 실패' }).waitFor()
+        assert(!await toggle.isChecked())
+        rejectSetting = false
+        await toggle.click()
+        await ae.waitFor()
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await ae.waitFor()
+        assert(await toggle.isChecked())
+        assert(await page.locator('.std-subtitle-controls').isVisible())
+        assert.equal(await page.getByLabel('씬 1 이미지 모션', { exact: true }).inputValue(), 'none')
+        // Scene 102 has neither a subtitle nor native wuxia state artwork.
+        await last.waitFor()
+        assert(await page.getByLabel('씬 102 이미지 교체', { exact:true }).isEnabled())
+        await page.getByRole('button', { name: '씬 102 영상 클립 업로드' }).click()
+        await page.getByLabel('씬 영상 파일', { exact: true }).waitFor()
+        await page.getByRole('button', { name: '클립 편집 닫기', exact: true }).click()
+        await page.locator('summary').filter({ hasText: 'AE 연출 지침' }).last().click()
+        await page.getByRole('textbox', { name: '씬 102 AE 지침', exact:true }).fill('문이 열리는 순간')
+        await page.getByRole('button', { name: '포인트 자막 추가', exact:true }).waitFor()
+        await toggle.click()
+        await ae.waitFor({ state: 'detached' })
+        assert.equal(await last.count(), originalSceneCount)
+        assert(await page.locator('.std-subtitle-controls').isVisible())
+        await toggle.click()
+        await page.locator('summary').filter({ hasText: 'AE 연출 지침' }).last().click()
+        assert.equal(await page.getByRole('textbox', { name: '씬 102 AE 지침', exact:true }).inputValue(), '문이 열리는 순간')
+        await page.getByRole('button', { name: '이 씬 AE 작업 요청', exact: true }).last().click()
+        await page.getByText('AE 작업 요청 · 씬 102', { exact: true }).waitFor()
+        assert.deepEqual(writes.at(-1).edits.map(x => x.scene), [102])
+        // Published scene 1 previews on the standard artwork without requiring a wuxia package.
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await result.waitFor()
+        assert.equal(await result.getAttribute('src'), base + '/fixture/ready.mp4')
+        assert.equal(ordinaryProject.project_payload.structure.image_style, 'korean_webtoon')
+        assert.deepEqual(ordinaryProject.project_payload.subtitles, rows)
         assert.deepEqual(errors, [])
-        console.log('Passed draft/AE request/clip playback and duration controls across all four direction families, including legacy shake, multi-scene bounds, restore automatic, and end-anchored transitions.')
+        console.log('Passed native and project-selected scene editors, including opt-in persistence, optional media on unvoiced cuts, existing subtitles, draft/AE requests, clip playback and all four timed direction families.')
     } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

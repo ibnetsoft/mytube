@@ -1,6 +1,7 @@
 import { assetMatchesContentRevision, projectContentIdentity, renderAssetIdentity } from '@/lib/stdContentIdentity'
 import { isComicProject } from '@/lib/stdComic'
-import { canEditStdAsset } from '@/lib/stdAssetEditPolicy'
+import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
+import { registerSceneEditorUpload } from '@/lib/stdSceneEditorUpload'
 import { queueSubmittedVideoReplacement } from '@/lib/stdSubmittedVideoReplacement'
 import { cleanupReplacedSceneVideos } from '@/lib/stdReplacedVideoCleanup'
 import { audioAssetStorageFields } from '@/lib/stdAudioMix'
@@ -149,7 +150,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (sceneNumber != null && !strictRevisionSceneUploadAllowed(project, sceneNumber, assetType)) {
         return NextResponse.json({ success: false, error: 'Video is not selected for this scene.', code: 'video_not_selected' }, { status: 422 })
     }
-    if (sceneNumber != null && project.project_payload?.strict_content_identity !== true && isStdRequiredClipScene(sceneNumber, project) && assetType === 'image') {
+    const sceneEditorUpload = optInSceneVisualUpload(project, sceneNumber, assetType)
+    if (!sceneEditorUpload && sceneNumber != null && project.project_payload?.strict_content_identity !== true && isStdRequiredClipScene(sceneNumber, project) && assetType === 'image') {
         const requiredVideoSceneCount = stdRequiredVideoSceneCount(project)
         return NextResponse.json({
             success: false,
@@ -159,6 +161,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     }
     if (
         sceneNumber != null
+        && !sceneEditorUpload
         && !isComicProject(project)
         && !isStdImageFirstProject(project)
         && project.project_payload?.strict_content_identity !== true
@@ -183,6 +186,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             .maybeSingle()
         if (sceneError) return NextResponse.json({ success: false, error: sceneError.message }, { status: 500 })
         if (!sceneRow) {
+            if (sceneEditorUpload) return NextResponse.json({success: false, error: '프로젝트에 없는 씬입니다.'}, {status: 404})
             const payloadScenes = Array.isArray(project.project_payload?.structure?.scenes)
                 ? project.project_payload.structure.scenes
                 : (Array.isArray(project.project_payload?.scenes) ? project.project_payload.scenes : [])
@@ -240,6 +244,14 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             return NextResponse.json({ success: false, error: 'Uploaded GCS file is missing or invalid' }, { status: 422 })
         }
 
+        if (sceneEditorUpload && !atomicVisual && sceneNumber !== null) {
+            return await registerSceneEditorUpload(project, auth.requester.email, {
+                scene_number: sceneNumber, asset_type: assetType, file_name: body.file_name || 'asset',
+                file_size: Number(uploadedObject.size), mime_type: uploadedObject.contentType, uploaded_by: uploadedById(auth.requester.user.id),
+                metadata: {content_identity: uploadIdentity, storage_provider: 'gcs', gcs_bucket: storageBucket, gcs_path: storagePath,
+                    storage_bucket: storageBucket, storage_path: storagePath, uploaded_by: auth.requester.email, upload_mode: 'browser_gcs_storage'},
+            })
+        }
         const { data: existingAsset, error: existingAssetError } = await supabaseAdmin
             .from('std_project_assets')
             .select('*')

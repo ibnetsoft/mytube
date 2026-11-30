@@ -1,7 +1,7 @@
 import { assetContentIdentity } from '@/lib/stdContentIdentity'
 import { randomUUID } from 'node:crypto'
 import { isComicProject } from '@/lib/stdComic'
-import { canEditStdAsset } from '@/lib/stdAssetEditPolicy'
+import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireStdUser } from '@/lib/stdWeb'
@@ -66,7 +66,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (sceneNumber != null && !strictRevisionSceneUploadAllowed(project, sceneNumber, assetType)) {
         return NextResponse.json({ success: false, error: 'Video is not selected for this scene.', code: 'video_not_selected' }, { status: 422 })
     }
-    if (sceneNumber != null && project.project_payload?.strict_content_identity !== true && isStdRequiredClipScene(sceneNumber, project) && assetType === 'image') {
+    const sceneEditorUpload = optInSceneVisualUpload(project, sceneNumber, assetType)
+    if (!sceneEditorUpload && sceneNumber != null && project.project_payload?.strict_content_identity !== true && isStdRequiredClipScene(sceneNumber, project) && assetType === 'image') {
         const requiredVideoSceneCount = stdRequiredVideoSceneCount(project)
         return NextResponse.json({
             success: false,
@@ -76,6 +77,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     }
     if (
         sceneNumber != null
+        && !sceneEditorUpload
         && !isComicProject(project)
         && project.project_payload?.strict_content_identity !== true
         && sceneNumber > stdRequiredVideoSceneCount(project)
@@ -90,6 +92,15 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     }
 
     try {
+        const plannedScene = sceneNumber == null ? null : (project.project_payload?.structure?.scenes || project.project_payload?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === sceneNumber)
+        let uploadScene = plannedScene
+        if (sceneEditorUpload) {
+            const source = await supabaseAdmin.from('std_project_scenes').select('id')
+                .eq('project_id', project.id).eq('scene_number', sceneNumber).maybeSingle()
+            if (source.error) throw source.error
+            if (!source.data) return NextResponse.json({success: false, error: '프로젝트에 없는 씬입니다.'}, {status: 404})
+            uploadScene = {...plannedScene, id: source.data.id, scene_number: sceneNumber}
+        }
         const storagePath = buildStdGcsObjectPath({
             projectId: project.id,
             sceneNumber,
@@ -105,8 +116,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             expiresInMinutes: 30,
         })
 
-        const plannedScene = sceneNumber == null ? null : (project.project_payload?.structure?.scenes || project.project_payload?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === sceneNumber)
-        const identity = assetContentIdentity(project, { type: assetType, scene: plannedScene ? { ...plannedScene, scene_number: sceneNumber } : undefined })
+        const identity = assetContentIdentity(project, { type: assetType, scene: uploadScene ? { ...uploadScene, scene_number: sceneNumber } : undefined })
         stage = 'record_upload_claim'
         // A timeout can occur after Postgres commits. Reuse the same ID so a
         // retry cannot create two claims for the same storage path.

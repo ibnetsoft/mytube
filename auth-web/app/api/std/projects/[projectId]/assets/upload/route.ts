@@ -1,6 +1,7 @@
-import { assetContentIdentity, assetMatchesContentRevision } from '@/lib/stdContentIdentity'
+import { assetContentIdentity, assetMatchesContentRevision, fileContentHash } from '@/lib/stdContentIdentity'
 import { isComicProject } from '@/lib/stdComic'
-import { canEditStdAsset } from '@/lib/stdAssetEditPolicy'
+import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
+import { registerSceneEditorUpload } from '@/lib/stdSceneEditorUpload'
 import { queueSubmittedVideoReplacement } from '@/lib/stdSubmittedVideoReplacement'
 import { cleanupReplacedSceneVideos } from '@/lib/stdReplacedVideoCleanup'
 import { audioAssetStorageFields } from '@/lib/stdAudioMix'
@@ -159,7 +160,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (sceneNumber != null && !strictRevisionSceneUploadAllowed(project, sceneNumber, assetType)) {
         return NextResponse.json({ success: false, error: 'Video is not selected for this scene.', code: 'video_not_selected' }, { status: 422 })
     }
-    if (sceneNumber != null && project.project_payload?.strict_content_identity !== true && isStdRequiredClipScene(sceneNumber, project) && assetType === 'image') {
+    const sceneEditorUpload = optInSceneVisualUpload(project, sceneNumber, assetType)
+    if (!sceneEditorUpload && sceneNumber != null && project.project_payload?.strict_content_identity !== true && isStdRequiredClipScene(sceneNumber, project) && assetType === 'image') {
         const requiredVideoSceneCount = stdRequiredVideoSceneCount(project)
         return NextResponse.json({
             success: false,
@@ -169,6 +171,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     }
     if (
         sceneNumber != null
+        && !sceneEditorUpload
         && !isComicProject(project)
         && !isStdImageFirstProject(project)
         && project.project_payload?.strict_content_identity !== true
@@ -193,6 +196,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             .maybeSingle()
         if (sceneError) return NextResponse.json({ success: false, error: sceneError.message }, { status: 500 })
         if (!sceneRow) {
+            if (sceneEditorUpload) return NextResponse.json({success: false, error: '프로젝트에 없는 씬입니다.'}, {status: 404})
             const payloadScenes = Array.isArray(project.project_payload?.structure?.scenes)
                 ? project.project_payload.structure.scenes
                 : (Array.isArray(project.project_payload?.scenes) ? project.project_payload.scenes : [])
@@ -232,6 +236,17 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             throw new Error('GCS storage is not configured')
         }
         const stored = await uploadGcsBuffer({ objectPath: storagePath, data: buffer, contentType: mimeType })
+        if (sceneEditorUpload && project.project_payload?.strict_content_identity !== true && sceneNumber !== null) {
+            const planned = (project.project_payload?.structure?.scenes || project.project_payload?.scenes || [])
+                .find((s: any, i: number) => sceneNumberOf(s,i) === sceneNumber)
+            return await registerSceneEditorUpload(project, auth.requester.email, {
+                scene_number: sceneNumber, asset_type: assetType, file_name: fileName, file_size: buffer.length, mime_type: mimeType,
+                uploaded_by: uploadedById(auth.requester.user.id),
+                metadata: {content_identity: assetContentIdentity(project, {type: assetType, scene: {...planned, id: scene.id, scene_number: sceneNumber}}),
+                    storage_provider: 'gcs', gcs_bucket: stored.bucket, gcs_path: stored.path, sha256: fileContentHash(buffer),
+                    storage_bucket: stored.bucket, storage_path: stored.path, uploaded_by: auth.requester.email, upload_mode: 'server_gcs_storage'},
+            })
+        }
 
         let replacedVideos: any[] = []
         if (sceneNumber != null && ['image', 'video'].includes(assetType) && project.project_payload?.strict_content_identity !== true) {

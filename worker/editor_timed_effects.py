@@ -73,6 +73,8 @@ def stage_overlay(scene, choice, window, revision):
 
 
 def bind_timed_editor_plan(scene, plan):
+    if scene.get('editor_image_motion') and not scene.get('_editor_camera') and not scene.get('_editor_whip_pan'):
+        plan['editor_image_motion'] = scene['editor_image_motion']
     for key in ('editor_timed_effects','editor_timed_cameras'):
         if scene.get('_' + key):
             plan[key] = scene['_' + key]

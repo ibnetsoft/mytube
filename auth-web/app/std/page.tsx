@@ -1,5 +1,7 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
+import { sceneAeEditingEnabled } from '@/lib/stdSceneAeEditing'
 import StdSceneSfxEditor from '@/components/StdSceneSfxEditor'
 import { scriptSceneSpeech, scriptSceneVisual } from '@/lib/stdScriptSceneFields'
 import { SubtitleWorkerTransition, SubtitleWorkerTransitionList } from '@/components/SubtitleWorkerTransition'
@@ -227,7 +229,7 @@ import { createSaveBeforeNavigationGuard } from '@/lib/stdSaveBeforeNavigation'
 import { restoreSavedSubtitleSnapshot, splitSourceRecoveryPlaceholders } from '@/lib/stdSubtitleSnapshot'
 import { applyRecordedSubtitleTiming } from '@/lib/stdRecordedSubtitleTiming'
 import { createSubtitleSaveQueue } from '@/lib/stdSubtitlePersistence'
-import { canEditStdAsset } from '@/lib/stdAssetEditPolicy'
+import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { isStdImageFirstProject, isStdRequiredVideoScene as baseIsStdRequiredVideoScene, isStdRequiredClipScene as baseIsStdRequiredClipScene, isStdVideoPromptScene as baseIsStdVideoPromptScene, isStdMiddleVideoScene as baseIsStdMiddleVideoScene, stdRequiredVideoSceneCount } from '@/lib/stdPolicy'
 import {
     generateSynchronizedSubtitles as generateAnnotatedSubtitles,
@@ -1904,9 +1906,11 @@ export default function StdPortalPage() {
         return headers
     }, [token, isImpersonating, impersonateEmail])
 
-    const sceneAeEnabled = isWuxiaMovingtoon(selectedProject?.project)
-    const sceneAe = useStdSceneAe(sceneAeEnabled && token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, currentNav === 'subtitle_vrew')
-    const sceneAeDraftCount = Object.keys(sceneAe.drafts).length
+    const wuxiaProject = isWuxiaMovingtoon(selectedProject?.project)
+    const sceneAeEnabled = sceneAeEditingEnabled(selectedProject?.project)
+    const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
+    const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew')
+    const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
     const sceneAeBaseline = (scene: any, number: number) => {
         const structure = selectedProject?.project?.project_payload?.structure
         const payload = selectedProject?.project?.project_payload
@@ -2823,9 +2827,9 @@ export default function StdPortalPage() {
         return groups
     }, [localSubtitles, sceneVisualSignature])
 
-    // Silent moving-toon scenes still occupy a visual slot even without a voice row.
+    // Every authored AE cut can be edited before it has a subtitle or a voice row.
     const displayedSubtitleSceneGroups = useMemo(() => {
-        if (!isWuxiaMovingtoon(selectedProject?.project)) return subtitleSceneGroups
+        if (!sceneAeEnabled) return subtitleSceneGroups
         const groups = new Map(subtitleSceneGroups.map(group => [Number(group.scene_number), group]))
         const scenes = selectedProject?.scenes || []
         scenes.forEach((scene: any, index: number) => {
@@ -2838,7 +2842,7 @@ export default function StdPortalPage() {
             })
         })
         return [...groups.values()].sort((a, b) => Number(a.scene_number) - Number(b.scene_number))
-    }, [subtitleSceneGroups, selectedProject?.project, selectedProject?.scenes])
+    }, [sceneAeEnabled, subtitleSceneGroups, selectedProject?.scenes])
 
     const voiceNameById = useMemo(() => {
         const map = new Map<string, string>()
@@ -2911,7 +2915,7 @@ export default function StdPortalPage() {
     const sceneEffectSavingRef = useRef(false)
     const [isSceneEffectSaving, setIsSceneEffectSaving] = useState(false)
     const applySelectedSceneTransition = async (effectId: string, field: 'transition_effect' | 'image_effect' | 'motion_speed' = 'transition_effect', targets = selectedSubtitleSceneNumbers) => {
-        targets = field !== 'transition_effect' && !isWuxiaMovingtoon(selectedProject?.project) ? targets.filter(sceneNumber => Number(sceneNumber) > 12) : targets
+        targets = field !== 'transition_effect' && !sceneAeEnabled ? targets.filter(sceneNumber => Number(sceneNumber) > 12) : targets
         if (!selectedProject?.project?.id || targets.length === 0) return
         if (sceneEffectSavingRef.current) return
         sceneEffectSavingRef.current = true
@@ -3567,7 +3571,7 @@ export default function StdPortalPage() {
         const selectedSceneSet = new Set(selectedSubtitleSceneNumbers.map(Number))
         const selectedMotions = (selectedProject?.scenes || [])
             .filter((scene: any, index: number) => selectedSceneSet.has(Number(scene?.scene_number || index + 1)))
-            .map((scene: any) => isWuxiaMovingtoon(selectedProject?.project) ? wuxiaMotionValue(scene) : sceneMotion(scene))
+            .map((scene: any) => isWuxiaMovingtoon(selectedProject?.project) ? wuxiaMotionValue(scene) : sceneMotion(scene, cameraFallback))
         const activeMotion = selectedMotions.length > 0 && selectedMotions.every(motion => motion === selectedMotions[0])
             ? selectedMotions[0]
             : ''
@@ -5962,15 +5966,16 @@ export default function StdPortalPage() {
                 ? 'image'
                 : assetType
         const revisionedMedia = selectedProject.project.project_payload?.strict_content_identity === true
-        if (revisionedMedia && actualAssetType === 'video' && !isStdVideoPromptScene(sceneNum)) {
+        const sceneUpload = optInSceneVisualUpload(selectedProject.project, sceneNum, actualAssetType)
+        if (!sceneUpload && revisionedMedia && actualAssetType === 'video' && !isStdVideoPromptScene(sceneNum)) {
             setMessage(`씬 ${sceneNum}은 정지 이미지 구간입니다.`)
             return false
         }
-        if (!revisionedMedia && isStdRequiredClipScene(sceneNum) && actualAssetType !== 'video') {
+        if (!sceneUpload && !revisionedMedia && isStdRequiredClipScene(sceneNum) && actualAssetType !== 'video') {
             setMessage(`씬 ${sceneNum}은 필수 영상 구간입니다. 영상 파일을 업로드하세요.`)
             return false
         }
-        if (!revisionedMedia && !comicProject && !imageFirstProject && !isStdRequiredClipScene(sceneNum) && ['image', 'video'].includes(actualAssetType) && !(actualAssetType === 'video' && isStdVideoPromptScene(sceneNum))) {
+        if (!sceneUpload && !revisionedMedia && !comicProject && !imageFirstProject && !isStdRequiredClipScene(sceneNum) && ['image', 'video'].includes(actualAssetType) && !(actualAssetType === 'video' && isStdVideoPromptScene(sceneNum))) {
             setMessage(`씬 ${sceneNum}의 미디어는 교체할 수 없습니다.`)
             return false
         }
@@ -6214,7 +6219,7 @@ export default function StdPortalPage() {
         if(!selectedProject || !scene)return null
         const project=selectedProject.project,wuxia=isWuxiaMovingtoon(project)
         const states=sceneClipSources.get(number)||[]
-        const eligible=wuxia ? states.length>0 : (project.project_payload?.strict_content_identity===true
+        const eligible=wuxia ? states.length>0 : optInSceneVisualUpload(project, number, 'video') || (project.project_payload?.strict_content_identity===true
             ? isStdVideoPromptScene(number) : comicProject || imageFirstProject || isStdVideoPromptScene(number))
         const editable=wuxia ? canEditWuxiaClip(project.status,Boolean(selectedProject.final_scene_delivery)) : canEditStdAsset(project,'video',number)
         const hasClip=wuxia ? states.some(s=>project.project_payload?.wuxia_state_clips?.[s.asset_id]) : Boolean(scene.video_url)
@@ -6227,7 +6232,16 @@ export default function StdPortalPage() {
     }
 
     const sceneImageUploadControl = (scene: any, number: number) => {
-        if (!selectedProject || !isWuxiaMovingtoon(selectedProject.project)) return null
+        if (!selectedProject || !sceneAeEnabled) return null
+        if (!wuxiaProject) {
+            const disabled = !scene || Boolean(uploadingKey) || !canEditStdAsset(selectedProject.project, 'image', number)
+                || !optInSceneVisualUpload(selectedProject.project, number, 'image')
+            return <label onClick={event => event.stopPropagation()} className={`mt-1 inline-flex rounded border border-sky-500/40 px-2 py-1 text-[10px] font-bold ${disabled ? 'cursor-not-allowed text-gray-500' : 'cursor-pointer text-sky-300 hover:bg-sky-500/10'}`}>
+                {uploadingKey === number + '-image' ? '업로드 중' : '이미지 교체'}
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label={`씬 ${number} 이미지 교체`} disabled={disabled}
+                    onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void uploadAsset(scene, 'image', file) }} />
+            </label>
+        }
         const review = sceneImageReviews[number]
         const pending = ['queued', 'running'].includes(review?.status)
         const editable = Boolean(scene) && ['claimed', 'in_progress'].includes(selectedProject.project.status) && !selectedProject.project.submitted_at
@@ -7693,12 +7707,12 @@ export default function StdPortalPage() {
                 ...(clip && { videoStart: clip.source_in_seconds, videoEnd: clip.source_in_seconds + clip.play_seconds, videoOffset: (clipState.start || 0) * (duration || 0) + clip.start_offset_seconds }),
                 duration: duration > 0 ? duration : undefined, recordedDuration,
                 displayedFrames: sampledTimeline && recordedDuration ? Math.ceil(recordedDuration * effectPickerFps) : undefined,
-                motion: wuxia ? wuxiaMotionValue(scene) : sceneMotion(scene), speed: wuxia ? wuxiaMotionSpeed(scene) : sceneMotionSpeed(scene),
+                motion: wuxia ? wuxiaMotionValue(scene) : sceneMotion(scene, cameraFallback), speed: wuxia ? wuxiaMotionSpeed(scene) : sceneMotionSpeed(scene, cameraFallback),
                 transition: scene?.metadata?.transition_effect || scene?.transition_effect || 'none',
-                cameraLocked: (!wuxia && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),
+                cameraLocked: (!sceneAeEnabled && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),
             }
         })
-    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, recordedDurations, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
+    }, [selectedProject, sceneAeEnabled, cameraFallback, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, recordedDurations, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
 
     const [resolvedPreviewVideo, setResolvedPreviewVideo] = useState<{ key: string; url: string; error: boolean } | null>(null)
     const [previewClipDuration, setPreviewClipDuration] = useState<{ url: string; duration: number } | null>(null)
@@ -7735,9 +7749,9 @@ export default function StdPortalPage() {
     const previewJob = sceneAe.status[currentPreviewSceneNumber]
     const currentAeClip = useMemo(() => {
         const plates = sceneClipSources.get(currentPreviewSceneNumber)
-        if (!sceneAeEnabled || !sceneAe.loaded || !plates?.length || plates.some(plate => plate.anatomy_hold)) return null
+        if (!sceneAeEnabled || !sceneAe.loaded || (wuxiaProject && (!plates?.length || plates.some(plate => plate.anatomy_hold)))) return null
         return sceneAePreviewClip(previewJob, selectedProject?.project.id || '', currentPreviewSceneNumber, selectedProject?.assets || [])
-    }, [sceneAeEnabled, sceneAe.loaded, previewJob?.id, previewJob?.clip, previewJob?.state, previewJob?.created_at, previewJob?.clip_created_at, selectedProject?.project.id, selectedProject?.assets, currentPreviewSceneNumber, sceneClipSources])
+    }, [sceneAeEnabled, wuxiaProject, sceneAe.loaded, previewJob?.id, previewJob?.clip, previewJob?.state, previewJob?.created_at, previewJob?.clip_created_at, selectedProject?.project.id, selectedProject?.assets, currentPreviewSceneNumber, sceneClipSources])
     const currentPreviewIsWorkerVideo = isWorkerSceneVideo(currentPreviewVideoAsset)
     const previewVideoKey = `${selectedProject?.project?.id}:${currentAeClip ? 'ae:' + currentAeClip : currentPreviewVideoAsset?.id || ''}`
     const currentSubVideoUrl = currentAeClip || currentPreviewVideoAsset
@@ -7858,9 +7872,10 @@ export default function StdPortalPage() {
     const previewMotionScene = selectedProject?.scenes?.find((scene: any) => Number(scene.scene_number) === currentPreviewSceneNumber)
     const currentMouthPreview = subtitleMouthPreview(previewMotionScene, currentSubVideoUrl)
     const previewMotionGroup = subtitleSceneGroups.find(group => Number(group.scene_number) === currentPreviewSceneNumber)
-    const previewMotionStart = Number(previewMotionGroup?.start_num ?? currentSub.start_num ?? currentSub.start_time ?? 0)
-    const previewMotionEnd = Number(previewMotionGroup?.end_num ?? currentSub.end_num ?? currentSub.end_time ?? previewMotionStart + 1)
-    const previewImageMotionStyle = sceneMotionStyle(sceneMotion(previewMotionScene), playbackTime, previewMotionStart, previewMotionEnd, sceneMotionSpeed(previewMotionScene))
+    const previewMotionStart = silentScenePreview?.start ?? Number(previewMotionGroup?.start_num ?? currentSub.start_num ?? currentSub.start_time ?? 0)
+    const previewMotionEnd = silentScenePreview ? previewMotionStart + silentScenePreview.duration : Number(previewMotionGroup?.end_num ?? currentSub.end_num ?? currentSub.end_time ?? previewMotionStart + 1)
+    const imageMotionTime = silentScenePreview ? previewMotionStart + silentScenePreview.elapsed : playbackTime
+    const previewImageMotionStyle = sceneMotionStyle(sceneMotion(previewMotionScene, cameraFallback), imageMotionTime, previewMotionStart, previewMotionEnd, sceneMotionSpeed(previewMotionScene, cameraFallback))
 
     const previewTransitionLayerStyle = (effect: string, exiting: boolean) => {
         const transition = 'opacity 520ms ease-out, transform 520ms cubic-bezier(0.2, 0.7, 0.2, 1), filter 520ms ease-out'
@@ -7894,7 +7909,7 @@ export default function StdPortalPage() {
         }
         previewTransitionVisualRef.current = nextVisual
         setPreviewTransition(null)
-        if (currentNav !== 'subtitle_vrew' || !isPlayingPreview || isWuxiaMovingtoon(selectedProject?.project)) return
+        if (currentNav !== 'subtitle_vrew' || !isPlayingPreview || currentAeClip || isWuxiaMovingtoon(selectedProject?.project)) return
         if (!previousVisual || previousVisual.sceneNumber === nextVisual.sceneNumber) return
 
         const incomingScene = selectedProject?.scenes?.find((scene: any) => (
@@ -7946,7 +7961,7 @@ export default function StdPortalPage() {
             window.clearTimeout(timeout)
             window.clearTimeout(revealTimeout)
         }
-    }, [currentNav, isPlayingPreview, currentPreviewSceneNumber, currentSubImageUrl, currentSubVideoUrl])
+    }, [currentNav, isPlayingPreview, currentPreviewSceneNumber, currentSubImageUrl, currentSubVideoUrl, currentAeClip])
 
     const updatePreviewVideoPlayback = () => {
         if (silentScenePreview) {
@@ -8959,7 +8974,7 @@ export default function StdPortalPage() {
         { id: 'topics', label: ui("기획"), isDone: status.isPlanningDone },
         { id: 'script_gen', label: ui("대본"), isDone: status.isScriptDone },
         { id: 'image_gen', label: t('nav_image'), isDone: status.isVideoStepDone ?? status.isImageDone, notRequired: status.videoNotRequired },
-        { id: 'subtitle_vrew', label: isWuxiaMovingtoon(selectedProject?.project) ? '음성·연출' : ui("자막"), isDone: status.isSubtitlesDone },
+        { id: 'subtitle_vrew', label: wuxiaProject ? '음성·연출' : sceneAeEnabled ? '자막·연출' : ui("자막"), isDone: status.isSubtitlesDone },
         { id: 'thumbnail', label: ui("썸네일"), isDone: status.isThumbnailDone },
         ]
         return (
@@ -9534,7 +9549,7 @@ export default function StdPortalPage() {
                             { id: 'topic_submissions', label: t('nav_topic_submissions') },
                                     { id: 'topics', label: t('nav_topics') },
                                     { id: 'image_gen', label: t('nav_image') },
-                                    { id: 'subtitle_vrew', label: isWuxiaMovingtoon(selectedProject?.project) ? '음성·연출' : t('nav_subtitles') },
+                                    { id: 'subtitle_vrew', label: wuxiaProject ? '음성·연출' : sceneAeEnabled ? '자막·연출' : t('nav_subtitles') },
                                     { id: 'thumbnail', label: t('nav_thumbnail') },
                                     { id: 'template', label: t('nav_template') },
                                     { id: 'settings', label: t('nav_settings') },
@@ -9633,7 +9648,7 @@ export default function StdPortalPage() {
                             { id: 'topic_submissions', label: t('nav_topic_submissions') },
                             { id: 'topics', label: t('nav_topics') },
                             { id: 'image_gen', label: t('nav_image') },
-                            { id: 'subtitle_vrew', label: isWuxiaMovingtoon(selectedProject?.project) ? '음성·연출' : t('nav_subtitles') },
+                            { id: 'subtitle_vrew', label: wuxiaProject ? '음성·연출' : sceneAeEnabled ? '자막·연출' : t('nav_subtitles') },
                             { id: 'thumbnail', label: t('nav_thumbnail') },
                             { id: 'template', label: t('nav_template') },
                             { id: 'settings', label: t('nav_settings') },
@@ -9701,6 +9716,29 @@ export default function StdPortalPage() {
                             image_url: selectedProject?.scenes?.[0]?.image_url || '',
                             video_url: selectedProject?.scenes?.[0]?.video_url || null,
                             is_hook_zone: true,
+                        }
+                        const sceneCamera = (number: number, sceneRecord: any, video: boolean) => {
+                            const motionEffect = wuxiaMode ? wuxiaMotionValue(sceneRecord) : sceneMotion(sceneRecord, cameraFallback)
+                            return (
+                                <div onClick={event => event.stopPropagation()} className="mt-2 flex flex-col items-start gap-1 text-[9px] text-cyan-200">
+                                    <select aria-label={`씬 ${number} 이미지 모션`} value={wuxiaMode ? splitWuxiaMotion(motionEffect).id : motionEffect}
+                                        disabled={video || isSceneEffectSaving}
+                                        title={video ? '영상 씬은 원본 움직임을 사용합니다.' : '씬이 재생되는 동안 적용할 이미지 움직임'}
+                                        onChange={event => void applySelectedSceneTransition(event.target.value + (wuxiaMode && splitWuxiaMotion(motionEffect).heat ? '+heat' : ''), 'image_effect', [number])}
+                                        className="w-full min-w-0 rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">
+                                        {(wuxiaMode ? WUXIA_MOTIONS : SCENE_MOTIONS).map(motion => <option key={motion.id} value={motion.id}>{ui(motion.label)}</option>)}
+                                    </select>
+                                    {wuxiaMode && <span className="flex items-center gap-1"><input type="checkbox" aria-label={`씬 ${number} 열기 왜곡`} disabled={video || isSceneEffectSaving} checked={splitWuxiaMotion(motionEffect).heat} onChange={event=>void applySelectedSceneTransition(splitWuxiaMotion(motionEffect).id+(event.target.checked?'+heat':''),'image_effect',[number])}/>열기 왜곡</span>}
+                                    <span className="flex items-center gap-1">{ui("속도")}
+                                        <select aria-label={`씬 ${number} 모션 속도`} value={wuxiaMode ? wuxiaMotionSpeed(sceneRecord) : sceneMotionSpeed(sceneRecord, cameraFallback)}
+                                            disabled={video || motionEffect === 'none' || isSceneEffectSaving}
+                                            onChange={event => void applySelectedSceneTransition(event.target.value, 'motion_speed', [number])}
+                                            className="rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">
+                                            {[0.5, 1, 1.5, 2, 3].map(speed => <option key={speed} value={speed}>{speed}×</option>)}
+                                        </select>
+                                    </span>
+                                </div>
+                            )
                         }
                         const narrationSubtitleCount = localSubtitles.filter(isSubtitleNarration).length
                         const canFinalizeSubtitlesAndTts = localSubtitles.length > 0
@@ -10094,6 +10132,22 @@ export default function StdPortalPage() {
                                 <div className="order-2 bg-[#181d26] border border-white/10 rounded-lg sm:rounded-xl flex flex-col overflow-hidden shadow min-w-0 min-h-[360px] lg:order-none lg:min-h-0">
                                     <div className="flex min-w-0 shrink-0 flex-wrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
                                         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
+                                            {!wuxiaMode && <StdSceneAeSwitch key={selectedProject.project.id} projectId={selectedProject.project.id}
+                                                enabled={sceneAeEnabled} disabled={sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
+                                                headers={authedJsonHeaders} onSaved={enabled => {
+                                                    const id = selectedProject.project.id
+                                                    if (mediaScopeRef.current.projectId !== id) return
+                                                    setSelectedProject(previous => {
+                                                        if (previous?.project.id !== id) return previous
+                                                        const next = { ...previous, project: { ...previous.project, scene_ae_editing: enabled } }
+                                                        rememberProjectState(next)
+                                                        return next
+                                                    })
+                                                    if (!enabled) {
+                                                        setSilentScenePreview(null)
+                                                        setSilentScenePlaying(false)
+                                                    }
+                                                }} />}
                                             <label className="flex items-center gap-1.5 text-[10px] font-bold text-gray-300 cursor-pointer whitespace-nowrap shrink-0">
                                                 <input
                                                     type="checkbox"
@@ -10343,7 +10397,6 @@ export default function StdPortalPage() {
                                                 if (group.silent) {
                                                     const sNum = Number(group.scene_number)
                                                     const sceneRecord = selectedProject.scenes.find((scene: any) => Number(scene.scene_number) === sNum)
-                                                    const motionEffect = wuxiaMotionValue(sceneRecord)
                                                     const active = silentScenePreview?.sceneNumber === sNum
                                                     const checked = selectedSubtitleSceneNumbers.includes(sNum)
                                                     const packageScenes = selectedProject.project.project_payload?.structure?.wuxia_ae_package?.scenes || []
@@ -10351,7 +10404,7 @@ export default function StdPortalPage() {
                                                     const packageScene = packageScenes[packageIndex]
                                                     const sourceScene = selectedProject.project.project_payload?.structure?.scenes?.find((scene: any) => Number(scene.scene_number) === sNum)
                                                     const sceneSeconds = sceneEditorSeconds(sceneRecord, sNum, Number(sourceScene?.duration_seconds || sourceScene?.target_duration || packageScene?.preview_duration_seconds))
-                                                    const duration = selectedProject.project.id === '1fdf20be-170f-4536-a329-fba1f5607b9d' ? 0.7 : Number(packageScene?.preview_duration_seconds || sourceScene?.duration_seconds || sourceScene?.target_duration || sceneRecord?.duration_seconds) || 5
+                                                    const duration = wuxiaMode ? (selectedProject.project.id === '1fdf20be-170f-4536-a329-fba1f5607b9d' ? 0.7 : Number(packageScene?.preview_duration_seconds || sourceScene?.duration_seconds || sourceScene?.target_duration || sceneRecord?.duration_seconds) || 5) : sceneSeconds || 5
                                                     const selectSilentScene = () => {
                                                         stopVrewPlayback()
                                                         setPreviewTransition(null)
@@ -10364,13 +10417,7 @@ export default function StdPortalPage() {
                                                         <div className="w-28 shrink-0 sm:w-40">
                                                             <div className="aspect-video overflow-hidden rounded-lg border border-white/10"><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
                                                             <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}</div>
-                                                            <select onClick={event => event.stopPropagation()} aria-label={`씬 ${sNum} 이미지 모션`} value={splitWuxiaMotion(motionEffect).id} disabled={Boolean(group.video_url) || isSceneEffectSaving}
-                                                                onChange={event => void applySelectedSceneTransition(event.target.value + (splitWuxiaMotion(motionEffect).heat ? '+heat' : ''), 'image_effect', [sNum])}
-                                                                className="mt-2 w-full rounded border border-white/15 bg-[#14181f] p-1 text-[10px] text-white disabled:opacity-40">
-                                                                {WUXIA_MOTIONS.map(motion => <option key={motion.id} value={motion.id}>{ui(motion.label)}</option>)}
-                                                            </select>
-                                                            <label onClick={event => event.stopPropagation()} className="mt-1 flex items-center gap-1 text-[10px] text-cyan-200"><input type="checkbox" aria-label={`씬 ${sNum} 열기 왜곡`} disabled={Boolean(group.video_url) || isSceneEffectSaving} checked={splitWuxiaMotion(motionEffect).heat} onChange={event => void applySelectedSceneTransition(splitWuxiaMotion(motionEffect).id + (event.target.checked ? '+heat' : ''), 'image_effect', [sNum])} />열기 왜곡</label>
-                                                            <label onClick={event => event.stopPropagation()} className="mt-1 flex items-center gap-1 text-[10px] text-cyan-200">속도 <select aria-label={`씬 ${sNum} 모션 속도`} value={wuxiaMotionSpeed(sceneRecord)} disabled={Boolean(group.video_url) || motionEffect === 'none' || isSceneEffectSaving} onChange={event => void applySelectedSceneTransition(event.target.value, 'motion_speed', [sNum])} className="rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">{[0.5, 1, 1.5, 2, 3].map(speed => <option key={speed} value={speed}>{speed}×</option>)}</select></label>
+                                                            {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
                                                         {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
                                                         <div className="min-w-0 flex-1 text-xs text-gray-400">
@@ -10409,7 +10456,6 @@ export default function StdPortalPage() {
                                                     [sceneRecord, ...getProjectPayloadScenes()], Number(sNum)
                                                 )
                                                 const transitionEffect = String(sceneRecord?.metadata?.transition_effect || sceneRecord?.transition_effect || '')
-                                                const motionEffect = wuxiaMode ? wuxiaMotionValue(sceneRecord) : sceneMotion(sceneRecord)
                                                 const workerVideo = isWorkerSceneVideo(sceneVideos.get(Number(sNum)))
                                                 const originalVideo = Boolean(sceneVideos.get(Number(sNum)) || group.video_url) && !workerVideo
                                                 const segmentKey = vrewSegmentCacheKey(group.subtitles[0], group.firstIndex)
@@ -10513,26 +10559,7 @@ export default function StdPortalPage() {
                                                                     {ui(sceneTransitionLabel(transitionEffect))}
                                                                 </div>
                                                             )}
-                                                            {isVrewSubtitleMode && (wuxiaMode || !isHook) && !originalVideo && (
-                                                                <label className="mt-2 flex flex-col items-start gap-1 text-[9px] text-cyan-200">
-                                                                    <select aria-label={`씬 ${sNum} 이미지 모션`} value={wuxiaMode ? splitWuxiaMotion(motionEffect).id : motionEffect}
-                                                                        disabled={originalVideo || isSceneEffectSaving}
-                                                                        title={originalVideo ? '영상 씬은 원본 움직임을 사용합니다.' : '씬이 재생되는 동안 적용할 이미지 움직임'}
-                                                                        onChange={event => void applySelectedSceneTransition(event.target.value + (wuxiaMode && splitWuxiaMotion(motionEffect).heat ? '+heat' : ''), 'image_effect', [Number(sNum)])}
-                                                                        className="w-full min-w-0 rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">
-                                                                        {(wuxiaMode ? WUXIA_MOTIONS : SCENE_MOTIONS).map(motion => <option key={motion.id} value={motion.id}>{ui(motion.label)}</option>)}
-                                                                    </select>
-                                                                    {wuxiaMode && <span className="flex items-center gap-1"><input type="checkbox" aria-label={`씬 ${sNum} 열기 왜곡`} disabled={isSceneEffectSaving} checked={splitWuxiaMotion(motionEffect).heat} onChange={event=>void applySelectedSceneTransition(splitWuxiaMotion(motionEffect).id+(event.target.checked?'+heat':''),'image_effect',[Number(sNum)])}/>열기 왜곡</span>}
-                                                                    <span className="flex items-center gap-1">{ui("속도")}
-                                                                        <select aria-label={`씬 ${sNum} 모션 속도`} value={wuxiaMode ? wuxiaMotionSpeed(sceneRecord) : sceneMotionSpeed(sceneRecord)}
-                                                                            disabled={originalVideo || motionEffect === 'none' || isSceneEffectSaving}
-                                                                            onChange={event => void applySelectedSceneTransition(event.target.value, 'motion_speed', [Number(sNum)])}
-                                                                            className="rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">
-                                                                            {[0.5, 1, 1.5, 2, 3].map(speed => <option key={speed} value={speed}>{speed}×</option>)}
-                                                                        </select>
-                                                                    </span>
-                                                                </label>
-                                                            )}
+                                                            {isVrewSubtitleMode && (sceneAeEnabled || !isHook) && !originalVideo && sceneCamera(Number(sNum), sceneRecord, false)}
                                                         </div>
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
@@ -10979,7 +11006,7 @@ export default function StdPortalPage() {
                                             {wuxiaMode && !currentAeClip && <StdWuxiaScenePreview project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
-                                                if (!usesStandardSubtitles(selectedProject.project)) return null
+                                                if (!usesStandardSubtitles(selectedProject.project) || silentScenePreview || !localSubtitles.length) return null
                                                 return (
                                             <div
                                                     className="absolute inset-x-0 text-center select-none flex items-center justify-center pointer-events-none"

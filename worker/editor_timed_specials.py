@@ -175,6 +175,9 @@ def object_wipe_matte(result, target, width, height):
 
 
 def with_timed_camera_jsx(script, plan):
+    if plan.get('editor_image_motion'):
+        from editor_scene_motion import with_image_motion_jsx
+        script = with_image_motion_jsx(script, plan['editor_image_motion'])
     if not plan.get('editor_timed_cameras'):
         return script
     queue = '    var item=app.project.renderQueue.items.add(comp);'

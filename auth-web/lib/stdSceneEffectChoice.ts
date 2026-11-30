@@ -21,7 +21,7 @@ export type StdSceneEffectChoice =
 
 export type StdSceneEffectMutation = StdSceneEffectChoice | { kind: 'remove_direction'; id: string }
 
-const ordinaryTransitions = ['diagonal_wipe', 'morph', 'darken', 'brighten', 'color_blend', 'grayscale_fade', 'wipe_down', 'focus', 'ripple', 'clockwise', 'blinds', 'circle_spread', 'horizontal_lines', 'push', 'zoom', 'wipe_left', 'wipe_right', 'wipe_up', 'none', 'dissolve', 'blur', 'directional_warp', 'static', 'mosaic']
+export const ordinaryTransitions = ['diagonal_wipe', 'morph', 'darken', 'brighten', 'color_blend', 'grayscale_fade', 'wipe_down', 'focus', 'ripple', 'clockwise', 'blinds', 'circle_spread', 'horizontal_lines', 'push', 'zoom', 'wipe_left', 'wipe_right', 'wipe_up', 'none', 'dissolve', 'blur', 'directional_warp', 'static', 'mosaic']
 const transitions = new Set<string>([...ordinaryTransitions, ...WUXIA_TRANSITIONS.map(item => item.id)])
 const motions = new Set<string>([...SCENE_MOTIONS.map(item => item.id), ...WUXIA_MOTIONS.map(item => item.id)])
 const fraction = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1

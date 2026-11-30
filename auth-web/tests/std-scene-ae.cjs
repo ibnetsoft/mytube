@@ -8,12 +8,14 @@ function load(path, resolver) {
     return exports
 }
 const effectText = () => require('./load-ts-module.cjs')('lib/stdEffectText.ts')
-function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
+function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
-    const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
+    const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number, ...(entryEffect && scene_number === 12 ? {metadata:{transition_effect:entryEffect}} : {}) }))
+    const project = {id:projectId,status:'review_requested',updated_at:'version',scene_ae_editing:optedIn,
+        project_payload:{image_style:wuxia ? 'wuxia_webtoon' : 'korean_webtoon'}}
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
     const db = { async rpc(name, params) {
-        if (name === 'std_scene_ae_project') return {data: owned ? {id:projectId,status:'review_requested',updated_at:'version'} : null}
+        if (name === 'std_scene_ae_project') return {data: owned ? project : null}
         if (name === 'std_scene_ae_history') return {data:{motion:[], latest:[...jobs].reverse().filter((r,i,all)=>all.findIndex(v=>v.scene_number===r.scene_number)===i)}}
         assert.equal(name,'std_commit_scene_ae_requests')
         const registered=[], saved={}
@@ -36,7 +38,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         const conditions = {}
         const q = {
             select() { return q }, in() { return q }, eq(key, value) { conditions[key] = value; return q },
-            order() { return table === 'std_project_scenes' ? Promise.resolve({ data: scenes.map(scene=>({...scene,metadata:{scene_ae_draft:drafts.get(scene.scene_number)}})) }) : q },
+            order() { return table === 'std_project_scenes' ? Promise.resolve({ data: scenes.map(scene=>({...scene,metadata:{...scene.metadata,scene_ae_draft:drafts.get(scene.scene_number)}})) }) : q },
             not() {return Promise.resolve({data:[...drafts].map(([scene_number,draft])=>({scene_number,draft}))})},
             range(start, end) { return Promise.resolve({ data: [...jobs].reverse().slice(start, end + 1).map(projected) }) },
             async maybeSingle() {
@@ -51,7 +53,8 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         './stdSceneAeDeliveryAudio': require('./load-ts-module.cjs')('lib/stdSceneAeDeliveryAudio.ts'),
         'next/server': { NextResponse: Response }, '@/lib/supabaseAdmin': { supabaseAdmin: db },
         '@/lib/stdWeb': { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'owner@test', user: { id: 'owner' } } } : { response: Response.json({}, { status: 401 }) } },
-        '@/lib/stdWuxiaPresentation': { isWuxiaMovingtoon: () => true },
+        '@/lib/stdWuxiaPresentation': require('./load-ts-module.cjs')('lib/stdWuxiaPresentation.ts'),
+        '@/lib/stdSceneAeEditing': require('./load-ts-module.cjs')('lib/stdSceneAeEditing.ts'),
         '@/lib/stdProjectAssets': { loadStdProjectAssets: async () => ({ data: [...assets,...jobs].reverse() }) },
         '@/lib/stdReviewedPayloadImages': { withReviewedPayloadImages: (project, assets) => assets },
         '@/lib/gcsStorage': { createGcsSignedReadUrl: async ({ objectPath }) => 'https://media.test/' + objectPath },
@@ -67,7 +70,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
             scopes.push([...scope])
-            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, editor_effect_directions: selected, source_kind: s.scene_number === 13 ? 'video' : 'image' })),
+            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, editor_effect_directions: selected, source_kind: s.scene_number === 13 ? 'video' : 'image',source:{id:'asset-'+s.scene_number},prepared_direction:{fit:'contain'} })),
                 audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect, fps:24 }, subtitles: [
                     { scene_number: 12, editor_row: 4, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '서진', start: 1.2, end: 1.5 },
                     { scene_number: 12, editor_row: 5, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '도겸', start: 2, end: 2.5 },
@@ -94,6 +97,16 @@ test('blue save only persists the draft; explicit AE requests use the checked or
     assert.deepEqual((await(await h.get()).json()).drafts,{})
     assert.deepEqual(await (await h.post(submit)).json(),{registered:[]})
     assert.deepEqual(await (await h.post(h.jobs.map(j=>({scene:j.scene_number,base:j.id,draft_revision:null,request_render:true})))).json(),{registered:[]})
+})
+
+test('opted-in fantasy scene queues only the requested cut with its actual incoming source', async () => {
+    const h=harness({wuxia:false,optedIn:true,entryEffect:'wipe_up'})
+    assert.deepEqual(await (await h.post([{scene:12,base:null,request_render:true}])).json(),{registered:[12]})
+    const input=h.jobs[0].metadata.input
+    assert.equal(input.ae_playbook,'scene_editor_ae/v1')
+    assert.deepEqual(input.incoming_transition,{effect:'wipe_up',previous:11,asset:{id:'asset-11'},kind:'image',duration:2,fit:'contain'})
+    assert.deepEqual(input.scenes.map(s=>s.number),[12])
+    assert.equal((await harness({wuxia:false}).post([{scene:12,base:null,request_render:true}])).status,400)
 })
 
 test('a saved picker direction reaches AE separately from the editable narration and a change can render alone', async () => {

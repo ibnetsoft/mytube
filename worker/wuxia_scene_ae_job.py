@@ -309,6 +309,10 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     effects.extend(c['label'] for c in scene.get('editor_effect_directions', []) if c['id'] in timed_ids)
     if scene.get('_editor_impact_shake'):
         effects.append('충격 흔들림')
+    if scene.get('editor_image_motion') and not scene.get('_editor_camera') and not whip:
+        labels = {'zoom_in':'줌인','zoom_out':'줌아웃','pan_left':'왼쪽 이동','pan_right':'오른쪽 이동',
+                  'pan_up':'위로 이동','pan_down':'아래로 이동','none':'고정'}
+        effects.append('카메라 ' + labels[scene['editor_image_motion']['id']])
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
     manual_bubbles = replace_editor_bubbles(scene, snapshot)
     report('After Effects 컷 렌더', effects)
@@ -337,6 +341,12 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
             effects.extend(bubble_labels or ['대사 말풍선'])
         elif revision.get('bubble'):
             raise ValueError('대사 말풍선의 표시 위치를 확정하지 못했습니다.')
+    if snapshot.get('incoming_transition'):
+        from editor_scene_motion import incoming_transition
+        entry = snapshot['incoming_transition']
+        report('이전 컷에서 화면전환 합성', [entry['effect']])
+        visual = incoming_transition(visual, entry, directory, download, snapshot['motion']['fps'])
+        effects.append('화면전환 ' + entry['effect'])
     if revision.get('transition'):
         from wuxia_ae_playbook import outgoing_boundary
         transition = revision['transition']
