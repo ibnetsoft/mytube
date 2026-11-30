@@ -46,7 +46,7 @@ def singleton():
         except OSError: raise RuntimeError('Local media manager is already running')
         yield
 
-def pending_roles():
+def pending_roles(*, scene_only=False):
     import requests
     base=(os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL') or '').rstrip('/')
     key=os.getenv('SUPABASE_SERVICE_ROLE_KEY','')
@@ -61,6 +61,8 @@ def pending_roles():
     if exists('std_project_assets',{'metadata->>kind':'eq.wuxia_scene_ae','status':'in.(uploaded,assigned)',
             'or':simple_filter(),'and':'(or(metadata->>retry_after.is.null,metadata->>retry_after.lte.'+now()+'))'}):
         roles.append('scene_ae')
+    if scene_only:
+        return roles
     if exists('std_project_assets',asset_query(PREPARATION,{'metadata->>kind':'eq.motion2d_render','or':simple_filter()})):
         roles.append('motion2d')
     for role,kind in [('filmcraft','filmcraft_automation'),('webtoon','horizontal_webtoon_automation'),('effectcraft','effectcraft_automation'),('motion_automation','motion_automation'),('motion_preview','motion_preview'),('region','region_motion_plan'),('ae','ae_mouth_job')]:
@@ -186,12 +188,21 @@ class Supervisor:
             if revision:self.state['ae_worker_revision']=revision
             write_state(self.state)
             queue_failures = 0
+            next_full_scan = 0
             try:
                 while not self.stop.is_set() and not (HOME/'stop').exists():
                     try:
-                        roles=self.queue();role=self.choose(roles)
+                        scene_probe = self.queue is pending_roles and time.monotonic() < next_full_scan
+                        roles = self.queue(scene_only=True) if scene_probe else self.queue()
+                        role = self.choose(roles)
                         queue_failures = 0
                         delay = queue_poll_delay(self.poll, idle=not roles)
+                        if roles:
+                            next_full_scan = 0
+                        elif self.queue is pending_roles:
+                            if not scene_probe:
+                                next_full_scan = time.monotonic() + delay
+                            delay = min(self.poll, 10, max(0, next_full_scan - time.monotonic()))
                         self.state.update(status='idle',pending_roles=roles,updated_at=now(),render_paused=(HOME/'pause-render').exists())
                         self.state.pop('queue_error',None);write_state(self.state)
                         if role:

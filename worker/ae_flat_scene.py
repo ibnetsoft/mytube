@@ -110,4 +110,6 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
     if plan.get('editor_typography'):
         from editor_typography import EDITOR_TYPOGRAPHY_JSX
         script=script.replace('    var item=app.project.renderQueue.items.add(comp);', EDITOR_TYPOGRAPHY_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
+    from editor_impact_shake import with_editor_shake_jsx
+    script = with_editor_shake_jsx(script, plan)
     jsx.write_text('var S = '+json.dumps(data,ensure_ascii=True,allow_nan=False)+';\n'+script,encoding='utf-8')

@@ -48,6 +48,21 @@ def test_generated_and_excluded_counts_are_separate():
     assert (result['generated'], result['skipped'], result['total']) == (1, 1, 3)
     assert dashboard.group('draft') == 'review'
 
+def test_individual_scene_dashboard_does_not_require_full_project_submission():
+    from worker.local_media_scene_jobs import scene_request_jobs
+    row = {'id':'job', 'scene_number':1, 'created_at':'now', 'updated_at':'now', 'state':'queued',
+           'project':{'id':'project','title':'파천무혼','topic_queue_id':3436},
+           'selected':[{'id':'impact_shake','label':'충격 흔들림'}]}
+    query = Mock(return_value=[row])
+    job, = scene_request_jobs(query)
+    params = query.call_args.args[1]
+    assert 'submitted_at' not in str(params) and 'input' not in params['select']
+    assert job['group'] == 'waiting' and job['message'] == '충격 흔들림'
+    row.update(state='ready')
+    assert scene_request_jobs(query)[0]['group'] == 'failed'
+    row.update(sha='a'*64, path='scene.mp4', bucket='media')
+    assert scene_request_jobs(query)[0]['generated'] == 1
+
 
 def test_failed_refresh_preserves_last_good_snapshot():
     snapshot = dashboard.Snapshot()

@@ -102,6 +102,8 @@ def fetch_jobs():
         # The projections above are translation dictionaries, not full project payloads.
         project = {**project, 'source_titles':{'title_translations':project.get('source_titles')}, 'project_titles':{'title_translations':project.get('project_titles')}}
         job['title_ko'] = korean_title(project, topics.get(str(job['topic_queue_id'])))
+    from worker.local_media_scene_jobs import scene_request_jobs
+    jobs.extend(scene_request_jobs(query))
     return sorted(jobs, key=lambda j:j['created_at'] or '', reverse=True)
 
 class Snapshot:

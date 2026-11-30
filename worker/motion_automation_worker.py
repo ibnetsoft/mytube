@@ -417,6 +417,8 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         if snapshot.get('all_scene_parallax'):
             from script_parallax import require_depth_motion
             require_depth_motion(prepared['plan'])
+        if scene.get('_editor_impact_shake'):
+            prepared['plan']['editor_impact_shake'] = scene['_editor_impact_shake']
         if scene.get('reviewed_depth_effects'):
             from depth_finishing import assert_applied
             assert_applied(scene['reviewed_depth_effects'],prepared['plan'])
@@ -477,6 +479,8 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         if scene.get('_editor_whip_pan'):
             from whip_pan import bind_pan
             bind_pan(prepared['plan'],scene['_editor_whip_pan'],duration,snapshot['motion']['fps'])
+        if scene.get('_editor_impact_shake'):
+            prepared['plan']['editor_impact_shake'] = scene['_editor_impact_shake']
         native=_render_native(prepared,directory,duration)
         trim_args=['-frames:v',str(len(scene['wuxia_timeline']['samples']))] if scene.get('wuxia_timeline') else ['-t',str(duration)]
         run([ffmpeg(),'-v','error','-y','-i',str(native),'-an',*trim_args,'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])

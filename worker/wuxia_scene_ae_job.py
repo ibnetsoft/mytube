@@ -62,6 +62,30 @@ def compile_editor(text, scene, snapshot, art, runner, key):
     return response
 
 
+def editor_revision(scene, snapshot, preview, runner, key):
+    from editor_impact_shake import freeze_shake, is_default_shake
+
+    text = snapshot.get('editor_direction') or ''
+    selected = scene.get('editor_effect_directions') or []
+    if selected and 'editor_freeform_direction' in snapshot:
+        text = snapshot.get('editor_freeform_direction') or ''
+        remaining = []
+        for choice in selected:
+            if is_default_shake(choice):
+                scene['_editor_impact_shake'] = freeze_shake(choice, scene['end'] - scene['start'], snapshot['motion']['fps'])
+            else:
+                remaining.append(choice)
+        if remaining:
+            text += '\n사용자가 선택한 연출입니다. x, y는 화면 왼쪽·위 기준 위치, at은 씬 시작 기준 시간 비율입니다.\n' + json.dumps(remaining, ensure_ascii=False)
+    revision = compile_editor(text.strip(), scene, snapshot, preview, runner, key)
+    if scene.get('_editor_impact_shake'):
+        # The structured choice owns its frame and location even if repeated
+        # in free text. Applying the native shake twice would distort the cut.
+        revision['effects'] = [e for e in revision.get('effects', []) if e['type'] != 'impact_shake']
+        revision['remove'] = list(dict.fromkeys([*(revision.get('remove') or []), 'impact_shake']))
+    return revision
+
+
 def revise(scene, snapshot, plan, revision, source_sha, rendered_source, work):
     from wuxia_ae_playbook import script_effects
     scene['_force_ae_cut'] = True
@@ -148,7 +172,7 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     text = snapshot.get('editor_direction') or ''
     if text:
         report('AE 지침에서 효과와 위치 지정', [text.splitlines()[0][:110]])
-    revision = compile_editor(text, scene, snapshot, preview, runner, key)
+    revision = editor_revision(scene, snapshot, preview, runner, key)
     fresh()
     plan = revise(scene, snapshot, recorded_scene_plan(scene), revision, source_hash, source, directory)
     runtimes, effects, notes = prepare_authored(scene, source, directory, plan['scene'], download, snapshot['project']['id'])
@@ -167,6 +191,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         scene['_editor_whip_pan'] = whip
         effects.append('빠른 화면 이동 ' + DIRECTIONS.get(whip.get('direction'), ''))
     effects = list(dict.fromkeys(effects + timeline_effect_names(scene)))
+    if scene.get('_editor_impact_shake'):
+        effects.append('충격 흔들림')
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
     manual_bubbles = replace_editor_bubbles(scene, snapshot)
     report('After Effects 컷 렌더', effects)
@@ -208,7 +234,9 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     health = check_output(output, voice, scene, snapshot['motion']['fps'], pcm, digest, preview)
     if (source_check.get('previous_owner_use') or {}).get('original_decision') not in (None, 'passed'):
         notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
+    shake = scene.get('_editor_impact_shake')
     return output, {'sha256': health['render_sha256'], 'effects': list(dict.fromkeys(effects)), 'notes': notes,
+                    **({'editor_impact_shake': {k: shake[k] for k in ('start_frame', 'end_frame', 'fps')}} if shake else {}),
                     'source_sha256': source_hash, 'audio_sha256': health['final_voice_sha256'],
                     'audio_start': scene['start'], 'audio_end': scene['end']}
 

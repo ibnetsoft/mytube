@@ -15,12 +15,15 @@ main{padding:16px 24px}.topbar{display:flex;align-items:center;justify-content:s
 const labels={all:'전체',waiting:'큐 대기',working:'진행 중',review:'보완 / 검수',completed:'완료',failed:'실패 / 종료'};
 const states={prepared:'준비 자료 · 보관',approved:'레이어 확정',queued:'큐 대기',pending:'큐 대기',processing:'작업 진행 중',rendering:'렌더링 중',direction_approved:'실행 대기',direction_pending:'실행 검증 대기',review_pending:'출력 검수 대기',needs_review:'보완 필요',ready:'준비 완료',reviewed:'AE 검수 완료',complete:'작업 완료',completed:'렌더 완료',failed:'작업 실패',obsolete:'이전 버전',cancelled:'취소됨',canceled:'취소됨'};
 const kinds={motion_automation:'AE 모션 제작',horizontal_webtoon_automation:'AE 가로 웹툰 제작',motion_preview:'실행 미리보기',effectcraft_automation:'EffectCraft · 비활성 옵션',filmcraft_automation:'FilmCraft · 비활성 옵션',region_layer_package:'영역 분리 · 배경 복원',region_motion_plan:'영역 동작 AE 렌더',ae_speaker_coordinates:'얼굴 · 입 좌표 준비',ae_mouth_job:'AE 입모양',render:'최종 렌더'};
+kinds.wuxia_scene_ae='씬 AE 작업';
 let jobs=[],filter='all',running=false,tab='ae',workerStatus=null;
 const viewStorageKey='air-local-media-view-v1';
 try{const saved=JSON.parse(sessionStorage.getItem(viewStorageKey)||'null');if(saved&&['ae','render'].includes(saved.tab)&&Object.hasOwn(labels,saved.filter)){tab=saved.tab;filter=saved.filter;}}catch{}
 function saveView(){try{sessionStorage.setItem(viewStorageKey,JSON.stringify({tab,filter}));}catch{}}
 const tabName=()=>tab==='render'?'렌더링':'AE 제작';
 function stateLabel(j){
+ if(j.kind==='wuxia_scene_ae' && j.state==='ready')return '씬 영상 업로드 완료';
+ if(j.kind==='wuxia_scene_ae' && j.state==='superseded')return '새 요청으로 교체';
  if(j.kind==='ae_mouth_job' && j.state==='reviewed' && !j.generated && j.skipped===j.total)return '효과 제외 처리 완료';
  if(j.state==='draft')return '계획 초안 · 보관';
  if(j.group==='waiting')return (j.kind==='render'?'렌더링':'AE 제작')+' '+(j.state==='direction_approved'?'실행 대기':'큐 대기');
@@ -41,11 +44,14 @@ function draw(){
  if(!visible.length){el('jobs').append(node('div',scoped.length?'이 조건에 해당하는 '+tabName()+' 작업이 없습니다.':'등록된 '+tabName()+' 작업이 없습니다.','empty'));return}
  for(const j of visible){const a=node('article'),head=node('div',null,'row');head.append(node('span',kinds[j.kind]||j.kind,'tag'),node('span',stateLabel(j),'badge '+j.group));const title=node('div',(j.topic_queue_id!=null?'#'+j.topic_queue_id+' · ':'')+j.title,'title');if(j.title_ko)title.append(node('div',j.title_ko,'title-ko'));a.append(head,title);
  if(j.kind==='render'){const bar=node('div',null,'bar'),fill=node('i');fill.style.width=j.progress+'%';bar.append(fill);a.append(bar,node('div',`실제 렌더 진행률 ${j.progress}%`,'subtle'))}
+ else if(j.kind==='wuxia_scene_ae') a.append(node('div',`씬 ${j.scene_number} · ${stateLabel(j)}`,'subtle'));
  else if(j.kind?.startsWith('region_')) a.append(node('div',`씬 ${j.scene_number || '—'} · ${j.state==='ready'?'AE 결과를 확인한 뒤 씬에 적용해 주세요.':states[j.state]||j.state}`,'subtle'));
  else a.append(node('div',j.kind==='ae_speaker_coordinates'?`대상 ${j.total}씬 · 좌표 처리 ${j.done}씬`:`대상 ${j.total}씬 · 실제 생성 ${j.generated||0}씬 · 효과 제외 ${j.skipped||0}씬 · 미처리 ${Math.max(0,j.total-(j.generated||0)-(j.skipped||0))}씬`,'subtle'));
  const meta=node('div',null,'meta');meta.append(node('span','최근 변경 '+stamp(j.updated_at)),node('span',j.phase==='discovery'?'대사·지침 확인 단계':j.phase==='render'?'입모양 생성 단계':''));a.append(meta);
  if(j.error)a.append(node('div','중단 사유: '+j.error,'error'));else if(j.message)a.append(node('p',j.message,'subtle'));
- if(j.state==='needs_review'||j.state==='failed'){
+ if(j.kind==='wuxia_scene_ae' && j.state==='failed'){
+  a.append(node('p','씬 편집 화면에서 오류를 확인하고 AE 작업을 다시 요청할 수 있습니다.','subtle'));
+ }else if(j.state==='needs_review'||j.state==='failed'){
   const box=node('div',null,'error');box.append(node('strong',(j.blocked_scene?j.blocked_scene+'번 씬 · ':'')+'자동 복구 대상 · 기존 작업 보존'));
   if(!j.error)box.append(node('p','상세 중단 사유를 아직 불러오지 못했습니다. 자동으로 다시 조회합니다. 사유 확인 전에는 재실행하지 마세요.'));
   box.append(node('p','원본 영상·음성·완료된 작업은 보존됩니다. 품질 문제는 보완점으로 기록하며, 실행 오류는 자동 복구 후 이어서 제작합니다.'));

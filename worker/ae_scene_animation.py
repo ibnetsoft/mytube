@@ -267,7 +267,9 @@ def write_scene_jsx(plan: dict, layer_paths: dict[str, Path], project: Path, nat
             'duration': duration, 'fps': fps, 'project': str(project.resolve()),
             'native': str(native.resolve()), 'status': str(jsx.with_suffix('.status.txt').resolve())}
     encoded = json.dumps(data, ensure_ascii=True, allow_nan=False)
-    jsx.write_text('var S = ' + encoded + ';\n' + SCENE_JSX.replace('/* SCENE_EFFECTS */', EFFECTS_JSX), encoding='utf-8')
+    from editor_impact_shake import with_editor_shake_jsx
+    script = with_editor_shake_jsx(SCENE_JSX.replace('/* SCENE_EFFECTS */', EFFECTS_JSX), plan)
+    jsx.write_text('var S = ' + encoded + ';\n' + script, encoding='utf-8')
 
 
 SCENE_JSX = r'''
