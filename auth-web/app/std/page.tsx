@@ -1,5 +1,6 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import StdSceneSfxEditor from '@/components/StdSceneSfxEditor'
 import { scriptSceneSpeech, scriptSceneVisual } from '@/lib/stdScriptSceneFields'
 import { SubtitleWorkerTransition, SubtitleWorkerTransitionList } from '@/components/SubtitleWorkerTransition'
 import { StdFinalSceneEffects, StdFinalScenePlayer } from '@/components/StdFinalSceneEffects'
@@ -7623,6 +7624,30 @@ export default function StdPortalPage() {
     }
 
     const sceneVideos = useMemo(() => sceneVideoAssets(selectedProject?.assets || [], selectedProject?.project?.id || ''), [selectedProject?.assets, selectedProject?.project?.id])
+    const recordedDurations = useMemo(() => selectedProject && currentNav === 'subtitle_vrew'
+        ? recordedSceneDurations(selectedProject.project, selectedProject.scenes, selectedProject.assets) : new Map<number, number>(),
+        [selectedProject?.project, selectedProject?.scenes, selectedProject?.assets, currentNav])
+    const generatedSceneSfx = useMemo(() => {
+        const byScene = new Map<number, Set<string>>()
+        for (const asset of selectedProject?.assets || []) {
+            if (asset.metadata?.source !== 'scene_sfx_editor' || asset.metadata?.kind !== 'generated_sfx'
+                || !['uploaded', 'assigned'].includes(asset.status)) continue
+            const number = Number(asset.scene_number)
+            const ids = byScene.get(number) ?? new Set<string>()
+            ids.add(asset.id)
+            byScene.set(number, ids)
+        }
+        return byScene
+    }, [selectedProject?.assets])
+    const renderSceneSfx = (scene: any, number: number, fallbackSeconds: number) => {
+        if (!selectedProject) return null
+        const delivery = finalSceneEffects.get(number)
+        const seconds = recordedDurations.get(number) || (delivery && (delivery.end_ms - delivery.start_ms) / 1000)
+            || Number(scene?.duration_seconds) || fallbackSeconds
+        return <StdSceneSfxEditor key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
+            scene={scene} number={number} sceneSeconds={seconds} existingAssets={generatedSceneSfx.get(number)}
+            headers={authedJsonHeaders} onRegistered={registerSelectedSfx} />
+    }
     const effectPickerFps = selectedProject?.project.project_payload?.render_settings?.motion?.fps === 30 ? 30 : 24
     const effectPickerScenes = useMemo(() => {
         if (!isTransitionPickerOpen || !selectedProject) return []
@@ -7633,7 +7658,6 @@ export default function StdPortalPage() {
         const rows = new Map(scenes.map((scene, index) => [Number(scene.scene_number || index + 1), scene]))
         const sources = new Map<number, any>((structure.scenes || []).map((s: any, i: number) => [Number(s.scene_number || i + 1), s]))
         const groups = new Map(displayedSubtitleSceneGroups.map(g => [Number(g.scene_number), g]))
-        const recordedDurations = recordedSceneDurations(project, scenes, selectedProject.assets)
         const originalScenes = new Set(selectedProject.assets.filter(a => a.asset_type === 'original'
             && ['uploaded','assigned'].includes(a.status)).map(a => Number(a.scene_number)))
         const byNumber = sceneClipSources
@@ -7671,7 +7695,7 @@ export default function StdPortalPage() {
                 cameraLocked: (!wuxia && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),
             }
         })
-    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
+    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, recordedDurations, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
 
     const [resolvedPreviewVideo, setResolvedPreviewVideo] = useState<{ key: string; url: string; error: boolean } | null>(null)
     const [previewClipDuration, setPreviewClipDuration] = useState<{ url: string; duration: number } | null>(null)
@@ -10352,6 +10376,7 @@ export default function StdPortalPage() {
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
+                                                            {renderSceneSfx(sceneRecord, sNum, Number(sourceScene?.duration_seconds || sourceScene?.target_duration || packageScene?.preview_duration_seconds))}
                                                         </div>
                                                     </div>
                                                 }
@@ -10511,6 +10536,7 @@ export default function StdPortalPage() {
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps}
                                                                 lines={group.subtitles.filter((item: any) => isSubtitleDialogue(item, item.subtitleIndex) && String(item.text || '').trim())
                                                                     .map((item: any) => ({ row: item.subtitleIndex, text: String(item.text), speaker: item.editor_speaker?.name || item.dialogue_speaker || '' }))} />}
+                                                            {renderSceneSfx(sceneRecord, Number(sNum), duration)}
                                                             <div className="mb-1 flex flex-wrap items-center gap-1 sm:gap-2">
                                                                 <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${isHook ? 'bg-orange-500/15 text-orange-300' : 'bg-blue-500/15 text-blue-300'}`}>
                                                                     {ui('씬')} {sNum}

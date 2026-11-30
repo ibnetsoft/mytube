@@ -42,3 +42,9 @@ manual layers are retained. No TTS invalidation or narration delay is introduced
 
 Verification: `pytest tests/test_codex_sfx.py`, `node auth-web/tests/std-ai-sfx.cjs`,
 `node auth-web/tests/std-sfx-cues.cjs`, and the auth-web production build.
+
+## Interactive scene sound effects
+
+In the subtitle editor, open **효과음 생성** on a scene, enter a description and choose **효과음 1개 생성**. The web app requests one ElevenLabs sound, saves the WAV to the project, and shows a player on the scene. The duration defaults to up to three seconds within the current cut. Opening or refreshing the panel retrieves the saved recording.
+
+The recording is also available in **효과음 선택** for placement in the mix. When the user places a recording that matches an approved cue for that scene by prompt and duration, the submitted render uses the placement and skips the duplicate generation.
