@@ -6,7 +6,7 @@ export function canEditWuxiaClip(status: string, completedDelivery: boolean) {
     return status !== 'review_requested' || completedDelivery
 }
 /** Earlier webtoon deliveries store one source-bound still per cut rather than a state package. */
-function legacyClipState(scene: any, number: number, excluded: any[]) {
+export function legacyClipState(scene: any, number: number, excluded: any[]) {
     const sha = String(scene.source_image_sha256 || '').toLowerCase()
     if (!/^[a-f0-9]{64}$/.test(sha) || !scene.gcs_bucket || !scene.gcs_path || !number) return null
     const review = scene.anatomy_review || scene.anatomy_approval

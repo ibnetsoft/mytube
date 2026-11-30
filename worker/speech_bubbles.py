@@ -127,18 +127,25 @@ def track_layout(video,layout,directory,fps):
         return result
     finally:cap.release()
 
+def _same_timed_line(cue, edit):
+    return (cue.get('text', '').strip() == edit['text'].strip() and cue.get('speaker') == edit['speaker']
+            and max(cue['start_seconds'], edit['recorded_start']) < min(cue['end_seconds'], edit['recorded_end']))
+
+
 def replace_editor_bubbles(scene, snapshot):
     """Keep the user's geometry and exact recording bounds from the editor."""
     saved = snapshot.get('editor_bubbles')
-    if not saved:
+    timed = scene.get('_editor_timed_bubbles') or []
+    if not saved and not timed:
         return []
-    if saved.get('version') != 1 or not isinstance(saved.get('bubbles'), list):
+    if saved is not None and (saved.get('version') != 1 or not isinstance(saved.get('bubbles'), list)):
         raise ValueError('저장된 말풍선 프리셋 버전을 확인해 주세요.')
-    manual = saved['bubbles']
+    manual = [cue for cue in (saved or {}).get('bubbles', []) if not any(_same_timed_line(cue, e) for e in timed)]
     timeline = scene.get('wuxia_timeline') or {}
     plain = lambda value: ''.join(str(value or '').split())
     for sample in timeline.get('samples', []):
         edits = [plain(cue['text']) for cue in manual if cue['start_seconds'] <= sample['at'] < cue['end_seconds']]
+        edits.extend(plain(cue['text']) for cue in timed if cue['recorded_start'] <= sample['at'] < cue['recorded_end'])
         if not edits:
             continue
         def keep(pose):
@@ -151,7 +158,8 @@ def replace_editor_bubbles(scene, snapshot):
 def apply(runner,snapshot,scene,visual,directory,fresh,manual=None,typography=None):
     spec=scene.get('speech_bubble_plan') or {'contract':CONTRACT,'cues':[]}
     manual = manual or []
-    if not spec.get('cues') and not manual and not typography:return visual
+    timed = scene.get('_editor_timed_bubbles') or []
+    if not spec.get('cues') and not manual and not typography and not timed:return visual
     from pathlib import Path
     from ae_media_utils import ffmpeg,run
     from ae_scene_production import _render_native, _video_info
@@ -170,6 +178,11 @@ def apply(runner,snapshot,scene,visual,directory,fresh,manual=None,typography=No
                    and (cue['speaker'] == editor['speaker'] or editor['text'].strip() in cue['text'])
                    for editor in manual)
     frozen['cues'] = [cue for cue in frozen['cues'] if not was_replaced(cue)]
+    if timed:
+        frozen['cues'] = [cue for cue in frozen['cues'] if not any(_same_timed_line(cue, e) for e in timed)]
+        frozen['cues'].extend({k: edit[k] for k in ('text','speaker','style','start_seconds','end_seconds')}
+                              for edit in timed)
+        frozen['cues'].sort(key=lambda cue: cue['start_seconds'])
     layout = {'contract':CONTRACT,'bubbles':[],'render_version':2}
     if frozen['cues']:
         paths=[]

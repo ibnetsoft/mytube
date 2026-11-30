@@ -110,7 +110,6 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const authoredMetadata=scene.metadata||{}
         const chosenDirections: StdSceneEffectDirection[] = Array.isArray(authoredMetadata.scene_effect_directions)
             ? authoredMetadata.scene_effect_directions : []
-        assertSceneEffectTiming(chosenDirections, n, end - start, motion.fps)
         const manualDirections=(project.project_payload?.manual_ae_directions||structure.manual_ae_directions)?.directions
         const cutId=String(authoredMetadata.cut_id||scene.cut_id||planned?.cut_id||'')
         const manualDirection=Array.isArray(manualDirections)&&cutId
@@ -152,6 +151,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
             :horizontal||postwork?null:bindSavedSceneExecution(planned,sourceKind,start,end,preparation)
         const explicit=project.project_payload?.render_settings?.motion?.scenes?.[String(n)]
         const wuxiaTimeline=isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)?freezeWuxiaScene(project,n,recordedRows,start,end,motion.fps,source):null
+        assertSceneEffectTiming(chosenDirections, n, end - start, motion.fps, wuxiaTimeline?.samples.length)
         if(wuxiaTimeline?.states.some((s:any)=>s.dialogue_mouths.some((m:any)=>m.audio_asset_id!==audio.id||m.audio_sha256!==audio.metadata?.sha256)))throw new Error(`${n}번 씬 입모양의 확정 음성 파일이 변경되었습니다.`)
         if(sceneScope){
             const sourceCheck=source.metadata?.wuxia_anatomy_check

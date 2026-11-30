@@ -18,6 +18,13 @@ def prepare(scene,source):
         raise ValueError('패럴럭스 레이어의 원화가 변경됐습니다.')
     duration=float(scene['end'])-float(scene['start'])
     timing=direction.get('timing') or {};start=float(timing.get('start_seconds',.15));end=float(timing.get('end_seconds',.95))
+    window = scene.get('_editor_parallax_window')
+    if window:
+        start = window['start_frame'] / window['fps']
+        end = (window['end_frame'] - 1) / window['fps']
+        samples = (scene.get('wuxia_timeline') or {}).get('samples')
+        if samples:
+            duration = len(samples) / window['fps']
     if duration<=end:return {'contract':CONTRACT,'skipped':True,'reason':'씬 길이가 패럴럭스 동작 구간보다 짧습니다.'}
     with Image.open(source) as image:size=image.size
     layers=package.get('layers') or []
@@ -36,8 +43,12 @@ def prepare(scene,source):
         def key(t,x):return {'t':t,'x':x,'y':0,'scale':1,'rotation':0,'opacity':100}
         dx=offsets[role]
         if abs(dx)>12/1920:raise ValueError('패럴럭스 이동 범위가 지침을 초과했습니다.')
+        motion = [key(0,0)]
+        if start > 0:
+            motion.append(key(start/duration,0))
+        motion.extend([key(end/duration,dx),key(1,dx)])
         runtime.append({'id':'parallax_'+role,'role':role,'z_index':z,'path':str(path.resolve()),'sha256':layer['sha256'],
-                        'motion':[key(0,0),key(start/duration,0),key(end/duration,dx),key(1,dx)]})
+                        'motion':motion})
     return {'contract':CONTRACT,'source_sha256':source_sha,'layers':runtime,'skipped':False}
 
 def bind(prepared,runtime):

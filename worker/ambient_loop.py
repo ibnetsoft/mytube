@@ -48,6 +48,9 @@ def validate(loop):
 
 def frame_index(loop, local_ms):
     validate(loop)
+    return frame_index_after_validation(loop, local_ms)
+
+def frame_index_after_validation(loop, local_ms):
     if not loop['enabled'] or not math.isfinite(local_ms): return None
     ms = math.floor(local_ms + 1e-6)
     if ms < loop['start_ms'] or ms >= loop['end_ms']: return None
@@ -135,8 +138,12 @@ def jsx(runtime, duration, fps):
     data=[]
     for loop in runtime:
         times=[[] for _ in loop['frames']];previous=None
+        sample=None
+        if loop.get('_editor_window'):
+            from editor_timed_prepared import prepared_loop_clock
+            sample=prepared_loop_clock(loop,loop['_editor_window'])
         for index in range(count):
-            current=frame_index(loop,index/fps*1000)
+            current=sample(index) if sample else frame_index(loop,index/fps*1000)
             if current!=previous:
                 if previous is not None: times[previous].append([index/fps,0])
                 if current is not None: times[current].append([index/fps,100])

@@ -2,7 +2,7 @@ import { SCENE_MOTIONS } from './stdSceneMotion'
 import { WUXIA_MOTIONS } from './stdWuxiaMotion'
 import { WUXIA_TRANSITIONS } from './stdWuxiaTransition'
 import { STD_SCENE_DIRECTIONS } from './stdSceneEffectCatalog'
-import { impactShakeFits, isImpactShakeSeconds } from './stdImpactShakeTiming'
+import { effectDurationFits, isEffectDurationSeconds, isOutgoingEffectDirection } from './stdEffectDuration'
 
 export type StdSceneEffectDirection = {
     kind: 'direction'
@@ -30,8 +30,7 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
     if (!raw || typeof raw !== 'object') return null
     const v = raw as Record<string, unknown>
     if (typeof v.id !== 'string') return null
-    if (v.duration_seconds !== undefined && (v.kind !== 'direction' || v.id !== 'impact_shake'
-        || !isImpactShakeSeconds(v.duration_seconds))) return null
+    if (v.duration_seconds !== undefined && (v.kind !== 'direction' || !isEffectDurationSeconds(v.duration_seconds))) return null
     if (v.kind === 'transition' && transitions.has(v.id)) return { kind: 'transition', id: v.id }
     if (v.kind === 'camera' && motions.has(v.id)) {
         if (v.speed === undefined) return { kind: 'camera', id: v.id }
@@ -48,19 +47,22 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
         ...(typeof v.duration_seconds === 'number' && { duration_seconds: v.duration_seconds }) }
 }
 
-export function assertSceneEffectTiming(directions: StdSceneEffectDirection[], sceneNumber: number, seconds: number, fps: number) {
+export function assertSceneEffectTiming(directions: StdSceneEffectDirection[], sceneNumber: number, seconds: number, fps: number, displayedFrames?: number) {
     for (const direction of directions) {
-        if (direction.id === 'impact_shake' && direction.duration_seconds !== undefined
-            && !impactShakeFits(direction.duration_seconds, seconds, fps, direction.at)) {
-            throw new Error(`${sceneNumber}번 씬의 충격 흔들림이 확정된 씬 구간에 맞지 않습니다. 시작 지점을 앞당기거나 지속시간을 줄여 주세요.`)
+        if (direction.duration_seconds !== undefined
+            && !effectDurationFits(direction.id, direction.duration_seconds, seconds, fps, direction.at, displayedFrames)) {
+            const adjustment = isOutgoingEffectDirection(direction.id) ? '지속시간을 줄여 주세요.' : '시작 지점을 앞당기거나 지속시간을 줄여 주세요.'
+            throw new Error(`${sceneNumber}번 씬의 ${direction.label} 지속시간이 확정된 씬 구간에 맞지 않습니다. ${adjustment}`)
         }
     }
 }
 
 export function sceneEffectDirectionText(directions: StdSceneEffectDirection[]): string {
-    return directions.map(({ label, note, x, y, at, duration_seconds }) => {
+    return directions.map(({ id, label, note, x, y, at, duration_seconds }) => {
         const percent = (n: number) => Math.round(n * 10000) / 100 + '%'
-        return label + ' · 씬 시작 기준 ' + percent(at) + ', 화면 왼쪽·위 기준 (' + percent(x) + ', ' + percent(y) + ')'
+        const timing = duration_seconds !== undefined && isOutgoingEffectDirection(id)
+            ? '씬 끝에 맞춰 전환' : '씬 시작 기준 ' + percent(at)
+        return label + ' · ' + timing + ', 화면 왼쪽·위 기준 (' + percent(x) + ', ' + percent(y) + ')'
             + (duration_seconds === undefined ? '' : ' · 지속시간 ' + duration_seconds + '초') + (note ? ' · ' + note : '')
     }).join('\n')
 }

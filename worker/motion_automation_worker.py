@@ -380,6 +380,7 @@ def native_cache_covers_frame_clock(snapshot,scene,record):
 
 def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
     from camera_speed_policy import constrain, VERSION as CAMERA_POLICY
+    from editor_timed_effects import bind_timed_editor_plan
     keys,suppressed=constrain(plan.get('scene',{}).get('keys'),scene['end']-scene['start'])
     if suppressed and not scene.get('_editor_camera'):
         plan['scene']['keys']=keys
@@ -419,6 +420,7 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
             require_depth_motion(prepared['plan'])
         if scene.get('_editor_impact_shake'):
             prepared['plan']['editor_impact_shake'] = scene['_editor_impact_shake']
+        bind_timed_editor_plan(scene, prepared['plan'])
         if scene.get('reviewed_depth_effects'):
             from depth_finishing import assert_applied
             assert_applied(scene['reviewed_depth_effects'],prepared['plan'])
@@ -481,6 +483,7 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
             bind_pan(prepared['plan'],scene['_editor_whip_pan'],duration,snapshot['motion']['fps'])
         if scene.get('_editor_impact_shake'):
             prepared['plan']['editor_impact_shake'] = scene['_editor_impact_shake']
+        bind_timed_editor_plan(scene, prepared['plan'])
         native=_render_native(prepared,directory,duration)
         trim_args=['-frames:v',str(len(scene['wuxia_timeline']['samples']))] if scene.get('wuxia_timeline') else ['-t',str(duration)]
         run([ffmpeg(),'-v','error','-y','-i',str(native),'-an',*trim_args,'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])

@@ -60,13 +60,38 @@ test('freezing explicit shake seconds checks the original anchor against the rec
  assert.deepEqual(snapshot.scenes[0].editor_effect_directions,[shake])
  assert.match(snapshot.scenes[0].direction,/지속시간 0\.6초/)
 })
-test('the maximum duration displayed by the picker fits the last rendered neutral frame',()=>{
- const {impactShakeWindow,impactShakeFits}=require('./load-ts-module.cjs')('lib/stdImpactShakeTiming.ts')
- for(const fps of [24,30])for(const duration of [.10,.2,1.95,2.586122449,3.5])for(const at of [0,.29,.5,.95,1]){
-  const {maxSeconds}=impactShakeWindow(duration,fps,at)
-  if(maxSeconds>=.1)assert.equal(impactShakeFits(maxSeconds,duration,fps,at),true)
-  assert.equal(impactShakeFits(maxSeconds+.01,duration,fps,at),false)
+test('the picker and render validation agree on the largest explicit duration',()=>{
+ const {effectDurationWindow,effectDurationFits}=require('./load-ts-module.cjs')('lib/stdEffectDuration.ts')
+ for(const id of ['impact_shake','eye_blink','object_wipe']){
+  for(const fps of [24,30])for(const duration of [.10,.2,1.95,2.586122449,3.5])for(const at of [0,.29,.5,.95,1]){
+   const {maxSeconds}=effectDurationWindow(id,duration,fps,at)
+   if(maxSeconds>=.1)assert.equal(effectDurationFits(id,maxSeconds,duration,fps,at),true)
+   assert.equal(effectDurationFits(id,maxSeconds+.01,duration,fps,at),false)
+  }
  }
+ assert.equal(effectDurationFits('eye_blink',.5,1,30,.5),true)
+ assert.equal(effectDurationFits('impact_shake',.5,1,30,.5),false)
+ assert.equal(effectDurationFits('eye_blink',.5,1,30,.8),false)
+ assert.deepEqual(effectDurationWindow('object_wipe',1,30,.8,.5),{startFrame:15,frameCount:30,availableFrames:30,maxSeconds:1.01})
+ // A state timeline can contain the last fractional frame of a recorded cut.
+ assert.equal(effectDurationFits('glow',.54,1.01,24,.5),false)
+ assert.equal(effectDurationFits('glow',.54,1.01,24,.5,25),true)
+ assert.equal(effectDurationWindow('object_wipe',1.01,24,.8,.5,25).startFrame,13)
+ assert.equal(effectDurationFits('impact_shake',.5,1.01,24,.5,25),false)
+})
+test('explicit outgoing directions end at the cut while a timed layer effect keeps its selected start',async()=>{
+ const f=fixture()
+ const wipe={kind:'direction',id:'object_wipe',label:'오브젝트 와이프',note:'',x:.5,y:.5,at:1,duration_seconds:.6}
+ const glow={...wipe,id:'glow',label:'글로우'}
+ const metadata={scene_effect_directions:[wipe,glow]}
+ await assert.rejects(f.run({metadata}),/1번 씬의 글로우/)
+ assert.equal(f.calls.rpc.length,0)
+ glow.at=.25
+ await f.run({metadata})
+ const scene=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json).scenes[0]
+ assert.deepEqual(scene.editor_effect_directions,[wipe,glow])
+ assert.match(scene.direction,/오브젝트 와이프 · 씬 끝에 맞춰 전환.*지속시간 0\.6초/)
+ assert.match(scene.direction,/글로우 · 씬 시작 기준 25%.*지속시간 0\.6초/)
 })
 test('wuxia submission without a state direction package freezes a reviewed original',async()=>{
  const f=fixture(),sha='a'.repeat(64)

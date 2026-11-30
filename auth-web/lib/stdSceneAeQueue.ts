@@ -6,12 +6,13 @@ import { loadStdProjectAssets } from '@/lib/stdProjectAssets'
 import { freezeMotionCuts } from '@/lib/stdMotionAutomation'
 import { withReviewedPayloadImages } from '@/lib/stdReviewedPayloadImages'
 import { storageSourceForAsset } from '@/lib/stdSceneMedia'
-import { wuxiaStateSource } from '@/lib/stdWuxiaNative'
+import { timedBoundarySource, wuxiaStateSource } from '@/lib/stdWuxiaNative'
 import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice } from '@/lib/stdEditorBubbles'
 import { loadServerBrushOutline } from '@/lib/stdBrushGlyphsServer'
 import { freezeEffectTexts, needsBrushOutline, parseEffectTexts, type EffectText } from '@/lib/stdEffectText'
 import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
-import { sceneEffectDirectionText } from '@/lib/stdSceneEffectChoice'
+import { sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
+import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
 
 export class SceneAeError extends Error {
     constructor(message: string, readonly status: number) { super(message) }
@@ -123,7 +124,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const previous = latest.get(scene.number)
         const draft = drafts.get(edit.scene)
         const direction = edit.direction ?? draft?.direction ?? previous?.metadata.direction ?? null
-        const selected = scene.editor_effect_directions || []
+        const selected: StdSceneEffectDirection[] = scene.editor_effect_directions || []
         const renderDirection = [direction, sceneEffectDirectionText(selected)].filter(Boolean).join('\n')
         const choices = edit.bubble_choices ?? draft?.bubble_choices ?? previous?.metadata.bubble_choices ?? []
         const subtitles = frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number)
@@ -142,9 +143,13 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         if (!source) throw new SceneAeError('확정 음성 원본을 찾을 수 없습니다.', 400)
         const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
         const nextNumber = Number(scenes[index + 1]?.scene_number)
-        const nextAsset = /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(renderDirection)
-            && (assets.find(a => Number(a.scene_number) === nextNumber
-                && a.asset_type === 'image' && storageSourceForAsset(a)) || wuxiaStateSource(sourceProject, nextNumber))
+        const timedTransition = selected.some(item => item.duration_seconds !== undefined && isOutgoingEffectDirection(item.id))
+        const needsBoundary = timedTransition || /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(renderDirection)
+        const nextImage = needsBoundary && assets.find(a => Number(a.scene_number) === nextNumber
+            && a.asset_type === 'image' && (!timedTransition || ['assigned','uploaded'].includes(a.status)) && storageSourceForAsset(a))
+        const nextAsset = needsBoundary && (timedTransition ? timedBoundarySource(sourceProject,nextNumber,nextImage)
+            : nextImage || wuxiaStateSource(sourceProject,nextNumber))
+        if (timedTransition && !nextAsset) throw new SceneAeError(`${scene.number}번 씬의 전환에 사용할 다음 씬 원화가 필요합니다.`, 400)
         const input = { version: 1, ae_playbook: 'wuxia_ae_playbook/v1', project: { id },
             scenes: [scene], audio: { id: frozen.audio.id, file_name: frozen.audio.file_name, metadata: {
                 sha256: frozen.audio.metadata.sha256, gcs_bucket: source.gcsBucket, gcs_path: source.gcsPath,

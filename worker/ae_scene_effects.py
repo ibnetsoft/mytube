@@ -119,15 +119,65 @@ function effectParticle(source,E,index,kind) {
   var fill=inner.addProperty("ADBE Vector Graphic - Fill");fill.property("ADBE Vector Fill Color").setValue(E.color);
   var angle=index*2.3999632297, distance=E.radius*(.25+(index%5)*.15), x=E.center[0]*W, y=E.center[1]*H;
   var transform=layer.property("ADBE Transform Group");
-  key(transform.property("ADBE Position"),E.start,[x,y]);
-  key(transform.property("ADBE Position"),E.end,[x+Math.cos(angle)*W*distance,y+Math.sin(angle)*H*distance]);
+  var origin=[x,y],remote=[x+Math.cos(angle)*W*distance,y+Math.sin(angle)*H*distance];
+  key(transform.property("ADBE Position"),E.start,kind==="converging_particles"?remote:origin);
+  key(transform.property("ADBE Position"),E.end,kind==="converging_particles"?origin:remote);
   key(transform.property("ADBE Rotate Z"),E.start,0);key(transform.property("ADBE Rotate Z"),E.end,kind==="debris_burst"?180:0);
   effectEnvelope(transform.property("ADBE Opacity"),E,70*E.intensity);linear(transform.property("ADBE Position"));
 }
+function timedWeather(source,E,index) {
+  var snow=E.type==="snow", count=Math.round(14+16*E.intensity);
+  for (var n=0;n<count;n++) {
+    var layer=effectShape(source,"ae_editor_"+E.type+"_"+index+"_"+n);
+    var contents=layer.property("ADBE Root Vectors Group"), size=Math.max(1,Math.min(W,H)*(snow?.003:.0017));
+    if(snow){
+      var dot=contents.addProperty("ADBE Vector Shape - Ellipse");
+      dot.property("ADBE Vector Ellipse Size").setValue([size*(1+n%3),size*(1+n%3)]);
+      var fill=contents.addProperty("ADBE Vector Graphic - Fill");fill.property("ADBE Vector Fill Color").setValue(E.color);
+    }else{
+      var line=contents.addProperty("ADBE Vector Shape - Group"),shape=new Shape();
+      shape.vertices=[[0,0],[-size*2,size*8]];shape.inTangents=shape.outTangents=[[0,0],[0,0]];shape.closed=false;
+      line.property("ADBE Vector Shape").setValue(shape);
+      var stroke=contents.addProperty("ADBE Vector Graphic - Stroke");stroke.property("ADBE Vector Stroke Color").setValue(E.color);
+      stroke.property("ADBE Vector Stroke Width").setValue(size);
+    }
+    var a=E.start*S.duration,b=E.end*S.duration, phase=((n*37)%101)/101;
+    var x=W*(E.center[0]+E.radius*(2*((n*67)%101)/101-1)),y=H*(E.center[1]-E.radius),h=2*H*E.radius;
+    var tr=layer.property("ADBE Transform Group"), period=(snow?2.7:.65)*(1+(n%4)*.12);
+    // A periodic fall keeps speed independent of the length of the chosen window.
+    tr.property("ADBE Position").expression="var u=((time-"+a+")/"+period+"+"+phase+")%1; ["+x
+        +(snow?"+"+size*5+"*Math.sin(u*6.283)":"-"+size*9+"*u")+","+y+"+"+h+"*u];";
+    layer.inPoint=a;layer.outPoint=b;
+    effectEnvelope(tr.property("ADBE Opacity"),E,85*E.intensity);
+  }
+}
+function timedLightning(source,E,index) {
+  var layer=effectShape(source,"ae_editor_lightning_"+index),contents=layer.property("ADBE Root Vectors Group");
+  var line=contents.addProperty("ADBE Vector Shape - Group"),shape=new Shape(),r=E.radius*Math.min(W,H);
+  shape.vertices=[[-r*.7,-r*.9],[r*.08,-r*.35],[-r*.24,-r*.2],[r*.23,r*.28],[r*.03,r*.32],[r*.55,r*.9]];
+  shape.inTangents=shape.outTangents=[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]];shape.closed=false;
+  line.property("ADBE Vector Shape").setValue(shape);
+  var stroke=contents.addProperty("ADBE Vector Graphic - Stroke");stroke.property("ADBE Vector Stroke Color").setValue(E.color);
+  stroke.property("ADBE Vector Stroke Width").setValue(Math.max(1,W*.0025*E.intensity));
+  var tr=layer.property("ADBE Transform Group");tr.property("ADBE Position").setValue([W*E.center[0],H*E.center[1]]);
+  effectEnvelope(tr.property("ADBE Opacity"),E,100*E.intensity);
+}
 function applySceneEffects(source,layers) {
-  var effects=S.plan.effects||[];
+  var original=S.plan.effects||[],effects=original.concat(S.plan.editor_timed_effects||[]);
   for(var e=0;e<effects.length;e++) {
-    var E=effects[e],layer,fx,opacity,span=E.end-E.start;
+    var E=effects[e],layer,fx,opacity;
+    if(e>=original.length){E.start=E.start_frame/(S.duration*S.fps);E.end=E.end_frame/(S.duration*S.fps);}
+    var span=E.end-E.start;
+    if(E.type==="rain"||E.type==="snow"){timedWeather(source,E,e);continue;}
+    if(E.type==="lightning"){timedLightning(source,E,e);continue;}
+    if(E.type==="afterimage"){
+      if(!layers.original||!layers.original.enabled)throw new Error("Moving footage is required for an afterimage");
+      layer=layers.original.duplicate();layer.name="ae_editor_afterimage_"+e;
+      layer.startTime+=1/S.fps;layer.inPoint=Math.max(E.start*S.duration,1/S.fps);layer.outPoint=E.end*S.duration;
+      if(layer.hasAudio)layer.audioEnabled=false;
+      effectMask(layer,E,false);effectEnvelope(layer.property("ADBE Transform Group").property("ADBE Opacity"),E,60*E.intensity);
+      continue;
+    }
     if(E.type==="depth_background_blur" || E.type==="depth_foreground_blur") {
       layer=layers[E.target_layer];if(!layer)throw new Error("Missing separated depth blur plane");
       fx=sceneFx(layer,"ADBE Gaussian Blur 2");
@@ -216,7 +266,7 @@ function applySceneEffects(source,layers) {
       var trim=trailContents.addProperty("ADBE Vector Filter - Trim");key(trim.property("ADBE Vector Trim End"),E.start,0);key(trim.property("ADBE Vector Trim End"),E.end,100);
       effectEnvelope(layer.property("ADBE Transform Group").property("ADBE Opacity"),E,85*E.intensity);continue;
     }
-    if(E.type==="particle_burst" || E.type==="debris_burst") {
+    if(E.type==="particle_burst" || E.type==="debris_burst" || E.type==="converging_particles") {
       var burstCount=Math.round((E.type==="debris_burst"?7:12)+E.intensity*(E.type==="debris_burst"?8:16));
       for(var b=0;b<burstCount;b++) effectParticle(source,E,b+(e*31),E.type);
       continue;
@@ -253,7 +303,15 @@ function applySceneEffects(source,layers) {
     }
     layer=effectSolid(source,E,e);
     opacity=layer.property("ADBE Transform Group").property("ADBE Opacity");
-    if(E.type==="atmospheric_haze") {
+    if(E.type==="light_pulse"){
+      effectMask(layer,E,false);
+      var pulses=Math.max(1,Math.ceil(span*S.duration*2));
+      for(var i=0;i<=pulses;i++){
+        key(opacity,E.start+span*i/pulses,0);
+        if(i<pulses)key(opacity,E.start+span*(i+.5)/pulses,35*E.intensity);
+      }
+      linear(opacity);
+    } else if(E.type==="atmospheric_haze") {
       fx=sceneFx(layer,"ADBE Fractal Noise");
       fx.property("ADBE Fractal Noise-0004").setValue(120);fx.property("ADBE Fractal Noise-0005").setValue(-45);
       key(fx.property("ADBE Fractal Noise-0023"),E.start,0);key(fx.property("ADBE Fractal Noise-0023"),E.end,180);

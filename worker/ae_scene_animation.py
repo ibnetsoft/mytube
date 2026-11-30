@@ -259,6 +259,8 @@ def write_scene_jsx(plan: dict, layer_paths: dict[str, Path], project: Path, nat
     plan = validate_plan(plan)
     _number(duration, .1, 3600, 'duration')
     _number(fps, 1, 120, 'fps')
+    from editor_timed_effects import validate_timed_overlays
+    validate_timed_overlays(plan, duration, fps)
     for effect in plan.get('effects', []):
         if (effect['end'] - effect['start']) * duration * fps < 3:
             raise ValueError('AE effect window needs at least three final narration frames; repair its timing')
@@ -269,6 +271,8 @@ def write_scene_jsx(plan: dict, layer_paths: dict[str, Path], project: Path, nat
     encoded = json.dumps(data, ensure_ascii=True, allow_nan=False)
     from editor_impact_shake import with_editor_shake_jsx
     script = with_editor_shake_jsx(SCENE_JSX.replace('/* SCENE_EFFECTS */', EFFECTS_JSX), plan)
+    from editor_timed_specials import with_timed_camera_jsx
+    script = with_timed_camera_jsx(script, plan)
     jsx.write_text('var S = ' + encoded + ';\n' + script, encoding='utf-8')
 
 

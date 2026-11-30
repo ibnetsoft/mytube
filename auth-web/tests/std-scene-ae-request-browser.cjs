@@ -46,7 +46,10 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         else if (url.pathname === path + '/scene-effects' && request.method() === 'PATCH') {
             const edit = request.postDataJSON()
             effectWrites.push(edit)
-            for (const n of edit.scene_numbers) scenes[n - 1].metadata.scene_effect_directions = [edit.choice]
+            for (const n of edit.scene_numbers) {
+                const metadata = scenes[n - 1].metadata
+                metadata.scene_effect_directions = [...metadata.scene_effect_directions.filter(d => d.id !== edit.choice.id), edit.choice]
+            }
             body = { success: true, scenes: edit.scene_numbers.map(n => ({ scene_number: n, ...scenes[n - 1].metadata })) }
         }
         else if (url.pathname === path + '/scene-ae') {
@@ -106,13 +109,15 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
 
         const dialog = page.getByRole('dialog'), save = dialog.getByRole('button', { name: '작업 지시 저장' })
         const seconds = dialog.getByRole('spinbutton', { name: '지속시간 (초)' })
-        const editShake = n => page.getByLabel('씬 ' + n + ' AE 연출 지시').getByRole('button', { name: '충격 흔들림 지시 편집' })
-        const chooseShake = async () => {
+        const editDirection = (n, label) => page.getByLabel('씬 ' + n + ' AE 연출 지시').getByRole('button', { name: label + ' 지시 편집' })
+        const editShake = n => editDirection(n, '충격 흔들림')
+        const chooseDirection = async (family, group, label) => {
             await page.getByRole('button', { name: '효과', exact: true }).click()
-            await dialog.getByRole('button', { name: /^시각 효과/ }).click()
-            await dialog.getByRole('button', { name: '충격·액션' }).click()
-            await dialog.getByRole('button', { name: /^충격 흔들림/ }).click()
+            await dialog.getByRole('button', { name: new RegExp('^' + family) }).click()
+            await dialog.getByRole('button', { name: group, exact: true }).click()
+            await dialog.getByRole('button', { name: new RegExp('^' + label) }).click()
         }
+        const chooseShake = () => chooseDirection('시각 효과', '충격·액션', '충격 흔들림')
         await editShake(2).click()
         assert.equal(await seconds.inputValue(), '0.25')
         await dialog.getByLabel('세부 지시').fill('전체 화면')
@@ -148,8 +153,82 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         assert.match(await editShake(1).textContent(), /0\.60초/)
         await editShake(1).click()
         assert.equal(await seconds.inputValue(), '0.6')
+        await dialog.getByRole('button', { name: '연출 팝업 닫기' }).click()
+
+        const auto = dialog.getByRole('radio', { name: '자동', exact: true })
+        const manual = dialog.getByRole('radio', { name: '직접 입력' })
+        const apply = async () => {
+            await save.click()
+            await dialog.waitFor({ state: 'detached' })
+            return effectWrites.at(-1)
+        }
+        await target(1).check()
+        await target(2).check()
+        await chooseDirection('시각 효과', '빛·기운', '국소 발광')
+        await dialog.getByLabel('시작 지점').fill('29')
+        assert(await auto.isChecked())
+        await manual.check()
+        await seconds.fill('0.60')
+        await dialog.getByText(/2번 씬에서 최대/).waitFor()
+        assert(await save.isDisabled())
+        await seconds.fill('0.20')
+        const batch = await apply()
+        assert.deepEqual([...batch.scene_numbers].sort(), [1, 2])
+        assert.equal(batch.choice.id, 'local_glow')
+        assert.equal(batch.choice.duration_seconds, .2)
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        assert.match(await editDirection(1, '국소 발광').textContent(), /0\.20초/)
+        await editDirection(1, '국소 발광').click()
+        assert(await manual.isChecked())
+        assert.equal(await seconds.inputValue(), '0.2')
+        await auto.check()
+        assert.equal(await seconds.count(), 0)
+        const reverted = await apply()
+        assert.equal(Object.hasOwn(reverted.choice, 'duration_seconds'), false)
+        assert.deepEqual(reverted.scene_numbers, [1])
+        assert.match(await editDirection(2, '국소 발광').textContent(), /0\.20초/)
+        await editDirection(1, '국소 발광').click()
+        assert(await auto.isChecked())
+        await dialog.getByRole('button', { name: '연출 팝업 닫기' }).click()
+
+        await target(1).check()
+        await target(2).uncheck()
+        for (const [family, group, label, id] of [
+            ['화면 안 움직임', '환경·레이어', '깃발 흔들림', 'flag_motion'],
+            ['카메라 이동', '강조 연출 지시', '순간 줌인', 'punch_in'],
+        ]) {
+            await chooseDirection(family, group, label)
+            assert(await auto.isChecked())
+            await manual.check()
+            await seconds.fill('0.50')
+            await dialog.getByText('적용 구간 0.00초 ~ 0.50초 · 12프레임 (24fps)').waitFor()
+            const { choice } = await apply()
+            assert.equal(choice.id, id)
+            assert.equal(choice.duration_seconds, .5)
+        }
+        await chooseDirection('화면 전환', '장면 연결 지시', '형태·빛 연결 디졸브')
+        await dialog.getByLabel('시작 지점').fill('80')
+        await manual.check()
+        assert.equal(await dialog.getByLabel('시작 지점').count(), 0)
+        await dialog.getByText('전환 종료 지점 · 씬 끝').waitFor()
+        await seconds.fill('0.60')
+        await dialog.getByText('적용 구간 2.00초 ~ 2.58초 · 14프레임 (24fps)').waitFor()
+        const transition = await apply()
+        assert.equal(transition.choice.id, 'match_dissolve')
+        assert.equal(transition.choice.duration_seconds, .6)
+        await editDirection(1, '형태·빛 연결 디졸브').click()
+        await auto.check()
+        assert.equal(await dialog.getByLabel('시작 지점').inputValue(), '80')
+        await dialog.getByRole('button', { name: '연출 팝업 닫기' }).click()
+        // A still with explicitly selected native camera uses the sampled timeline's extra final frame.
+        scenes[0].metadata.picker_camera_selected = true
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await editDirection(1, '형태·빛 연결 디졸브').click()
+        assert(await manual.isChecked())
+        await dialog.getByText('적용 구간 2.04초 ~ 2.63초 · 14프레임 (24fps)').waitFor()
+        await dialog.getByRole('button', { name: '연출 팝업 닫기' }).click()
         assert.deepEqual(writes.map(item => item.method), ['PUT', 'POST'])
         assert.deepEqual(errors, [])
-        console.log('Passed draft/AE request/clip playback and impact duration: recorded frame range, multi-scene bounds, legacy timing, saved chip and reopen.')
+        console.log('Passed draft/AE request/clip playback and duration controls across all four direction families, including legacy shake, multi-scene bounds, restore automatic, and end-anchored transitions.')
     } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

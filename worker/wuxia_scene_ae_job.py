@@ -18,13 +18,26 @@ class JobStopped(Exception):
     pass
 
 
-def compile_editor(text, scene, snapshot, art, runner, key):
+def compile_editor(text, scene, snapshot, art, runner, key, *, timed_choice=None):
     if not text:
         return {}
     from wuxia_ae_playbook import EFFECT_NAMES
 
     supported = sorted(set(EFFECT_NAMES) - {'heat_distortion', 'fireflies', 'depth_background_blur',
                                             'depth_foreground_blur', 'depth_background_haze'})
+    timed_instruction = ''
+    if timed_choice:
+        from editor_timed_effects import OVERLAYS
+        supported = list(OVERLAYS.get(timed_choice['id'], supported))
+        timed_instruction = (
+            'For this one structured timed selection, return only its operation and honor the note. '
+            'The worker binds its start, end and selected center. Never substitute a weaker or unrelated effect. '
+            'For a native overlay use only the effect_names array. A flame_motion needs a torch box around actual '
+            'flame pixels containing the selected point. Punch-in and lens_zoom use camera zoom_in; whip needs a pan direction. '
+            'For snow_transition the transition effect may be snow. For object_wipe use object_wipe with a source-visible '
+            'silhouette (never an unrelated slide). For color_dissolve preserve any specified color '
+            'in transition.color:[r,g,b] (normalized channels); otherwise use white. '
+            'If the selection requires unavailable source or cannot be expressed using these operations, explain in unavailable. ')
     response = runner._stage('scene-ae-' + key, 'scene_ae_editor', {
         '_local_image_paths': [str(art.resolve())],
         'editor_direction': text, 'scene': scene['number'], 'duration': scene['end'] - scene['start'],
@@ -47,7 +60,7 @@ def compile_editor(text, scene, snapshot, art, runner, key):
        'If the note requires a different or localized motion that this envelope cannot perform, report it in unavailable. '
        'Only select bubble style for actual spoken lines. For custom pose, mouth, bubble lettering, replacement or motion needing unavailable layers, '
        'describe the missing input in unavailable. For an outgoing transition use only the frozen following cut boundary. '
-       'Every positive request must either have a matching operation or an unavailable reason. No empty success.')
+       'Every positive request must either have a matching operation or an unavailable reason. No empty success.' + timed_instruction)
     if not isinstance(response, dict):
         raise ValueError('AE 지침을 실행 값으로 변환하지 못했습니다.')
     if response.get('unavailable'):
@@ -66,17 +79,19 @@ def compile_editor(text, scene, snapshot, art, runner, key):
     return response
 
 
-def editor_revision(scene, snapshot, preview, runner, key):
+def editor_revision(scene, snapshot, preview, runner, key, *, resource_media=None):
     from editor_impact_shake import freeze_shake, is_default_shake
 
     text = snapshot.get('editor_direction') or ''
     selected = scene.get('editor_effect_directions') or []
     custom_timed_shake = None
-    timed_shake = any(c.get('id') == 'impact_shake' and 'duration_seconds' in c for c in selected)
-    if selected and ('editor_freeform_direction' in snapshot or timed_shake):
+    timed = [c for c in selected if c.get('id') != 'impact_shake' and 'duration_seconds' in c]
+    if selected and ('editor_freeform_direction' in snapshot or any('duration_seconds' in c for c in selected)):
         text = snapshot.get('editor_freeform_direction', text) or ''
         remaining = []
         for choice in selected:
+            if choice.get('id') != 'impact_shake' and 'duration_seconds' in choice:
+                continue
             if is_default_shake(choice):
                 scene['_editor_impact_shake'] = freeze_shake(choice, scene['end'] - scene['start'], snapshot['motion']['fps'])
             else:
@@ -86,6 +101,8 @@ def editor_revision(scene, snapshot, preview, runner, key):
         if remaining:
             text += '\n사용자가 선택한 연출입니다. x, y는 화면 왼쪽·위 기준 위치, at은 씬 시작 기준 시간 비율입니다.\n' + json.dumps(remaining, ensure_ascii=False)
     revision = compile_editor(text.strip(), scene, snapshot, preview, runner, key)
+    if timed:
+        stage_timed_choices(scene, snapshot, preview, runner, key, timed, revision, resource_media)
     if custom_timed_shake is not None:
         shakes = [e for e in revision.get('effects', []) if e['type'] == 'impact_shake']
         if len(shakes) != 1:
@@ -99,6 +116,53 @@ def editor_revision(scene, snapshot, preview, runner, key):
         revision['effects'] = [e for e in revision.get('effects', []) if e['type'] != 'impact_shake']
         revision['remove'] = list(dict.fromkeys([*(revision.get('remove') or []), 'impact_shake']))
     return revision
+
+
+def stage_timed_choices(scene, snapshot, preview, runner, key, choices, revision, resource_media=None):
+    from functools import partial
+    from editor_timed_effects import NEEDS_SOURCE, OVERLAYS, freeze_window, stage_overlay
+    from editor_timed_prepared import review_prepared_note
+    from editor_timed_specials import stage_prepared, stage_special
+
+    duration, fps = scene['end'] - scene['start'], snapshot['motion']['fps']
+    timeline = scene.get('wuxia_timeline') or {}
+    frame_count = len(timeline['samples']) if isinstance(timeline.get('samples'), list) else None
+    review = partial(review_prepared_note, scene=scene, preview=preview, runner=runner, key=key,
+                     resource_media=resource_media) if runner is not None and preview is not None else None
+    for choice in choices:
+        ident = choice['id']
+        window = freeze_window(choice, duration, fps, frame_count)
+        scene.setdefault('_editor_timed_windows', []).append({'id':ident, **window})
+        if stage_prepared(scene, snapshot, choice, window, review):
+            continue
+        if ident in NEEDS_SOURCE:
+            if resource_media:
+                from editor_timed_prepared import stage_reviewed_patch
+                if stage_reviewed_patch(scene, snapshot, choice, window, runner, key, resource_media):
+                    continue
+            raise ValueError(f'{choice["label"]}에 사용할 {NEEDS_SOURCE[ident]} 입력이 필요합니다.')
+        compiled = compile_editor(json.dumps(choice, ensure_ascii=False), scene, snapshot, preview, runner,
+                                  key + '-timed-' + ident, timed_choice=choice)
+        if stage_special(scene, snapshot, choice, window, compiled):
+            continue
+        if ident == 'flame_motion':
+            torch = compiled.get('torch') or {}
+            box = torch.get('box')
+            if (revision.get('torch') or not isinstance(box, list) or len(box) != 4
+                    or not all(type(v) in (int,float) and 0 <= v <= 1 for v in box)
+                    or not (box[0] <= choice['x'] <= box[2] and box[1] <= choice['y'] <= box[3])
+                    or any(compiled.get(k) for k in ('effects','bubble','transition','camera','remove'))):
+                raise ValueError('선택한 지점의 불꽃만 포함하는 하나의 영역이 필요합니다.')
+            revision['torch'] = {**torch, 'timed_editor':True,
+                                 'start_seconds':window['start_frame']/fps, 'end_seconds':window['end_frame']/fps}
+        elif ident in OVERLAYS:
+            stage_overlay(scene, choice, window, compiled)
+        else:
+            raise ValueError(f'{choice["label"]}의 지속시간을 적용할 실행 지침이 필요합니다.')
+    if scene.get('_editor_timed_transition'):
+        if revision.get('transition'):
+            raise ValueError('이 씬의 나가는 화면 전환은 한 개만 지정해 주세요.')
+        revision['transition'] = scene['_editor_timed_transition']
 
 
 def revise(scene, snapshot, plan, revision, source_sha, rendered_source, work):
@@ -130,8 +194,11 @@ def revise(scene, snapshot, plan, revision, source_sha, rendered_source, work):
         if scene['source_kind'] != 'image':
             raise ValueError('불꽃 영역 지정에는 현재 씬의 원화가 필요합니다.')
         from script_ae_masked_displacement import prepare_editor_flame
+        fps = snapshot['motion']['fps']
+        samples = (scene.get('wuxia_timeline') or {}).get('samples') or []
+        duration = len(samples)/fps if samples and revision['torch'].get('timed_editor') else scene['end'] - scene['start']
         scene['_script_ae_displacement_runtime'] = prepare_editor_flame(
-            rendered_source, work / 'flame', revision['torch'], scene['end'] - scene['start'], snapshot['motion']['fps'],
+            rendered_source, work / 'flame', revision['torch'], duration, fps,
             canvas_size=(1920,1080) if scene.get('wuxia_timeline') else None)
         if isinstance(authored.get('effects'), list):
             script['ae_instruction'] = {**script.get('ae_instruction', authored),
@@ -174,9 +241,16 @@ def delivery_audio_reference(snapshot, scene, source_sha):
     return master, start / 1000
 
 
+def scene_editor_runner():
+    from dataclasses import replace
+    from codex_content_runner import CodexContentConfig, CodexStagedContentRunner
+    config = CodexContentConfig.from_environment()
+    model = os.environ.get('CODEX_SCENE_AE_MODEL', '').strip() or config.model or 'gpt-6.1-terra'
+    return CodexStagedContentRunner(replace(config, model=model))
+
+
 def execute(snapshot, directory, download, report, fresh, key, runner=None):
     from ae_media_utils import ffmpeg, run
-    from codex_content_runner import CodexStagedContentRunner
     from motion_automation_worker import digest, original_preview, pcm, render_base
     from motion_media_storage import media_directory
     from wuxia_ae_playbook import check_output, prepare_authored, recorded_scene_plan, timeline_effect_names
@@ -208,11 +282,11 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
             raise ValueError('현재 원화의 사용 확인 기록이 필요합니다. 원화 준비 단계에서 확인해 주세요.')
     preview = original_preview(source, scene['source_kind'], directory / 'source-preview.png')
     # Nothing in this path runs anatomy review, waveform direction or TTS.
-    runner = runner or CodexStagedContentRunner()
+    runner = runner or scene_editor_runner()
     text = snapshot.get('editor_direction') or ''
     if text:
         report('AE 지침에서 효과와 위치 지정', [text.splitlines()[0][:110]])
-    revision = editor_revision(scene, snapshot, preview, runner, key)
+    revision = editor_revision(scene, snapshot, preview, runner, key, resource_media=(source,directory,download,fresh))
     fresh()
     plan = revise(scene, snapshot, recorded_scene_plan(scene), revision, source_hash, source, directory)
     runtimes, effects, notes = prepare_authored(scene, source, directory, plan['scene'], download, snapshot['project']['id'])
@@ -231,6 +305,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         scene['_editor_whip_pan'] = whip
         effects.append('빠른 화면 이동 ' + DIRECTIONS.get(whip.get('direction'), ''))
     effects = list(dict.fromkeys(effects + timeline_effect_names(scene)))
+    timed_ids = {w['id'] for w in scene.get('_editor_timed_windows', [])}
+    effects.extend(c['label'] for c in scene.get('editor_effect_directions', []) if c['id'] in timed_ids)
     if scene.get('_editor_impact_shake'):
         effects.append('충격 흔들림')
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
@@ -243,7 +319,7 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     typography = snapshot.get('editor_typography')
     if typography and (typography.get('version') != 1 or not isinstance(typography.get('items'),list)):
         raise ValueError('저장된 효과 글자 버전을 확인해 주세요.')
-    if typography or manual_bubbles or (scene.get('speech_bubble_plan') or {}).get('cues'):
+    if typography or manual_bubbles or scene.get('_editor_timed_bubbles') or (scene.get('speech_bubble_plan') or {}).get('cues'):
         bubble_labels = list(dict.fromkeys(cue['label'] for cue in manual_bubbles))
         text_labels = [f'효과 글자 “{item["text"]}”' for item in (typography or {}).get('items',[])]
         report('효과 글자·말풍선 합성' if text_labels else '말풍선 합성',
@@ -262,6 +338,9 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
             raise ValueError('전환을 연결할 다음 컷의 원본이 필요합니다.')
         report('다음 컷으로 화면전환 합성', [str(transition.get('effect', ''))])
         boundary = download(hint['asset'], 'next-boundary')
+        if transition.get('preset') == 'object_wipe':
+            from editor_timed_specials import prepare_object_wipe
+            transition = prepare_object_wipe(scene, visual, transition, runner, directory, key)
         visual, transition_name = outgoing_boundary(scene, visual, boundary, hint, transition, directory, snapshot['motion']['fps'])
         effects.append(transition_name)
     fresh()
@@ -283,6 +362,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
                                           'start': audio_start, 'end': audio_start + duration,
                                           'audio_relative_error': health['audio_relative_error']}} if mix else {}),
                     **({'editor_impact_shake': {k: shake[k] for k in ('start_frame', 'end_frame', 'fps', 'duration_seconds') if k in shake}} if shake else {}),
+                    **({'editor_timed_directions':scene['_editor_timed_windows']} if timed_ids else {}),
+                    **({'editor_patch_reviews':scene['_editor_patch_reviews']} if scene.get('_editor_patch_reviews') else {}),
                     'source_sha256': source_hash, 'audio_sha256': health['final_voice_sha256'],
                     'audio_start': scene['start'], 'audio_end': scene['end']}
 

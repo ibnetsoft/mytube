@@ -46,7 +46,7 @@ test('picker sends a single validated owner-scoped mutation and reads back row-s
  assert.equal((await apply({kind:'remove_direction',id:'glow'})).status,200)
 })
 
-test('the picker persists optional impact duration in seconds only for the impact shake preset',async()=>{
+test('the picker round-trips optional duration for every AE direction and keeps automatic timing implicit',async()=>{
  const writes=[]
  const api=route(user,async(name,p)=>{
   assert.equal(name,'std_apply_scene_effect_choice')
@@ -62,6 +62,15 @@ test('the picker persists optional impact duration in seconds only for the impac
  assert.deepEqual((await saved.json()).scenes.map(s=>s.scene_effect_directions),[[longer],[longer]])
  for(const seconds of [.09,-.2,0,null,'0.6',Number.MAX_VALUE])
   assert.equal((await apply({...shake,duration_seconds:seconds})).status,400)
- assert.equal((await apply({...longer,id:'glow'})).status,400)
- assert.equal(writes.length,2)
+ for(const direction of require('./load-ts-module.cjs')('lib/stdSceneEffectCatalog.ts').STD_SCENE_DIRECTIONS){
+  const timed={...longer,...direction}
+  const response=await apply(timed)
+  assert.equal(response.status,200)
+  assert.deepEqual((await response.json()).scenes[0].scene_effect_directions,[timed])
+ }
+ for(const invalid of [{...longer,id:'unknown'},{kind:'transition',id:'dissolve',duration_seconds:.5},
+  {kind:'camera',id:'pan_left',duration_seconds:.5},{kind:'remove_direction',id:'glow',duration_seconds:.5}])
+  assert.equal((await apply(invalid)).status,400)
+ const reset={...shake,id:'glow',label:'글로우'}
+ assert.deepEqual((await (await apply(reset)).json()).scenes[0].scene_effect_directions,[reset])
 })

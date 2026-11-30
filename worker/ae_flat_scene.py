@@ -60,6 +60,8 @@ def prepare(source, scene, motion, direction):
 def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
     from ae_scene_animation import SCENE_JSX
     from ae_scene_effects import EFFECTS_JSX
+    from editor_timed_effects import validate_timed_overlays
+    validate_timed_overlays(plan, duration, fps)
     for effect in plan['effects']:
         if (effect['end']-effect['start'])*duration*fps < 3:
             raise ValueError('Saved AE effect must span at least three output frames')
@@ -112,4 +114,6 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         script=script.replace('    var item=app.project.renderQueue.items.add(comp);', EDITOR_TYPOGRAPHY_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
     from editor_impact_shake import with_editor_shake_jsx
     script = with_editor_shake_jsx(script, plan)
+    from editor_timed_specials import with_timed_camera_jsx
+    script = with_timed_camera_jsx(script, plan)
     jsx.write_text('var S = '+json.dumps(data,ensure_ascii=True,allow_nan=False)+';\n'+script,encoding='utf-8')

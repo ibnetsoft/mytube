@@ -96,6 +96,8 @@ def prepare_authored(scene, source, directory, direction, download, project_id):
     saved = scene.get('script_worker_directions') or {}
     authored = saved.get('ae_instruction') or {}
     if not isinstance(authored,dict):
+        if scene.get('_editor_script_lettering_window'):
+            raise ValueError('선택한 효과 글자를 적용할 대본 AE 지침 형식을 확인해 주세요.')
         return {}, direct_effect_names(direction), ['기존 대본 지시에 실행 값이 없습니다.']
     runtimes, labels, issues, handled = {}, [], [], set()
     for module_name, key, kinds in SOURCE_EFFECTS:
@@ -149,7 +151,18 @@ def prepare_authored(scene, source, directory, direction, download, project_id):
                 issues.append((depth or {}).get('reason') or '원화에 연결된 패럴럭스 레이어 3개가 필요합니다.')
         except (OSError, ValueError, KeyError) as error:
             issues.append(str(error))
+    if scene.get('_editor_parallax_window') and not runtimes.get('script_ae_parallax_runtime'):
+        raise ValueError('선택한 구간에 사용할 원화와 배경·인물·전경 레이어를 확인해 주세요. ' +
+                         (issues[-1] if issues else ''))
+    if scene.get('_editor_leaf_window'):
+        runtime = runtimes.get('script_ae_displacement_runtime') or {}
+        if runtime.get('kind') != 'leaf':
+            raise ValueError('선택한 구간의 원화에서 나뭇잎 움직임 마스크를 확인해 주세요.')
+        runtime['editor_window'] = scene['_editor_leaf_window']
     labels.extend(direct_effect_names(direction))
+    if scene.get('_editor_script_lettering_window'):
+        from editor_timed_prepared import bind_script_lettering
+        bind_script_lettering(scene, runtimes)
     return runtimes, labels, list(dict.fromkeys(issues))
 
 
@@ -280,21 +293,70 @@ def outgoing_boundary(scene, video, next_source, next_scene, spec, directory, fp
              'dip_black': ('fadeblack', '검정 페이드')}
     kind = spec.get('effect', '')
     seconds = spec.get('seconds')
-    if kind not in kinds or type(seconds) not in (int,float) or not 0 < seconds <= 1:
+    window = spec.get('window')
+    if window and kind == 'snow':
+        kinds['snow'] = ('custom', '눈발 전환')
+    if window and kind == 'object_wipe':
+        kinds['object_wipe'] = ('custom', '오브젝트 와이프')
+    if kind not in kinds or type(seconds) not in (int,float) or not seconds > 0 or (not window and seconds > 1):
         raise ValueError('화면전환 종류와 1초 이내의 시간을 지정해 주세요.')
     info = _video_info(video)
     frames = info['frames']
-    duration_frames = min(max(1, round(seconds*fps)), frames//2)
+    if window:
+        duration_frames = window['end_frame'] - window['start_frame']
+        if (window['fps'] != fps or duration_frames != math.floor(seconds * fps + .5)
+                or abs(frames - window['end_frame']) > 1 or duration_frames > frames):
+            raise ValueError('저장된 전환 구간이 렌더한 씬의 프레임 수와 맞지 않습니다.')
+    else:
+        duration_frames = min(max(1, round(seconds*fps)), frames//2)
     if duration_frames < 2:
         raise ValueError('화면전환을 넣을 시간이 부족합니다.')
     width, height = info['width'], info['height']
     transform = f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv444p,fps={fps},settb=1/{fps}'
     effect, label = kinds[kind]
-    graph = f'[0:v]{transform}[a];[1:v]{transform}[b];[a][b]xfade=transition={effect}:duration={duration_frames/fps:.9f}:offset={(frames-duration_frames)/fps:.9f}[v]'
+    start_frame = frames - duration_frames
+    # For an explicit window its last displayed frame reaches the next artwork.
+    ramp = duration_frames - 1 if window else duration_frames
+    xfade = f'xfade=transition={effect}:duration={ramp/fps:.9f}:offset={start_frame/fps:.9f}'
+    preset = spec.get('preset') if window else None
+    if preset == 'snow_transition':
+        # P runs from 1 to 0. Drifting white flakes pass over both images during the blend.
+        flake = 'lt(hypot(mod(X+11*sin(Y/57)+17*(1-P),37)-18,mod(Y+47*P,43)-21),2.5)'
+        alpha = f'({flake})*sin(PI*P)'
+        blend = 'A*P+B*(1-P)'
+        xfade += f":expr='({blend})*(1-{alpha})+if(eq(PLANE,0),235,128)*({alpha})'"
+    elif preset == 'color_dissolve':
+        r, g, b = spec['color']
+        y = 16 + 219 * (.299*r + .587*g + .114*b)
+        u = 128 + 224 * (-.168736*r - .331264*g + .5*b)
+        v = 128 + 224 * (.5*r - .418688*g - .081312*b)
+        color = f'if(eq(PLANE,0),{y:.6f},if(eq(PLANE,1),{u:.6f},{v:.6f}))'
+        xfade = (f"xfade=transition=custom:duration={ramp/fps:.9f}:offset={start_frame/fps:.9f}"
+                 f":expr='A*max(0,2*P-1)+B*max(0,1-2*P)+({color})*(1-abs(2*P-1))'")
+        label = '색광 디졸브'
+    elif preset == 'slide_blur':
+        xfade += f",gblur=sigma=4:sigmaV=0:enable='between(n,{start_frame+1},{frames-2})'"
+        label += '·방향 블러'
+    graph = f'[0:v]{transform}[a];[1:v]{transform}[b];[a][b]{xfade}[v]'
+    matte_input = []
+    if preset == 'object_wipe':
+        matte = spec.get('matte_path')
+        if not matte or not Path(matte).is_file():
+            raise ValueError('선택한 오브젝트의 경계 프레임 마스크가 필요합니다.')
+        matte_input = ['-loop', '1', '-framerate', str(fps), '-i', str(matte)]
+        # A 0..255 signed-distance map grows the next image from the traced silhouette.
+        threshold = f'clip((N-{start_frame})/{ramp}*255,0,255)'
+        weight = f'if(lte(N,{start_frame}),0,if(gte(N,{frames-1}),255,clip(({threshold}-lum(X,Y))*24+128,0,255)))'
+        mask = f"format=yuv444p,settb=1/{fps},geq=lum='{weight}':cb='{weight}':cr='{weight}'"
+        graph = f'[0:v]{transform}[a];[1:v]{transform}[b];[2:v]{mask}[m];[a][b][m]maskedmerge[v]'
     target = media_directory(directory)/'outgoing-ae.mp4'
     run([ffmpeg(),'-v','error','-y','-filter_complex_threads','1','-i',str(video),'-loop','1','-framerate',str(fps),
-         '-i',str(next_source),'-filter_complex',graph,'-map','[v]','-frames:v',str(frames),'-c:v','libx264',
+         '-i',str(next_source),*matte_input,'-filter_complex',graph,'-map','[v]','-frames:v',str(frames),'-c:v','libx264',
          '-pix_fmt','yuv420p',str(target)])
     if _video_info(target)['frames'] != frames:
         raise ValueError('화면전환 전후의 씬 프레임 수가 다릅니다.')
+    if window:
+        for event in scene.get('_editor_timed_windows', []):
+            if event['id'] == preset:
+                event.update(start_frame=start_frame, end_frame=frames)
     return target, f'{scene["number"]}→{next_scene["scene"]}씬 {label}'

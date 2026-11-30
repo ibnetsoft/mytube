@@ -14,7 +14,7 @@ import { recordedSceneDurations } from '@/lib/stdRecordedSceneClock'
 import type { StdSceneEffectMutation, StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
-import { canEditWuxiaClip, wuxiaClipStates } from '@/lib/stdWuxiaClips'
+import { canEditWuxiaClip, legacyPickerPlate, wuxiaClipStates } from '@/lib/stdWuxiaClips'
 import { correctedWuxiaPackage, isWuxiaMovingtoon, usesStandardSubtitles } from '@/lib/stdWuxiaPresentation'
 import { mapVoicePerformance, voicePerformanceKey, elevenLabsVoiceSettings } from '@/lib/stdVoicePerformance'
 import { scanDialogueQuoteState } from '@/lib/stdDialogueQuoteState'
@@ -3552,7 +3552,7 @@ export default function StdPortalPage() {
             {open && selectedProject && createPortal(<StdSceneEffectPicker
                 key={selectedProject.project.id + ':' + targets.join(',') + ':' + (editingSceneDirection?.direction.id || '')}
                 scenes={effectPickerScenes} wuxia={isWuxiaMovingtoon(selectedProject.project)}
-                fps={selectedProject.project.project_payload?.render_settings?.motion?.fps===30 ? 30 : 24}
+                fps={effectPickerFps}
                 initialDirection={editingSceneDirection?.direction} mediaHeaders={authedJsonHeaders}
                 transitions={isWuxiaMovingtoon(selectedProject.project) ? WUXIA_TRANSITIONS : SCENE_TRANSITION_EFFECTS}
                 previewTransitionStyle={previewTransitionLayerStyle}
@@ -7623,6 +7623,7 @@ export default function StdPortalPage() {
     }
 
     const sceneVideos = useMemo(() => sceneVideoAssets(selectedProject?.assets || [], selectedProject?.project?.id || ''), [selectedProject?.assets, selectedProject?.project?.id])
+    const effectPickerFps = selectedProject?.project.project_payload?.render_settings?.motion?.fps === 30 ? 30 : 24
     const effectPickerScenes = useMemo(() => {
         if (!isTransitionPickerOpen || !selectedProject) return []
         const { project, scenes } = selectedProject
@@ -7633,6 +7634,8 @@ export default function StdPortalPage() {
         const sources = new Map<number, any>((structure.scenes || []).map((s: any, i: number) => [Number(s.scene_number || i + 1), s]))
         const groups = new Map(displayedSubtitleSceneGroups.map(g => [Number(g.scene_number), g]))
         const recordedDurations = recordedSceneDurations(project, scenes, selectedProject.assets)
+        const originalScenes = new Set(selectedProject.assets.filter(a => a.asset_type === 'original'
+            && ['uploaded','assigned'].includes(a.status)).map(a => Number(a.scene_number)))
         const byNumber = sceneClipSources
         const selected = editingSceneDirection ? [editingSceneDirection.number] : selectedSubtitleSceneNumbers
         const art = (number: number) => {
@@ -7648,7 +7651,11 @@ export default function StdPortalPage() {
             const states = byNumber.get(number) || []
             const clipState = states.find(s => !s.anatomy_hold && payload.wuxia_state_clips?.[s.asset_id])
             const clip = clipState && payload.wuxia_state_clips[clipState.asset_id]
+            const recordedDuration = recordedDurations.get(number)
             const asset = sceneVideos.get(number)
+            const selectedSource = payload.render_settings?.motion?.scenes?.[number]?.source ?? 'auto'
+            const stillSource = selectedSource === 'image' || (selectedSource === 'auto' && !asset && !group?.video_url && !originalScenes.has(number))
+            const sampledTimeline = wuxia && (structure.wuxia_ae_package || payload.wuxia_ae_package || clip || (stillSource && legacyPickerPlate(project,number)))
             const imageUrl = art(number)
             const duration = Number(group?.end_num) - Number(group?.start_num) || (delivery && (delivery.end_ms - delivery.start_ms) / 1000) || Number(source?.duration_seconds || source?.target_duration)
             const videoUrl = clip?.media_url || group?.video_url || (asset && assetDisplayUrl(project.id, asset))
@@ -7657,13 +7664,14 @@ export default function StdPortalPage() {
                 imageUrl, previousImageUrl: art(number - 1),
                 videoUrl: wuxia && (!states.length || states[0]?.anatomy_hold) ? undefined : runtimeAssetUrl(videoUrl) || undefined,
                 ...(clip && { videoStart: clip.source_in_seconds, videoEnd: clip.source_in_seconds + clip.play_seconds, videoOffset: (clipState.start || 0) * (duration || 0) + clip.start_offset_seconds }),
-                duration: duration > 0 ? duration : undefined, recordedDuration: recordedDurations.get(number),
+                duration: duration > 0 ? duration : undefined, recordedDuration,
+                displayedFrames: sampledTimeline && recordedDuration ? Math.ceil(recordedDuration * effectPickerFps) : undefined,
                 motion: wuxia ? wuxiaMotionValue(scene) : sceneMotion(scene), speed: wuxia ? wuxiaMotionSpeed(scene) : sceneMotionSpeed(scene),
                 transition: scene?.metadata?.transition_effect || scene?.transition_effect || 'none',
                 cameraLocked: (!wuxia && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),
             }
         })
-    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers])
+    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
 
     const [resolvedPreviewVideo, setResolvedPreviewVideo] = useState<{ key: string; url: string; error: boolean } | null>(null)
     const [previewClipDuration, setPreviewClipDuration] = useState<{ url: string; duration: number } | null>(null)

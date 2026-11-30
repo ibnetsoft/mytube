@@ -9,7 +9,7 @@ function load(path, resolver) {
 }
 const effectText = () => load('lib/stdEffectText.ts', name =>
     name === './stdEffectTextStyles' ? load('lib/stdEffectTextStyles.ts') : require(name))
-function harness({ owned = true, authorized = true, selected = [] } = {}) {
+function harness({ owned = true, authorized = true, selected = [], assets = [] } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
@@ -53,13 +53,14 @@ function harness({ owned = true, authorized = true, selected = [] } = {}) {
         'next/server': { NextResponse: Response }, '@/lib/supabaseAdmin': { supabaseAdmin: db },
         '@/lib/stdWeb': { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'owner@test', user: { id: 'owner' } } } : { response: Response.json({}, { status: 401 }) } },
         '@/lib/stdWuxiaPresentation': { isWuxiaMovingtoon: () => true },
-        '@/lib/stdProjectAssets': { loadStdProjectAssets: async () => ({ data: [...jobs].reverse() }) },
+        '@/lib/stdProjectAssets': { loadStdProjectAssets: async () => ({ data: [...assets,...jobs].reverse() }) },
         '@/lib/stdReviewedPayloadImages': { withReviewedPayloadImages: (project, assets) => assets },
         '@/lib/gcsStorage': { createGcsSignedReadUrl: async ({ objectPath }) => 'https://media.test/' + objectPath },
         '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'recording', gcsPath: 'voice.wav' }) },
-        '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null },
+        '@/lib/stdWuxiaNative': { wuxiaStateSource: () => null, timedBoundarySource: require('./load-ts-module.cjs')('lib/stdWuxiaNative.ts').timedBoundarySource },
         '@/lib/stdMotionJobStatus': load('lib/stdMotionJobStatus.ts'),
         '@/lib/stdSceneEffectChoice': require('./load-ts-module.cjs')('lib/stdSceneEffectChoice.ts'),
+        '@/lib/stdEffectDuration': require('./load-ts-module.cjs')('lib/stdEffectDuration.ts'),
         '@/lib/stdEffectText': effectText(),
         '@/lib/stdSceneWhip': load('lib/stdSceneWhip.ts'),
         '@/lib/stdBrushGlyphsServer': load('lib/stdBrushGlyphsServer.ts', name =>
@@ -119,6 +120,30 @@ test('a duration-only change queues a new scene revision and a retry preserves i
     assert.deepEqual(await (await request(h.jobs[0].id)).json(),{registered:[12]})
     assert.notEqual(h.jobs[1].metadata.fingerprint,h.jobs[0].metadata.fingerprint)
     assert.deepEqual(await (await request(h.jobs[1].id)).json(),{registered:[]})
+})
+test('a timed outgoing wipe freezes the actual next scene and requires that boundary to exist', async()=>{
+    const selected=[{kind:'direction',id:'object_wipe',label:'오브젝트 와이프',x:.5,y:.5,at:.8,note:'',duration_seconds:.75}]
+    const art={scene_number:13,asset_type:'image',id:'next-art',status:'assigned'}
+    const h=harness({selected,assets:[art]})
+    assert.deepEqual(await (await h.post([{scene:12,base:null,request_render:true}])).json(),{registered:[12]})
+    assert.deepEqual(h.jobs[0].metadata.input.boundary,{scene:13,asset:art})
+    assert.equal((await h.post([{scene:14,base:null,request_render:true}])).status,400)
+    assert.equal(h.jobs.length,1)
+})
+
+test('outgoing duration uses the reviewed next artwork and respects held sources', ()=>{
+    const {timedBoundarySource} = require('./load-ts-module.cjs')('lib/stdWuxiaNative.ts')
+    const row = {scene_number:2,cut_id:'B',source_image_sha256:'b'.repeat(64),gcs_bucket:'art',gcs_path:'new.png'}
+    const structure = {scenes:[row]}
+    const project = {project_payload:{structure}}
+    const previous = {id:'old-image',metadata:{gcs_path:'old.png'}}
+    assert.equal(timedBoundarySource(project,2,previous).metadata.gcs_path,'new.png')
+    structure.excluded_image_cut_ids=['B']
+    assert.equal(timedBoundarySource(project,2,previous),null)
+    const pkg = {scenes:[{scene_id:'S02',states:[{asset_id:'s1',sha256:row.source_image_sha256,
+        gcs_bucket:'art',gcs_path:'held.png',anatomy_hold:{decision:'failed'}}]}]}
+    structure.wuxia_ae_package=pkg
+    assert.throws(()=>timedBoundarySource(project,2,previous),/해부학/)
 })
 
 test('the one-cut save registers 12 only, and the batch save registers only its changes', async () => {

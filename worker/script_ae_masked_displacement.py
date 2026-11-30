@@ -51,7 +51,8 @@ def prepare_editor_flame(source,directory,spec,duration,fps,canvas_size=None):
  start,end,strength=(spec.get(k) for k in ('start_seconds','end_seconds','intensity'))
  if not 0<x1-x0<=.25 or not 0<y1-y0<=.35 or not all(type(v) in (int,float) and math.isfinite(v) for v in (start,end,strength)):
   raise ValueError('불꽃만 포함한 좁은 영역과 적용 시간을 적어 주세요.')
- if not 0<=start<end<=duration+1e-7 or (end-start)*fps<3-1e-7 or not .05<=strength<=1:
+ minimum_intervals=2 if spec.get('timed_editor') is True else 3
+ if not 0<=start<end<=duration+1e-7 or (end-start)*fps<minimum_intervals-1e-7 or not .05<=strength<=1:
   raise ValueError('불꽃 효과 시간이 확정 컷 길이와 맞지 않습니다.')
  with Image.open(source) as raw:
   image=ImageOps.cover(raw.convert('RGB'), canvas_size) if canvas_size else raw.convert('RGB')
@@ -71,6 +72,7 @@ def prepare_editor_flame(source,directory,spec,duration,fps,canvas_size=None):
  return {'contract':CONTRACT,'kind':'editor_fire','overlay':str(out.resolve()),
          'source_sha256':hashlib.sha256(Path(source).read_bytes()).hexdigest(),
          'overlay_sha256':hashlib.sha256(out.read_bytes()).hexdigest(),
+         **({'start_frame':round(start*fps),'end_frame':round(end*fps)} if spec.get('timed_editor') else {}),
          'start':start/duration,'end':min(1,end/duration),'strength':strength}
 def jsx(runtime):
  if hashlib.sha256(Path(runtime['overlay']).read_bytes()).hexdigest()!=runtime['overlay_sha256']:raise ValueError('검수된 AE 움직임 마스크가 변경됐습니다.')
@@ -79,6 +81,10 @@ def jsx(runtime):
     var movFootage=app.project.importFile(new ImportOptions(movFile));
     if(movFootage.width!==W||movFootage.height!==H)throw new Error("Motion mask canvas changed");
     var movLayer=source.layers.add(movFootage);movLayer.name="script_ae_reviewed_displacement";movLayer.outPoint=S.duration;
+    if(MOV.editor_window){
+      movLayer.inPoint=MOV.editor_window.start_frame/S.fps;
+      movLayer.outPoint=MOV.editor_window.end_frame/S.fps;
+    }
     if(semanticLayers.parallax_foreground){
       var planePosition=semanticLayers.parallax_foreground.property("ADBE Transform Group").property("ADBE Position");
       var overlayPosition=movLayer.property("ADBE Transform Group").property("ADBE Position");
@@ -87,6 +93,7 @@ def jsx(runtime):
     }
     if(MOV.kind==="editor_fire"){
       movLayer.blendingMode=BlendingMode.SCREEN;
+      if(MOV.start_frame!==undefined){MOV.start=MOV.start_frame/(S.duration*S.fps);MOV.end=MOV.end_frame/(S.duration*S.fps);}
       var glowOpacity=movLayer.property("ADBE Transform Group").property("ADBE Opacity"),span=MOV.end-MOV.start;
       for(var i=0;i<=8;i++)key(glowOpacity,MOV.start+span*i/8,(i===0||i===8)?0:(i%%2?24:9)*MOV.strength);
       linear(glowOpacity);

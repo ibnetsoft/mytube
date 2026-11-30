@@ -1,5 +1,5 @@
 import { assertWuxiaArtUsable } from './stdWuxiaArtQuality'
-import { legacyPickerPlate, projectForAttachedPlate } from './stdWuxiaClips'
+import { legacyClipState, legacyPickerPlate, projectForAttachedPlate } from './stdWuxiaClips'
 import { cinematicPlan, cinematicReviewMatches } from './stdWuxiaCinematic'
 /** Freeze the same authored state/lettering schedule the editor displays. */
 import { correctedWuxiaPackage, isWuxiaMovingtoon, wuxiaSceneFrame } from './stdWuxiaPresentation'
@@ -10,11 +10,34 @@ import { mouthMatchesRecording, hasWuxiaMouths } from './stdWuxiaMouth'
 export function wuxiaStateSource(project:any,number:number) {
  const scene=project.project_payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===number)
  const state=scene?.states?.[0] || legacyPickerPlate(project,number)
+ return stateImageAsset(state,number)
+}
+function stateImageAsset(state:any,number:number) {
  if(!state?.sha256)return null
  const url=new URL(state.media_url||state.image_url||'','https://studio.airing.work')
  const path=state.gcs_path||url.searchParams.get('path'),bucket=state.gcs_bucket||url.searchParams.get('bucket')
  if(!path||!bucket)return null
  return {id:`wuxia-${state.asset_id}-${state.sha256}`,asset_type:'image',scene_number:number,status:'assigned',file_name:`${state.asset_id}.png`,metadata:{gcs_bucket:bucket,gcs_path:path,sha256:state.sha256,source_state_asset_id:state.asset_id}}
+}
+/** A transition shows the actual first state of the following cut, including reviewed replacements. */
+export function timedBoundarySource(project:any, number:number, fallback:any) {
+ const p=project.project_payload||{}, structure=p.structure||{}
+ const raw=structure.wuxia_ae_package||p.wuxia_ae_package
+ if(raw){
+  const pkg=correctedWuxiaPackage(raw,structure.wuxia_mouth_policy)
+  const state=pkg?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===number)?.states?.[0]
+  assertWuxiaArtUsable(state)
+  return stateImageAsset(state,number)
+ }
+ const row=structure.scenes?.find((s:any,i:number)=>Number(s.scene_number||s.scene_order||i+1)===number)
+ if(row?.source_image_sha256 && row.gcs_bucket && row.gcs_path){
+  const state=legacyClipState(row,number,structure.excluded_image_cut_ids||[])
+  if(!state || (structure.wuxia_mouth_policy?.anatomy_auto?.enabled && !state.anatomy_approval))return null
+  return stateImageAsset(state,number)
+ }
+ const check=fallback?.metadata?.wuxia_anatomy_check
+ if(check?.excluded || ['failed','fail','uncertain','repair_required'].includes(check?.decision))return null
+ return fallback
 }
 export function freezeWuxiaScene(project:any,number:number,rows:any[],start:number,end:number,fps:number,source:any) {
  if(!isWuxiaMovingtoon(project))return null
