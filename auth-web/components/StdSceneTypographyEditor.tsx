@@ -1,63 +1,11 @@
 'use client'
 
-import { Fragment, useEffect, useId, useMemo, useState } from 'react'
-import { effectTextDesign, effectTextPose, EFFECT_MOTIONS, NEW_EFFECT_TEXT, needsBrushOutline, needsInkOutline, type EffectBrushPaths, type EffectText } from '@/lib/stdEffectText'
+import { useEffect, useMemo, useState } from 'react'
+import { effectTextDesign, effectTextPose, EFFECT_MOTIONS, NEW_EFFECT_TEXT, NEW_POINT_CAPTION, needsBrushOutline, needsInkOutline, type EffectBrushPaths, type EffectText } from '@/lib/stdEffectText'
 import { defaultEffectOutline, EFFECT_TEXT_STYLES, effectTextStyle, usesHorizontalOutline } from '@/lib/stdEffectTextStyles'
-
-type FontKind = 'brush' | 'ink'
-type LetterOutlines = (text: string, horizontal?: boolean) => EffectBrushPaths
-const fontRequests: Partial<Record<FontKind, Promise<LetterOutlines>>> = {}
-function loadLetterOutlines(kind: FontKind): Promise<LetterOutlines> {
-    return fontRequests[kind] ??= import('@/lib/stdBrushGlyphs').then(async glyphs => {
-        const response = await fetch(kind === 'ink' ? glyphs.INK_FONT_URL : glyphs.BRUSH_FONT_URL)
-        if (!response.ok) throw Error('효과 글자 글꼴을 불러오지 못했습니다.')
-        const font = glyphs.parseBrushFont(await response.arrayBuffer())
-        return (text: string, horizontal?: boolean) => kind === 'ink'
-            ? glyphs.inkOutline(font, text) : glyphs.brushOutline(font, text, horizontal)
-    }).catch(error => { delete fontRequests[kind]; throw error })
-}
-
-function useLetterOutlines(kind: FontKind, needed: boolean) {
-    const [convert, setConvert] = useState<LetterOutlines | null>(null)
-    const [failed, setFailed] = useState(false)
-    useEffect(() => {
-        if (!needed || convert) return
-        let active = true
-        setFailed(false)
-        loadLetterOutlines(kind).then(value => { if (active) setConvert(() => value) })
-            .catch(() => { if (active) setFailed(true) })
-        return () => { active = false }
-    }, [kind, needed, convert])
-    return { convert, failed }
-}
-
-type Design = ReturnType<typeof effectTextDesign>
-const svgPath = (paths: EffectBrushPaths) => paths.map(points => 'M' + points.map(p => p.join(' ')).join('L') + 'Z').join(' ')
-
-function TypographyMarks({ design }: { design: Design }) {
-    const id = useId()
-    if (design.paint) return <>{design.paint.map((paint, i) => {
-        const gradient = paint.gradient
-        const gradientId = id + '-gradient-' + i
-        return <Fragment key={i}>
-            {gradient && <defs><linearGradient id={gradientId} gradientUnits="userSpaceOnUse"
-                x1={gradient.start[0]} y1={gradient.start[1]} x2={gradient.end[0]} y2={gradient.end[1]}>
-                <stop offset="0" stopColor={paint.fill} /><stop offset="1" stopColor={gradient.endColor} />
-            </linearGradient></defs>}
-            <path d={svgPath(paint.paths || design.paths)} fill={gradient ? 'url(#' + gradientId + ')' : paint.fill || 'none'} fillRule="evenodd"
-                stroke={paint.stroke} strokeWidth={paint.width} strokeLinejoin="round" opacity={paint.opacity ?? 1}
-                transform={paint.offset ? 'translate(' + paint.offset.join(' ') + ')' : undefined}
-                style={paint.blur ? { filter: 'blur(' + paint.blur + 'px)' } : undefined} />
-        </Fragment>
-    })}</>
-    const glow = design.preset === 'brush_glow'
-    return design.vector ? <path d={svgPath(design.paths)} fill={design.color} fillRule="evenodd" stroke="#fff4ed" strokeWidth="6"
-        strokeLinejoin="round" style={{ filter: 'drop-shadow(0px 0px 12px #ff3a41) drop-shadow(0px 0px 22px #ff152b)' }} />
-        : <text textAnchor="middle" dominantBaseline="central" fill={design.color} stroke={glow ? '#fff4ed' : '#181219'}
-            strokeWidth={glow ? 8 : 12} strokeLinejoin="round" paintOrder="stroke"
-            fontFamily="Black Han Sans, Malgun Gothic, sans-serif" fontWeight={800}
-            fontSize={Math.min(235,560/Math.max(2,design.text.length))}>{design.text}</text>
-}
+import TypographyMarks from './StdTypographyMarks'
+import StdPointCaptionEditor from './StdPointCaptionEditor'
+import { useTypographyFont } from './stdTypographyFont'
 
 function TypographyPreview({ effect, time, paths }: { effect: EffectText; time: number; paths?: EffectBrushPaths }) {
     const design = useMemo(() => effectTextDesign(effect, paths), [effect,paths])
@@ -77,8 +25,12 @@ function colorForPreset(item: Pick<EffectText, 'preset' | 'color' | 'gradient' |
 function TypographyColors({ item, disabled, onChange }: {
     item: EffectText; disabled: boolean; onChange: (change: Partial<EffectText>) => void
 }) {
-    const outline = item.outline ?? defaultEffectOutline(item.preset, item.color)
-    const fillMode = item.gradient ? 'gradient' : item.fillMode ?? 'preset'
+    const pointCaption = item.kind === 'point_caption'
+    const outline = item.outline ?? (pointCaption ? NEW_POINT_CAPTION.outline! : defaultEffectOutline(item.preset, item.color))
+    const customized = pointCaption ? item.gradient || item.color !== NEW_POINT_CAPTION.color
+        || outline.color !== NEW_POINT_CAPTION.outline!.color || outline.width !== NEW_POINT_CAPTION.outline!.width || !outline.enabled
+        : item.gradient || item.fillMode || item.outline || item.color !== effectTextStyle(item.preset)?.color
+    const fillMode = item.gradient ? 'gradient' : pointCaption ? 'solid' : item.fillMode ?? 'preset'
     const swatch = 'block h-7 w-14 cursor-pointer rounded border border-white/20 bg-[#171d26] p-0.5 disabled:opacity-40'
     const select = 'block h-7 max-w-full rounded border border-white/15 bg-[#171d26] px-1.5 text-white'
     const group = 'flex min-w-0 flex-wrap items-end gap-x-3 gap-y-1.5'
@@ -92,7 +44,7 @@ function TypographyColors({ item, disabled, onChange }: {
                     onChange({ fillMode: mode === 'solid' ? 'solid' : undefined, gradient: undefined })
                 }
             }}>
-                <option value="preset">스타일 기본</option><option value="solid">단색</option><option value="gradient">그라데이션</option>
+                {!pointCaption && <option value="preset">스타일 기본</option>}<option value="solid">단색</option><option value="gradient">그라데이션</option>
             </select></label>
             <label>{item.gradient ? '시작 색' : '글자색'}<input type="color" className={swatch} value={item.color}
                 onChange={event => onChange({ color: event.currentTarget.value, fillMode: item.gradient ? undefined : 'solid' })} /></label>
@@ -117,16 +69,18 @@ function TypographyColors({ item, disabled, onChange }: {
                     disabled={!outline.enabled} value={outline.width} onChange={event => onChange({ outline: { ...outline, width: Number(event.currentTarget.value) } })} />
             </label>
         </fieldset>
-        {(item.gradient || item.fillMode || item.outline || item.color !== effectTextStyle(item.preset)?.color) &&
+        {customized &&
             <button type="button" disabled={disabled} className="min-h-7 rounded px-1 text-cyan-200 underline disabled:opacity-40"
-                onClick={() => onChange({ color: effectTextStyle(item.preset)!.color, outline: undefined, gradient: undefined, fillMode: undefined })}>
+                onClick={() => onChange(pointCaption
+                    ? { color: NEW_POINT_CAPTION.color, outline: NEW_POINT_CAPTION.outline, gradient: undefined, fillMode: 'solid' }
+                    : { color: effectTextStyle(item.preset)!.color, outline: undefined, gradient: undefined, fillMode: undefined })}>
                 색과 테두리 초기화
             </button>}
     </div>
 }
 
-export default function StdSceneTypographyEditor({ items, imageUrl, onChange, disabled }: {
-    items: EffectText[]; imageUrl?: string | null; onChange: (items: EffectText[]) => void; disabled: boolean
+export default function StdSceneTypographyEditor({ items, imageUrl, onChange, disabled, sceneSeconds, aspect, fps, sourceFit }: {
+    items: EffectText[]; imageUrl?: string | null; onChange: (items: EffectText[]) => void; disabled: boolean; sceneSeconds?: number; aspect?: string; fps?: number; sourceFit?: 'cover' | 'contain'
 }) {
     const [selection, setSelection] = useState(0)
     const [play, setPlay] = useState(0)
@@ -134,30 +88,31 @@ export default function StdSceneTypographyEditor({ items, imageUrl, onChange, di
     const index = Math.min(selection,items.length-1)
     const selected = items[index]
     const duration = selected?.duration
-    const text = selected?.text.trim() || ''
+    const isCaption = selected?.kind === 'point_caption'
+    const text = !isCaption && selected ? selected.text.trim() : ''
     const motion = selected?.motion || 'right'
-    const requiresInkFont = !!selected && needsInkOutline({ ...selected, preset: 'ink' })
-    const brushFont = useLetterOutlines('brush', !!text)
-    const inkFont = useLetterOutlines('ink', requiresInkFont)
+    const requiresInkFont = !!selected && !isCaption && needsInkOutline({ ...selected, preset: 'ink' })
+    const brushFont = useTypographyFont('brush', !!text)
+    const inkFont = useTypographyFont('ink', requiresInkFont)
     const brush = useMemo(() => {
-        if (!text || !brushFont.convert) return {}
-        try { return { stacked: brushFont.convert(text), horizontal: brushFont.convert(text, true) } }
+        if (!text || !brushFont.source) return {}
+        try { return { stacked: brushFont.source.glyphs.brushOutline(brushFont.source.font, text), horizontal: brushFont.source.glyphs.brushOutline(brushFont.source.font, text, true) } }
         catch { return { error: true } }
-    }, [text, brushFont.convert])
+    }, [text, brushFont.source])
     const ink = useMemo(() => {
-        if (!text || !inkFont.convert || !requiresInkFont) return {}
-        try { return { paths: inkFont.convert(text) } }
+        if (!text || !inkFont.source || !requiresInkFont) return {}
+        try { return { paths: inkFont.source.glyphs.inkOutline(inkFont.source.font, text) } }
         catch { return { error: true } }
-    }, [text, inkFont.convert, requiresInkFont])
+    }, [text, inkFont.source, requiresInkFont])
     const preset = selected?.preset ?? NEW_EFFECT_TEXT.preset
     const color = selected?.color ?? NEW_EFFECT_TEXT.color
     const { gradient, fillMode, outline } = selected ?? NEW_EFFECT_TEXT
-    const samples = useMemo(() => EFFECT_TEXT_STYLES.map(style => {
+    const samples = useMemo(() => isCaption ? [] : EFFECT_TEXT_STYLES.map(style => {
         const item = { ...NEW_EFFECT_TEXT, text, motion, outline, fillMode, gradient, preset: style.id,
             color: colorForPreset({ preset, color, gradient, fillMode }, style) }
         const paths = style.id === 'ink' ? ink.paths : usesHorizontalOutline(style.id) ? brush.horizontal : brush.stacked
         return { ...style, design: (needsBrushOutline(item) || needsInkOutline(item)) && !paths ? null : effectTextDesign(item, paths) }
-    }), [text, motion, preset, color, gradient, fillMode, outline, brush.horizontal, brush.stacked, ink.paths])
+    }), [isCaption, text, motion, preset, color, gradient, fillMode, outline, brush.horizontal, brush.stacked, ink.paths])
     const selectedPaths = selected && needsInkOutline(selected) ? ink.paths : selected && needsBrushOutline(selected)
         ? usesHorizontalOutline(selected.preset) ? brush.horizontal : brush.stacked : undefined
     const waitingForPaths = !!selected && (needsInkOutline(selected) || needsBrushOutline(selected)) && !selectedPaths
@@ -185,17 +140,37 @@ export default function StdSceneTypographyEditor({ items, imageUrl, onChange, di
         setSelection(items.length)
         onChange([...items,{ ...NEW_EFFECT_TEXT }])
     }
+    const minVisibleSeconds = 3 / (fps === 30 ? 30 : 24)
+    const addCaption = () => {
+        setPlay(0)
+        setSelection(items.length)
+        const previousEnd = items.reduce((last, item) => item.kind === 'point_caption'
+            ? Math.max(last, item.start + item.duration) : last, 0)
+        const nextStart = Math.ceil(previousEnd * 100 - 1e-7) / 100
+        const start = !sceneSeconds || sceneSeconds - nextStart >= minVisibleSeconds - 1e-7 ? nextStart : 0
+        const duration = sceneSeconds ? Math.min(NEW_POINT_CAPTION.duration,
+            Math.max(.13, Math.floor((sceneSeconds - start) * 100 + 1e-7) / 100)) : NEW_POINT_CAPTION.duration
+        onChange([...items, { ...NEW_POINT_CAPTION, start, duration }])
+    }
+    const hasCaptions = items.some(item => item.kind === 'point_caption')
     const field = 'block w-full rounded border border-white/15 bg-[#171d26] p-1.5 text-white disabled:opacity-50'
     const button = 'rounded border border-white/15 px-2 py-1 text-cyan-100 hover:border-cyan-400 disabled:opacity-40'
     return <section aria-label="효과 글자" className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
         <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={button} disabled={disabled || items.length >= 12} onClick={add}>효과 글자 추가</button>
-            {items.length > 1 && <select aria-label="편집할 효과 글자" className="rounded bg-[#171d26] p-1.5 text-white"
+            <button type="button" className={button} disabled={disabled || items.length >= 12 || (sceneSeconds != null && sceneSeconds < minVisibleSeconds - 1e-7)}
+                onClick={addCaption}>포인트 자막 추가</button>
+            {items.length > 1 && <select aria-label={hasCaptions ? '편집할 글자 또는 자막' : '편집할 효과 글자'} className="min-w-0 max-w-full rounded bg-[#171d26] p-1.5 text-white"
                 value={index} onChange={event=>{setSelection(Number(event.currentTarget.value));setPlay(0)}}>
-                {items.map((item,i)=><option key={i} value={i}>{item.text || '효과 글자'} · {item.start}초</option>)}
+                {items.map((item,i)=><option key={i} value={i}>{hasCaptions && (item.kind === 'point_caption' ? '포인트 자막 · ' : '효과 글자 · ')}{item.text.replace(/\n/g,' ') || (item.kind === 'point_caption' ? '새 자막' : '효과 글자')} · {item.start}초</option>)}
             </select>}
         </div>
-        {selected && <>
+        {isCaption && selected && <StdPointCaptionEditor key={index} items={items} index={index} aspect={aspect} fps={fps}
+            sceneSeconds={sceneSeconds} imageUrl={imageUrl} sourceFit={sourceFit} disabled={disabled} onChange={setEffect}
+            onRemove={() => onChange(items.filter((_,i) => i !== index))}>
+            <TypographyColors item={selected} onChange={setEffect} disabled={disabled} />
+        </StdPointCaptionEditor>}
+        {selected && !isCaption && <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <label>글자<input className={field} value={selected.text} maxLength={12} disabled={disabled}
                     onChange={event=>setEffect({text:event.currentTarget.value})} /></label>

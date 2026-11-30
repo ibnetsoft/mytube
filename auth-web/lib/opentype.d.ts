@@ -6,6 +6,7 @@ declare module 'opentype.js' {
         | { type: 'Z' }
     export function parse(buffer: ArrayBuffer): {
         charToGlyphIndex(text: string): number
+        getAdvanceWidth(text: string, size: number): number
         getPath(text: string, x: number, y: number, size: number): {
             commands: Command[]
             getBoundingBox(): { x1: number; y1: number; x2: number; y2: number }

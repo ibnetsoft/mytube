@@ -111,7 +111,7 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         script=script.replace('    var item=app.project.renderQueue.items.add(comp);', BUBBLE_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
     if plan.get('editor_typography'):
         from editor_typography import EDITOR_TYPOGRAPHY_JSX, validate_editor_paint
-        validate_editor_paint(plan['editor_typography']['items'])
+        validate_editor_paint(plan['editor_typography']['items'], plan['output'])
         script=script.replace('    var item=app.project.renderQueue.items.add(comp);', EDITOR_TYPOGRAPHY_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
     from editor_impact_shake import with_editor_shake_jsx
     script = with_editor_shake_jsx(script, plan)

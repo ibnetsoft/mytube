@@ -7639,11 +7639,14 @@ export default function StdPortalPage() {
         }
         return byScene
     }, [selectedProject?.assets])
-    const renderSceneSfx = (scene: any, number: number, fallbackSeconds: number) => {
-        if (!selectedProject) return null
+    const sceneEditorSeconds = (scene: any, number: number, fallbackSeconds: number) => {
         const delivery = finalSceneEffects.get(number)
-        const seconds = recordedDurations.get(number) || (delivery && (delivery.end_ms - delivery.start_ms) / 1000)
-            || Number(scene?.duration_seconds) || fallbackSeconds
+        const clocks = [recordedDurations.get(number), delivery && (delivery.end_ms - delivery.start_ms) / 1000,
+            Number(scene?.duration_seconds), fallbackSeconds]
+        return clocks.find((seconds): seconds is number => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0)
+    }
+    const renderSceneSfx = (scene: any, number: number, seconds?: number) => {
+        if (!selectedProject) return null
         return <StdSceneSfxEditor key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
             scene={scene} number={number} sceneSeconds={seconds} existingAssets={generatedSceneSfx.get(number)}
             headers={authedJsonHeaders} onRegistered={registerSelectedSfx} />
@@ -10347,6 +10350,7 @@ export default function StdPortalPage() {
                                                     const packageIndex = packageScenes.findIndex((scene: any) => Number(String(scene.scene_id || '').match(/S(\d+)$/)?.[1]) === sNum)
                                                     const packageScene = packageScenes[packageIndex]
                                                     const sourceScene = selectedProject.project.project_payload?.structure?.scenes?.find((scene: any) => Number(scene.scene_number) === sNum)
+                                                    const sceneSeconds = sceneEditorSeconds(sceneRecord, sNum, Number(sourceScene?.duration_seconds || sourceScene?.target_duration || packageScene?.preview_duration_seconds))
                                                     const duration = selectedProject.project.id === '1fdf20be-170f-4536-a329-fba1f5607b9d' ? 0.7 : Number(packageScene?.preview_duration_seconds || sourceScene?.duration_seconds || sourceScene?.target_duration || sceneRecord?.duration_seconds) || 5
                                                     const selectSilentScene = () => {
                                                         stopVrewPlayback()
@@ -10374,9 +10378,11 @@ export default function StdPortalPage() {
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
+                                                                sceneSeconds={sceneSeconds}
+                                                                sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
-                                                            {renderSceneSfx(sceneRecord, sNum, Number(sourceScene?.duration_seconds || sourceScene?.target_duration || packageScene?.preview_duration_seconds))}
+                                                            {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
                                                         </div>
                                                     </div>
                                                 }
@@ -10394,6 +10400,7 @@ export default function StdPortalPage() {
                                                 const groupVoiceNames = subtitleGroupVoiceNamesInOrder(group.subtitles)
                                                 const hasSingleGroupVoice = groupVoiceNames.length === 1
                                                 const sceneRecord = selectedProject?.scenes?.find((scene: any) => Number(scene?.scene_number) === Number(sNum))
+                                                const sceneSeconds = sceneEditorSeconds(sceneRecord, Number(sNum), duration)
                                                 const thumbnailMedia = subtitleMouthPreview(sceneRecord, group.video_url)
                                                 const shouldPlayThumbnailVideo = Boolean(thumbnailMedia.url) && (
                                                     isActive || hoveredSubtitleSceneNumber === Number(sNum)
@@ -10531,12 +10538,14 @@ export default function StdPortalPage() {
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
+                                                                sceneSeconds={sceneSeconds}
+                                                                sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps}
                                                                 lines={group.subtitles.filter((item: any) => isSubtitleDialogue(item, item.subtitleIndex) && String(item.text || '').trim())
                                                                     .map((item: any) => ({ row: item.subtitleIndex, text: String(item.text), speaker: item.editor_speaker?.name || item.dialogue_speaker || '' }))} />}
-                                                            {renderSceneSfx(sceneRecord, Number(sNum), duration)}
+                                                            {renderSceneSfx(sceneRecord, Number(sNum), sceneSeconds)}
                                                             <div className="mb-1 flex flex-wrap items-center gap-1 sm:gap-2">
                                                                 <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${isHook ? 'bg-orange-500/15 text-orange-300' : 'bg-blue-500/15 text-blue-300'}`}>
                                                                     {ui('씬')} {sNum}

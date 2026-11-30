@@ -16,7 +16,9 @@ function Scene() {
     const editor = useStdSceneAe('fixture', headers, true)
     return <main style={{ maxWidth: 964 }}>
         <button disabled={editor.saving} onClick={editor.saveDrafts}>씬 지침 저장</button>
-        <StdSceneAeEditor scene={1} baseline="" editor={editor}/>
+        <StdSceneAeEditor scene={1} baseline="" editor={editor} fps={24} sceneSeconds={3} sourceFit="contain"
+            imageUrl={location.search ? '/art.svg' : undefined}
+            aspect={new URLSearchParams(location.search).get('aspect') || '16:9'}/>
     </main>
 }
 createRoot(document.getElementById('root')).render(<Scene/>)
@@ -27,7 +29,7 @@ async function run() {
         esbuild.build({ absWorkingDir: web, stdin: { contents: fixture, loader: 'tsx', resolveDir: web },
             jsx: 'automatic', bundle: true, write: false, logLevel: 'silent' }),
         require('postcss')([require('@tailwindcss/postcss')({ base: web })])
-            .process('@import "tailwindcss" source(none); @source "../components/StdSceneTypographyEditor.tsx"; @source "../components/StdSceneAeEditor.tsx";',
+            .process('@import "tailwindcss" source(none); @source "../components/StdSceneTypographyEditor.tsx"; @source "../components/StdSceneAeEditor.tsx"; @source "../components/StdPointCaptionEditor.tsx";',
                 { from: path.join(web, 'app/typography-fixture.css') }),
     ])
     const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -44,6 +46,8 @@ async function run() {
                 body: '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><style>body{background:#111923;color:white}</style><div id="root"></div><script src="/app.js"></script>' })
             if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
             if (url.pathname === '/styles.css') return route.fulfill({ contentType: 'text/css', body: css.css })
+            if (url.pathname === '/art.svg') return route.fulfill({ contentType: 'image/svg+xml',
+                body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#293343"/><circle cx="385" cy="300" r="140" fill="#455062"/></svg>' })
             if (['/fonts/effect-brush/NanumBrushScript-Regular.ttf', '/fonts/BlackHanSans-Regular.ttf'].includes(url.pathname)) {
                 return route.fulfill({ contentType: 'font/ttf', path: path.join(web, 'public', url.pathname) })
             }
@@ -157,8 +161,127 @@ async function run() {
         await expect(label('글자색')).toHaveValue('#12cdef')
         assert.deepEqual(errors, [])
         console.log('Passed seven 136×74px desktop/mobile cards, unique SVG gradients, rendered fill/border pixels, item isolation, draft reload, and preset reset.')
+        await checkPointCaptions(page, saves)
+        assert.deepEqual(errors, [])
     } finally {
         await browser.close()
     }
+}
+
+async function checkPointCaptions(page, saves) {
+    await page.setViewportSize({ width: 1124, height: 850 })
+    await page.goto(origin + '/?aspect=9:16')
+    const open = () => page.locator('summary').filter({ hasText: 'AE 연출 지침' }).click()
+    await open()
+    const region = page.getByRole('region', { name: '효과 글자', exact: true })
+    const add = region.getByRole('button', { name: '포인트 자막 추가' })
+    const form = region.getByRole('region', { name: '포인트 자막 편집' })
+    const label = name => form.getByLabel(name, { exact: true })
+    const choice = region.getByLabel('편집할 글자 또는 자막')
+    const stage = form.getByRole('button', { name: '씬 화면에서 포인트 자막 위치 지정' })
+    const layer = i => stage.locator('g[data-caption-order="' + i + '"]')
+    const clock = label('씬 미리보기 시간')
+    const line = label('포인트 자막 문구')
+    const motion = form.getByRole('combobox', { name: '등장 애니메이션', exact: true })
+    const start = label('시작 시간(초)')
+    const length = label('표시 시간(초)')
+    const save = page.getByRole('button', { name: '씬 지침 저장' })
+    const waitSave = async n => { await save.click(); await expect.poll(() => saves.length).toBe(n) }
+    const keep = saves[0][0].effect_texts
+    const freshSaves = saves.length
+    await add.click()
+    await expect(line).toHaveValue('')
+    await expect(form.getByText('포인트 자막 문구를 입력해 주세요.')).toBeVisible()
+    await expect(stage.locator('svg')).toHaveAttribute('viewBox', '0 0 1080 1920')
+    const rect = await stage.boundingBox()
+    assert(Math.abs(rect.width / rect.height - 9 / 16) < .001)
+    await expect.poll(() => stage.locator('img').evaluate(img => img.naturalWidth)).toBe(1600)
+    await expect(stage.locator('img')).toHaveCSS('object-fit', 'contain')
+    await line.fill('균열은\n여기서 시작됐다')
+    await start.fill('.30')
+    await length.fill('.70')
+    await expect(motion).toHaveValue('fade')
+    await label('글자색').fill('#00eed1')
+    await label('테두리 색').fill('#112233')
+    await label('테두리 두께').fill('12')
+    await label('자막 크기').fill('12')
+    await expect(layer(2).locator('path[stroke="#112233"]')).toHaveAttribute('stroke-width', '12')
+    await clock.fill('0.25')
+    await expect(layer(2)).toHaveAttribute('opacity','0')
+    await clock.fill('0.4')
+    await expect.poll(async () => Number(await layer(2).getAttribute('opacity'))).toBeCloseTo(.10 / .22, 5)
+    await motion.selectOption('slide_up')
+    await stage.click({ position: { x: rect.width * .55, y: rect.height * .37 } })
+    await stage.press('ArrowRight')
+    await expect(label('자막 가로 위치')).toHaveValue('56')
+    await expect(label('자막 세로 위치')).toHaveValue('37')
+    const transform = async i => (await layer(i).getAttribute('transform')).match(/[-+]?\d+[\d.]*/g).map(Number)
+    await clock.fill('0.35')
+    const sliding = await transform(2)
+    await clock.fill('0.65')
+    const held = await transform(2)
+    assert(sliding[1] > held[1] + 25 && sliding[1] < held[1] + 45)
+    assert.equal(held[2], 1)
+    const pixels = await sharp(await stage.screenshot()).removeAlpha().raw().toBuffer()
+    let colored = 0
+    for (let i = 0; i < pixels.length; i += 3) if (pixels[i] < 45 && pixels[i+1] > 175 && pixels[i+2] > 145) colored++
+    assert(colored > 100, 'Two-line caption painted actual pixels')
+    await add.click()
+    await expect(line).toHaveValue('')
+    await expect(start).toHaveValue('1')
+    await line.fill('마침내 멈췄다')
+    await motion.selectOption('pop')
+    await start.fill('1.4')
+    await length.fill('.8')
+    await label('자막 세로 위치').fill('65')
+    await form.getByRole('combobox', { name: '채우기 방식', exact: true }).selectOption('gradient')
+    await label('시작 색').fill('#ffaa55')
+    await label('끝 색').fill('#ff5533')
+    await label('테두리').uncheck()
+    await clock.fill('1.25')
+    await expect(layer(2)).toHaveAttribute('opacity', '0')
+    await expect(layer(3)).toHaveAttribute('opacity', '0')
+    await clock.fill('1.56')
+    assert((await transform(3))[2] > 1.04, 'Pop overshoot visible on correct cue')
+    await clock.fill('1.8')
+    await expect(layer(3)).toHaveAttribute('opacity', '1')
+    await clock.fill('2.2')
+    await expect.poll(async () => Number(await layer(3).getAttribute('opacity'))).toBeCloseTo(0, 5)
+    await clock.fill('0')
+    await form.getByRole('button', { name: '원화 자막 미리보기 재생' }).click()
+    await expect.poll(async () => Number(await layer(2).getAttribute('opacity'))).toBeGreaterThan(.35)
+    await expect.poll(async () => Number(await layer(3).getAttribute('opacity'))).toBeGreaterThan(.35)
+    await form.getByRole('button', { name: '일시 정지' }).click()
+    const pauseAt = await clock.inputValue()
+    await page.waitForTimeout(130)
+    assert.equal(await clock.inputValue(), pauseAt)
+    await waitSave(freshSaves + 1)
+    const saved = saves.at(-1)[0].effect_texts
+    assert.deepEqual(saved.slice(0, 2), keep)
+    assert.equal(saved[2].text, '균열은\n여기서 시작됐다')
+    assert.equal(saved[2].animation,'slide_up')
+    assert.equal(saved[2].size, .12)
+    assert.equal(saved[3].animation, 'pop')
+    assert.deepEqual(saved[3].gradient, { endColor: '#ff5533', direction: 'vertical' })
+    await page.reload()
+    await open()
+    await choice.selectOption('2')
+    await expect(line).toHaveValue(saved[2].text)
+    await expect(start).toHaveValue('0.3')
+    await expect(length).toHaveValue('0.7')
+    await choice.selectOption('3')
+    await expect(label('끝 색')).toHaveValue('#ff5533')
+    await expect(label('테두리')).not.toBeChecked()
+    await page.setViewportSize({ width: 320, height: 768 })
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await form.getByRole('button', { name: '이 포인트 자막 제거' }).click()
+    await expect(line).toHaveValue(saved[2].text)
+    await waitSave(freshSaves + 2)
+    await page.goto(origin)
+    await open()
+    await choice.selectOption('2')
+    await expect(stage.locator('svg')).toHaveAttribute('viewBox', '0 0 1920 1080')
+    await expect(choice.locator('option')).toHaveCount(3)
+    console.log('Passed manual two-line captions, empty draft, shared time scrubbing, live slide/pop/fade playback, actual glyph pixels, two frame aspects, mobile layout, separate styles, save/reload, and removal.')
 }
 run().catch(error => { console.error(error); process.exitCode = 1 })

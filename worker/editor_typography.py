@@ -3,14 +3,48 @@ import math
 import re
 
 
-def validate_editor_paint(items):
+def validate_point_caption(item, output=None):
+    caption = item.get('caption') or {}
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+    width, height = caption.get('width'), caption.get('height')
+    if (item.get('animation') not in ('fade','slide_up','pop') or not item.get('vector')
+            or not item.get('paths') or not item.get('paint')
+            or (width,height) not in ((1920,1080),(1080,1920))
+            or (output and (width,height) != (output['width'],output['height']))):
+        raise ValueError('포인트 자막의 모양, 캔버스 또는 등장 모션을 확인해 주세요.')
+    for line in caption.get('lines') or []:
+        bounds = line.get('bounds')
+        if (not isinstance(line.get('text'),str) or not line['text'].strip() or not isinstance(bounds,list)
+                or len(bounds)!=4 or not all(finite(v) for v in bounds) or bounds[2]<=bounds[0] or bounds[3]<=bounds[1]):
+            raise ValueError('포인트 자막의 줄별 글자 영역을 확인해 주세요.')
+    if not caption.get('lines'):
+        raise ValueError('포인트 자막에 표시할 문구가 필요합니다.')
+    keys = caption.get('keys') or []
+    duration = item.get('duration')
+    if (not finite(duration) or duration <= 0 or not finite(item.get('start')) or item['start']<0
+            or not all(finite(item.get(k)) and 0<=item[k]<=1 for k in ('x','y'))
+            or len(keys)<2 or keys[0].get('t')!=0 or not finite(keys[-1].get('t')) or abs(keys[-1]['t']-duration)>1e-6):
+        raise ValueError('포인트 자막의 시작과 표시 시간을 확인해 주세요.')
+    previous = -1
+    for key in keys:
+        if (not all(finite(key.get(k)) for k in ('t','dy','scale','opacity')) or key['t']<=previous
+                or key['scale']<=0 or not 0<=key['opacity']<=1):
+            raise ValueError('포인트 자막의 움직임 값을 확인해 주세요.')
+        previous = key['t']
+
+
+def validate_editor_paint(items, output=None):
     """A customized saved item must carry its resolved glyph paint before AE starts."""
     def color(value):
         return isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}',value)
     def point(value):
         return isinstance(value,list) and len(value)==2 and all(type(x) in (int,float) and math.isfinite(x) for x in value)
     for item in items:
-        if not any(k in item for k in ('outline','gradient','fillMode')):
+        caption = item.get('kind')=='point_caption'
+        if caption:
+            validate_point_caption(item, output)
+        if not caption and not any(k in item for k in ('outline','gradient','fillMode')):
             continue
         paint=item.get('paint') or []
         faces=[p for p in paint if p.get('role')=='glyph-fill']
@@ -109,7 +143,7 @@ function renderEditorTypography(comp) {
       Math.max(4,Math.ceil(bottom-top)),1,S.duration,S.fps);
     return {comp:local,origin:[-left,-top]};
   }
-  function editableInk(item,name) {
+  function inkPaint(item) {
     var fill=null,border=null;
     for(var i=0;i<item.paint.length;i++){
       if(item.paint[i].role==="glyph-fill")fill=item.paint[i];
@@ -117,17 +151,13 @@ function renderEditorTypography(comp) {
       else throw new Error("Unexpected native ink paint layer");
     }
     if(!fill)throw new Error("Missing native ink fill");
-    var left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
-    for(var k=0;k<item.paths.length;k++)for(var j=0;j<item.paths[k].length;j++){
-      var pt=item.paths[k][j];left=Math.min(left,pt[0]);right=Math.max(right,pt[0]);
-      top=Math.min(top,pt[1]);bottom=Math.max(bottom,pt[1]);
-    }
-    var pad=Math.ceil(border?border.width:0)+4,origin=[pad-left,pad-top];
-    var local=app.project.items.addComp(name+"_ink",Math.ceil(right-left)+2*pad,
-      Math.ceil(bottom-top)+2*pad,1,S.duration,S.fps);
-    var text=local.layers.addText(item.text);text.name="editable_ink";
+    return {fill:fill,border:border};
+  }
+  function addInkRow(local,origin,label,value,bounds,fontSize,paint) {
+    var left=bounds[0],top=bounds[1],right=bounds[2],bottom=bounds[3],fill=paint.fill,border=paint.border;
+    var text=local.layers.addText(value);text.name=label;
     var prop=text.property("ADBE Text Properties").property("ADBE Text Document"),doc=prop.value;
-    doc.font="BlackHanSans-Regular";doc.fontSize=Math.min(235,560/Math.max(2,String(item.text).length));
+    doc.font="BlackHanSans-Regular";doc.fontSize=fontSize;
     doc.justification=ParagraphJustification.CENTER_JUSTIFY;
     doc.applyFill=true;doc.fillColor=rgb(fill.fill);doc.applyStroke=false;prop.setValue(doc);
     if(prop.value.font!=="BlackHanSans-Regular")throw new Error("Missing Black Han Sans display font for editor typography");
@@ -135,7 +165,7 @@ function renderEditorTypography(comp) {
     if(r.width<=0||r.height<=0)throw new Error("Empty native ink glyph");
     var sx=(right-left)/r.width,sy=(bottom-top)/r.height;
     tr.property("ADBE Anchor Point").setValue([r.left+r.width/2,r.top+r.height/2]);
-    tr.property("ADBE Position").setValue([pad+(right-left)/2,pad+(bottom-top)/2]);
+    tr.property("ADBE Position").setValue([origin[0]+(right+left)/2,origin[1]+(bottom+top)/2]);
     tr.property("ADBE Scale").setValue([100*sx,100*sy]);
     var matte=text;
     if(border){
@@ -143,13 +173,42 @@ function renderEditorTypography(comp) {
         matte=text.duplicate();matte.name="glyph_alpha";
         // Keep the matte linked when the user edits the native AE text layer.
         matte.property("ADBE Text Properties").property("ADBE Text Document").expression=
-          'thisComp.layer("editable_ink").text.sourceText.toString();';
+          'thisComp.layer("'+label+'").text.sourceText.toString();';
       }
       doc=prop.value;doc.applyFill=!fill.gradient;doc.applyStroke=true;doc.strokeOverFill=false;
       doc.strokeWidth=border.width/((sx+sy)/2);doc.strokeColor=rgb(border.stroke);prop.setValue(doc);
     }
     if(fill.gradient)applyGlyphRamp(local,matte,origin,fill);
+  }
+  function editableInk(item,name) {
+    var p=inkPaint(item),left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+    for(var k=0;k<item.paths.length;k++)for(var j=0;j<item.paths[k].length;j++){
+      var pt=item.paths[k][j];left=Math.min(left,pt[0]);right=Math.max(right,pt[0]);
+      top=Math.min(top,pt[1]);bottom=Math.max(bottom,pt[1]);
+    }
+    var pad=Math.ceil(p.border?p.border.width:0)+4,origin=[pad-left,pad-top];
+    var local=app.project.items.addComp(name+"_ink",Math.ceil(right-left)+2*pad,
+      Math.ceil(bottom-top)+2*pad,1,S.duration,S.fps);
+    addInkRow(local,origin,"editable_ink",item.text,[left,top,right,bottom],Math.min(235,560/Math.max(2,String(item.text).length)),p);
     return glyphCompLayer(local,origin);
+  }
+  function pointCaption(item,index) {
+    var name="editor_point_caption_"+index, group=paintGroup(item,name), paint=inkPaint(item);
+    var caption=item.caption, lines=caption.lines;
+    for(var n=0;n<lines.length;n++){
+      addInkRow(group.comp,group.origin,"caption_line_"+(n+1),lines[n].text,lines[n].bounds,120,paint);
+    }
+    var layer=glyphCompLayer(group.comp,group.origin);layer.name=name;
+    var tr=layer.property("ADBE Transform Group"), position=tr.property("ADBE Position");
+    var scale=tr.property("ADBE Scale"), opacity=tr.property("ADBE Opacity");
+    for(var j=0;j<caption.keys.length;j++){
+      var key=caption.keys[j],time=item.start+key.t;
+      position.setValueAtTime(time,[item.x*W,item.y*H+key.dy]);
+      scale.setValueAtTime(time,[100*key.scale,100*key.scale]);
+      opacity.setValueAtTime(time,100*key.opacity);
+    }
+    linear(position);linear(scale);linear(opacity);
+    layer.inPoint=item.start;layer.outPoint=item.start+item.duration;
   }
   function renderLayer(item, halo) {
     var layer,color=halo?[1,.10,.17]:rgb(item.color),stroke=halo?[1,.10,.17]:item.preset==="brush_glow"?[1,.96,.93]:[.09,.07,.10];
@@ -186,6 +245,7 @@ function renderEditorTypography(comp) {
   }
   for(var i=0;i<items.length;i++){
     var item=items[i];
+    if(item.kind==="point_caption"){pointCaption(item,i);continue;}
     if(item.paint&&item.vector){
       if(item.preset==="ink"){
         var ink=editableInk(item,"editor_effect_ink_"+i);

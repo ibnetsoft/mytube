@@ -8,7 +8,7 @@ import { withReviewedPayloadImages } from '@/lib/stdReviewedPayloadImages'
 import { storageSourceForAsset } from '@/lib/stdSceneMedia'
 import { timedBoundarySource, wuxiaStateSource } from '@/lib/stdWuxiaNative'
 import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice } from '@/lib/stdEditorBubbles'
-import { loadServerBrushOutline, loadServerInkOutline } from '@/lib/stdBrushGlyphsServer'
+import { loadServerBrushOutline, loadServerInkOutline, loadServerPointCaptionOutline } from '@/lib/stdBrushGlyphsServer'
 import { freezeEffectTexts, needsBrushOutline, needsInkOutline, parseEffectTexts, readSavedEffectTexts, type EffectText } from '@/lib/stdEffectText'
 import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
 import { sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
@@ -136,7 +136,10 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const ink = texts.some(needsInkOutline) ? await loadServerInkOutline().catch(() => {
             throw Error('먹 글자 글꼴을 불러오지 못했습니다. 잠시 후 다시 저장해 주세요.')
         }) : undefined
-        const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps, outline, ink)
+        const captionOutline = texts.some(item => item.kind === 'point_caption') ? await loadServerPointCaptionOutline().catch(() => {
+            throw Error('포인트 자막 글꼴을 불러오지 못했습니다. 잠시 후 다시 저장해 주세요.')
+        }) : undefined
+        const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps, outline, ink, captionOutline, frozen.motion.aspect)
         const whip = edit.whip_pan !== undefined ? edit.whip_pan : draft?.whip_pan !== undefined ? draft.whip_pan : previous?.metadata.whip_pan ?? null
         const states = scene.wuxia_timeline?.states
         if (whip && (scene.source_kind !== 'image' || (states && (states.length !== 1 || states[0].clip))))

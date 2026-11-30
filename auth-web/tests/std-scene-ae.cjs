@@ -7,9 +7,8 @@ function load(path, resolver) {
     new Function('exports', 'require', js)(exports, resolver || require)
     return exports
 }
-const effectText = () => load('lib/stdEffectText.ts', name =>
-    name === './stdEffectTextStyles' ? load('lib/stdEffectTextStyles.ts') : require(name))
-function harness({ owned = true, authorized = true, selected = [], assets = [], dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
+const effectText = () => require('./load-ts-module.cjs')('lib/stdEffectText.ts')
+function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
@@ -63,14 +62,13 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         '@/lib/stdEffectDuration': require('./load-ts-module.cjs')('lib/stdEffectDuration.ts'),
         '@/lib/stdEffectText': effectText(),
         '@/lib/stdSceneWhip': load('lib/stdSceneWhip.ts'),
-        '@/lib/stdBrushGlyphsServer': load('lib/stdBrushGlyphsServer.ts', name =>
-            name === './stdBrushGlyphs' ? load('lib/stdBrushGlyphs.ts') : require(name)),
+        '@/lib/stdBrushGlyphsServer': require('./load-ts-module.cjs')('lib/stdBrushGlyphsServer.ts'),
         '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
             scopes.push([...scope])
             return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, editor_effect_directions: selected, source_kind: s.scene_number === 13 ? 'video' : 'image' })),
-                audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect:'16:9', fps:24 }, subtitles: [
+                audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect, fps:24 }, subtitles: [
                     { scene_number: 12, editor_row: 4, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '서진', start: 1.2, end: 1.5 },
                     { scene_number: 12, editor_row: 5, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '도겸', start: 2, end: 2.5 },
                 ] }
@@ -280,6 +278,73 @@ test('checks lettering appearance fields before writing',async()=>{
         assert.equal(res.status,400);assert.match((await res.json()).error,new RegExp(error))
     }
     assert.deepEqual(await(await h.get()).json().then(r=>r.drafts),{})
+})
+
+test('point captions persist in mixed effect lists, use the actual aspect and do not change narration or duplicate a replay', async () => {
+    const { NEW_POINT_CAPTION, NEW_EFFECT_TEXT, effectTextPose } = effectText()
+    const reorder = v => Array.isArray(v) ? v.map(reorder) : v && typeof v === 'object'
+        ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,reorder(v[k])])) : v
+    for (const aspect of ['16:9', '9:16']) {
+        const h = harness({ aspect, dbJson:reorder })
+        const text = '처음 보는 장면\n두 번째 기회'
+        const caption = { ...NEW_POINT_CAPTION, text:text.normalize('NFD').replace('\n','\r\n'), animation:'pop',
+            start:1.25, duration:3.2, color:'#FFEE11', x:0, y:1, size:.18 }
+        const settings = [NEW_EFFECT_TEXT, caption]
+        const saved = await (await h.put([{scene:12,base:null,effect_texts:settings}])).json()
+        assert.equal(saved.drafts[12].effect_texts[1].text, text)
+        assert.equal(h.jobs.length,0)
+        const submit = {scene:12,base:null,draft_revision:saved.drafts[12].revision,request_render:true}
+        assert.deepEqual(await (await h.post([submit])).json(),{registered:[12]})
+        const input = h.jobs[0].metadata.input
+        assert.deepEqual(input.subtitles.map(s => s.text), ['뭐지?', '뭐지?'])
+        const [legacy, item] = input.editor_typography.items
+        assert.equal(legacy.kind,undefined);assert.equal(legacy.caption,undefined);assert.equal(legacy.paths.length,9)
+        assert.equal(item.kind,'point_caption');assert.deepEqual(item.caption.lines.map(l=>l.text),text.split('\n'))
+        assert.equal(item.caption.width,aspect==='9:16'?1080:1920)
+        assert.equal(item.caption.height,aspect==='9:16'?1920:1080)
+        assert.equal(item.duration,.75);assert.equal(item.caption.keys.at(-1).t,.75);assert.equal(item.caption.keys.at(-1).opacity,0)
+        assert.equal(item.scale,1);assert.equal(item.paint.find(p=>p.role==='glyph-fill').fill,'#ffee11')
+        assert.equal(item.paint.find(p=>p.role==='glyph-outline').stroke,'#141722')
+        assert(item.caption.lines[0].bounds[3] < item.caption.lines[1].bounds[1]);assert(item.paths.length>10)
+        const peak = item.caption.keys.find(k=>k.scale>1)
+        assert(peak);assert.ok(Math.abs(effectTextPose(item,item.start+peak.t).scale-peak.scale)<1e-8)
+        assert.equal(effectTextPose(item,0).opacity,0);assert.equal(effectTextPose(item,2.1).opacity,0)
+        const edge = item.caption.lines.flatMap(l=>[l.bounds[0],l.bounds[2]])
+        const width = item.caption.width, border = item.outline.width/2
+        assert(item.x*width+(Math.min(...edge)-border)*peak.scale >= width*.05 - .02)
+        assert(item.x*width+(Math.max(...edge)+border)*peak.scale <= width*.95 + .02)
+        assert.deepEqual(await (await h.post([submit])).json(),{registered:[]})
+        const reloaded = (await (await h.get()).json()).scenes[12].effect_texts
+        assert.equal(reloaded[1].text,text);assert.equal(reloaded[1].duration,3.2)
+        const changed = {...reloaded[1],animation:'slide_up'}
+        assert.deepEqual(await (await h.post([{scene:12,base:h.jobs[0].id,effect_texts:[NEW_EFFECT_TEXT,changed]}])).json(),{registered:[12]})
+        assert(h.jobs[1].metadata.input.editor_typography.items[1].caption.keys[0].dy>0)
+    }
+})
+
+test('point caption validation and automatic wrapping use the bundled font for Korean and Latin', async () => {
+    const { NEW_POINT_CAPTION, NEW_EFFECT_TEXT }=effectText(), h = harness({aspect:'9:16'})
+    const base = {...NEW_POINT_CAPTION,text:'직접 입력한 자막'}
+    for(const change of [{text:''},{text:'가'.repeat(49)},{text:'첫 줄\n\n끝 줄'},{text:'첫 줄\n둘째 줄\n셋째 줄'},
+        {animation:'drift'},{preset:'speed'},{size:.25},{duration:12.01},{motion:'down'}]) {
+        const res=await h.put([{scene:12,base:null,effect_texts:[{...base,...change}]}])
+        assert.equal(res.status,400);assert.match((await res.json()).error,/포인트 자막/)
+    }
+    assert.equal((await h.put([{scene:12,base:null,effect_texts:[{...NEW_EFFECT_TEXT,text:'전통 효과글자\n두 번째 줄'}]}])).status,400)
+    assert.equal((await h.post([{scene:12,base:null,effect_texts:[{...base,start:1.92}]}])).status,400)
+    assert.equal((await h.post([{scene:12,base:null,effect_texts:[{...base,text:'지원되지 않는 🦊'}]}])).status,400)
+    const text='가나다라마 바다를 건넌다고 해도 길을 잃지 않을 거야'
+    const latin='ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ'.slice(0,48)
+    const items=[{...base,text,animation:'fade'},{...base,text:latin,animation:'slide_up'}]
+    assert.deepEqual(await (await h.post([{scene:12,base:null,effect_texts:items}])).json(),{registered:[12]})
+    const [words,letters]=h.jobs[0].metadata.input.editor_typography.items
+    for(const [item,expected] of [[words,text],[letters,latin]]) {
+        assert.equal(item.caption.lines.length,2)
+        assert.equal(item.caption.lines.map(l=>l.text).join('').replace(/ /g,''), expected.replace(/ /g,''))
+        assert(item.paths.flat().every(([x,y])=>Number.isFinite(x)&&Number.isFinite(y)))
+        assert(item.caption.lines.every(l=>l.bounds[2]-l.bounds[0]<1080*.9))
+    }
+    assert.equal(words.caption.keys[0].dy,0);assert.equal(words.caption.keys[0].scale,1)
 })
 
 test('custom face paint is independent of decoration and outline-only edits retain preset fills',async()=>{

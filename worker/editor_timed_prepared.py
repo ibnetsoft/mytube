@@ -247,7 +247,7 @@ def _graphics(scene, snapshot, choice, window, timeline, state, review):
                 candidates.append((_layout_box(graphic.get('layout') or {}), ('graphic',identity,graphic)))
     if kind == 'action_typography':
         for index, item in enumerate((snapshot.get('editor_typography') or {}).get('items', [])):
-            if item.get('text'):
+            if item.get('text') and item.get('kind') != 'point_caption':
                 x,y = item['x'],item['y']
                 # Frozen text is centered on its editor selection point.
                 candidates.append(((x-.035,y-.035,x+.035,y+.035), ('text',index,item)))

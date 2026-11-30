@@ -129,8 +129,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         saveDrafts: () => submit('PUT', Object.keys(drafts).map(Number)), requestScenes: (numbers: number[]) => submit('POST', numbers), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, effectDirections = [] }: {
-    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; effectDirections?: StdSceneEffectDirection[]
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, effectDirections = [] }: {
+    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
 }) {
     const job = editor.status[scene]
     const stored = editor.storedDrafts[scene]
@@ -182,7 +182,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {expanded && lines.length > 0 && <StdSceneBubblePicker lines={lines} imageUrl={imageUrl}
             choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}
-        {expanded && <StdSceneTypographyEditor imageUrl={imageUrl}
+        {expanded && <StdSceneTypographyEditor imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit}
             items={draft?.effect_texts ?? stored?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">

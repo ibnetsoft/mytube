@@ -1,8 +1,12 @@
-import { effectPaint, effectTextStyle, usesHorizontalOutline, type EffectBrushPaths, type EffectTextAppearance, type EffectTextPreset } from './stdEffectTextStyles'
+import { effectPaint, effectTextStyle, usesHorizontalOutline, type EffectBrushPaths, type EffectPaint, type EffectTextAppearance, type EffectTextPreset } from './stdEffectTextStyles'
+import { captionAnimationKeys, normalizePointCaption, POINT_CAPTION_ANIMATIONS, pointCaptionFrame, sampleCaptionKeys,
+    type PointCaptionAnimation, type PointCaptionLayout, type PointCaptionKey } from './stdPointCaption'
+export { POINT_CAPTION_ANIMATIONS, pointCaptionFrame, type PointCaptionLayout, type PointCaptionAnimation } from './stdPointCaption'
 export type { EffectBrushPaths, EffectTextGradient, EffectTextOutline } from './stdEffectTextStyles'
 
 /** The same frozen coordinates and motion curve drive browser and native AE. */
 export type EffectText = {
+    kind?: 'point_caption'; animation?: PointCaptionAnimation
     text: string; preset: EffectTextPreset; color: string; x: number; y: number; size: number; angle: number
     motion: 'right' | 'left' | 'up' | 'down' | 'still'; start: number; duration: number
 } & EffectTextAppearance
@@ -14,10 +18,15 @@ export const EFFECT_MOTIONS = [
 export const NEW_EFFECT_TEXT: EffectText = {
     text: '슈욱', preset: 'brush_glow', color: '#aa111f', x: .26, y: .43, size: .22, angle: -12, motion: 'right', start: 0, duration: .65,
 }
+export const NEW_POINT_CAPTION: EffectText = {
+    kind: 'point_caption', animation: 'fade', text: '', preset: 'ink', color: '#ffffff',
+    x: .5, y: .75, size: .082, angle: 0, motion: 'still', start: 0, duration: 1.8,
+    fillMode: 'solid', outline: { enabled: true, color: '#141722', width: 5 },
+}
 
 export const needsBrushOutline = (item: EffectText) => item.preset !== 'ink' && !!item.text.trim()
     && (item.preset !== 'brush_glow' || item.text.trim().normalize('NFC') !== '슈욱')
-export const needsInkOutline = (item: EffectText) => item.preset === 'ink' && !!item.text.trim()
+export const needsInkOutline = (item: EffectText) => item.kind !== 'point_caption' && item.preset === 'ink' && !!item.text.trim()
     && (item.fillMode === 'solid' || item.outline !== undefined || item.gradient !== undefined)
 
 const point = (x: number, y: number) => [x, y] as [number, number]
@@ -36,7 +45,28 @@ const rushPaths = [
 ]
 const shift = { right: [-92,0], left: [92,0], up: [0,72], down: [0,-72], still: [0,0] } as const
 
-export function effectTextDesign(item: EffectText, brushPaths?: EffectBrushPaths) {
+type EffectTextDesign = EffectText & {
+    vector: boolean; paths: EffectBrushPaths; offset: readonly [number, number]; paint?: EffectPaint[]
+    entry: number; fade: number; scale: number
+    caption?: Omit<PointCaptionLayout, 'paths'> & { keys: PointCaptionKey[] }
+}
+
+export function effectTextDesign(item: EffectText, brushPaths?: EffectBrushPaths, layout?: PointCaptionLayout): EffectTextDesign {
+    if (item.kind === 'point_caption') {
+        const { width, height, paths, lines } = layout ?? { ...pointCaptionFrame(), paths: [], lines: [] }
+        const keys = captionAnimationKeys(item.animation || 'fade', item.duration, Math.min(width, height))
+        const outline = item.outline ?? NEW_POINT_CAPTION.outline!
+        const paint = effectPaint('ink', item.color, paths, 'still', { ...item, fillMode: 'solid', outline })?.layers
+        const border = outline.enabled ? outline.width / 2 : 0
+        const extent = (axis: number) => Math.max(0, ...lines.map(line => Math.max(Math.abs(line.bounds[axis]), Math.abs(line.bounds[axis + 2]))))
+        const peak = Math.max(...keys.map(k => k.scale))
+        const padX = (extent(0) + border) * peak / width + .05
+        const padY = (extent(1) + border) * peak / height + .05
+        const x = Math.max(padX, Math.min(1 - padX, item.x))
+        const y = Math.max(padY, Math.min(1 - padY - keys[0].dy / height, item.y))
+        return { ...item, x, y, paths, vector: !!paths.length, offset: [0, 0], paint, scale: 1,
+            entry: keys[keys.length - 3].t, fade: item.duration - keys[keys.length - 2].t, caption: { width, height, lines, keys } }
+    }
     const source = item.preset === 'brush_glow' && item.text.trim().normalize('NFC') === '슈욱' ? rushPaths : brushPaths || []
     const appearance = effectPaint(item.preset,item.color,source,item.motion,item)
     const paths = appearance?.geometry || source
@@ -48,6 +78,10 @@ export function effectTextDesign(item: EffectText, brushPaths?: EffectBrushPaths
 
 export function effectTextPose(item: ReturnType<typeof effectTextDesign>, time: number) {
     const t = time - item.start
+    if (item.caption) {
+        const pose = sampleCaptionKeys(item.caption.keys, t)
+        return { x: item.x * item.caption.width, y: item.y * item.caption.height + pose.dy, scale: pose.scale, opacity: pose.opacity }
+    }
     const progress = Math.max(0, Math.min(1, t / item.entry))
     return { x: item.x * 1920 + item.offset[0] * (1-progress), y: item.y * 1080 + item.offset[1] * (1-progress),
         opacity: Math.max(0, Math.min(progress, (item.duration - t) / item.fade)), scale: item.scale * (.90 + .10 * progress) }
@@ -60,13 +94,23 @@ const hexColor = (value: unknown): value is string => typeof value === 'string' 
 export function parseEffectTexts(value: unknown): EffectText[] {
     if (!Array.isArray(value) || value.length > 12) throw Error('씬에 넣을 효과 글자를 확인해 주세요.')
     return value.map(item => {
-        if (typeof item?.text !== 'string' || !item.text.trim() || item.text.trim().length > 12 || /[\r\n]/.test(item.text)
+        if (item?.kind !== undefined && item.kind !== 'point_caption') throw Error('글자 연출 종류를 확인해 주세요.')
+        const caption = item?.kind === 'point_caption'
+        let text: string
+        if (caption) {
+            if (typeof item.text !== 'string') throw Error('포인트 자막 문구를 입력해 주세요.')
+            text = normalizePointCaption(item.text)
+            if (item.preset !== 'ink' || item.motion !== 'still' || item.angle !== 0 || !inRange(item.size, .04, .18)
+                || !POINT_CAPTION_ANIMATIONS.some(([id]) => id === item.animation)
+                || !inRange(item.x, 0, 1) || !inRange(item.y, 0, 1)
+                || !inRange(item.start, 0, 3600) || !inRange(item.duration, .13, 12)) throw Error('포인트 자막의 애니메이션, 위치, 크기 또는 표시 시간을 확인해 주세요.')
+        } else if (typeof item?.text !== 'string' || !item.text.trim() || item.text.trim().length > 12 || /[\r\n]/.test(item.text)
             || !effectTextStyle(item.preset)
             || !EFFECT_MOTIONS.some(([id]) => id === item.motion) || !inRange(item.x,0,1) || !inRange(item.y,0,1)
             || !inRange(item.size,.04,.50) || !inRange(item.angle,-90,90)
             || !inRange(item.start,0,3600) || !inRange(item.duration,.13,6)) {
             throw Error('효과 글자, 위치, 크기 또는 표시 시간을 확인해 주세요.')
-        }
+        } else text = item.text.trim().normalize('NFC')
         if (!hexColor(item.color)) throw Error('효과 글자의 채움 색상을 확인해 주세요.')
         if (item.fillMode !== undefined && item.fillMode !== 'solid') throw Error('효과 글자의 채움 방식을 확인해 주세요.')
         const outline = item.outline, gradient = item.gradient
@@ -74,7 +118,7 @@ export function parseEffectTexts(value: unknown): EffectText[] {
             throw Error('효과 글자의 외곽선 색상과 두께(1~40 디자인 px)를 확인해 주세요.')
         if (gradient !== undefined && (!hexColor(gradient?.endColor) || !['horizontal','vertical','diagonal'].includes(gradient.direction)))
             throw Error('효과 글자의 그라데이션 끝 색상과 방향을 확인해 주세요.')
-        return { text:item.text.trim().normalize('NFC'), preset:item.preset, color:item.color.toLowerCase(),
+        return { ...(caption && {kind:'point_caption' as const, animation:item.animation}), text, preset:item.preset, color:item.color.toLowerCase(),
             x:item.x,y:item.y,size:item.size,angle:item.angle,motion:item.motion,start:item.start,duration:item.duration,
             ...(item.fillMode === 'solid' && {fillMode:'solid' as const}),
             ...(outline !== undefined && {outline:{enabled:outline.enabled,color:outline.color.toLowerCase(),width:outline.width}}),
@@ -86,14 +130,20 @@ export function readSavedEffectTexts(value: unknown): EffectText[] {
     const parsed=parseEffectTexts(value)
     // JSONB reorders nested keys. Customized text always freezes in parser order.
     // Unchanged legacy jobs retain their original serialized fingerprint.
-    return parsed.some(item=>item.fillMode || item.outline || item.gradient) ? parsed : value as EffectText[]
+    return parsed.some(item=>item.kind === 'point_caption' || item.fillMode || item.outline || item.gradient) ? parsed : value as EffectText[]
 }
 
 export function freezeEffectTexts(items: EffectText[], scene: number, duration: number, fps: number,
-    outline?: (text: string, horizontal?: boolean) => EffectBrushPaths, ink?: (text: string) => EffectBrushPaths) {
+    outline?: (text: string, horizontal?: boolean) => EffectBrushPaths, ink?: (text: string) => EffectBrushPaths,
+    captionOutline?: (text: string, aspect: string, size: number) => PointCaptionLayout, aspect = '16:9') {
     return items.map(item => {
         const visible = Math.min(item.duration, duration - item.start)
-        if (visible < 3 / fps - 1e-7) throw Error(scene + '씬 효과 글자를 표시할 시간이 부족합니다. 시작 시점을 앞당겨 주세요.')
+        if (visible < 3 / fps - 1e-7) throw Error(scene + (item.kind === 'point_caption' ? '씬 포인트 자막을' : '씬 효과 글자를') + ' 표시할 시간이 부족합니다. 시작 시점을 앞당겨 주세요.')
+        if (item.kind === 'point_caption') {
+            const layout = captionOutline?.(item.text, aspect, item.size)
+            if (!layout?.paths.length || !layout.lines.length) throw Error('포인트 자막의 글자 윤곽을 준비하지 못했습니다.')
+            return effectTextDesign({ ...item, duration: visible }, undefined, layout)
+        }
         const paths = needsInkOutline(item) ? ink?.(item.text) :
             needsBrushOutline(item) ? outline?.(item.text, usesHorizontalOutline(item.preset)) : undefined
         if (needsBrushOutline(item) && !paths?.length) throw Error('붓글씨 모양을 준비하지 못했습니다.')

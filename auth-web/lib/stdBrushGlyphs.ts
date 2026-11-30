@@ -1,5 +1,6 @@
 import { parse } from 'opentype.js'
 import type { EffectBrushPaths } from './stdEffectText'
+import { normalizePointCaption, pointCaptionFrame, type PointCaptionLayout, type PointCaptionLine } from './stdPointCaption'
 
 type Point = [number, number]
 type Font = ReturnType<typeof parse>
@@ -66,6 +67,44 @@ export function inkOutline(font: Font, value: string): EffectBrushPaths {
     return outlinePolygons(path).map(contour=>contour.map(([x,y])=>[
         Math.round((x-cx)*100)/100,Math.round((y-cy)*100)/100,
     ]))
+}
+
+/** Keep the font's horizontal advances, shared baseline and counters for each line. */
+export function pointCaptionOutline(font: Font, value: string, aspect = '16:9', size = .082): PointCaptionLayout {
+    const text = normalizePointCaption(value), frame = pointCaptionFrame(aspect)
+    if (Array.from(text).some(c => c !== '\n' && !font.charToGlyphIndex(c))) throw Error('포인트 자막 글꼴이 지원하지 않는 문자가 있습니다.')
+    const em = Math.min(frame.width, frame.height) * size
+    // Reserve space for the widest selectable stroke and the pop overshoot.
+    const maxWidth = frame.width * .90 / 1.07 - 40
+    let rows = text.split('\n')
+    if (rows.length === 1 && font.getAdvanceWidth(text, em) > maxWidth) {
+        const letters = Array.from(text)
+        const candidates = letters.slice(1).map((_, i) => {
+            const left = letters.slice(0, i + 1).join('').trimEnd(), right = letters.slice(i + 1).join('').trimStart()
+            const width = Math.max(font.getAdvanceWidth(left, em), font.getAdvanceWidth(right, em))
+            return { rows: [left, right], width, word: /\s/.test(letters[i]) || /\s/.test(letters[i+1]) }
+        }).filter(c => c.rows.every(Boolean))
+        // Prefer whole words while both lines fit; a long unbroken word can wrap between glyphs.
+        const words = candidates.filter(c => c.word && c.width <= maxWidth)
+        const best = (words.length ? words : candidates).sort((a,b) => a.width - b.width)[0]
+        if (best) rows = best.rows
+    }
+    const shapes = rows.map((row, i) => font.getPath(row, 0, i * em * 1.24, em))
+    const boxes = shapes.map(path => path.getBoundingBox())
+    const top = Math.min(...boxes.map(b=>b.y1)), bottom = Math.max(...boxes.map(b=>b.y2))
+    const width = Math.max(...boxes.map(b=>b.x2-b.x1))
+    const fit = Math.min(1, maxWidth / Math.max(1, width))
+    const paths: EffectBrushPaths = [], lines: PointCaptionLine[] = []
+    const rounded = (v: number) => Math.round(v * 100) / 100
+    shapes.forEach((path, i) => {
+        const box = boxes[i], cx = (box.x1 + box.x2) / 2, cy = (top + bottom) / 2
+        const x = (n: number) => rounded((n - cx) * fit), y = (n: number) => rounded((n - cy) * fit)
+        const contours = outlinePolygons(path)
+        if (!contours.length) throw Error('화면에 표시할 수 있는 포인트 자막 문구를 입력해 주세요.')
+        paths.push(...contours.map(contour => contour.map(([px, py]): Point => [x(px), y(py)])))
+        lines.push({ text: rows[i], bounds: [x(box.x1), y(box.y1), x(box.x2), y(box.y2)] })
+    })
+    return { ...frame, paths, lines }
 }
 
 export function parseBrushFont(buffer: ArrayBuffer) {

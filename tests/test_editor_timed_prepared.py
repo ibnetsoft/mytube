@@ -98,7 +98,10 @@ def test_graphics_and_manual_text_bind_only_the_target():
     assert not stage_prepared(scene,{},choice('thought_bubble'),WINDOW)
     timeline['graphics'] = {}
     manual = {'x':.2,'y':.3,'text':'clang','paths':['original']}
-    assert stage_prepared(scene,{'editor_typography':{'items':[manual]}},choice('action_typography'),WINDOW)
+    caption = {'kind':'point_caption','x':.2,'y':.3,'text':'read me','start':1,'duration':2}
+    assert not stage_prepared(scene,{'editor_typography':{'items':[caption]}},choice('action_typography'),WINDOW)
+    assert stage_prepared(scene,{'editor_typography':{'items':[caption,manual]}},choice('action_typography'),WINDOW)
+    assert (caption['start'],caption['duration']) == (1,2)
     assert manual['start'] == 4/24 and manual['duration'] == 4/24 and manual['paths'] == ['original']
     with pytest.raises(ValueError,match='세부 지시'):
         stage_prepared(scene,{'editor_typography':{'items':[manual]}},{**choice('action_typography'),'note':'replace with red lightning'},WINDOW)

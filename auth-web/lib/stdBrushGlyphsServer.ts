@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { brushOutline, inkOutline, parseBrushFont } from './stdBrushGlyphs'
+import { brushOutline, inkOutline, parseBrushFont, pointCaptionOutline } from './stdBrushGlyphs'
 
 let font: Promise<ReturnType<typeof parseBrushFont>> | undefined
 export async function loadServerBrushOutline() {
@@ -12,10 +12,19 @@ export async function loadServerBrushOutline() {
 }
 
 let inkFont: Promise<ReturnType<typeof parseBrushFont>> | undefined
-export async function loadServerInkOutline() {
+async function loadInkFont() {
     inkFont ??= readFile(join(process.cwd(),'public','fonts','BlackHanSans-Regular.ttf'))
         .then(bytes => parseBrushFont(Uint8Array.from(bytes).buffer))
         .catch(error => { inkFont = undefined; throw error })
-    const ready = await inkFont
+    return inkFont
+}
+
+export async function loadServerInkOutline() {
+    const ready = await loadInkFont()
     return (text: string) => inkOutline(ready,text)
+}
+
+export async function loadServerPointCaptionOutline() {
+    const ready = await loadInkFont()
+    return (text: string, aspect: string, size: number) => pointCaptionOutline(ready, text, aspect, size)
 }

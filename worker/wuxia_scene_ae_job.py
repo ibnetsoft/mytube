@@ -319,11 +319,18 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     typography = snapshot.get('editor_typography')
     if typography and (typography.get('version') != 1 or not isinstance(typography.get('items'),list)):
         raise ValueError('저장된 효과 글자 버전을 확인해 주세요.')
-    if typography or manual_bubbles or scene.get('_editor_timed_bubbles') or (scene.get('speech_bubble_plan') or {}).get('cues'):
+    text_items = (typography or {}).get('items', [])
+    has_bubbles = manual_bubbles or scene.get('_editor_timed_bubbles') or (scene.get('speech_bubble_plan') or {}).get('cues')
+    if text_items or has_bubbles:
         bubble_labels = list(dict.fromkeys(cue['label'] for cue in manual_bubbles))
-        text_labels = [f'효과 글자 “{item["text"]}”' for item in (typography or {}).get('items',[])]
-        report('효과 글자·말풍선 합성' if text_labels else '말풍선 합성',
-               text_labels + bubble_labels or ['대사 말풍선'])
+        text_labels, categories = [], []
+        for item in text_items:
+            label = '포인트 자막' if item.get('kind')=='point_caption' else '효과 글자'
+            text_labels.append(f'{label} “{item["text"]}”')
+            categories.append(label)
+        if has_bubbles:
+            categories.append('말풍선')
+        report('·'.join(dict.fromkeys(categories))+' 합성', text_labels + bubble_labels or ['대사 말풍선'])
         visual = apply_bubbles(runner, snapshot, scene, visual, directory, fresh, manual_bubbles, typography)
         effects.extend(text_labels)
         if (scene.get('_bubble_layout') or {}).get('bubbles'):
