@@ -1,11 +1,11 @@
-import { effectPaint, effectTextStyle, usesHorizontalOutline, type EffectBrushPaths, type EffectTextPreset } from './stdEffectTextStyles'
-export type { EffectBrushPaths } from './stdEffectTextStyles'
+import { effectPaint, effectTextStyle, usesHorizontalOutline, type EffectBrushPaths, type EffectTextAppearance, type EffectTextPreset } from './stdEffectTextStyles'
+export type { EffectBrushPaths, EffectTextGradient, EffectTextOutline } from './stdEffectTextStyles'
 
 /** The same frozen coordinates and motion curve drive browser and native AE. */
 export type EffectText = {
     text: string; preset: EffectTextPreset; color: string; x: number; y: number; size: number; angle: number
     motion: 'right' | 'left' | 'up' | 'down' | 'still'; start: number; duration: number
-}
+} & EffectTextAppearance
 
 export const EFFECT_MOTIONS = [
     ['right', '오른쪽으로'], ['left', '왼쪽으로'], ['up', '위로'], ['down', '아래로'], ['still', '고정'],
@@ -17,6 +17,8 @@ export const NEW_EFFECT_TEXT: EffectText = {
 
 export const needsBrushOutline = (item: EffectText) => item.preset !== 'ink' && !!item.text.trim()
     && (item.preset !== 'brush_glow' || item.text.trim().normalize('NFC') !== '슈욱')
+export const needsInkOutline = (item: EffectText) => item.preset === 'ink' && !!item.text.trim()
+    && (item.fillMode === 'solid' || item.outline !== undefined || item.gradient !== undefined)
 
 const point = (x: number, y: number) => [x, y] as [number, number]
 // Original brush lettering, centered on a 400 × 580 design box. The reversed
@@ -36,12 +38,12 @@ const shift = { right: [-92,0], left: [92,0], up: [0,72], down: [0,-72], still: 
 
 export function effectTextDesign(item: EffectText, brushPaths?: EffectBrushPaths) {
     const source = item.preset === 'brush_glow' && item.text.trim().normalize('NFC') === '슈욱' ? rushPaths : brushPaths || []
-    const appearance = effectPaint(item.preset,item.color,source,item.motion)
+    const appearance = effectPaint(item.preset,item.color,source,item.motion,item)
     const paths = appearance?.geometry || source
     const vector = paths.length > 0
     return { ...item, vector, paths, offset: shift[item.motion], ...(appearance ? { paint: appearance.layers } : {}),
         entry: Math.min(.10, item.duration * .26), fade: Math.min(.16, item.duration * .36),
-        scale: item.size * 1920 / (vector ? 400 : 600) }
+        scale: item.size * 1920 / (vector && item.preset !== 'ink' ? 400 : 600) }
 }
 
 export function effectTextPose(item: ReturnType<typeof effectTextDesign>, time: number) {
@@ -53,29 +55,49 @@ export function effectTextPose(item: ReturnType<typeof effectTextDesign>, time: 
 
 const inRange = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+const hexColor = (value: unknown): value is string => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value)
 
 export function parseEffectTexts(value: unknown): EffectText[] {
     if (!Array.isArray(value) || value.length > 12) throw Error('씬에 넣을 효과 글자를 확인해 주세요.')
     return value.map(item => {
         if (typeof item?.text !== 'string' || !item.text.trim() || item.text.trim().length > 12 || /[\r\n]/.test(item.text)
-            || !effectTextStyle(item.preset) || typeof item.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(item.color)
+            || !effectTextStyle(item.preset)
             || !EFFECT_MOTIONS.some(([id]) => id === item.motion) || !inRange(item.x,0,1) || !inRange(item.y,0,1)
             || !inRange(item.size,.04,.50) || !inRange(item.angle,-90,90)
             || !inRange(item.start,0,3600) || !inRange(item.duration,.13,6)) {
             throw Error('효과 글자, 위치, 크기 또는 표시 시간을 확인해 주세요.')
         }
+        if (!hexColor(item.color)) throw Error('효과 글자의 채움 색상을 확인해 주세요.')
+        if (item.fillMode !== undefined && item.fillMode !== 'solid') throw Error('효과 글자의 채움 방식을 확인해 주세요.')
+        const outline = item.outline, gradient = item.gradient
+        if (outline !== undefined && (typeof outline?.enabled !== 'boolean' || !hexColor(outline.color) || !inRange(outline.width,1,40)))
+            throw Error('효과 글자의 외곽선 색상과 두께(1~40 디자인 px)를 확인해 주세요.')
+        if (gradient !== undefined && (!hexColor(gradient?.endColor) || !['horizontal','vertical','diagonal'].includes(gradient.direction)))
+            throw Error('효과 글자의 그라데이션 끝 색상과 방향을 확인해 주세요.')
         return { text:item.text.trim().normalize('NFC'), preset:item.preset, color:item.color.toLowerCase(),
-            x:item.x,y:item.y,size:item.size,angle:item.angle,motion:item.motion,start:item.start,duration:item.duration }
+            x:item.x,y:item.y,size:item.size,angle:item.angle,motion:item.motion,start:item.start,duration:item.duration,
+            ...(item.fillMode === 'solid' && {fillMode:'solid' as const}),
+            ...(outline !== undefined && {outline:{enabled:outline.enabled,color:outline.color.toLowerCase(),width:outline.width}}),
+            ...(gradient !== undefined && {gradient:{endColor:gradient.endColor.toLowerCase(),direction:gradient.direction}}) }
     })
 }
 
+export function readSavedEffectTexts(value: unknown): EffectText[] {
+    const parsed=parseEffectTexts(value)
+    // JSONB reorders nested keys. Customized text always freezes in parser order.
+    // Unchanged legacy jobs retain their original serialized fingerprint.
+    return parsed.some(item=>item.fillMode || item.outline || item.gradient) ? parsed : value as EffectText[]
+}
+
 export function freezeEffectTexts(items: EffectText[], scene: number, duration: number, fps: number,
-    outline?: (text: string, horizontal?: boolean) => EffectBrushPaths) {
+    outline?: (text: string, horizontal?: boolean) => EffectBrushPaths, ink?: (text: string) => EffectBrushPaths) {
     return items.map(item => {
         const visible = Math.min(item.duration, duration - item.start)
         if (visible < 3 / fps - 1e-7) throw Error(scene + '씬 효과 글자를 표시할 시간이 부족합니다. 시작 시점을 앞당겨 주세요.')
-        const paths = needsBrushOutline(item) ? outline?.(item.text, usesHorizontalOutline(item.preset)) : undefined
+        const paths = needsInkOutline(item) ? ink?.(item.text) :
+            needsBrushOutline(item) ? outline?.(item.text, usesHorizontalOutline(item.preset)) : undefined
         if (needsBrushOutline(item) && !paths?.length) throw Error('붓글씨 모양을 준비하지 못했습니다.')
+        if (needsInkOutline(item) && !paths?.length) throw Error('먹 글자의 윤곽을 준비하지 못했습니다.')
         return effectTextDesign({ ...item, duration: visible }, paths)
     })
 }

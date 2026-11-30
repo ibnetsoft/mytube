@@ -265,9 +265,11 @@ def _graphics(scene, snapshot, choice, window, timeline, state, review):
     if selected is None:
         return False
     source, ident, graphic = selected
+    appearance = {k: graphic[k] for k in ('preset', 'fillMode', 'gradient', 'outline')
+                  if source == 'text' and k in graphic}
     _confirm_note(choice,window,graphic.get('text'),graphic.get('speaker'),review=review,state=state,
                   resource={**{k:graphic.get(k) for k in ('kind','text','speaker','bubble_style','style','layout','color','direction','x','y')},
-                            'resource_type':source,'id':ident})
+                            **appearance, 'resource_type':source,'id':ident})
     _claim(scene,(source,ident),window)
     start, end, fps = window['start_frame'], window['end_frame'], window['fps']
     if source == 'script':

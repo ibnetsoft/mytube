@@ -9,7 +9,7 @@ function load(path, resolver) {
 }
 const effectText = () => load('lib/stdEffectText.ts', name =>
     name === './stdEffectTextStyles' ? load('lib/stdEffectTextStyles.ts') : require(name))
-function harness({ owned = true, authorized = true, selected = [], assets = [] } = {}) {
+function harness({ owned = true, authorized = true, selected = [], assets = [], dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number }))
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
@@ -25,10 +25,10 @@ function harness({ owned = true, authorized = true, selected = [], assets = [] }
         }
         for (const item of params.p_batch) {
             if (params.p_mode==='draft') {
-                const next={...drafts.get(item.scene),...JSON.parse(JSON.stringify(item.fields)),revision:require('crypto').randomUUID()}
+                const next={...drafts.get(item.scene),...dbJson(item.fields),revision:require('crypto').randomUUID()}
                 drafts.set(item.scene,next); saved[item.scene]=next
             } else {
-                if (item.job) {jobs.push(JSON.parse(JSON.stringify(item.job)));registered.push(item.scene)}
+                if (item.job) {jobs.push(dbJson(item.job));registered.push(item.scene)}
                 drafts.delete(item.scene)
             }
         }
@@ -235,6 +235,78 @@ test('new Korean sounds in the brush preset freeze real contours instead of the 
     assert(frozen.every(entry=>entry.vector && entry.paths.length > 0))
     assert.notDeepEqual(frozen[0].paths,frozen[1].paths)
     assert.equal((await (await h.get()).json()).scenes[11].effect_text_outline_version,1)
+})
+
+test('custom lettering survives draft save and JSONB reordering, including a retry without a duplicate job', async()=>{
+    const reorder=value=>Array.isArray(value)?value.map(reorder):value && typeof value==='object'
+        ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,reorder(value[key])])):value
+    const h=harness({dbJson:reorder}), {NEW_EFFECT_TEXT}=effectText()
+    const items=[{...NEW_EFFECT_TEXT,text:'빛',preset:'ink',color:'#CC1133',outline:{color:'#FEC700',width:17,enabled:true},
+        gradient:{direction:'diagonal',endColor:'#34BBDD'}}]
+    const draft=await (await h.put([{scene:12,base:null,effect_texts:items}])).json()
+    const expected={...items[0],color:'#cc1133',outline:{enabled:true,color:'#fec700',width:17},gradient:{direction:'diagonal',endColor:'#34bbdd'}}
+    assert.deepEqual(draft.drafts[12].effect_texts,[expected])
+    const replay={scene:12,base:null,draft_revision:draft.drafts[12].revision,request_render:true}
+    assert.deepEqual(await (await h.post([replay])).json(),{registered:[12]})
+    const frozen=h.jobs[0].metadata.input.editor_typography.items[0]
+    assert.equal(frozen.vector,true)
+    assert.equal(frozen.scale,expected.size*1920/600)
+    assert.ok(frozen.paths.length>1)
+    const [outline,fill]=frozen.paint
+    assert.deepEqual(outline,{role:'glyph-outline',stroke:'#fec700',width:17})
+    assert.equal(fill.fill,'#cc1133');assert.equal(fill.gradient.endColor,'#34bbdd')
+    const points=frozen.paths.flat()
+    assert.deepEqual(fill.gradient.start,[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1]))])
+    assert.deepEqual(fill.gradient.end,[Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))])
+    assert.deepEqual((await(await h.get()).json()).scenes[12].effect_texts,[expected])
+    assert.deepEqual(await(await h.post([replay])).json(),{registered:[]})
+    assert.deepEqual(await(await h.post([{scene:12,base:null,effect_texts:[expected]}])).json(),{registered:[]})
+    const changed={...expected,outline:{...expected.outline,enabled:false},gradient:{...expected.gradient,direction:'horizontal'}}
+    assert.deepEqual(await(await h.post([{scene:12,base:h.jobs[0].id,effect_texts:[changed]}])).json(),{registered:[12]})
+    assert.notEqual(h.jobs[1].metadata.fingerprint,h.jobs[0].metadata.fingerprint)
+    assert.equal(h.jobs[1].metadata.input.editor_typography.items[0].paint.some(p=>p.role==='glyph-outline'),false)
+})
+
+test('checks lettering appearance fields before writing',async()=>{
+    const h=harness(),{NEW_EFFECT_TEXT}=effectText()
+    for(const [change,error] of [
+        [{color:'red'},'채움 색상'],[{fillMode:'custom'},'채움 방식'],[{outline:null},'외곽선'],
+        [{outline:{enabled:true,color:'#ffffff',width:40.1}},'외곽선'],
+        [{outline:{enabled:'no',color:'red',width:0}},'외곽선'],
+        [{gradient:null},'그라데이션'],[{gradient:{direction:'up',endColor:'#aabbcc'}},'그라데이션'],
+        [{gradient:{direction:'vertical',endColor:'#abc'}},'그라데이션'],
+    ]){
+        const res=await h.put([{scene:12,base:null,effect_texts:[{...NEW_EFFECT_TEXT,...change}]}])
+        assert.equal(res.status,400);assert.match((await res.json()).error,new RegExp(error))
+    }
+    assert.deepEqual(await(await h.get()).json().then(r=>r.drafts),{})
+})
+
+test('custom face paint is independent of decoration and outline-only edits retain preset fills',async()=>{
+    const h=harness(), {NEW_EFFECT_TEXT}=effectText()
+    const {EFFECT_TEXT_STYLES}=load('lib/stdEffectTextStyles.ts')
+    const items=EFFECT_TEXT_STYLES.map(s=>({...NEW_EFFECT_TEXT,text:'쿵',preset:s.id,color:'#ac09f3'}))
+    assert.deepEqual(await(await h.post([{scene:12,base:null,effect_texts:items}])).json(),{registered:[12]})
+    const old=h.jobs[0].metadata.input.editor_typography.items
+    assert.ok(old.every(i=>!('outline' in i)&&!('gradient' in i)&&!('fillMode' in i)&&!(i.paint||[]).some(p=>p.role)))
+    assert.equal(old[1].vector,false)
+    const outlined=items.map(i=>({...i,outline:{enabled:true,color:'#341256',width:30}}))
+    await h.post([{scene:12,base:h.jobs[0].id,effect_texts:outlined}])
+    const mid=h.jobs[1].metadata.input.editor_typography.items
+    assert.equal(mid[4].paint.filter(p=>p.paths).length,old[4].paint.filter(p=>p.paths).length)
+    assert.equal(mid[5].paint.find(p=>p.role==='glyph-fill').fill,old[5].paint.at(-1).fill)
+    assert.equal(mid[6].paint.find(p=>p.role==='glyph-fill').opacity,old[6].paint.at(-1).opacity)
+    const custom=items.map(i=>({...i,fillMode:'solid',outline:{enabled:false,color:'#aaaaaa',width:1},
+        gradient:{direction:'vertical',endColor:'#505050'}}))
+    await h.post([{scene:12,base:h.jobs[1].id,effect_texts:custom}])
+    for(const i of h.jobs[2].metadata.input.editor_typography.items){
+        const faces=i.paint.filter(p=>p.role==='glyph-fill'), face=faces[0]
+        assert.equal(faces.length,1);assert.equal(face.fill,'#ac09f3');assert.equal(face.gradient.endColor,'#505050')
+        assert.equal(face.gradient.start[0],face.gradient.end[0]);assert.ok(face.gradient.end[1]>face.gradient.start[1])
+        assert.ok(!i.paint.some(p=>p.role==='glyph-outline'||p.role!=='glyph-fill'&&p.gradient))
+    }
+    const metal=h.jobs[2].metadata.input.editor_typography.items[4]
+    assert.equal(metal.paint.filter(p=>p.paths).length,1) // sparkles remain; old palette bands would mask the gradient
 })
 
 test('each lettering preset freezes its own geometry and paint in AE job input', async () => {

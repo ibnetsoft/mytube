@@ -5,6 +5,7 @@ type Point = [number, number]
 type Font = ReturnType<typeof parse>
 type Outline = ReturnType<Font['getPath']>
 export const BRUSH_FONT_URL = '/fonts/effect-brush/NanumBrushScript-Regular.ttf'
+export const INK_FONT_URL = '/fonts/BlackHanSans-Regular.ttf'
 
 function outlinePolygons(path: Outline): Point[][] {
     const result: Point[][] = []
@@ -54,6 +55,17 @@ export function brushOutline(font: Font, value: string, horizontal = false): Eff
         const offset=i-(letters.length-1)/2
         return fit(font.getPath(letter,0,0,1000),size,size,offset*(letters.length===2?135:72),offset*spacing)
     })
+}
+
+/** Match the native ink layer's Black Han Sans sizing and center anchor. */
+export function inkOutline(font: Font, value: string): EffectBrushPaths {
+    const text=value.trim().normalize('NFC')
+    if (Array.from(text).some(letter=>!font.charToGlyphIndex(letter))) throw Error('먹 글자 글꼴로 표시할 수 없는 문자가 있습니다.')
+    const path=font.getPath(text,0,0,Math.min(235,560/Math.max(2,text.length)))
+    const box=path.getBoundingBox(), cx=(box.x1+box.x2)/2,cy=(box.y1+box.y2)/2
+    return outlinePolygons(path).map(contour=>contour.map(([x,y])=>[
+        Math.round((x-cx)*100)/100,Math.round((y-cy)*100)/100,
+    ]))
 }
 
 export function parseBrushFont(buffer: ArrayBuffer) {

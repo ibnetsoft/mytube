@@ -152,8 +152,12 @@ def test_timed_lettering_cannot_accept_a_different_requested_phrase(tmp_path):
                                 'reason':'같은 글자로 판단했습니다.'}
     chosen={**pick('action_typography'), 'note':'문구를 우르르로 고쳐줘'}
     scene=dict(number=4,start=0,end=2,source_kind='image',editor_effect_directions=[chosen])
+    appearance = dict(preset='impact', color='#feb523', gradient={'endColor':'#ee3241','direction':'vertical'},
+                      outline={'enabled':True,'color':'#111111','width':8})
     snap=dict(editor_freeform_direction='',subtitles=[],motion={'fps':24},
-              editor_typography={'items':[dict(text='쿵',x=.3,y=.3)]})
+              editor_typography={'items':[dict(text='쿵',x=.3,y=.3,**appearance)]})
     with pytest.raises(ValueError,match='세부 지시'):
         editor_revision(scene,snap,image,runner,'changed-word')
-    assert runner._stage.call_args.args[2]['registered_resource']['text']=='쿵'
+    resource = runner._stage.call_args.args[2]['registered_resource']
+    assert resource['text']=='쿵'
+    assert {key: resource[key] for key in appearance} == appearance

@@ -8,8 +8,8 @@ import { withReviewedPayloadImages } from '@/lib/stdReviewedPayloadImages'
 import { storageSourceForAsset } from '@/lib/stdSceneMedia'
 import { timedBoundarySource, wuxiaStateSource } from '@/lib/stdWuxiaNative'
 import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice } from '@/lib/stdEditorBubbles'
-import { loadServerBrushOutline } from '@/lib/stdBrushGlyphsServer'
-import { freezeEffectTexts, needsBrushOutline, parseEffectTexts, type EffectText } from '@/lib/stdEffectText'
+import { loadServerBrushOutline, loadServerInkOutline } from '@/lib/stdBrushGlyphsServer'
+import { freezeEffectTexts, needsBrushOutline, needsInkOutline, parseEffectTexts, readSavedEffectTexts, type EffectText } from '@/lib/stdEffectText'
 import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
 import { sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
@@ -111,7 +111,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         if ((previous?.id || null) !== edit.base && (!previous ||
             (edit.direction !== undefined && previous.metadata.direction !== edit.direction) ||
             (edit.bubble_choices !== undefined && JSON.stringify(previous.metadata.bubble_choices || []) !== JSON.stringify(edit.bubble_choices)) ||
-            (edit.effect_texts !== undefined && JSON.stringify(previous.metadata.effect_texts || []) !== JSON.stringify(edit.effect_texts)) ||
+            (edit.effect_texts !== undefined && JSON.stringify(parseEffectTexts(previous.metadata.effect_texts || [])) !== JSON.stringify(edit.effect_texts)) ||
             (edit.whip_pan !== undefined && JSON.stringify(previous.metadata.whip_pan ?? null) !== JSON.stringify(edit.whip_pan)))) {
             throw new SceneAeError('새로운 AE 지침이 저장되었습니다. 갱신된 지침을 확인하고 다시 저장해 주세요.', 409)
         }
@@ -129,11 +129,14 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const choices = edit.bubble_choices ?? draft?.bubble_choices ?? previous?.metadata.bubble_choices ?? []
         const subtitles = frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number)
         const bubbles = bindEditorBubbles(choices, subtitles, scene, frozen.motion.fps)
-        const texts = edit.effect_texts ?? draft?.effect_texts ?? previous?.metadata.effect_texts ?? []
+        const texts = edit.effect_texts ?? readSavedEffectTexts(draft?.effect_texts ?? previous?.metadata.effect_texts ?? [])
         const outline = texts.some(needsBrushOutline) ? await loadServerBrushOutline().catch(() => {
             throw Error('붓글씨 모양을 준비하지 못했습니다. 잠시 후 다시 저장해 주세요.')
         }) : undefined
-        const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps, outline)
+        const ink = texts.some(needsInkOutline) ? await loadServerInkOutline().catch(() => {
+            throw Error('먹 글자 글꼴을 불러오지 못했습니다. 잠시 후 다시 저장해 주세요.')
+        }) : undefined
+        const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps, outline, ink)
         const whip = edit.whip_pan !== undefined ? edit.whip_pan : draft?.whip_pan !== undefined ? draft.whip_pan : previous?.metadata.whip_pan ?? null
         const states = scene.wuxia_timeline?.states
         if (whip && (scene.source_kind !== 'image' || (states && (states.length !== 1 || states[0].clip))))
