@@ -34,6 +34,7 @@ test('authenticated panel editor reads its bound original and saves BlackHan cap
     f.state.sqlError=null
     assert.equal((await f.put({...body,composition:{...composition,caption:'😀'}})).status,400)
     assert.equal((await f.put({...body,source_asset_id:'another-cut'})).status,409)
+    assert.equal((await f.put({...body,source_fingerprint:undefined})).status,409)
     assert.equal(f.state.saves.length,2)
     f.images[0].metadata.gcs_path='replaced.png'
     assert.equal((await f.put(body)).status,409);assert.equal(f.state.saves.length,2)

@@ -60,8 +60,9 @@ export async function PUT(req: Request,{params}:Context) {
         const plan=body.composition===null ? null : parseStdPanelComposition(body.composition)
         const {scene,source,project} = await load(params.projectId,auth.requester.email,body.scene,Boolean(plan))
         if (plan?.caption) await assertPanelCaptionGlyphs(plan.caption)
-        if (plan && (!source || source.image.id!==body.source_asset_id ||
-            (body.source_fingerprint!==undefined && source.fingerprint!==body.source_fingerprint))) throw new PanelError('원화가 변경되었습니다. 현재 원화를 다시 열어 주세요.',409)
+        if (plan && (!source || source.image.id!==body.source_asset_id || source.fingerprint!==body.source_fingerprint)) {
+            throw new PanelError('원화가 변경되었습니다. 현재 원화를 다시 열어 주세요.',409)
+        }
         const result=await db.rpc('std_save_scene_panels',{p_project_id:project.id,p_owner:auth.requester.email,p_scene:body.scene,
             p_base:body.base,p_project_at:project.updated_at,p_scene_at:scene.updated_at,p_plan:plan,p_source_id:source?.image.id ?? null,p_fingerprint:source?.fingerprint ?? null})
         if(result.error || !result.data) throw new PanelError('패널 설정을 저장하지 못했습니다.',503)
