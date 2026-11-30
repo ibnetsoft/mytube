@@ -4,7 +4,7 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  const project={id:'qa-project',updated_at:'now',employee_email:'owner@test',project_payload:{render_settings:{motion:{version:1,enabled:true,aspect:'9:16',fps:24,scenes:{},automation:{mode,max_ai_clips:1,max_ai_seconds:5}}},subtitles:[{text:'Final voice',scene_number:1,start:0,end:20}]}}
  const audio={id:'voice',asset_type:'audio',status:'uploaded',metadata:{gcs_path:'voice.wav',subtitle_timeline:[{start:0,end:20}]}},image={id:'image',asset_type:'image',scene_number:1,status:'uploaded',created_at:'now',metadata:{gcs_path:'source.png'}}
  new Function('exports','require',ts.transpileModule(fs.readFileSync('lib/stdMotionAutomation.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(exports,name=>{
-  if(['./stdSceneEffectChoice','./stdWorkerTransitions','./stdSceneMotion','./stdSceneAeEditing'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
+  if(['./stdSceneEffectChoice','./stdWorkerTransitions','./stdSceneMotion','./stdSceneAeEditing','./stdScenePanelSource'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
  if(name.includes('stdGeneratedSfx'))return {freezeGeneratedSfx:()=>[]}
  if(name.includes('stdAmbientLoop'))return require('./load-ts-module.cjs')('lib/stdAmbientLoop.ts');
  if(name.includes('stdWuxiaClips'))return require('./load-ts-module.cjs')('lib/stdWuxiaClips.ts');
@@ -36,6 +36,27 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  return {calls,project,audio,image,assets,freeze:(scene)=>exports.freezeMotionCuts(project,[scene],assets,new Set([1])),
      run:(overrides={})=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'Source scene',...overrides}],assets,'owner-id')}
 }
+test('scene and project AE freeze an explicitly panelled still ahead of an uploaded video and reject a replaced source', async()=>{
+ const f=fixture(),{scenePanelSource}=require('./load-ts-module.cjs')('lib/stdScenePanelSource.ts')
+ f.project.scene_ae_editing=true
+ f.project.project_payload.render_settings.motion.aspect='16:9'
+ f.image.metadata.gcs_bucket='images'
+ f.assets.push({...f.image,id:'clip',asset_type:'video',metadata:{gcs_path:'clip.mp4'}})
+ const source=scenePanelSource(f.project,{scene_number:1},f.assets)
+ const rect={x:0,y:0,w:.5,h:.5}
+ const composition={version:1,panels:[{id:'face',name:'얼굴',crop:rect,frame:rect,fit:'contain',start:.38}],caption:'손목은 왜 그래?',captionStart:.93}
+ const scene={scene_number:1,metadata:{scene_panel_composition:composition,panel_source_asset_id:source.image.id,
+  panel_source_fingerprint:source.fingerprint,panel_composition_revision:'rev-1',video_asset_id:'clip'}}
+ const cut=(await f.freeze(scene)).ordered[0]
+ assert.equal(cut.source.id,'image');assert.equal(cut.source_kind,'image');assert.equal(cut.panel_composition_revision,'rev-1')
+ assert.deepEqual(cut.scene_panel_composition,composition);assert.equal(cut.wuxia_timeline,undefined)
+ await f.run(scene); const automation=f.calls.rpc.at(-1).args.p_manifest.automation
+ assert.equal(automation.required_worker_contract,'ae_scene_panels/v1')
+ const full=JSON.parse(automation.snapshot_json).scenes[0]
+ assert.deepEqual(full.scene_panel_composition,composition);assert.equal(full.source.id,'image')
+ f.image.metadata.gcs_path='replacement.png'
+ await assert.rejects(f.freeze(scene),/원화가 바뀌었습니다/)
+})
 test('fantasy project freezes a single native AE cut without setting a Wuxia package or changing the normal renderer', async()=>{
  const f=fixture()
  const {usesStandardSubtitles}=require('./load-ts-module.cjs')('lib/stdWuxiaPresentation.ts')

@@ -3,7 +3,7 @@ import math
 VERSION='uploaded_video_passthrough/v1'
 SOURCE_VERSION='unchanged_source_passthrough/v1'
 def eligible(scene,plan,*,runtime_resolved=False):
-    if scene.get('_force_ae_cut'):
+    if scene.get('_force_ae_cut') or scene.get('scene_panel_composition') is not None:
         return False
     if any(key.startswith('_script_ae_') and value for key,value in scene.items()):
         return False

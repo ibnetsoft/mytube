@@ -305,6 +305,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         scene['_editor_whip_pan'] = whip
         effects.append('빠른 화면 이동 ' + DIRECTIONS.get(whip.get('direction'), ''))
     effects = list(dict.fromkeys(effects + timeline_effect_names(scene)))
+    if scene.get('scene_panel_composition'):
+        effects.append('웹툰 패널 구성')
     timed_ids = {w['id'] for w in scene.get('_editor_timed_windows', [])}
     effects.extend(c['label'] for c in scene.get('editor_effect_directions', []) if c['id'] in timed_ids)
     if scene.get('_editor_impact_shake'):
@@ -374,6 +376,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
     shake = scene.get('_editor_impact_shake')
     return output, {'sha256': health['render_sha256'], 'effects': list(dict.fromkeys(effects)), 'notes': notes,
+                    **({'panel_renderer':'ae_scene_panels/v1','panel_source_asset_id':scene['panel_source_asset_id'],
+                        'panel_composition_revision':scene.get('panel_composition_revision')} if scene.get('scene_panel_composition') else {}),
                     **({'delivery_audio': {'master_asset_id': mix[0]['id'], 'master_sha256': mix[0]['metadata']['sha256'],
                                           'render_version': snapshot['delivery_audio']['render_version'],
                                           'start': audio_start, 'end': audio_start + duration,

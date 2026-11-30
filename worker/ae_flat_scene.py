@@ -113,6 +113,10 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         from editor_typography import EDITOR_TYPOGRAPHY_JSX, validate_editor_paint
         validate_editor_paint(plan['editor_typography']['items'], plan['output'])
         script=script.replace('    var item=app.project.renderQueue.items.add(comp);', EDITOR_TYPOGRAPHY_JSX+'\n    var item=app.project.renderQueue.items.add(comp);')
+    if plan.get('scene_panel_composition'):
+        from scene_panel_composition import with_panels
+        script=with_panels(script)
+        script=script.replace('    ownsProject=true;', '    ownsProject=true; app.project.workingSpace=""; app.project.linearBlending=false; app.project.linearizeWorkingSpace=false; app.project.bitsPerChannel=8;')
     from editor_impact_shake import with_editor_shake_jsx
     script = with_editor_shake_jsx(script, plan)
     from editor_timed_specials import with_timed_camera_jsx

@@ -74,7 +74,10 @@ def unseal(envelope):
         if (scene.get('creative_reference') or {}).get('paragraph_scene_timing'):
             if not 18 <= scene['end'] - scene['start'] <= 180:
                 raise NeedsReview(f"문단 장면 {scene['number']}의 실제 음성 기준 길이가 18~180초 범위를 벗어났습니다. 원본 음성·이미지를 유지한 채 문장 경계에서 장면을 재조정한 뒤 다시 제출하세요.")
-        if value['motion'].get('edit_mode')=='horizontal_webtoon':
+        if scene.get('scene_panel_composition') is not None:
+            from scene_panel_composition import validate as validate_panels
+            validate_panels(scene,value['motion'])
+        elif value['motion'].get('edit_mode')=='horizontal_webtoon':
             from horizontal_webtoon import validate_plan
             if value['motion']['aspect']!='16:9' or value['motion']['automation']['mode']!='ae_only' or not scene.get('webtoon'):
                 raise NeedsReview('Horizontal webtoon frozen execution plan is missing or incompatible')
@@ -330,15 +333,18 @@ def renderer_cache_is_current(snapshot,record):
     from camera_speed_policy import constrain, VERSION as CAMERA_POLICY
     submitted=next((s for s in snapshot.get('scenes',[]) if s.get('number')==record.get('number')),None)
     if submitted:
+        if submitted.get('scene_panel_composition') is not None and record.get('panel_renderer') != 'ae_scene_panels/v1':
+            return False
         _,slow_zoom=constrain((submitted.get('prepared_direction') or {}).get('keys'),submitted.get('end',0)-submitted.get('start',0))
         if slow_zoom and record.get('camera_speed_policy')!=CAMERA_POLICY:return False
     if any(s.get('number')==record.get('number') and s.get('speech_bubble_plan',{}).get('cues') for s in snapshot.get('scenes',[])) and (record.get('speech_bubble_layout') or {}).get('render_version')!=2:return False
-    if snapshot.get('renderer',{}).get('engine')=='filmcraft':
+    panel_scene = submitted and submitted.get('scene_panel_composition') is not None
+    if not panel_scene and snapshot.get('renderer',{}).get('engine')=='filmcraft':
         from filmcraft_render import VERSION
         from filmcraft_native import cache_is_current
         return record.get('filmcraft_adapter')==VERSION and cache_is_current(record)
     if any(video_postwork_enabled(s) and s['number']==record.get('number') for s in snapshot.get('scenes',[])) and (record.get('submitted_video_postwork') or {}).get('contract')!='submitted_video_postwork/v1':return False
-    if snapshot.get('renderer',{}).get('engine')!='effectcraft':
+    if panel_scene or snapshot.get('renderer',{}).get('engine')!='effectcraft':
         from ae_flat_scene import VERSION
         from wuxia_ae_playbook import enabled
         if enabled(snapshot) and record.get('authored_ae',{}).get('effects') and (ambient_scene or {}).get('source_kind')!='psd':
@@ -386,15 +392,20 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         plan['scene']['keys']=keys
         from advisory_review import note
         note(snapshot,scene,'camera_policy','사용자 지침에 따라 느린 줌을 제거하고 고정 배율로 제작합니다.')
-    if scene.get('webtoon'):
+    has_panels = scene.get('scene_panel_composition') is not None
+    if has_panels:
+        from scene_panel_composition import validate as validate_panels, oriented_source
+        validate_panels(scene,snapshot['motion'])
+        source=oriented_source(source,directory)
+    if scene.get('webtoon') and not has_panels:
         if snapshot['motion'].get('edit_mode')!='horizontal_webtoon' or snapshot['motion']['aspect']!='16:9' or snapshot.get('renderer',{}).get('engine')!='ae_horizontal_webtoon':
             raise NeedsReview('Horizontal webtoon requires native AE and landscape output')
         from horizontal_webtoon import render
         return render(source,scene['webtoon'],directory,scene['end']-scene['start'],snapshot['motion']['fps'],fresh)
-    if snapshot.get('renderer',{}).get('engine')=='filmcraft':
+    if not has_panels and snapshot.get('renderer',{}).get('engine')=='filmcraft':
         from filmcraft_render import render_scene
         return render_scene(snapshot,scene,plan,source,directory,fresh)
-    if snapshot.get('renderer',{}).get('engine')=='effectcraft':
+    if not has_panels and snapshot.get('renderer',{}).get('engine')=='effectcraft':
         from effectcraft_render import render_scene
         return render_scene(snapshot,scene,plan,source,directory,fresh)
     from uploaded_video_passthrough import eligible
@@ -438,7 +449,7 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
             from wuxia_native_timeline import prepare as prepare_wuxia
             from ae_scene_production import _download
             def download_wuxia(frame,path):_download(frame['gcs_bucket'],frame['gcs_path'],path)
-            prepared['plan']['wuxia_runtime']=prepare_wuxia(scene['wuxia_timeline'],directory/'wuxia',fresh,download_wuxia,duration,snapshot['motion']['fps'],snapshot.get('audio'))
+            prepared['plan']['wuxia_runtime']=prepare_wuxia(scene['wuxia_timeline'],directory/'wuxia',fresh,download_wuxia,duration,snapshot['motion']['fps'],snapshot.get('audio'),aspect=snapshot['motion']['aspect'])
             runtime=prepared['plan']['wuxia_runtime']
             from wuxia_native_timeline import bind_prepared
             if scene.get('_editor_whip_pan') and not prepared['plan'].get('script_ae_parallax_runtime'):
@@ -484,6 +495,9 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         if scene.get('_editor_impact_shake'):
             prepared['plan']['editor_impact_shake'] = scene['_editor_impact_shake']
         bind_timed_editor_plan(scene, prepared['plan'])
+        if has_panels:
+            from scene_panel_composition import bind as bind_panels
+            bind_panels(prepared,scene,snapshot['motion'],directory)
         native=_render_native(prepared,directory,duration)
         trim_args=['-frames:v',str(len(scene['wuxia_timeline']['samples']))] if scene.get('wuxia_timeline') else ['-t',str(duration)]
         run([ffmpeg(),'-v','error','-y','-i',str(native),'-an',*trim_args,'-r',str(snapshot['motion']['fps']),'-c:v','libx264','-pix_fmt','yuv420p',str(output)])
@@ -499,6 +513,15 @@ def assemble_master(snapshot,*,sources,plans,voice,ordered,settings,cues,overlay
     screen_subtitles=[] if settings.get('subtitles_enabled') is False else snapshot['subtitles']
     if snapshot.get('final_renderer') and snapshot.get('renderer',{}).get('engine')=='filmcraft':
         from filmcraft_render import render_master
+        # This master normally replays instructions from original media. Use the
+        # actual AE panel cut here, or its rectangles and timing would disappear.
+        panel_numbers={s['number'] for s in snapshot['scenes'] if s.get('scene_panel_composition') is not None}
+        if panel_numbers:
+            from camera_speed_policy import editor_camera_keys
+            sources={**sources,**{r['number']:Path(r['path']) for r in ordered if r['number'] in panel_numbers}}
+            snapshot={**snapshot,'scenes':[{**s,'source_kind':'video'} if s['number'] in panel_numbers else s for s in snapshot['scenes']]}
+            plans=[{**p,'ai':None,'scene':{**p['scene'],'fit':'contain','keys':editor_camera_keys('fixed'),'effects':[]}}
+                   if p['number'] in panel_numbers else p for p in plans]
         return render_master(snapshot,sources=sources,plans=plans,voice=voice,directory=final_dir/'filmcraft-master',
             fresh=fresh,settings=settings,sfx_cues=cues,template_overlay_path=overlay,ai_sources=ai_sources)
     if not snapshot.get('final_renderer'):
@@ -968,7 +991,7 @@ def process_one(engine='ae', job_id=None):
                 if repair_receipt:plan.update(purpose_repair=repair_receipt,purpose_repair_applied=repair_receipt['attempt'])
             if not plan:
                 try:
-                    if playbook:
+                    if playbook or scene.get('scene_panel_composition') is not None:
                         plan=recorded_scene_plan(scene)
                     else:
                         audio_info,waveform=voice_evidence(voice,scene,work)
@@ -994,6 +1017,7 @@ def process_one(engine='ae', job_id=None):
                 if mouth_receipt:scene['_mouth_runtime']=mouth_receipt['runtime']
                 protect_faces(plan,scene)
                 save(plans=plans)
+            panel_scene=scene.get('scene_panel_composition') is not None
             authored_effects=[];authored_issues=[]
             if playbook:
                 current=(scene.get('script_worker_directions') or {}).get('ae_instruction') or {}
@@ -1013,10 +1037,11 @@ def process_one(engine='ae', job_id=None):
                 if (scene.get('_mouth_runtime') or {}).get('enabled'):authored_effects.append('대사 입모양')
                 authored_issues+=issues
                 for issue in authored_issues:quality_note(snapshot,scene,'authored_ae_execution',issue)
+            if panel_scene:authored_effects.append('웹툰 패널 구성')
             snapshot['_plans']=plans
             for attempt in range(3 if purpose_active(scene) else 2):
                 fresh();attempt_dir=work/f'attempt-{attempt}';attempt_dir.mkdir(exist_ok=True)
-                if engine=='effectcraft':
+                if engine=='effectcraft' and not panel_scene:
                     from ec_supplemental_assets import prepare as prepare_supplements
                     neighbors=[previews[s['number']] for s in snapshot['scenes'][max(0,index-1):index+2] if s['number']!=number]
                     package=prepare_supplements(snapshot,scene,plan,sources[number],previews[number],voice,runner,work/'supplemental',fresh,save,neighbors=neighbors,
@@ -1033,7 +1058,7 @@ def process_one(engine='ae', job_id=None):
                 save(phase='production',current_scene=number,
                      progress=' · '.join([f'{number}씬','AE 컷 렌더',*activity['effects']]) if activity else f'{index+1}/{len(snapshot["scenes"])}씬 제작',
                      current_activity=activity)
-                if engine=='filmcraft':
+                if engine=='filmcraft' and not panel_scene:
                     from filmcraft_native import validate_scene
                     validate_scene(snapshot,scene,plan['scene'])
                     if plan.get('ai'):
@@ -1094,12 +1119,19 @@ def process_one(engine='ae', job_id=None):
             if eligible(scene,plan,runtime_resolved=True) and scene['source_kind']=='image':
                 last=previews[number]
             else:
-                last=work/'reviewed-last-frame.png';run([ffmpeg(),'-v','error','-y','-ss',str(max(0,scene['end']-scene['start']-2/snapshot['motion']['fps'])),'-i',str(output),'-frames:v','1',str(last)])
+                last=work/'reviewed-last-frame.png'
+                if panel_scene:
+                    # The very last frame can be the first with a late panel.
+                    # Buffer only the clip's tail, then extract its last decoded sample.
+                    run([ffmpeg(),'-v','error','-y','-sseof','-0.25','-i',str(output),'-vf','reverse','-frames:v','1',str(last)])
+                else:
+                    run([ffmpeg(),'-v','error','-y','-ss',str(max(0,scene['end']-scene['start']-2/snapshot['motion']['fps'])),'-i',str(output),'-frames:v','1',str(last)])
             if scene.get('wuxia_timeline') and visual!=output:
                 from wuxia_render_cache import release_temporary_movie
                 release_temporary_movie(visual,output,attempt_dir)
             input_pins.pin(output);input_pins.pin(last)
             previous=last;record={'purpose_policy':scene.get('purpose_policy'),'purpose_repair':plan.get('purpose_repair'),'speech_bubble_layout':scene.get('_bubble_layout'),'number':number,'input_fingerprint':meta['fingerprint'],'path':str(output),'sha256':digest(output),'last_frame':str(last),'review':review}
+            if panel_scene:record['panel_renderer']='ae_scene_panels/v1'
             from services.video_playback_policy import POLICY
             record['video_playback_policy']=POLICY
             from camera_speed_policy import VERSION as CAMERA_POLICY
@@ -1113,7 +1145,7 @@ def process_one(engine='ae', job_id=None):
             if video_postwork_enabled(scene):
                 from submitted_video_postwork import result_receipt
                 record['submitted_video_postwork']=result_receipt(scene,source_hash=digest(sources[number]),voice_hash=digest(voice))
-            if snapshot.get('renderer',{}).get('engine') not in ('effectcraft','filmcraft') and scene.get('source_kind') in ('image','video') and not scene.get('webtoon'):
+            if (panel_scene or snapshot.get('renderer',{}).get('engine') not in ('effectcraft','filmcraft')) and scene.get('source_kind') in ('image','video') and not scene.get('webtoon'):
                 from uploaded_video_passthrough import eligible, VERSION as PASSTHROUGH_VERSION, SOURCE_VERSION
                 if eligible(scene,plan,runtime_resolved=True):
                     record.update(source_passthrough=SOURCE_VERSION,source_execution_sha256=digest(sources[number]))
@@ -1122,13 +1154,13 @@ def process_one(engine='ae', job_id=None):
                     from ae_flat_scene import VERSION
                     record['adobe_flat_renderer']=VERSION
             if scene.get('_source_repair'):record.update(source_execution_sha256=digest(sources[number]),source_repair=scene['_source_repair'])
-            if snapshot.get('renderer',{}).get('engine')=='effectcraft':
+            if not panel_scene and snapshot.get('renderer',{}).get('engine')=='effectcraft':
                 from effectcraft_compatibility import VERSION
                 record['effectcraft_compatibility']=VERSION
                 if plan.get('_supplemental_package'):
                     package=plan['_supplemental_package']
                     record.update(supplemental_receipt=package['receipt_path'],supplemental_receipt_sha256=digest(package['receipt_path']),supplemental_fingerprint=package['fingerprint'])
-            if snapshot.get('renderer',{}).get('engine')=='filmcraft':
+            if not panel_scene and snapshot.get('renderer',{}).get('engine')=='filmcraft':
                 from filmcraft_render import VERSION
                 record['filmcraft_adapter']=VERSION
                 record['filmcraft_project']=str(attempt_dir/'timeline.fcproj')

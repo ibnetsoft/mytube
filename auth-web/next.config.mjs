@@ -38,6 +38,7 @@ const nextConfig = {
                 './public/fonts/effect-brush/NanumBrushScript-Regular.ttf',
                 './public/fonts/BlackHanSans-Regular.ttf',
             ],
+            '/api/std/projects/*/scene-panels': ['./public/fonts/BlackHanSans-Regular.ttf'],
             '/api/std/projects/*/speaker-coordinates': ['./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/projects/*/tts/generate': ['./node_modules/ffmpeg-static/ffmpeg'],
         },

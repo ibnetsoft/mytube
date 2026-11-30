@@ -4,6 +4,21 @@ SUPPORTED = {'wuxia_state_clip/v1', 'wuxia_cinematic/v1', 'wuxia_native_timeline
 def claim_acknowledgement(snapshot, metadata, token):
     required = metadata.get('required_worker_contract') or (metadata.get('input') or {}).get('required_worker_contract')
     timelines = [s['wuxia_timeline'] for s in snapshot.get('scenes', []) if s.get('wuxia_timeline')]
+    if required == 'ae_scene_panels/v1':
+        from scene_panel_composition import validate
+        scenes = snapshot.get('scenes', [])
+        panels = [scene for scene in scenes if 'scene_panel_composition' in scene]
+        if not panels:
+            raise ValueError('Panel worker contract has no frozen scene panels')
+        for scene in panels:
+            validate(scene, snapshot['motion'])
+        companion = metadata.get('panel_companion_contract') or (metadata.get('input') or {}).get('panel_companion_contract')
+        if companion == required or (not companion and (timelines or snapshot.get('ae_playbook') == 'wuxia_ae_playbook/v1'
+                or any((s.get('source') or {}).get('metadata', {}).get('wuxia_anatomy_check') for s in scenes))):
+            raise ValueError('Missing or invalid companion worker contract for mixed panel input')
+        if companion:
+            claim_acknowledgement(snapshot, {'required_worker_contract': companion}, token)
+        return {'worker_contract_ack': {'contract': required, 'lease_token': token}}
     if required == 'wuxia_ae_playbook/v1':
         from wuxia_ae_playbook import enabled
         if not enabled(snapshot) or any(t.get('contract') not in SUPPORTED for t in timelines):

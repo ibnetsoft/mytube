@@ -24,6 +24,12 @@ export async function loadServerInkOutline() {
     return (text: string) => inkOutline(ready,text)
 }
 
+export async function assertPanelCaptionGlyphs(text: string) {
+    if (!text) return
+    const font=await loadInkFont()
+    if(Array.from(text).some(ch=>!font.charToGlyphIndex(ch)))throw Error('패널 자막 글꼴로 표시할 수 없는 문자가 있습니다.')
+}
+
 export async function loadServerPointCaptionOutline() {
     const ready = await loadInkFont()
     return (text: string, aspect: string, size: number) => pointCaptionOutline(ready, text, aspect, size)

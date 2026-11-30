@@ -14,6 +14,7 @@ import { freezeEffectTexts, needsBrushOutline, needsInkOutline, parseEffectTexts
 import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
 import { ordinaryTransitions, sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
+import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 
 export class SceneAeError extends Error {
     constructor(message: string, readonly status: number) { super(message) }
@@ -64,6 +65,12 @@ function assertBoundarySource(asset: any) {
             || check.previous_owner_use?.job_id && check.previous_owner_use.source_sha256 === sha))
         throw new SceneAeError('화면 전환에 사용할 이웃 씬의 원화 확인이 필요합니다.', 400)
 }
+
+function panelBoundary(scene: any) {
+    return scene?.scene_panel_composition ? {scene_panel_composition:scene.scene_panel_composition,
+        panel_source_asset_id:scene.panel_source_asset_id,panel_composition_revision:scene.panel_composition_revision,duration:scene.end-scene.start} : {}
+}
+const boundaryWords=/전환|넘어가|디졸브|페이드|transition|dissolve/i
 
 async function loadSceneAeProject(id: string, owner: string, numbers: number[]) {
     const { data: project, error } = await db.rpc('std_scene_ae_project', { p_project_id: id, p_owner: owner, p_numbers: numbers })
@@ -128,6 +135,13 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
     }
     const wuxia = isWuxiaMovingtoon(sourceProject)
     const scope = new Set(revisions.keys())
+    for (const [index,s] of scenes.entries()) {
+        const number=Number(s.scene_number), edit=revisions.get(number), next=scenes[index+1]
+        if(!edit || !next?.metadata?.scene_panel_composition)continue
+        const picked:StdSceneEffectDirection[]=s.metadata?.scene_effect_directions||[]
+        const words=edit.direction??drafts.get(number)?.direction??latest.get(number)?.metadata.direction??''
+        if(picked.some(item=>item.duration_seconds!==undefined&&isOutgoingEffectDirection(item.id)) || boundaryWords.test(words+' '+sceneEffectDirectionText(picked))) scope.add(Number(next.scene_number))
+    }
     const incoming = new Map<number,{ effect:string; previous:number }>()
     if (!wuxia) scenes.forEach((scene,index) => {
         const number = Number(scene.scene_number), effect = scene.metadata?.transition_effect ?? scene.transition_effect
@@ -172,11 +186,12 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
         const nextNumber = Number(scenes[index + 1]?.scene_number)
         const timedTransition = selected.some(item => item.duration_seconds !== undefined && isOutgoingEffectDirection(item.id))
-        const needsBoundary = timedTransition || /전환|넘어가|디졸브|페이드|transition|dissolve/i.test(renderDirection)
+        const needsBoundary = timedTransition || boundaryWords.test(renderDirection)
+        const nextPanel=needsBoundary && frozen.ordered.find((other:any)=>other.number===nextNumber && other.scene_panel_composition)
         const nextImage = needsBoundary && assets.find(a => Number(a.scene_number) === nextNumber
             && a.asset_type === 'image' && (wuxia && !timedTransition || ['assigned','uploaded'].includes(a.status)) && storageSourceForAsset(a))
-        const nextAsset = needsBoundary && (timedTransition && wuxia ? timedBoundarySource(sourceProject,nextNumber,nextImage)
-            : nextImage || (wuxia ? wuxiaStateSource(sourceProject,nextNumber) : null))
+        const nextAsset = nextPanel?.source || (needsBoundary && (timedTransition && wuxia ? timedBoundarySource(sourceProject,nextNumber,nextImage)
+            : nextImage || (wuxia ? wuxiaStateSource(sourceProject,nextNumber) : null)))
         if (timedTransition && !nextAsset) throw new SceneAeError(`${scene.number}번 씬의 전환에 사용할 다음 씬 원화가 필요합니다.`, 400)
         const entry = incoming.get(scene.number)
         const priorScene = entry && frozen.ordered.find((other:any) => other.number === entry.previous)
@@ -194,19 +209,27 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             ...(camera ? { editor_whip_pan: camera } : {}),
             ...(typography.length ? { editor_typography: { version: 1, items: typography } } : {}),
             ...(bubbles.length ? { editor_bubbles: { version: WUXIA_BUBBLE_VERSION, bubbles } } : {}),
-            ...(nextAsset ? { boundary: { scene: nextNumber, asset: nextAsset } } : {}),
+            ...(nextAsset ? { boundary: { scene: nextNumber, asset: nextAsset,...panelBoundary(nextPanel) } } : {}),
             ...(entry && priorScene ? { incoming_transition:{effect:entry.effect, previous:entry.previous, asset:priorScene.source,
-                kind:priorScene.source_kind, duration:priorScene.end - priorScene.start, fit:priorScene.prepared_direction.fit} } : {}),
+                kind:priorScene.source_kind, duration:priorScene.end - priorScene.start, fit:priorScene.prepared_direction.fit,...panelBoundary(priorScene)} } : {}),
         }
         const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
-        if (previous?.metadata.fingerprint === fingerprint && !(edit.retry && previous.metadata.state === 'failed')) continue
+        if (previous?.metadata.fingerprint === fingerprint) {
+            let retry=edit.retry && previous.metadata.state==='failed'
+            if(edit.retry && previous.metadata.state==='ready' && scene.panel_source_asset_id){
+                const {data,error}=await db.from('std_project_assets').select('result:metadata->result').eq('project_id',id).eq('id',previous.id).maybeSingle()
+                if(error)throw new SceneAeError('이전 패널 출력 기록을 읽지 못했습니다.',503)
+                retry=!matchingPanelReceipt(scene.panel_source_asset_id,scene.panel_composition_revision,data?.result)
+            }
+            if(!retry)continue
+        }
         if (clearedDraftReplays.has(scene.number)) throw new SceneAeError('저장된 씬 지시가 바뀌었습니다. 새로고침 후 다시 요청해 주세요.', 409)
         const key = createHash('sha256').update([id, scene.number, previous?.id, fingerprint].join('/')).digest('hex')
         rows.set(scene.number, {
             id: [key.slice(0, 8), key.slice(8, 12), '5' + key.slice(13, 16), 'a' + key.slice(17, 20), key.slice(20, 32)].join('-'),
             project_id: id, scene_number: scene.number, asset_type: 'other', status: 'uploaded',
             file_name: 'scene-' + scene.number + '-ae.json', mime_type: 'application/json',
-            metadata: { kind, state: 'queued', direction, ...(selected.length ? {scene_effect_directions:selected} : {}), ...(choices.length ? { bubble_choices: choices } : {}),
+            metadata: { kind, state: 'queued', direction, ...(scene.panel_composition_revision ? {panel_composition_revision:scene.panel_composition_revision} : {}), ...(scene.panel_source_asset_id ? {panel_source_asset_id:scene.panel_source_asset_id} : {}), ...(selected.length ? {scene_effect_directions:selected} : {}), ...(choices.length ? { bubble_choices: choices } : {}),
                 ...(texts.length ? { effect_texts: texts, effect_text_outline_version: 1 } : {}),
                 ...(whip ? { whip_pan: whip } : {}), fingerprint, input },
         })

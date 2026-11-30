@@ -1,5 +1,6 @@
 import { freezeGeneratedSfx } from './stdGeneratedSfx'
 import { assertSceneEffectTiming, sceneEffectDirectionText, type StdSceneEffectDirection } from './stdSceneEffectChoice'
+import { freezePanelSource } from './stdScenePanelSource'
 import { legacyAttachedPlate, withWuxiaStateClips, wuxiaClipStates } from './stdWuxiaClips'
 import { bindSavedSceneExecution, savedScene, hasSavedSceneExecution } from './stdSavedSceneExecution'
 import { freezeAmbientLoops, hasAmbientLoops } from './stdAmbientLoop'
@@ -40,7 +41,7 @@ function requiresRecordedDirectionRender(project:any) {
     return motionProductionMethod(project)==='ae' && firstPendingRecordedSceneDirection(project)!==null
 }
 
-export function motionAutomationEnabled(project:any) { const m=motionForProject(project);return Boolean(m?.enabled && m.automation)||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||requiresRecordedDirectionRender(project) }
+export function motionAutomationEnabled(project:any,scenes:any[]=[]) { const m=motionForProject(project);return Boolean(m?.enabled && m.automation)||scenes.some(s=>s.metadata?.scene_panel_composition)||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||requiresRecordedDirectionRender(project) }
 export function registerMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission=false) {
     return buildMotionAutomation(project,scenes,assets,userId,resubmission)
 }
@@ -50,6 +51,7 @@ export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScop
 }
 
 async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>) {
+    const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
     if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
     // A scene-only request uses the AE editor independently of the full project's renderer.
@@ -59,9 +61,9 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const allParallax=!ordinarySceneEdit && hasAllSceneParallax(project)
     const videoPostwork=!ordinarySceneEdit && hasSubmittedVideoPostwork(project,scenes,assets)
     const postworkNumbers=new Set(videoPostwork?assets.filter(a=>originalPostworkVideo(a)&&Number(a.scene_number)>=1&&Number(a.scene_number)<=18).map(a=>Number(a.scene_number)):[])
-    if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))))
+    if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))&&!panelNumbers.has(Number(a.scene_number))))
     const savedMotion=motionForProject(project)
-    const needsAutomaticDraft=requiresRecordedDirectionRender(project)&&!(savedMotion?.enabled&&savedMotion.automation)
+    const needsAutomaticDraft=(requiresRecordedDirectionRender(project)||panelNumbers.size>0)&&!(savedMotion?.enabled&&savedMotion.automation)
     const motion=ordinarySceneEdit||videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
     if(allParallax)motion.edit_mode=undefined
     const horizontal=!ordinarySceneEdit&&!allParallax&&horizontalWebtoon(project)
@@ -84,11 +86,25 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
     if(sceneScope&&!ordinarySceneEdit&&!useAePlaybook)throw Error('씬별 AE 편집을 켜고 After Effects 제작 방식을 확인해 주세요.')
-    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,postworkNumbers)
-    const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,sceneScope)
+    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,new Set([...postworkNumbers,...panelNumbers]))
+    const lipScope=panelNumbers.size ? new Set(scopedScenes.map(s=>Number(s.scene_number)).filter(n=>!panelNumbers.has(n))) : sceneScope
+    const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,lipScope)
     const verticalOriginal=(project.project_payload?.render_settings?.comic||project.project_payload?.structure?.comic_plan?.render_settings)?.mode==='webtoon_video'
     const ordered=scenes.map((scene,index)=>({scene,index})).filter(({scene})=>!sceneScope||sceneScope.has(Number(scene.scene_number))).map(({scene,index})=>{
         const n=Number(scene.scene_number)
+        if(panelNumbers.has(n)){
+            const start=index===0?0:starts[index],end=starts[index+1]??total
+            if(!Number.isFinite(start+end)||end-start<1/motion.fps)throw Error(n+'번 씬의 확정 음성 구간을 확인해 주세요.')
+            const m=scene.metadata,{asset,duration:_,...binding}=freezePanelSource(project,scene,assets,end-start)
+            const directions:StdSceneEffectDirection[]=m.scene_effect_directions||[]
+            assertSceneEffectTiming(directions,n,end-start,motion.fps)
+            const sceneDraft:any={number:n,cut_id:String(m.cut_id||scene.cut_id||''),title:scene.scene_title||'',text:scene.scene_text||'',
+                start,end,source:asset,source_kind:'image',preparation:null,direction:sceneEffectDirectionText(directions),
+                ...(directions.length?{editor_effect_directions:directions}:{}),
+                ...binding,
+                prepared_direction:{source:'image',fit:'contain',direction:'씬 패널 구성',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],effects:[],transition:'cut'}}
+            return sceneDraft
+        }
         const candidates=active.filter(a=>(a.asset_type!=='video'||nativeVideoEligible(a))&&storageSourceForAsset(a)&&Number(a.scene_number)===n && (!a.metadata?.ae_mouth_fingerprint || recordedMotionSourceReuse(project,a,assets,audio)) && !a.metadata?.lipsync_fingerprint)
         const image=candidates.find(a=>a.asset_type==='image'),video=candidates.find(a=>a.asset_type==='video')
         const hasStateClip=attachedClipScenes.has(n)
@@ -157,6 +173,11 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
             :horizontal||postwork?null:bindSavedSceneExecution(planned,sourceKind,start,end,preparation)
         const explicit=project.project_payload?.render_settings?.motion?.scenes?.[String(n)]
         const wuxiaTimeline=isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)?freezeWuxiaScene(project,n,recordedRows,start,end,motion.fps,source):null
+        const prior=scenes[index-1]
+        if(wuxiaTimeline?.transition_source && prior?.metadata?.scene_panel_composition){
+            const duration=start-(index===1?0:starts[index-1])
+            Object.assign(wuxiaTimeline,{panel_transition_source:freezePanelSource(project,prior,assets,duration)})
+        }
         assertSceneEffectTiming(chosenDirections, n, end - start, motion.fps, wuxiaTimeline?.samples.length)
         if(wuxiaTimeline?.states.some((s:any)=>s.dialogue_mouths.some((m:any)=>m.audio_asset_id!==audio.id||m.audio_sha256!==audio.metadata?.sha256)))throw new Error(`${n}번 씬 입모양의 확정 음성 파일이 변경되었습니다.`)
         if(sceneScope){
@@ -195,7 +216,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const cameraSpeed=sceneMotionSpeed({ image_effect:selectedCamera, motion_speed:authoredMetadata.motion_speed ?? scene.motion_speed ?? planned?.metadata?.motion_speed ?? planned?.motion_speed })
         const camera=ordinarySceneEdit && sourceKind!=='video' && SCENE_MOTIONS.some(item=>item.id===selectedCamera)
             ? {id:selectedCamera, from:sceneMotionPose(selectedCamera,0,0,1,cameraSpeed), to:sceneMotionPose(selectedCamera,1,0,1,cameraSpeed)} : null
-        return {number:n,cut_id:cutId,text:scene.scene_text||'',title:scene.scene_title||'',direction:[
+        return {number:n,...(authoredMetadata.panel_composition_revision?{panel_composition_revision:authoredMetadata.panel_composition_revision}:{}),cut_id:cutId,text:scene.scene_text||'',title:scene.scene_title||'',direction:[
             motion.scenes[String(n)]?.direction, sceneEffectDirectionText(chosenDirections),
         ].filter(Boolean).join('\n'),
             ...(chosenDirections.length ? {editor_effect_directions:chosenDirections} : {}),
@@ -252,6 +273,10 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const manifest={version:1,project:{id:project.id},automation:{snapshot_json,fingerprint,
         ...(ordered.some(s=>s.source?.metadata?.wuxia_anatomy_check)?{required_worker_contract:'wuxia_source_anatomy/v1'}:ordered.some(s=>s.wuxia_timeline)?{required_worker_contract:ordered.some(s=>s.wuxia_timeline?.state_clip_contract)?'wuxia_state_clip/v1':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v6')?'wuxia_cinematic/v1':ordered.some(s=>s.wuxia_timeline?.states?.some((state:any)=>state.ambient_loops?.some((loop:any)=>loop.sword_aura)))?'wuxia_sword_aura/v1':ordered.some(s=>s.wuxia_timeline?.auto_motion_policy?.actual_output_review_required===true)?'wuxia_motion_auto/v1':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v5')?'wuxia_native_timeline/v5':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v4')?'wuxia_native_timeline/v4':'wuxia_native_timeline/v3'}:{})}}
     if(useAePlaybook)Object.assign(manifest.automation,{required_worker_contract:'wuxia_ae_playbook/v1'})
+    if(panelNumbers.size)Object.assign(manifest.automation,{
+        ...(manifest.automation.required_worker_contract?{panel_companion_contract:manifest.automation.required_worker_contract}:{}),
+        required_worker_contract:'ae_scene_panels/v1',
+    })
     if(horizontal&&resubmission)throw Error('가로 웹툰 컷 모드의 재제출은 프로젝트를 다시 열고 준비한 뒤 제출해 주세요.')
     const result=await db.rpc(horizontal?'register_std_horizontal_webtoon_pipeline':resubmission?'register_std_motion_resubmission':filmcraft?'register_std_filmcraft_pipeline':effectcraft?'register_std_effectcraft_pipeline':'register_std_motion_pipeline',{p_project_id:project.id,p_user_id:userId,p_updated_at:project.updated_at,
         p_run_id:randomUUID(),p_job_id:randomUUID(),p_manifest:manifest,p_hash:fingerprint,...(resubmission?{p_engine:filmcraft?'filmcraft':effectcraft?'effectcraft':'ae'}:{})})

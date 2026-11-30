@@ -169,7 +169,7 @@ def _video_info(path):
         reader.close()
 
 
-def _render_native(prepared, directory, duration):
+def _render_native(prepared, directory, duration, *, only_frame=None):
     from camera_speed_policy import constrain, VERSION as CAMERA_POLICY
     camera, suppressed=constrain(prepared['plan'].get('camera'),duration)
     if not prepared['plan'].get('continuous_editor_camera'):
@@ -199,11 +199,15 @@ def _render_native(prepared, directory, duration):
         # AE quantizes fractional composition lengths; include every frozen sample.
         render_duration = len(prepared['plan']['wuxia_runtime']['samples']) / prepared.get('fps', 24)
     writer(prepared['plan'], prepared['layers'], project, native, jsx, render_duration, prepared.get('fps', 24))
-    editor_overlay = any(prepared['plan'].get(k) for k in ('editor_whip_pan','editor_typography','editor_impact_shake',
+    editor_overlay = any(prepared['plan'].get(k) for k in ('scene_panel_composition','editor_whip_pan','editor_typography','editor_impact_shake',
                                                          'editor_timed_effects','editor_timed_cameras')) or any(
         cue.get('geometry') for cue in (prepared['plan'].get('speech_bubbles') or {}).get('bubbles', []))
     ae._run_afterfx_script(afterfx, jsx, project, timeout=240, **({'isolated': True} if editor_overlay else {}))
     render_args=[str(aerender), '-project', str(project), '-comp', 'ae_scene', '-output', str(native)]
+    if only_frame is not None:
+        if type(only_frame) is not int or not 0 <= only_frame < math.ceil(render_duration*prepared['fps']):
+            raise ValueError('AE 전환에 사용할 인접 씬 프레임을 확인해 주세요.')
+        render_args += ['-s',str(only_frame),'-e',str(only_frame)]
     if prepared['plan'].get('speech_bubbles') or prepared['plan'].get('ae_playbook'):
         # Observed AE MFR memory failure produced black bubble frames despite exit 0.
         render_args+=['-mfr','OFF','100','-mem_usage','10','70']
@@ -213,7 +217,10 @@ def _render_native(prepared, directory, duration):
     if len(candidates) != 1:
         raise ValueError('AE did not produce exactly one scene render')
     info = _video_info(candidates[0])
-    if abs(info['duration'] - render_duration) > (1e-5 if prepared['plan'].get('wuxia_runtime') else 1 / prepared.get('fps', 24) + .01):
+    if only_frame is not None:
+        if info['frames'] != 1:
+            raise ValueError('AE가 전환용 프레임을 정확히 한 장 출력해야 합니다.')
+    elif abs(info['duration'] - render_duration) > (1e-5 if prepared['plan'].get('wuxia_runtime') else 1 / prepared.get('fps', 24) + .01):
         raise ValueError('Native AE output does not cover the approved scene duration')
     return candidates[0]
 

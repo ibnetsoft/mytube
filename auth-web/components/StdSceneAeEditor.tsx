@@ -13,7 +13,7 @@ import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
-    created_at: string; clip_created_at?: string; error: string | null; clip: string | null; effects: string[]; notes: string[] }
+    created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; error: string | null; clip: string | null; effects: string[]; notes: string[] }
 type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null }
 type Draft = Fields & { base: string | null; draft_revision: string | null }
 type StoredDraft = Fields & { revision: string }
@@ -129,7 +129,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         saveDrafts: () => submit('PUT', Object.keys(drafts).map(Number)), requestScenes: (numbers: number[]) => submit('POST', numbers), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, effectDirections = [] }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [] }: {
+    panelRevision?:string|null
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
 }) {
     const job = editor.status[scene]
@@ -138,7 +139,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const draft = editor.drafts[scene]
     const conflicting = draft && (draft.base !== (job?.id ?? null) || draft.draft_revision !== (stored?.revision ?? null))
     const previousDirections = job?.scene_effect_directions || []
-    const selectedChanged = effectDirections.length !== previousDirections.length || effectDirections.some((d, i) => {
+    const selectedChanged = (panelRevision||null)!==(job?.clip_panel_revision||null) || effectDirections.length !== previousDirections.length || effectDirections.some((d, i) => {
         const previous = previousDirections[i]
         return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y
             || d.at !== previous.at || d.duration_seconds !== previous.duration_seconds

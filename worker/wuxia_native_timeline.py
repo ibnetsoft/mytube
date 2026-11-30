@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image
 from ambient_loop import digest,prepare_runtime,frame_index
 
-def prepare(timeline,directory,fresh,download,duration,fps,audio=None):
+def prepare(timeline,directory,fresh,download,duration,fps,audio=None,*,aspect='16:9'):
  if timeline.get('contract') not in ('wuxia_native_timeline/v1','wuxia_native_timeline/v2','wuxia_native_timeline/v3','wuxia_native_timeline/v4','wuxia_native_timeline/v5','wuxia_native_timeline/v6'):raise ValueError('Invalid wuxia timeline')
  if any(s.get('dialogue_mouths') for s in timeline.get('states',[])) and timeline['contract'] not in ('wuxia_native_timeline/v2','wuxia_native_timeline/v3','wuxia_native_timeline/v4','wuxia_native_timeline/v5','wuxia_native_timeline/v6'):raise ValueError('Mouth patches require the updated native timeline contract')
  result=copy.deepcopy(timeline);directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
@@ -48,6 +48,19 @@ def prepare(timeline,directory,fresh,download,duration,fps,audio=None):
   with Image.open(path) as image:
    if image.format!='PNG' or getattr(image,'n_frames',1)!=1 or image.width*image.height>16_000_000:raise ValueError('Invalid transition source PNG')
   backdrop['file']=str(path.resolve())
+  neighbor=result.get('panel_transition_source')
+  if neighbor:
+   from ae_media_utils import ref
+   from scene_panel_composition import boundary_frame
+   asset=neighbor['asset'];meta=asset.get('metadata') or {};bucket,key=ref(asset)
+   expected=meta.get('sha256') or meta.get('reviewed_source_sha256') or asset.get('checksum')
+   if (bucket,key)!=(backdrop['gcs_bucket'],backdrop['gcs_path']):
+    path=directory/('previous-panel-original'+Path(key).suffix)
+    fresh();download({'gcs_bucket':bucket,'gcs_path':key},path)
+   if expected and digest(path)!=expected:raise ValueError('패널 전환 원화 해시가 바뀌었습니다.')
+   fresh()
+   panel_frame=boundary_frame(path,neighbor,directory/'transition-panels',fps,last=True,aspect=aspect)
+   backdrop.update(file=str(panel_frame.resolve()),panel_frame_sha256=digest(panel_frame))
  result['size']=[1920,1080]
  return result
 

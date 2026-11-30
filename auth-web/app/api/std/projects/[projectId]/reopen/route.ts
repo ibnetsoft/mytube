@@ -52,7 +52,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             loadStdProjectAssets(supabaseAdmin, project.id, '*'),
         ])
         if (scenes.error || assets.error) throw scenes.error || assets.error
-        if (motionAutomationEnabled(project)) {
+        if (motionAutomationEnabled(project,scenes.data || [])) {
             const archived = await ensureStdGeneratedSceneAssetsArchived(project, scenes.data || [], assets.data || [])
             const run = await registerMotionAutomation(project, scenes.data || [], archived, auth.requester.user.id, true)
             return NextResponse.json({ success: true, ...run, postprocess_pending: true, motion_automation: true,

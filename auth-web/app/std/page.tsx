@@ -13,7 +13,11 @@ import { WUXIA_MOTIONS, wuxiaMotionValue, wuxiaMotionSpeed, splitWuxiaMotion } f
 import { WUXIA_TRANSITIONS } from '@/lib/stdWuxiaTransition'
 import StdWuxiaScenePreview from '@/components/StdWuxiaScenePreview'
 import StdSceneEffectPicker from '@/components/StdSceneEffectPicker'
-import { recordedSceneDurations } from '@/lib/stdRecordedSceneClock'
+import { recordedSceneClocks } from '@/lib/stdRecordedSceneClock'
+import StdScenePanelComposer from '@/components/StdScenePanelComposer'
+import StdScenePanelCanvas from '@/components/StdScenePanelCanvas'
+import { useScenePanelSources, type PanelSourceRequest } from '@/components/useScenePanelSources'
+import type { StdPanelComposition } from '@/lib/stdPanelComposition'
 import type { StdSceneEffectMutation, StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
@@ -364,6 +368,8 @@ type SelectedProjectPayload = {
     render_history?: any[]
     final_scene_delivery?: FinalSceneDelivery | null
 }
+
+type TransitionPanelFrame = { src:string; composition:StdPanelComposition; seconds:number }
 
 type MusicSubmission = {
     id: string
@@ -855,6 +861,8 @@ export default function StdPortalPage() {
     const [selectedProject, setSelectedProject] = useState<SelectedProjectPayload | null>(null)
     const finalSceneDelivery = selectedProject?.final_scene_delivery
     const [sceneClipTarget,setSceneClipTarget]=useState<{projectId:string;number:number;silentDuration?:number}|null>(null)
+    const [panelTarget,setPanelTarget]=useState<{projectId:string;number:number;duration:number}|null>(null)
+    const [panelReadRetry,setPanelReadRetry]=useState(0)
     const sceneClipSources=useMemo(()=>{
         const byScene=new Map<number,any[]>()
         const project = selectedProject?.project
@@ -1221,6 +1229,7 @@ export default function StdPortalPage() {
         effect: string
         imageUrl: string
         videoUrl: string
+        panel?: TransitionPanelFrame
         exiting: boolean
     } | null>(null)
     const vrewAudioCacheRef = useRef<Record<string, string>>({})
@@ -1244,7 +1253,7 @@ export default function StdPortalPage() {
     const previewBgmAudioRef = useRef<HTMLAudioElement | null>(null)
     const vrewPreviewVideoRef = useRef<HTMLVideoElement | null>(null)
     const previewVideoIdentityRef = useRef('')
-    const previewTransitionVisualRef = useRef<{ sceneNumber: number; imageUrl: string; videoUrl: string } | null>(null)
+    const previewTransitionVisualRef = useRef<{ sceneNumber: number; imageUrl: string; videoUrl: string; panel?:TransitionPanelFrame } | null>(null)
     const previewPrefetchRef = useRef<Map<string, HTMLImageElement | HTMLVideoElement>>(new Map())
     const vrewPlaybackCancelRef = useRef(0)
     const vrewProgressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -6231,6 +6240,17 @@ export default function StdPortalPage() {
         </button>
     }
 
+    const panelControl = (scene:any, number:number, seconds:number|undefined, select:()=>void) => {
+        if(!selectedProject || !sceneAeEnabled || !scene)return null
+        const count=scene.metadata?.scene_panel_composition?.panels?.length
+        const editable=canEditWuxiaClip(selectedProject.project.status,Boolean(selectedProject.final_scene_delivery))
+        return <button type="button" aria-label={`씬 ${number} 패널 구성`} disabled={!editable||!seconds}
+            className="mt-1 rounded border border-violet-400/50 bg-violet-950/25 px-2 py-1 text-[10px] font-bold text-violet-200 disabled:opacity-40"
+            onClick={event=>{event.stopPropagation();if(seconds){select();setPanelTarget({projectId:selectedProject.project.id,number,duration:seconds})}}}>
+            패널 구성{count?' · '+count+'개':''}
+        </button>
+    }
+
     const sceneImageUploadControl = (scene: any, number: number) => {
         if (!selectedProject || !sceneAeEnabled) return null
         if (!wuxiaProject) {
@@ -7638,8 +7658,8 @@ export default function StdPortalPage() {
     }
 
     const sceneVideos = useMemo(() => sceneVideoAssets(selectedProject?.assets || [], selectedProject?.project?.id || ''), [selectedProject?.assets, selectedProject?.project?.id])
-    const recordedDurations = useMemo(() => selectedProject && currentNav === 'subtitle_vrew'
-        ? recordedSceneDurations(selectedProject.project, selectedProject.scenes, selectedProject.assets) : new Map<number, number>(),
+    const recordedClocks = useMemo(() => selectedProject && currentNav === 'subtitle_vrew'
+        ? recordedSceneClocks(selectedProject.project, selectedProject.scenes, selectedProject.assets) : new Map<number, {start:number;duration:number}>(),
         [selectedProject?.project, selectedProject?.scenes, selectedProject?.assets, currentNav])
     const generatedSceneSfx = useMemo(() => {
         const byScene = new Map<number, Set<string>>()
@@ -7655,7 +7675,7 @@ export default function StdPortalPage() {
     }, [selectedProject?.assets])
     const sceneEditorSeconds = (scene: any, number: number, fallbackSeconds: number) => {
         const delivery = finalSceneEffects.get(number)
-        const clocks = [recordedDurations.get(number), delivery && (delivery.end_ms - delivery.start_ms) / 1000,
+        const clocks = [recordedClocks.get(number)?.duration, delivery && (delivery.end_ms - delivery.start_ms) / 1000,
             Number(scene?.duration_seconds), fallbackSeconds]
         return clocks.find((seconds): seconds is number => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0)
     }
@@ -7692,7 +7712,7 @@ export default function StdPortalPage() {
             const states = byNumber.get(number) || []
             const clipState = states.find(s => !s.anatomy_hold && payload.wuxia_state_clips?.[s.asset_id])
             const clip = clipState && payload.wuxia_state_clips[clipState.asset_id]
-            const recordedDuration = recordedDurations.get(number)
+            const recordedDuration = recordedClocks.get(number)?.duration
             const asset = sceneVideos.get(number)
             const selectedSource = payload.render_settings?.motion?.scenes?.[number]?.source ?? 'auto'
             const stillSource = selectedSource === 'image' || (selectedSource === 'auto' && !asset && !group?.video_url && !originalScenes.has(number))
@@ -7712,7 +7732,7 @@ export default function StdPortalPage() {
                 cameraLocked: (!sceneAeEnabled && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),
             }
         })
-    }, [selectedProject, sceneAeEnabled, cameraFallback, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, recordedDurations, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
+    }, [selectedProject, sceneAeEnabled, cameraFallback, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, recordedClocks, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers, effectPickerFps])
 
     const [resolvedPreviewVideo, setResolvedPreviewVideo] = useState<{ key: string; url: string; error: boolean } | null>(null)
     const [previewClipDuration, setPreviewClipDuration] = useState<{ url: string; duration: number } | null>(null)
@@ -7745,18 +7765,62 @@ export default function StdPortalPage() {
     const currentSubVideoCandidate = currentSubVisual.video_url
         || ''
     const currentPreviewSceneNumber = Number(silentScenePreview?.sceneNumber || currentSub?.scene_number || currentSubVisual.scene_number || selectedSubIndex + 1)
-    const currentPreviewVideoAsset = sceneVideos.get(currentPreviewSceneNumber)
+    const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
+    const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
+    const panelOutputAspect=selectedProject?.project.project_payload?.render_settings?.motion?.aspect==='9:16'?'9:16':'16:9'
+    const panelProject=selectedProject?.project.id||''
+    const openPanel=panelTarget?.projectId===panelProject && currentNav==='subtitle_vrew' ? panelTarget : null
+    const panelRequests:PanelSourceRequest[]=[]
+    const panelKey=(number:number)=>{
+        const row=selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===number)
+        return [panelProject,number,row?.metadata?.panel_composition_revision,row?.metadata?.image_asset_id,row?.updated_at,row?.image_url,panelReadRetry].join('|')
+    }
+    if(panelProject&&currentNav==='subtitle_vrew'&&sceneAeEnabled){
+        for(const number of new Set([currentPreviewSceneNumber-1,currentPreviewSceneNumber,currentPreviewSceneNumber+1,openPanel?.number])){
+            if(!number)continue
+            const row=selectedProject?.scenes.find(s=>Number(s.scene_number)===number)
+            if(number===openPanel?.number||row?.metadata?.scene_panel_composition)panelRequests.push({number,key:panelKey(number)})
+        }
+    }
+    const panelSources=useScenePanelSources(panelProject,authedJsonHeaders,panelRequests)
+    const editPanelSource=openPanel?panelSources.get(panelKey(openPanel.number)):undefined
+    const previewPanelSource=panelSources.get(panelKey(currentPreviewSceneNumber))
+    const panelPreviewRequested=Boolean(sceneAeEnabled&&previewMotionScene?.metadata?.scene_panel_composition)
+        && (!previewPanelSource?.info || Boolean(previewPanelSource.info.composition || !previewPanelSource.info.image_url))
+    const currentPreviewVideoAsset = panelPreviewRequested ? undefined : sceneVideos.get(currentPreviewSceneNumber)
     const previewJob = sceneAe.status[currentPreviewSceneNumber]
     const currentAeClip = useMemo(() => {
         const plates = sceneClipSources.get(currentPreviewSceneNumber)
-        if (!sceneAeEnabled || !sceneAe.loaded || (wuxiaProject && (!plates?.length || plates.some(plate => plate.anatomy_hold)))) return null
+        if (!sceneAeEnabled || !sceneAe.loaded || (previewJob?.clip_panel_revision||null)!==panelRevision
+            || (wuxiaProject && (!plates?.length || plates.some(plate => plate.anatomy_hold)))) return null
         return sceneAePreviewClip(previewJob, selectedProject?.project.id || '', currentPreviewSceneNumber, selectedProject?.assets || [])
-    }, [sceneAeEnabled, wuxiaProject, sceneAe.loaded, previewJob?.id, previewJob?.clip, previewJob?.state, previewJob?.created_at, previewJob?.clip_created_at, selectedProject?.project.id, selectedProject?.assets, currentPreviewSceneNumber, sceneClipSources])
+    }, [sceneAeEnabled, wuxiaProject, sceneAe.loaded, panelRevision, previewJob?.clip_panel_revision, previewJob?.id, previewJob?.clip, previewJob?.state, previewJob?.created_at, previewJob?.clip_created_at, selectedProject?.project.id, selectedProject?.assets, currentPreviewSceneNumber, sceneClipSources])
     const currentPreviewIsWorkerVideo = isWorkerSceneVideo(currentPreviewVideoAsset)
     const previewVideoKey = `${selectedProject?.project?.id}:${currentAeClip ? 'ae:' + currentAeClip : currentPreviewVideoAsset?.id || ''}`
     const currentSubVideoUrl = currentAeClip || currentPreviewVideoAsset
         ? (resolvedPreviewVideo?.key === previewVideoKey ? resolvedPreviewVideo.url : '')
-        : isPlayablePreviewVideoUrl(currentSubVideoCandidate) ? currentSubVideoCandidate : ''
+        : !panelPreviewRequested && isPlayablePreviewVideoUrl(currentSubVideoCandidate) ? currentSubVideoCandidate : ''
+
+    async function savePanelComposition(composition:StdPanelComposition|null){
+        const info=editPanelSource?.info
+        if(!openPanel || !info)throw Error('씬 원화를 다시 열어 주세요.')
+        const {projectId,number}=openPanel
+        const res=await fetch('/api/std/projects/'+encodeURIComponent(projectId)+'/scene-panels',{
+            method:'PUT',headers:authedJsonHeaders,
+            body:JSON.stringify({scene:number,composition,base:info.revision,source_asset_id:info.source_asset_id,source_fingerprint:info.source_fingerprint}),
+        })
+        const data=await res.json()
+        if(!res.ok)throw Error(data.error||'패널 구성을 저장할 수 없습니다.')
+        setSelectedProject(prev=>{
+            if(prev?.project.id!==projectId)return prev
+            const next={...prev,project:{...prev.project,updated_at:data.updated_at||prev.project.updated_at},scenes:prev.scenes.map(row=>Number(row.scene_number)===number
+                ? {...row,metadata:{...row.metadata,scene_panel_composition:data.composition,panel_composition_revision:data.revision,panel_source_asset_id:data.source_asset_id,panel_source_fingerprint:data.source_fingerprint}}
+                : row)}
+            rememberProjectState(next)
+            return next
+        })
+        setMessage(composition?`씬 ${number} 패널 구성을 저장했습니다. 이 씬 AE 작업 요청으로 렌더할 수 있습니다.`:`씬 ${number}의 원화 구도를 복원했습니다.`)
+    }
 
     // Share the exact playback URL with preloading and later visits to the same scene.
     useEffect(() => {
@@ -7869,12 +7933,13 @@ export default function StdPortalPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentNav, currentPreviewSceneNumber, selectedProject?.project?.id, authedJsonHeaders])
 
-    const previewMotionScene = selectedProject?.scenes?.find((scene: any) => Number(scene.scene_number) === currentPreviewSceneNumber)
     const currentMouthPreview = subtitleMouthPreview(previewMotionScene, currentSubVideoUrl)
     const previewMotionGroup = subtitleSceneGroups.find(group => Number(group.scene_number) === currentPreviewSceneNumber)
     const previewMotionStart = silentScenePreview?.start ?? Number(previewMotionGroup?.start_num ?? currentSub.start_num ?? currentSub.start_time ?? 0)
     const previewMotionEnd = silentScenePreview ? previewMotionStart + silentScenePreview.duration : Number(previewMotionGroup?.end_num ?? currentSub.end_num ?? currentSub.end_time ?? previewMotionStart + 1)
     const imageMotionTime = silentScenePreview ? previewMotionStart + silentScenePreview.elapsed : playbackTime
+    const panelSceneStart=recordedClocks.get(currentPreviewSceneNumber)?.start??previewMotionStart
+    const panelSeconds=silentScenePreview?.elapsed??Math.max(0,playbackTime-panelSceneStart)
     const previewImageMotionStyle = sceneMotionStyle(sceneMotion(previewMotionScene, cameraFallback), imageMotionTime, previewMotionStart, previewMotionEnd, sceneMotionSpeed(previewMotionScene, cameraFallback))
 
     const previewTransitionLayerStyle = (effect: string, exiting: boolean) => {
@@ -7906,6 +7971,10 @@ export default function StdPortalPage() {
             sceneNumber: currentPreviewSceneNumber,
             imageUrl: currentSubImageUrl,
             videoUrl: currentSubVideoUrl,
+            panel: !currentAeClip && previewPanelSource?.url && previewPanelSource.info?.composition ? {
+                src:previewPanelSource.url,composition:previewPanelSource.info.composition,
+                seconds:Math.max(0,(recordedClocks.get(currentPreviewSceneNumber)?.duration??(previewMotionEnd-previewMotionStart))-1/effectPickerFps)
+            } : undefined,
         }
         previewTransitionVisualRef.current = nextVisual
         setPreviewTransition(null)
@@ -7922,6 +7991,7 @@ export default function StdPortalPage() {
             effect,
             imageUrl: previousVisual.imageUrl,
             videoUrl: previousVisual.videoUrl,
+            panel: previousVisual.panel,
             exiting: false,
         })
         let canceled = false
@@ -7961,7 +8031,7 @@ export default function StdPortalPage() {
             window.clearTimeout(timeout)
             window.clearTimeout(revealTimeout)
         }
-    }, [currentNav, isPlayingPreview, currentPreviewSceneNumber, currentSubImageUrl, currentSubVideoUrl, currentAeClip])
+    }, [currentNav, isPlayingPreview, currentPreviewSceneNumber, currentSubImageUrl, currentSubVideoUrl, currentAeClip,previewPanelSource?.url,panelRevision])
 
     const updatePreviewVideoPlayback = () => {
         if (silentScenePreview) {
@@ -10416,7 +10486,7 @@ export default function StdPortalPage() {
                                                         <div className="w-6 shrink-0 text-center" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`씬 ${sNum} 선택`} checked={checked} onChange={() => setSelectedSubtitleSceneNumbers(previous => checked ? previous.filter(number => number !== sNum) : [...previous, sNum])} className="h-4 w-4 accent-[#0b1f3a]" /><span className="block text-xs font-bold text-white">{sNum}</span></div>
                                                         <div className="w-28 shrink-0 sm:w-40">
                                                             <div className="aspect-video overflow-hidden rounded-lg border border-white/10"><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
-                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}</div>
+                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}</div>
                                                             {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
                                                         {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
@@ -10424,7 +10494,7 @@ export default function StdPortalPage() {
                                                             <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">씬 {sNum}</span>{sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음'} <span className="ml-2 text-cyan-300">미리보기 {duration.toFixed(1)}초</span>
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 sceneSeconds={sceneSeconds}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
@@ -10540,7 +10610,7 @@ export default function StdPortalPage() {
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, Number(sNum))}{sceneClipUploadControl(sceneRecord,Number(sNum),()=>selectSubtitlePreview(group.firstIndex))}</div>
+                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, Number(sNum))}{sceneClipUploadControl(sceneRecord,Number(sNum),()=>selectSubtitlePreview(group.firstIndex))}{panelControl(sceneRecord,Number(sNum),sceneSeconds,()=>selectSubtitlePreview(group.firstIndex))}</div>
                                                             {thumbnailMedia.isMouthPreview && (
                                                                 <div className="mt-1 text-[9px] leading-tight text-cyan-300" role="note">
                                                                     {ui(thumbnailMedia.label)}
@@ -10564,7 +10634,7 @@ export default function StdPortalPage() {
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
                                                                 sceneSeconds={sceneSeconds}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 imageUrl={group.image_url || sceneRecord?.image_url}
@@ -10908,13 +10978,20 @@ export default function StdPortalPage() {
                                                 ? { backgroundColor: templateCanvasBgColor }
                                                 : undefined}
                                         >
-                                            {currentSubVideoUrl ? (
+                                            {panelPreviewRequested && (!currentAeClip || !currentSubVideoUrl) ? (
+                                                previewPanelSource?.url && previewPanelSource.info?.composition
+                                                    ? <StdScenePanelCanvas src={previewPanelSource.url} composition={previewPanelSource.info.composition} time={panelSeconds}
+                                                        sceneStart={panelSceneStart} fps={effectPickerFps} outputAspect={panelOutputAspect} audioClock={isPlayingPreview&&!silentScenePreview?vrewVisualClockRef:undefined}/>
+                                                    : <div role="status" className="grid h-full w-full place-content-center bg-[#151b24] text-xs text-gray-300">
+                                                        {previewPanelSource?.error||'패널 원화 불러오는 중…'}
+                                                        {previewPanelSource?.error&&<button type="button" className="underline" onClick={()=>setPanelReadRetry(n=>n+1)}>다시 시도</button>}</div>
+                                            ) : currentSubVideoUrl ? (
                                                 <video
                                                     key={`${selectedProject?.project?.id}:${currentPreviewSceneNumber}:${currentSubVideoUrl}`}
                                                     ref={vrewPreviewVideoRef}
                                                     src={currentSubVideoUrl}
                                                     aria-label={currentAeClip ? `씬 ${currentPreviewSceneNumber} AE 결과 미리보기` : undefined}
-                                                    poster={currentSubImageUrl || undefined}
+                                                    poster={panelPreviewRequested ? undefined : currentSubImageUrl || undefined}
                                                     preload="auto"
                                                     onLoadedMetadata={event => {
                                                         setPreviewClipDuration({ url: currentSubVideoUrl, duration: event.currentTarget.duration })
@@ -10935,7 +11012,7 @@ export default function StdPortalPage() {
                                                         playbackTime, previewMotionStart, previewMotionEnd,
                                                         previewClipDuration?.url === currentSubVideoUrl ? previewClipDuration.duration : 0,
                                                     )}
-                                                    className="w-full h-full object-cover"
+                                                    className={currentAeClip && panelPreviewRequested ? 'h-full w-full bg-black object-contain' : 'w-full h-full object-cover'}
                                                     muted
                                                     playsInline
                                                 />
@@ -10973,13 +11050,15 @@ export default function StdPortalPage() {
                                                     ) : ({ ko: ui("영상 준비 중…"), en: 'Preparing video…', vi: 'Đang chuẩn bị video…', th: 'กำลังเตรียมวิดีโอ…' }[currentLocale])}
                                                 </div>
                                             )}
-                                            {previewTransition && (previewTransition.videoUrl || previewTransition.imageUrl) && (
+                                            {previewTransition && (previewTransition.panel || previewTransition.videoUrl || previewTransition.imageUrl) && (
                                                 <div
                                                     key={previewTransition.key}
                                                     className="absolute inset-0 z-10 overflow-hidden pointer-events-none"
                                                     style={{ willChange: 'opacity, transform, filter' }}
                                                 >
-                                                    {previewTransition.videoUrl && !previewTransition.imageUrl ? (
+                                                    {previewTransition.panel ? <div style={previewTransitionLayerStyle(previewTransition.effect,previewTransition.exiting)}>
+                                                        <StdScenePanelCanvas src={previewTransition.panel.src} composition={previewTransition.panel.composition} time={previewTransition.panel.seconds} outputAspect={panelOutputAspect}/>
+                                                    </div> : previewTransition.videoUrl && !previewTransition.imageUrl ? (
                                                         <video
                                                             src={previewTransition.videoUrl}
                                                             className="w-full h-full object-cover"
@@ -11000,10 +11079,10 @@ export default function StdPortalPage() {
                                                 </div>
                                             )}
                                             {currentAeClip && currentSubVideoUrl && <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-[10px] text-cyan-100">씬 {currentPreviewSceneNumber} · {currentAeClip === previewJob?.id ? 'AE 결과' : '이전 AE 결과'}</span>}
-                                            {!currentAeClip && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
+                                            {!currentAeClip && !panelPreviewRequested && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
                                                 savedImage={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_png_data_url}
                                                 savedLayers={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_layers} />}
-                                            {wuxiaMode && !currentAeClip && <StdWuxiaScenePreview project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
+                                            {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
                                                 if (!usesStandardSubtitles(selectedProject.project) || silentScenePreview || !localSubtitles.length) return null
@@ -11385,6 +11464,17 @@ export default function StdPortalPage() {
                                         selectedSceneNumber={currentPreviewSceneNumber} />
                                     {wuxiaMode && <StdWuxiaClipEditor project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentDuration={silentScenePreview?.duration} subtitles={localSubtitles} headers={authedJsonHeaders} completedDelivery={Boolean(selectedProject.final_scene_delivery)}
                                         onChange={(clipPayload,assets,updatedAt)=>setSelectedProject(prev=>prev?.project.id===selectedProject.project.id?{...prev,assets,project:{...prev.project,updated_at:updatedAt,project_payload:{...prev.project.project_payload,...clipPayload}}}:prev)} />}
+                                    {openPanel && (editPanelSource?.info && (editPanelSource.url || (editPanelSource.info.stale_source&&!editPanelSource.info.image_url)) ?
+                                        <StdScenePanelComposer key={openPanel.projectId+':'+openPanel.number+':'+editPanelSource.info.source_fingerprint}
+                                            sceneNumber={openPanel.number} sceneTitle={selectedProject.scenes.find(s=>Number(s.scene_number)===openPanel.number)?.scene_title}
+                                            imageUrl={editPanelSource.url||''} duration={openPanel.duration} value={editPanelSource.info.composition} staleSource={editPanelSource.info.stale_source} outputAspect={panelOutputAspect}
+                                            onClose={()=>setPanelTarget(null)} onApply={savePanelComposition}/>
+                                        : <div className="fixed inset-0 z-50 grid place-items-center bg-black/70" role="dialog" aria-modal="true" aria-label="패널 원화 열기">
+                                            <div className="rounded-xl border border-white/15 bg-[#181e29] p-5 text-sm text-white">
+                                                <p role="status">{editPanelSource?.error||'씬 원화를 불러오는 중…'}</p>
+                                                <div className="mt-4 flex justify-end gap-4">{editPanelSource?.error&&<button onClick={()=>setPanelReadRetry(n=>n+1)}>다시 시도</button>}
+                                                    <button onClick={()=>setPanelTarget(null)}>닫기</button></div>
+                                            </div></div>)}
                                     {sceneClipTarget?.projectId===selectedProject.project.id && <StdSceneClipDialog key={sceneClipTarget.projectId+':'+sceneClipTarget.number}
                                         project={selectedProject.project} sceneNumber={sceneClipTarget.number} sceneTitle={selectedProject.scenes.find(s=>Number(s.scene_number)===sceneClipTarget.number)?.scene_title}
                                         silentDuration={sceneClipTarget.silentDuration} subtitles={localSubtitles} headers={authedJsonHeaders} wuxia={wuxiaMode} completedDelivery={Boolean(selectedProject.final_scene_delivery)}

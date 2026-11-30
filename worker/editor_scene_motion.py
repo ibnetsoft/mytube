@@ -50,9 +50,14 @@ def incoming_transition(clip, entry, directory, download, fps):
     from motion_automation_worker import original_preview
     name = entry['effect']
     effect = TRANSITIONS[name]
+    info = _video_info(clip)
     source = download(entry['asset'], 'previous-cut-source')
     still = directory / 'previous-cut-frame.png'
-    if entry['kind'] == 'video':
+    if entry.get('scene_panel_composition') is not None:
+        from scene_panel_composition import boundary_frame
+        still = boundary_frame(source,entry,directory/'previous-panels',fps,last=True,
+                               aspect='16:9' if info['width']>=info['height'] else '9:16')
+    elif entry['kind'] == 'video':
         # Use the last displayed source frame of the previous cut at original speed.
         at = max(0, (math.ceil(entry['duration'] * fps - 1e-7) - 1) / fps)
         run([ffmpeg(),'-v','error','-y','-ss',str(at),'-i',str(source),'-frames:v','1',str(still)])
@@ -62,7 +67,6 @@ def incoming_transition(clip, entry, directory, download, fps):
         still = original_preview(source,'psd',still)
     else:
         still = source
-    info = _video_info(clip)
     w, h, frames = info['width'], info['height'], info['frames']
     if frames < 2:
         raise ValueError('화면 전환을 적용할 프레임이 부족합니다.')

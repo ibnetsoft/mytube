@@ -312,6 +312,10 @@ def outgoing_boundary(scene, video, next_source, next_scene, spec, directory, fp
     if duration_frames < 2:
         raise ValueError('화면전환을 넣을 시간이 부족합니다.')
     width, height = info['width'], info['height']
+    if next_scene.get('scene_panel_composition') is not None:
+        from scene_panel_composition import boundary_frame
+        next_source=boundary_frame(next_source,next_scene,directory/'next-panels',fps,last=False,
+                                   aspect='16:9' if width>=height else '9:16')
     transform = f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv444p,fps={fps},settb=1/{fps}'
     effect, label = kinds[kind]
     start_frame = frames - duration_frames

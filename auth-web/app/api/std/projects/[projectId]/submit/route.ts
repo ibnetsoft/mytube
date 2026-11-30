@@ -150,12 +150,6 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (['effectcraft','filmcraft'].includes(motionProductionMethod(project))&&!motionAutomationEnabled(project)) {
         return NextResponse.json({success:false,error:'선택한 렌더러의 제출 후 자동 제작 설정을 켜고 저장해 주세요.'},{status:409})
     }
-    const thumbnailError = motionAutomationEnabled(project) ? null : editableThumbnailError(
-        project.project_payload?.thumbnail_design || project.progress_payload?.thumbnail_design,
-        project.project_payload?.thumbnail_url || project.progress_payload?.thumbnail_url,
-        true,
-    )
-    if (thumbnailError) return NextResponse.json({ success: false, error: thumbnailError }, { status: 409 })
     if (project.topic_queue_id && !project.submitted_at) {
         const { data: sharedSubmission, error: sharedSubmissionError } = await supabaseAdmin
             .from('std_projects')
@@ -188,6 +182,12 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (scenesError) return NextResponse.json({ success: false, error: scenesError.message }, { status: 500 })
     if (assetsError) return NextResponse.json({ success: false, error: assetsError.message }, { status: 500 })
     const scenes = [...(fetchedScenes || [])].sort((a: any, b: any) => Number(a.scene_number) - Number(b.scene_number))
+    const thumbnailError = motionAutomationEnabled(project,scenes) ? null : editableThumbnailError(
+        project.project_payload?.thumbnail_design || project.progress_payload?.thumbnail_design,
+        project.project_payload?.thumbnail_url || project.progress_payload?.thumbnail_url,
+        true,
+    )
+    if (thumbnailError) return NextResponse.json({ success: false, error: thumbnailError }, { status: 409 })
 
     if (!scenes?.length) {
         return NextResponse.json({
@@ -217,7 +217,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     }
 
     // Freeze prepared originals and finalized voice; the unified worker only executes them.
-    if(motionAutomationEnabled(project)||hasAllSceneParallax(project)||hasSubmittedVideoPostwork(project,scenes||[],assets)) {
+    if(motionAutomationEnabled(project,scenes)||hasAllSceneParallax(project)||hasSubmittedVideoPostwork(project,scenes||[],assets)) {
         try { const run=await registerMotionAutomation(project,scenes,assets,auth.requester.user.id)
             return NextResponse.json({success:true,...run,postprocess_pending:true,motion_automation:true,
                 message:'제출 완료. 원본 영상·확정 음성을 유지해 AE 입모양·효과를 후작업하고 검수 통과 후 최종 렌더링을 자동 진행합니다.'},{status:202})

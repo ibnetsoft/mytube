@@ -59,19 +59,23 @@ export function lipSyncSceneStarts(project: any, scenes: any[], audio: any, allo
 }
 
 /** User-web assets have already been filtered to the project's content revision. */
-export function recordedSceneDurations(project: any, scenes: any[], assets: any[]): Map<number, number> {
-    const durations = new Map<number, number>()
+export function recordedSceneClocks(project: any, scenes: any[], assets: any[]) {
+    const clocks = new Map<number, {start:number; duration:number}>()
     try {
         const { asset } = narrationForSceneClock(project, assets)
-        if (!asset?.metadata?.subtitle_timeline?.length) return durations
+        if (!asset?.metadata?.subtitle_timeline?.length) return clocks
         const starts = lipSyncSceneStarts(project, scenes, asset, true)
         const end = recordedSceneClockEnd(asset, true)
         scenes.forEach((scene, index) => {
             const seconds = (starts[index + 1] ?? end) - (index === 0 ? 0 : starts[index])
-            if (Number.isFinite(seconds) && seconds > 0) durations.set(Number(scene.scene_number), seconds)
+            if (Number.isFinite(seconds) && seconds > 0) clocks.set(Number(scene.scene_number), {start:index===0?0:starts[index],duration:seconds})
         })
     } catch {
         // The editor can open before the final recording matches the current scene list.
     }
-    return durations
+    return clocks
+}
+
+export function recordedSceneDurations(project: any, scenes: any[], assets: any[]): Map<number, number> {
+    return new Map(Array.from(recordedSceneClocks(project,scenes,assets), ([n,clock])=>[n,clock.duration]))
 }

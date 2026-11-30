@@ -4,6 +4,7 @@ import { requireStdUser } from '@/lib/stdWeb'
 import { createGcsSignedReadUrl } from '@/lib/gcsStorage'
 import { motionActivity } from '@/lib/stdMotionJobStatus'
 import { SceneAeError, saveSceneAeDrafts, submitSceneAe } from '@/lib/stdSceneAeQueue'
+import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -26,14 +27,19 @@ async function project(req: Request, id: string) {
 }
 
 function jobs(id: string) {
-    return db.from('std_project_assets').select(columns + ',scene_effect_directions:metadata->scene_effect_directions').eq('project_id', id)
+    return db.from('std_project_assets').select(columns + ',scene_effect_directions:metadata->scene_effect_directions,panel_composition_revision:metadata->>panel_composition_revision,panel_source_asset_id:metadata->>panel_source_asset_id').eq('project_id', id)
         .eq('metadata->>kind', kind).in('status', ['uploaded', 'assigned'])
 }
 
+function verifiedPanelOutput(row:any) {
+    return matchingPanelReceipt(row.panel_source_asset_id,row.panel_composition_revision,row.result)
+}
+
 function withStatus(row: any, previous: any) {
+    if(row.state==='ready'&&!verifiedPanelOutput(row))row={...row,state:'failed',error:'패널 구성과 일치하는 AE 출력 기록을 확인할 수 없습니다. 이 씬 AE 작업을 다시 요청해 주세요.'}
     return { id: row.id, direction: row.direction, state: row.state, heartbeat: row.heartbeat, created_at: row.created_at, clip_created_at: previous?.created_at || null, scene_effect_directions: row.scene_effect_directions || [],
         bubble_choices: row.bubble_choices || [], effect_texts: row.effect_texts || [], whip_pan: row.whip_pan ?? null, effect_text_outline_version: row.effect_text_outline_version, activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
-        clip: previous?.id || null, effects: previous?.result?.effects || [],
+        clip: previous?.id || null, clip_panel_revision: previous?.panel_composition_revision || null, effects: previous?.result?.effects || [],
         notes: previous?.result?.notes || [] }
 }
 
@@ -49,7 +55,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             const { data: item, error } = await jobs(id).eq('id', clip).eq('metadata->>state', 'ready').maybeSingle()
             if (error) throw error
             const result = (item as any)?.result
-            if (!result?.gcs_bucket || !result?.gcs_path) return response('클립을 찾을 수 없습니다.', 404)
+            if (!result?.gcs_bucket || !result?.gcs_path || !verifiedPanelOutput(item)) return response('클립을 찾을 수 없습니다.', 404)
             return NextResponse.json({ url: await createGcsSignedReadUrl({ bucket: result.gcs_bucket, objectPath: result.gcs_path, expiresInMinutes: 60 }) }, noStore)
         }
         const latest = new Map<number, any>(), ready = new Map<number, any>()
@@ -59,7 +65,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             if (error) throw error
             for (const item of (data || []) as any[]) {
                 if (!latest.has(item.scene_number)) latest.set(item.scene_number, item)
-                if (item.state === 'ready' && item.result?.gcs_path && !ready.has(item.scene_number)) ready.set(item.scene_number, item)
+                if (item.state === 'ready' && item.result?.gcs_path && verifiedPanelOutput(item) && !ready.has(item.scene_number)) ready.set(item.scene_number, item)
             }
             if ((data || []).length < limit) break
         }

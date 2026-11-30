@@ -36,3 +36,23 @@ def test_transition_backdrop_requires_actual_png_and_matching_sha(tmp_path):
  assert Path(r['transition_source']['file']).exists()
  t['transition_source']['sha256']='0'*64
  with pytest.raises(ValueError,match='checksum'):prepare(t,tmp_path/'bad',lambda:None,download,1,1)
+
+def test_wuxia_backdrop_uses_the_previous_manual_panel_page(monkeypatch,tmp_path):
+ from PIL import Image
+ from ambient_loop import digest
+ from wuxia_native_timeline import prepare
+ import scene_panel_composition
+ image=tmp_path/'state.png'; Image.new('RGB',(32,18),'red').save(image)
+ art=tmp_path/'panel-original.png'; Image.new('RGB',(36,20),'blue').save(art)
+ page=tmp_path/'native-last.png'; Image.new('RGB',(192,108),'white').save(page)
+ state={'asset_id':'state','gcs_bucket':'fixture','gcs_path':'state.png','sha256':digest(image),'ambient_loops':[],'dialogue_mouths':[]}
+ asset={'id':'art','metadata':{'sha256':digest(art),'gcs_bucket':'fixture','gcs_path':'original.png'}}
+ t=timeline();t.update(states=[state],graphics={},transition_source=state.copy(),panel_transition_source={'asset':asset,'duration':1.5})
+ t['samples'][0].update(state='state',graphics=[],effects={})
+ def download(ref,target):target.write_bytes((art if ref['gcs_path']=='original.png' else image).read_bytes())
+ def native(source,entry,directory,fps,*,last,aspect):
+  assert digest(source)==digest(art) and entry['asset']==asset and fps==24 and last and aspect=='9:16'
+  return page
+ monkeypatch.setattr(scene_panel_composition,'boundary_frame',native)
+ result=prepare(t,tmp_path/'runtime',lambda:None,download,1/24,24,aspect='9:16')
+ assert Path(result['transition_source']['file'])==page and result['transition_source']['panel_frame_sha256']==digest(page)
