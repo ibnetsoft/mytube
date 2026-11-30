@@ -51,7 +51,7 @@ import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
 import { localizedProjectTitle, localizedTopicTitle, topicSourceTitle } from '@/lib/stdTopicTitle'
-import { sceneClipTailStyle, playScenePreviewNarration, isWorkerSceneVideo, sceneVideoAssets, loadScenePreviewVideo, syncScenePreviewPlayback } from '@/lib/stdSceneVideo'
+import { sceneAePreviewClip, sceneClipTailStyle, playScenePreviewNarration, isWorkerSceneVideo, sceneVideoAssets, loadScenePreviewVideo, syncScenePreviewPlayback } from '@/lib/stdSceneVideo'
 import { downloadStdFile } from '@/lib/stdFileDownload'
 import { audioAssetRole, backgroundVolume, backgroundWindow, backgroundPlaybackWindow, backgroundEnvelope } from '@/lib/stdAudioMix'
 import { isCurrentMediaScope, assetBelongsToProject } from '@/lib/stdMediaScope'
@@ -853,7 +853,13 @@ export default function StdPortalPage() {
     const [sceneClipTarget,setSceneClipTarget]=useState<{projectId:string;number:number;silentDuration?:number}|null>(null)
     const sceneClipSources=useMemo(()=>{
         const byScene=new Map<number,any[]>()
-        for(const source of wuxiaClipStates(selectedProject?.project)) {
+        const project = selectedProject?.project
+        const payload = project?.project_payload || {}
+        const structure = payload.structure || {}
+        const pkg = structure.wuxia_ae_package || payload.wuxia_ae_package
+        const reviewed = pkg ? correctedWuxiaPackage(pkg, structure.wuxia_mouth_policy) : null
+        const sourceProject = reviewed ? { ...project, project_payload: { ...payload, structure: { ...structure, wuxia_ae_package: reviewed } } } : project
+        for(const source of wuxiaClipStates(sourceProject)) {
             const list=byScene.get(source.scene_number)||[]
             list.push(source);byScene.set(source.scene_number,list)
         }
@@ -3505,7 +3511,8 @@ export default function StdPortalPage() {
                 rememberProjectState(next)
                 return next
             })
-            setMessage(choice.kind === 'direction' ? `씬 ${numbers.length}개에 AE 연출 지시를 저장했습니다.` : choice.kind === 'remove_direction' ? '선택한 AE 연출 지시를 삭제했습니다.' : `씬 ${numbers.length}개에 효과를 적용했습니다.`)
+            const message = choice.kind === 'direction' ? `씬 ${numbers.length}개에 AE 연출 지시를 저장했습니다.` : choice.kind === 'remove_direction' ? '선택한 AE 연출 지시를 삭제했습니다.' : `씬 ${numbers.length}개에 효과를 적용했습니다.`
+            setMessage(sceneAeEnabled ? message + ' 렌더하려면 AE 작업 요청을 누르세요.' : message)
         } finally {
             sceneEffectSavingRef.current = false
             setIsSceneEffectSaving(false)
@@ -7623,16 +7630,7 @@ export default function StdPortalPage() {
         const rows = new Map(scenes.map((scene, index) => [Number(scene.scene_number || index + 1), scene]))
         const sources = new Map<number, any>((structure.scenes || []).map((s: any, i: number) => [Number(s.scene_number || i + 1), s]))
         const groups = new Map(displayedSubtitleSceneGroups.map(g => [Number(g.scene_number), g]))
-        const byNumber = new Map<number, any[]>()
-        if (wuxia) {
-            const pkg = structure.wuxia_ae_package || payload.wuxia_ae_package
-            const reviewed = pkg ? correctedWuxiaPackage(pkg, structure.wuxia_mouth_policy) : null
-            const sourceProject = reviewed ? { ...project, project_payload: { ...payload, structure: { ...structure, wuxia_ae_package: reviewed } } } : project
-            for (const state of wuxiaClipStates(sourceProject)) {
-                const states = byNumber.get(state.scene_number) || []
-                states.push(state); byNumber.set(state.scene_number, states)
-            }
-        }
+        const byNumber = sceneClipSources
         const selected = editingSceneDirection ? [editingSceneDirection.number] : selectedSubtitleSceneNumbers
         const art = (number: number) => {
             const first = byNumber.get(number)?.[0]
@@ -7662,7 +7660,7 @@ export default function StdPortalPage() {
                 cameraLocked: (!wuxia && number <= 12) || (wuxia && !imageUrl) || Boolean(clip || asset || group?.video_url),
             }
         })
-    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneVideos, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers])
+    }, [selectedProject, displayedSubtitleSceneGroups, finalSceneEffects, sceneClipSources, sceneVideos, isTransitionPickerOpen, editingSceneDirection, selectedSubtitleSceneNumbers])
 
     const [resolvedPreviewVideo, setResolvedPreviewVideo] = useState<{ key: string; url: string; error: boolean } | null>(null)
     const [previewClipDuration, setPreviewClipDuration] = useState<{ url: string; duration: number } | null>(null)
@@ -7696,9 +7694,15 @@ export default function StdPortalPage() {
         || ''
     const currentPreviewSceneNumber = Number(silentScenePreview?.sceneNumber || currentSub?.scene_number || currentSubVisual.scene_number || selectedSubIndex + 1)
     const currentPreviewVideoAsset = sceneVideos.get(currentPreviewSceneNumber)
+    const previewJob = sceneAe.status[currentPreviewSceneNumber]
+    const currentAeClip = useMemo(() => {
+        const plates = sceneClipSources.get(currentPreviewSceneNumber)
+        if (!sceneAeEnabled || !sceneAe.loaded || !plates?.length || plates.some(plate => plate.anatomy_hold)) return null
+        return sceneAePreviewClip(previewJob, selectedProject?.project.id || '', currentPreviewSceneNumber, selectedProject?.assets || [])
+    }, [sceneAeEnabled, sceneAe.loaded, previewJob?.id, previewJob?.clip, previewJob?.state, previewJob?.created_at, previewJob?.clip_created_at, selectedProject?.project.id, selectedProject?.assets, currentPreviewSceneNumber, sceneClipSources])
     const currentPreviewIsWorkerVideo = isWorkerSceneVideo(currentPreviewVideoAsset)
-    const previewVideoKey = `${selectedProject?.project?.id}:${currentPreviewVideoAsset?.id || ''}`
-    const currentSubVideoUrl = currentPreviewVideoAsset
+    const previewVideoKey = `${selectedProject?.project?.id}:${currentAeClip ? 'ae:' + currentAeClip : currentPreviewVideoAsset?.id || ''}`
+    const currentSubVideoUrl = currentAeClip || currentPreviewVideoAsset
         ? (resolvedPreviewVideo?.key === previewVideoKey ? resolvedPreviewVideo.url : '')
         : isPlayablePreviewVideoUrl(currentSubVideoCandidate) ? currentSubVideoCandidate : ''
 
@@ -7706,7 +7710,17 @@ export default function StdPortalPage() {
     useEffect(() => {
         const projectId = selectedProject?.project?.id
         const controller = scenePreviewControllerRef.current
-        if (currentNav !== 'subtitle_vrew' || !projectId || !currentPreviewVideoAsset?.id || !controller) return
+        if (currentNav !== 'subtitle_vrew' || !projectId || !controller) return
+        if (currentAeClip) {
+            const read = new AbortController()
+            void sceneAe.clipUrl(currentAeClip, read.signal).then(url => {
+                if (!read.signal.aborted) setResolvedPreviewVideo({ key: previewVideoKey, url, error: false })
+            }).catch(() => {
+                if (!read.signal.aborted) setResolvedPreviewVideo({ key: previewVideoKey, url: '', error: true })
+            })
+            return () => read.abort()
+        }
+        if (!currentPreviewVideoAsset?.id) return
         let canceled = false
         const load = (asset: any) => {
             const key = `${projectId}:${asset.id}`
@@ -7910,11 +7924,11 @@ export default function StdPortalPage() {
         const waiting = syncScenePreviewPlayback(
             vrewPreviewVideoRef.current, vrewAudioRef.current, playbackTime, previewMotionStart,
             currentNav === 'subtitle_vrew' && isPlayingPreview,
-            Boolean(currentPreviewVideoAsset || currentSubVideoUrl), previewVideoBufferRef.current,
+            Boolean(currentAeClip || currentPreviewVideoAsset || currentSubVideoUrl), previewVideoBufferRef.current,
         )
         setPreviewVideoBuffering(waiting)
     }
-    useEffect(updatePreviewVideoPlayback, [currentNav, currentSubVideoUrl, currentPreviewVideoAsset?.id, isPlayingPreview, playbackTime, previewMotionStart, silentScenePreview])
+    useEffect(updatePreviewVideoPlayback, [currentNav, currentSubVideoUrl, currentAeClip, currentPreviewVideoAsset?.id, isPlayingPreview, playbackTime, previewMotionStart, silentScenePreview])
     useEffect(() => { setSelectedSfxAssetId('') }, [selectedProject?.project?.id])
     const bgmSfxSettings = selectedProject?.project?.project_payload?.render_settings || {}
     useEffect(() => {
@@ -10083,6 +10097,13 @@ export default function StdPortalPage() {
                                                     { description: voiceCopy.sceneScope, speakerContext: { name: '', gender: '', count: localSubtitles.filter(isSubtitleNarration).length, narration: true } }
                                                 )}
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
+                                                {sceneAeEnabled && <button type="button"
+                                                    disabled={!selectedSubtitleSceneNumbers.length || !sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving}
+                                                    onClick={() => void sceneAe.requestScenes(selectedSubtitleSceneNumbers)}
+                                                    title={selectedSubtitleSceneNumbers.length ? '선택한 순서대로 씬 영상을 렌더합니다.' : 'AE 작업을 요청할 씬을 선택하세요.'}
+                                                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-violet-400/55 bg-violet-600/30 px-2 text-[10px] font-bold text-violet-100 hover:bg-violet-600/50 disabled:opacity-45">
+                                                    <Play size={12} aria-hidden="true" />AE 작업 요청
+                                                </button>}
                                                 <div className="ml-0.5">
                                                     {renderSelectedSceneMotionPicker(!hasSelectedSubtitleSections)}
                                                 </div>
@@ -10230,10 +10251,10 @@ export default function StdPortalPage() {
                                                     if (subtitleSaveStateRef.current === 'dirty' || subtitleSaveStateRef.current === 'error') {
                                                         await handleSaveSubtitles(false)
                                                     }
-                                                    await sceneAe.save()
+                                                    await sceneAe.saveDrafts()
                                                 })().catch(() => {})}
                                                 disabled={sceneAe.saving || subtitleSaveState === 'saving' || (!localSubtitles.length && !sceneAeDraftCount)}
-                                                title={sceneAeDraftCount ? '편집한 ' + sceneAeDraftCount + '씬의 AE 작업 등록' : ttsNoticeCopy(currentLocale).subtitleSaveHint}
+                                                title={sceneAeDraftCount ? '편집한 ' + sceneAeDraftCount + '씬의 AE 지침 초안 저장' : ttsNoticeCopy(currentLocale).subtitleSaveHint}
                                                 aria-label={sceneAeDraftCount ? '편집한 씬 AE 일괄 저장' : ttsNoticeCopy(currentLocale).subtitleSaveLabel}
                                                 className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">
                                                 {subtitleSaveState === 'saving' || sceneAe.saving ? <RefreshCw size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
@@ -10264,7 +10285,7 @@ export default function StdPortalPage() {
 
 
                                     {sceneAeEnabled && (sceneAe.notice || sceneAeDraftCount > 0) && <p role="status" className="px-3 py-1 text-xs text-cyan-200">
-                                        {sceneAe.notice || '파란색 저장 버튼으로 편집한 ' + sceneAeDraftCount + '씬을 함께 등록합니다.'}
+                                        {sceneAe.notice || '편집한 AE 지침 ' + sceneAeDraftCount + '씬 · 초안을 저장하거나 씬을 선택해 AE 작업을 요청할 수 있습니다.'}
                                     </p>}
                                     <SubtitleWorkerTransitionList project={selectedProject?.project} />
                                     {finalSceneDelivery && (
@@ -10804,7 +10825,8 @@ export default function StdPortalPage() {
                                                 aria-hidden="true"
                                             />
                                         )}
-                                        {currentPreviewVideoAsset && resolvedPreviewVideo?.key === previewVideoKey && resolvedPreviewVideo.error && <div role="alert" className="p-2 text-xs text-amber-200">{ui('씬 영상을 불러오지 못했습니다. 다시 선택해 주세요.')}</div>}
+                                        {(currentAeClip || currentPreviewVideoAsset) && resolvedPreviewVideo?.key === previewVideoKey && resolvedPreviewVideo.error && <div role="alert" className="flex items-center gap-2 p-2 text-xs text-amber-200">
+                                            {ui('씬 영상을 불러오지 못했습니다.')}<button type="button" className="underline" onClick={() => setPreviewVideoRetry(value => value + 1)}>{ui('다시 시도')}</button></div>}
                                         {previewAudioError && !legacyStorageErrorPattern.test(previewAudioError) && <div role="alert" className="p-3 text-xs text-red-300 bg-red-950/50">{previewAudioError}</div>}
 
                                         <div
@@ -10818,6 +10840,7 @@ export default function StdPortalPage() {
                                                     key={`${selectedProject?.project?.id}:${currentPreviewSceneNumber}:${currentSubVideoUrl}`}
                                                     ref={vrewPreviewVideoRef}
                                                     src={currentSubVideoUrl}
+                                                    aria-label={currentAeClip ? `씬 ${currentPreviewSceneNumber} AE 결과 미리보기` : undefined}
                                                     poster={currentSubImageUrl || undefined}
                                                     preload="auto"
                                                     onLoadedMetadata={event => {
@@ -10835,7 +10858,7 @@ export default function StdPortalPage() {
                                                         if (source) void source.then(value => value.revoke()).catch(() => {})
                                                         setResolvedPreviewVideo({ key: previewVideoKey, url: '', error: true })
                                                     }}
-                                                    style={currentPreviewIsWorkerVideo ? previewImageMotionStyle : sceneClipTailStyle(
+                                                    style={currentAeClip ? undefined : currentPreviewIsWorkerVideo ? previewImageMotionStyle : sceneClipTailStyle(
                                                         playbackTime, previewMotionStart, previewMotionEnd,
                                                         previewClipDuration?.url === currentSubVideoUrl ? previewClipDuration.duration : 0,
                                                     )}
@@ -10903,10 +10926,11 @@ export default function StdPortalPage() {
                                                     )}
                                                 </div>
                                             )}
-                                            {selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
+                                            {currentAeClip && currentSubVideoUrl && <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-[10px] text-cyan-100">씬 {currentPreviewSceneNumber} · {currentAeClip === previewJob?.id ? 'AE 결과' : '이전 AE 결과'}</span>}
+                                            {!currentAeClip && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
                                                 savedImage={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_png_data_url}
                                                 savedLayers={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_layers} />}
-                                            {wuxiaMode && <StdWuxiaScenePreview project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
+                                            {wuxiaMode && !currentAeClip && <StdWuxiaScenePreview project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
                                                 if (!usesStandardSubtitles(selectedProject.project)) return null

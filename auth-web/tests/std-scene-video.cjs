@@ -14,6 +14,20 @@ mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 const { isWorkerSceneVideo, sceneVideoAssets, loadScenePreviewVideo, syncScenePreviewVideo, syncScenePreviewPlayback, sceneClipTailStyle, playScenePreviewNarration } = mod.exports
 const asset = (id, scene, metadata = {}, extra = {}) => ({ id, project_id: 'p', scene_number: scene, asset_type: 'video', status: 'uploaded', metadata, ...extra })
 
+test('latest completed AE clip survives a new request and yields to a subsequently replaced or restored source in the same scene', () => {
+    const ready = { id: 'result', state: 'ready', clip: 'result', created_at: '2026-11-30T00:00:00Z' }
+    const queued = { ...ready, id: 'new', state: 'queued', created_at: '2026-11-30T02:00:00Z', clip_created_at: ready.created_at }
+    const replaced = asset('upload', 1, {}, { created_at: '2026-11-30T01:00:00Z' })
+    const restored = { ...replaced, asset_type: 'other', metadata: { kind: 'wuxia_state_clip', ready: true, enabled: false } }
+    for (const job of [ready, queued]) {
+        assert.equal(mod.exports.sceneAePreviewClip(job, 'p', 1, []), 'result')
+        assert.equal(mod.exports.sceneAePreviewClip(job, 'p', 1, [{ ...replaced, scene_number: 2 }]), 'result')
+        assert.equal(mod.exports.sceneAePreviewClip(job, 'p', 1, [replaced]), null)
+        assert.equal(mod.exports.sceneAePreviewClip(job, 'p', 1, [restored]), null)
+    }
+    assert.equal(mod.exports.sceneAePreviewClip({ ...queued, clip_created_at: undefined }, 'p', 1, []), null)
+})
+
 test('original clips stay distinct from all three worker output formats', () => {
     assert.equal(isWorkerSceneVideo(asset('original', 18)), false)
     for (const metadata of [{ ae_mouth_fingerprint: 'mouth' }, { lipsync_fingerprint: 'lip' }, { region_motion_plan_id: 'region' }, { postprocess_mode: 'after_effects' }]) {

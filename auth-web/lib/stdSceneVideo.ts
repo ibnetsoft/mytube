@@ -17,6 +17,22 @@ export function sceneVideoAssets(assets: any[], projectId: string) {
     return result
 }
 
+/** A ready result can preview the current cut until its source is replaced or restored. */
+export function sceneAePreviewClip(job: { id: string; state: string; clip: string | null; created_at: string; clip_created_at?: string } | undefined,
+    projectId: string, sceneNumber: number, assets: readonly any[]) {
+    if (!job?.clip) return null
+    const requested = Date.parse(job.clip_created_at || (job.clip === job.id && job.state === 'ready' ? job.created_at : ''))
+    if (!Number.isFinite(requested)) return null
+    const replaced = assets.some(asset => {
+        if (asset.project_id !== projectId || Number(asset.scene_number) !== sceneNumber
+            || !['uploaded', 'assigned'].includes(asset.status)) return false
+        if (asset.metadata?.kind === 'wuxia_state_clip' && asset.metadata.ready === true)
+            return Date.parse(asset.updated_at || asset.created_at) > requested
+        return ['image','video','original'].includes(asset.asset_type) && Date.parse(asset.created_at) > requested
+    })
+    return replaced ? null : job.clip
+}
+
 export async function loadScenePreviewVideo(projectId: string, assetId: string, headers: Record<string, string>, signal: AbortSignal) {
     const response = await fetch(`/api/std/projects/${encodeURIComponent(projectId)}/assets/file?assetId=${encodeURIComponent(assetId)}`, { headers, signal })
     if (!response.ok) throw new Error(`Video loading failed (${response.status})`)

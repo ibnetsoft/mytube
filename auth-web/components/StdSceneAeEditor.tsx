@@ -1,25 +1,28 @@
 
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
 import StdSceneWhipEditor from './StdSceneWhipEditor'
 import type { SceneWhip } from '@/lib/stdSceneWhip'
 import StdSceneTypographyEditor from './StdSceneTypographyEditor'
-import { needsBrushOutline, type EffectText } from '@/lib/stdEffectText'
+import type { EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
-    error: string | null; clip: string | null; effects: string[]; notes: string[] }
-type Draft = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; base: string | null }
+    created_at: string; clip_created_at?: string; error: string | null; clip: string | null; effects: string[]; notes: string[] }
+type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null }
+type Draft = Fields & { base: string | null; draft_revision: string | null }
+type StoredDraft = Fields & { revision: string }
 
 export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean) {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
     const [status, setStatus] = useState<Record<number, Status>>({})
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
+    const [storedDrafts, setStoredDrafts] = useState<Record<number, StoredDraft>>({})
     const [saving, setSaving] = useState(false)
     const [notice, setNotice] = useState('')
     const [loaded, setLoaded] = useState(false)
@@ -32,7 +35,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     useEffect(() => {
         request.current++
         posting.current = false
-        setDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
+        setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
 
     const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -40,25 +43,27 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         try {
             const res = await fetch(endpoint, { headers, signal })
             if (!res.ok) throw Error('씬 AE 작업 상태를 불러오지 못했습니다.')
-            const { scenes } = await res.json()
+            const { scenes, drafts: saved } = await res.json()
             if (!signal?.aborted && revision === request.current) {
-                setLoaded(true); setStatus(scenes); setOffline(false)
+                setLoaded(true); setStatus(scenes || {}); setStoredDrafts(saved || {}); setOffline(false)
             }
-            return (Object.values(scenes) as Status[]).some(s => s.state === 'processing' || s.state === 'queued') ? 3000 : 30000
+            return (Object.values(scenes || {}) as Status[]).some(s => s.state === 'processing' || s.state === 'queued') ? 3000 : 30000
         } catch (error) {
             if (!signal?.aborted && revision === request.current) setOffline(true)
             throw error
         }
     }, [endpoint, headers])
 
+    const activeJobs = useMemo(() => Object.values(status).some(job => job.state === 'processing' || job.state === 'queued'), [status])
     useEffect(() => {
         if (active && projectId) return startVisiblePolling(refresh, 3000)
-    }, [active, projectId, refresh])
+    }, [active, projectId, refresh, activeJobs])
 
-    const update = (number: number, change: Partial<Draft>) => {
+    const update = (number: number, change: Partial<Fields>) => {
         setDrafts(previous => {
             const next = { ...previous }
-            const draft = { ...previous[number], ...change, base: previous[number]?.base ?? status[number]?.id ?? null }
+            const base = previous[number] || { base: status[number]?.id ?? null, draft_revision: storedDrafts[number]?.revision ?? null }
+            const draft = { ...base, ...change }
             if (draft.direction === undefined && draft.bubble_choices === undefined && draft.effect_texts === undefined && draft.whip_pan === undefined) delete next[number]
             else next[number] = draft
             return next
@@ -67,30 +72,42 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const edit = (number: number, direction: string, saved: string) =>
         update(number, { direction: saved.trim() === direction.trim() ? undefined : direction })
     const editBubbles = (number: number, choices: BubbleChoice[]) =>
-        update(number, { bubble_choices: JSON.stringify(choices) === JSON.stringify(status[number]?.bubble_choices || []) ? undefined : choices })
+        update(number, { bubble_choices: JSON.stringify(choices) === JSON.stringify(storedDrafts[number]?.bubble_choices ?? status[number]?.bubble_choices ?? []) ? undefined : choices })
     const editEffectTexts = (number: number, items: EffectText[]) =>
-        update(number, { effect_texts: JSON.stringify(items) === JSON.stringify(status[number]?.effect_texts || []) ? undefined : items })
+        update(number, { effect_texts: JSON.stringify(items) === JSON.stringify(storedDrafts[number]?.effect_texts ?? status[number]?.effect_texts ?? []) ? undefined : items })
     const editWhipPan = (number: number, value: SceneWhip | null) =>
-        update(number, { whip_pan: JSON.stringify(value) === JSON.stringify(status[number]?.whip_pan ?? null) ? undefined : value })
-    const save = async (number?: number, retry = false) => {
-        const chosen = Object.entries(drafts).filter(([scene]) => number === undefined || Number(scene) === number)
-        const edits: ({ scene: number; retry?: boolean } & Draft)[] = chosen.map(([scene, draft]) => ({ scene: Number(scene), ...draft }))
-        const last = number === undefined ? null : status[number]
-        if (retry && number !== undefined && !chosen.length) edits.push({ scene: number, base: last?.id ?? null, retry: true })
+        update(number, { whip_pan: JSON.stringify(value) === JSON.stringify(storedDrafts[number]?.whip_pan !== undefined ? storedDrafts[number].whip_pan : status[number]?.whip_pan ?? null) ? undefined : value })
+    const submit = async (method: 'PUT' | 'POST', numbers: number[]) => {
+        const edits = numbers.map(scene => ({
+            scene, ...(drafts[scene] || { base: status[scene]?.id ?? null, draft_revision: storedDrafts[scene]?.revision ?? null }),
+            ...(method === 'POST' ? { request_render: true, retry: status[scene]?.state === 'failed' } : {}),
+        }))
         if (posting.current || !edits.length) return
         posting.current = true
         setSaving(true); setNotice('')
         try {
-            const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ edits }) })
+            const res = await fetch(endpoint, { method, headers, body: JSON.stringify({ edits }) })
             const data = await res.json()
             if (project.current !== projectId) return
-            if (!res.ok) throw Error(data.error || 'AE 지침을 저장하지 못했습니다.')
+            if (!res.ok) {
+                if (res.status === 409) await refresh().catch(() => {})
+                throw Error(data.error || '씬 AE 요청을 처리하지 못했습니다.')
+            }
             setDrafts(previous => {
                 const next = { ...previous }
-                for (const [scene, sent] of chosen) if (next[Number(scene)] === sent) delete next[Number(scene)]
+                for (const scene of numbers) if (next[scene] === drafts[scene]) delete next[scene]
                 return next
             })
-            setNotice(data.registered.length ? data.registered.join('·') + '씬 AE 작업을 등록했습니다.' : '이미 같은 지침으로 등록된 작업이 있습니다.')
+            setStoredDrafts(previous => {
+                const next = { ...previous }
+                for (const scene of numbers) {
+                    if (method === 'PUT' && data.drafts?.[scene]) next[scene] = data.drafts[scene]
+                    else delete next[scene]
+                }
+                return next
+            })
+            setNotice(method === 'PUT' ? 'AE 지침을 저장했습니다. 렌더할 씬을 선택하고 AE 작업 요청을 누르세요.'
+                : data.registered.length ? 'AE 작업 요청 · 씬 ' + data.registered.join(' → ') : '선택한 씬은 같은 지침으로 이미 요청했습니다.')
             await refresh().catch(() => {})
         } catch (error) {
             if (project.current === projectId) setNotice(error instanceof Error ? error.message : 'AE 지침을 저장하지 못했습니다.')
@@ -98,26 +115,33 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             if (project.current === projectId) { posting.current = false; setSaving(false) }
         }
     }
-    const clipUrl = async (id: string) => {
-        const res = await fetch(endpoint + '?clip=' + encodeURIComponent(id), { headers })
+    const clipUrl = useCallback(async (id: string, signal?: AbortSignal) => {
+        const res = await fetch(endpoint + '?clip=' + encodeURIComponent(id), { headers, signal, cache: 'no-store' })
         if (!res.ok) throw Error('결과 클립을 불러오지 못했습니다. 다시 시도해 주세요.')
         return (await res.json()).url as string
-    }
-    return { status, drafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, save, clipUrl }
+    }, [endpoint, headers])
+    const discardLocalDraft = (scene: number) => setDrafts(previous => {
+        const next = { ...previous }
+        delete next[scene]
+        return next
+    })
+    return { status, drafts, storedDrafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+        saveDrafts: () => submit('PUT', Object.keys(drafts).map(Number)), requestScenes: (numbers: number[]) => submit('POST', numbers), discardLocalDraft, clipUrl }
 }
 
 export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, effectDirections = [] }: {
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; effectDirections?: StdSceneEffectDirection[]
 }) {
     const job = editor.status[scene]
-    const saved = job?.direction ?? baseline
+    const stored = editor.storedDrafts[scene]
+    const saved = stored?.direction ?? job?.direction ?? baseline
     const draft = editor.drafts[scene]
+    const conflicting = draft && (draft.base !== (job?.id ?? null) || draft.draft_revision !== (stored?.revision ?? null))
     const previousDirections = job?.scene_effect_directions || []
     const selectedChanged = effectDirections.length !== previousDirections.length || effectDirections.some((d, i) => {
         const previous = previousDirections[i]
         return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y || d.at !== previous.at
     })
-    const updatedBrush = job?.state === 'ready' && !job.effect_text_outline_version && job.effect_texts?.some(needsBrushOutline)
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const [expanded, setExpanded] = useState(false)
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
@@ -134,7 +158,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     return <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
         onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
-            AE 연출 지침{draft ? ' · 저장 전' : selectedChanged ? ' · 선택 연출 변경' : ''}
+            AE 연출 지침{draft ? ' · 저장 전' : stored || selectedChanged ? ' · 작업 요청 전' : ''}
             {job?.state === 'queued' ? ' · 작업 대기' : running ? ' · 작업 중' :
                 job?.state === 'processing' ? ' · 워커 응답 대기' : job?.state === 'failed' ? ' · 작업 오류' : job?.state === 'ready' && !selectedChanged ? ' · 재생 가능' : ''}
             {running && job.activity && ' · ' + (job.activity.effects[0] || job.activity.action)}
@@ -144,6 +168,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             <span aria-hidden="true" className="ml-1 inline-flex gap-1">{[0, 1, 2].map(i => <span key={i} className="size-1 rounded-full bg-cyan-300 motion-safe:animate-bounce" style={{ animationDelay: (i * 150) + 'ms' }} />)}</span>
         </p>}
         {editor.offline && <p role="status" className="mt-1 text-amber-200">작업 상태 연결을 다시 시도하고 있습니다.</p>}
+        {conflicting && <p role="alert" className="mt-1 text-amber-200">다른 편집에서 이 씬을 변경했습니다. <button type="button" className="underline" onClick={() => editor.discardLocalDraft(scene)}>이 씬의 입력을 취소하고 최신 지침 열기</button></p>}
         <label className="mt-2 block text-slate-300">씬 {scene} AE 지침
             <textarea className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"
                 rows={3} maxLength={3000} disabled={!editor.loaded || editor.saving}
@@ -151,19 +176,17 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
         {expanded && <StdSceneWhipEditor imageUrl={imageUrl} aspect={aspect} fps={fps}
-            value={draft?.whip_pan !== undefined ? draft.whip_pan : job?.whip_pan ?? null}
+            value={draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null}
             disabled={!editor.loaded || editor.saving} onChange={value => editor.editWhipPan(scene,value)} />}
         {expanded && lines.length > 0 && <StdSceneBubblePicker lines={lines} imageUrl={imageUrl}
-            choices={draft?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
+            choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}
         {expanded && <StdSceneTypographyEditor imageUrl={imageUrl}
-            items={draft?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
+            items={draft?.effect_texts ?? stored?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={(!draft && !updatedBrush && !selectedChanged) || !editor.loaded || editor.saving} onClick={() => void editor.save(scene, !draft && (!!updatedBrush || selectedChanged))}>저장하고 이 씬 렌더</button>
-            {job?.state === 'failed' && !draft && <button type="button" className="rounded bg-slate-700 px-2 py-1"
-                disabled={editor.saving} onClick={() => void editor.save(scene, true)}>다시 시도</button>}
+                disabled={!editor.loaded || editor.saving} onClick={() => void editor.requestScenes([scene])}>{job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청'}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
                 onClick={() => void open()}>{player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !selectedChanged ? 'AE 결과 재생' : '이전 결과 재생'}</button>}
         </div>
