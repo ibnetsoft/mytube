@@ -49,6 +49,7 @@ function harness({ owned = true, authorized = true, selected = [] } = {}) {
         return q
     } }
     const stub = {
+        './stdSceneAeDeliveryAudio': require('./load-ts-module.cjs')('lib/stdSceneAeDeliveryAudio.ts'),
         'next/server': { NextResponse: Response }, '@/lib/supabaseAdmin': { supabaseAdmin: db },
         '@/lib/stdWeb': { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'owner@test', user: { id: 'owner' } } } : { response: Response.json({}, { status: 401 }) } },
         '@/lib/stdWuxiaPresentation': { isWuxiaMovingtoon: () => true },
@@ -231,4 +232,24 @@ test('fast pan freezes the four-frame move and preserves saved selection until e
     assert.equal(h.jobs[3].metadata.input.editor_whip_pan,undefined)
     const late=await h.post([{scene:14,base:null,whip_pan:{...effects[0].whip_pan,start:1.98}}])
     assert.equal(late.status,400)
+})
+
+test('delivered cut audio requires the master, recording, unchanged source chain and matching cut window',()=>{
+    const {bindDeliveredSceneAudio}=require('./load-ts-module.cjs')('lib/stdSceneAeDeliveryAudio.ts')
+    const sha='a'.repeat(64), voice='b'.repeat(64), source='c'.repeat(64), prevSha='d'.repeat(64)
+    const master={id:'master',file_name:'final.mp4',metadata:{sha256:sha,audio_asset_id:'voice',gcs_bucket:'archive',gcs_path:'master.mp4',job_id:'job',
+        scene_revision:{contract:'operator_ae_scene_revision/v1',output_sha256:sha,previous_final_asset_id:'prior',previous_final_sha256:prevSha,scene_updates:[]},
+        review:{render_sha256:sha,final_voice_sha256:voice}}}
+    const versions=new Map([['prior',{id:'prior',metadata:{sha256:prevSha,job_id:'job'}}]])
+    const receipt={master:{asset_id:'master',sha256:sha,render_version:14},scenes:[{number:1,start_ms:0,end_ms:2604}]}
+    const audio={id:'voice',metadata:{sha256:voice}},cut={number:1,start:0,end:2.586,source:{metadata:{sha256:source}}}
+    const result={number:1,source_execution_sha256:source,sha256:source,review:{render_sha256:source}}
+    const bind=(scene=cut,recording=audio,provenance=result)=>bindDeliveredSceneAudio(master,versions,receipt,recording,scene,provenance,24)
+    assert.equal(bind().voice_sha256,voice);assert.equal(bind().master.metadata.sha256,sha);assert.equal(bind().end_ms,2604)
+    assert.equal(bind({...cut,end:2.69}),null);assert.equal(bind({...cut,end:2.63}),null);assert.equal(bind({...cut,start:.1}),null)
+    assert.equal(bind(cut,{...audio,id:'stale'}),null);assert.equal(bind(cut,{...audio,metadata:{sha256:prevSha}}),null)
+    assert.equal(bind(cut,audio,{...result,source_execution_sha256:prevSha}),null)
+    assert.equal(bind({...cut,wuxia_timeline:{states:[{clip:{}}]}}),null)
+    master.metadata.scene_revision.scene_updates=[{scene_number:1}];assert.equal(bind(),null)
+    master.metadata.scene_revision.scene_updates=[];versions.clear();assert.equal(bind(),null)
 })

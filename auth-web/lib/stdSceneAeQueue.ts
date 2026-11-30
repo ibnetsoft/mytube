@@ -1,4 +1,5 @@
 import { createHash } from 'crypto'
+import { loadDeliveredSceneAudio } from './stdSceneAeDeliveryAudio'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
 import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
 import { loadStdProjectAssets } from '@/lib/stdProjectAssets'
@@ -115,6 +116,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         }
     }
     const frozen = await freezeMotionCuts(sourceProject, scenes, assets, new Set(revisions.keys()))
+    const deliveredAudio = await loadDeliveredSceneAudio(db,id,assets,frozen)
     const rows = new Map<number, any>()
     for (const scene of frozen.ordered) {
         const edit = revisions.get(scene.number)!
@@ -148,6 +150,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
                 sha256: frozen.audio.metadata.sha256, gcs_bucket: source.gcsBucket, gcs_path: source.gcsPath,
             } }, motion: frozen.motion, subtitles,
             editor_direction: renderDirection,
+            ...(deliveredAudio.has(scene.number) ? { delivery_audio: deliveredAudio.get(scene.number) } : {}),
             ...(selected.length ? { editor_freeform_direction: direction || '' } : {}),
             ...(camera ? { editor_whip_pan: camera } : {}),
             ...(typography.length ? { editor_typography: { version: 1, items: typography } } : {}),
