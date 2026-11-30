@@ -2,9 +2,17 @@ import type { SupportedLocale } from './i18n'
 import { I18N_DICTIONARY } from './i18n'
 import { STD_WORKSPACE_COPY } from './stdWorkspaceLocale'
 import { topicUiText } from './topicUiText'
+import { SCENE_EFFECT_THAI } from './stdSceneEffectThai'
+import { STD_SCENE_PANEL_TH } from './stdScenePanelCopy'
+import { STD_SCENE_MEDIA_THAI } from './stdSceneMediaThai'
+import { STD_SCENE_EDITOR_TH } from './stdSceneEditorThai'
 
 // UI labels only. Never apply this to scripts, filenames, or saved model output.
 const thai: Record<string, string> = {
+    ...STD_SCENE_EDITOR_TH,
+    ...SCENE_EFFECT_THAI,
+    ...STD_SCENE_MEDIA_THAI,
+    ...STD_SCENE_PANEL_TH,
     "눈 깜빡임": "กะพริบตา",
     "입모양 좌표": "พิกัดการขยับปาก",
     "레이어 완료": "เลเยอร์เสร็จสมบูรณ์",

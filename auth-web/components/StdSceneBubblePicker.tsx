@@ -1,5 +1,8 @@
 'use client'
 
+import type { SupportedLocale } from '@/lib/i18n'
+import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
+
 import { useState } from 'react'
 import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_PRESETS, type BubbleChoice } from '@/lib/stdEditorBubbles'
 
@@ -23,9 +26,10 @@ function ArtworkBubble({ style, text, center, tail, icon = false }: {
     </svg>
 }
 
-export default function StdSceneBubblePicker({ lines, choices, imageUrl, disabled, onChange }: {
-    lines: BubbleLine[]; choices: BubbleChoice[]; imageUrl?: string | null; disabled: boolean; onChange: (choices: BubbleChoice[]) => void
+export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl, disabled, onChange }: {
+    locale?: SupportedLocale; lines: BubbleLine[]; choices: BubbleChoice[]; imageUrl?: string | null; disabled: boolean; onChange: (choices: BubbleChoice[]) => void
 }) {
+    const ui = createSceneEffectUi(locale)
     const [active, setActive] = useState<number | null>(null)
     const [positionTail, setPositionTail] = useState(false)
     const current = lines.find(line => line.row === active) || lines[0]
@@ -37,26 +41,26 @@ export default function StdSceneBubblePicker({ lines, choices, imageUrl, disable
     const position = (point: [number, number]) => {
         if (selected) setChoice(positionTail ? { ...selected, tail: point } : { ...selected, center: point })
     }
-    return <section className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2" aria-label="대사별 말풍선">
-        <label className="block font-semibold text-cyan-100">말풍선 · 대사 선택
+    return <section className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2" aria-label={ui('대사별 말풍선')}>
+        <label className="block font-semibold text-cyan-100">{ui('말풍선 · 대사 선택')}
             <select value={current.row} onChange={event => { setActive(Number(event.target.value)); setPositionTail(false) }}
                 className="mt-1 block w-full rounded border border-white/15 bg-[#171d26] p-1.5 text-white">
                 {lines.map(line => {
                     const choice = choices.find(saved => saved.row === line.row && saved.text === line.text.trim())
-                    return <option key={line.row} value={line.row}>{[line.speaker, line.text, choice && bubblePreset(choice.style)?.label].filter(Boolean).join(' · ')}</option>
+                    return <option key={line.row} value={line.row}>{[line.speaker, line.text, choice && ui(bubblePreset(choice.style)?.label || '')].filter(Boolean).join(' · ')}</option>
                 })}
             </select>
         </label>
-        <div role="group" aria-label="말풍선 모양" className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+        <div role="group" aria-label={ui('말풍선 모양')} className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
             {WUXIA_BUBBLE_PRESETS.map(option => <button key={option.id} type="button" aria-pressed={selected?.style === option.id}
                 disabled={disabled} onClick={() => { setPositionTail(false); setChoice({ row: current.row, text: current.text.trim(),
                     style: option.id, center: selected?.center || initialCenter(option.id), ...(option.tail && selected?.tail ? { tail: selected.tail } : {}) }) }}
                 className="min-w-0 rounded border border-white/10 bg-[#161d28] p-1 text-center text-slate-200 hover:border-cyan-500/70 aria-pressed:border-cyan-400 aria-pressed:bg-cyan-950 disabled:opacity-50">
-                <ArtworkBubble style={option.id} text="말풍선" center={[.5,.5]} tail={[.63,.70]} icon />
-                <span className="block min-h-[2rem] break-keep px-0.5 text-[10px] leading-tight">{option.label}</span>
+                <ArtworkBubble style={option.id} text={ui('말풍선')} center={[.5,.5]} tail={[.63,.70]} icon />
+                <span className="block min-h-[2rem] break-keep px-0.5 text-[10px] leading-tight">{ui(option.label)}</span>
             </button>)}
         </div>
-        {imageUrl && <button type="button" aria-label={positionTail ? '원화 위 꼬리 방향 지정' : '원화 위 말풍선 위치 지정'}
+        {imageUrl && <button type="button" aria-label={ui(positionTail ? '원화 위 꼬리 방향 지정' : '원화 위 말풍선 위치 지정')}
             disabled={disabled || !selected} className="relative block aspect-video w-full overflow-hidden rounded border border-white/10 bg-black enabled:cursor-crosshair"
             onClick={event => {
                 if (!event.detail) return
@@ -72,15 +76,15 @@ export default function StdSceneBubblePicker({ lines, choices, imageUrl, disable
                 position([clamp(x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0)),
                     clamp(y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0))])
             }}>
-            <img src={imageUrl} alt="씬 원화" loading="lazy" className="absolute inset-0 h-full w-full object-contain" />
+            <img src={imageUrl} alt={ui('씬 원화')} loading="lazy" className="absolute inset-0 h-full w-full object-contain" />
             {selected && <ArtworkBubble style={selected.style} text={current.text} center={selected.center} tail={selected.tail} />}
         </button>}
         {selected && <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
-            {imageUrl && <span>{positionTail ? '원화에서 화자 방향을 선택하세요.' : '원화에서 눌러 위치를 옮기세요.'}</span>}
+            {imageUrl && <span>{ui(positionTail ? '원화에서 화자 방향을 선택하세요.' : '원화에서 눌러 위치를 옮기세요.')}</span>}
             {imageUrl && preset?.tail && <button type="button" aria-pressed={positionTail} className="rounded border border-white/15 px-2 py-1 aria-pressed:border-cyan-400"
-                disabled={disabled} onClick={() => setPositionTail(value => !value)}>꼬리 방향</button>}
+                disabled={disabled} onClick={() => setPositionTail(value => !value)}>{ui('꼬리 방향')}</button>}
             <button type="button" disabled={disabled} className="rounded border border-white/15 px-2 py-1"
-                onClick={() => { setPositionTail(false); setChoice() }}>기본 지침으로</button>
+                onClick={() => { setPositionTail(false); setChoice() }}>{ui('기본 지침으로')}</button>
         </div>}
     </section>
 }

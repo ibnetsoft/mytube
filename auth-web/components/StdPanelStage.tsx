@@ -2,6 +2,9 @@
 
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { StdPanelRect, StdScenePanel } from '@/lib/stdPanelComposition'
+import { panelDisplayName } from '@/lib/stdPanelComposition'
+import { stdUiText } from '@/lib/stdUiText'
+import type { SupportedLocale } from '@/lib/i18n'
 
 type RectKind = 'crop' | 'frame'
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
@@ -37,11 +40,12 @@ type Gesture = {
 }
 type Props = {
     kind: RectKind; panels: StdScenePanel[]; selectedId: string; ratio: number; children: ReactNode
-    drawing?: boolean; disabled?: boolean; onSelect: (id: string) => void
+    drawing?: boolean; disabled?: boolean; locale?: SupportedLocale; onSelect: (id: string) => void
     onRect: (id: string, rect: StdPanelRect) => void; onDrawn?: () => void
 }
 
-export default function StdPanelStage({ kind, panels, selectedId, ratio, children, drawing, disabled, onSelect, onRect, onDrawn }: Props) {
+export default function StdPanelStage({ kind, panels, selectedId, ratio, children, drawing, disabled, locale='ko', onSelect, onRect, onDrawn }: Props) {
+    const ui=(key:string,values?:Record<string,string|number>)=>stdUiText(locale,key,values)
     const gesture = useRef<Gesture | null>(null)
     function down(e: PointerEvent<HTMLDivElement>) {
         if (disabled || gesture.current || !e.isPrimary || e.button !== 0) return
@@ -89,23 +93,23 @@ export default function StdPanelStage({ kind, panels, selectedId, ratio, childre
     }
     return <div className={'relative isolate mx-auto select-none overflow-hidden rounded bg-white touch-none '+(drawing ? 'cursor-crosshair' : '')}
         style={{ aspectRatio: ratio, width: kind === 'crop' ? 'min(100%, '+(ratio*53)+'dvh)' : '100%' }}
-        aria-label={kind === 'crop' ? '원화 자르기 영역' : '패널 배치 화면'} data-edit-stage={kind}
+        aria-label={ui(kind === 'crop' ? '원화 자르기 영역' : '패널 배치 화면')} data-edit-stage={kind}
         onPointerDown={down} onPointerMove={move} onPointerUp={e=>finish(e,false)}
         onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
         {children}
         {panels.map((panel,i) => {
-            const r = panel[kind], selected = panel.id === selectedId
+            const r = panel[kind], selected = panel.id === selectedId, name=panelDisplayName(panel,ui)
             return <div key={panel.id} data-box-id={panel.id} className={'absolute '+(selected ? 'z-10 outline-2 outline-violet-300' : 'outline-1 outline-teal-300')}
                 style={{ left:r.x*100+'%', top:r.y*100+'%', width:r.w*100+'%', height:r.h*100+'%',
                     boxShadow: kind === 'crop' && selected ? '0 0 0 100vmax rgba(8,13,24,.28)' : undefined }}>
-                <button type="button" data-panel={panel.id} disabled={disabled} aria-label={panel.name+' '+(kind==='crop'?'자르기 영역':'배치 위치')+' 이동'}
+                <button type="button" data-panel={panel.id} disabled={disabled} aria-label={ui(kind==='crop'?'{name} 자르기 영역 이동':'{name} 배치 위치 이동',{name})}
                     onClick={()=>onSelect(panel.id)} onKeyDown={e=>arrow(e,panel,'move')}
                     className={'relative block h-full w-full text-left '+(drawing?'cursor-crosshair':'cursor-move')}>
                     <span className={'pointer-events-none absolute left-px top-px px-1 text-[11px] font-bold '+(selected?'bg-violet-200 text-violet-950':'bg-teal-950 text-teal-100')}>{i+1}</span>
                 </button>
                 {selected && !drawing && (Object.keys(corners) as Corner[]).map(corner =>
                     <button key={corner} type="button" data-panel={panel.id} data-handle={corner} disabled={disabled}
-                        aria-label={panel.name+' '+corners[corner]+' 크기 조절'} onKeyDown={e=>arrow(e,panel,corner)}
+                        aria-label={ui('{name} {corner} 크기 조절',{name,corner:ui(corners[corner])})} onKeyDown={e=>arrow(e,panel,corner)}
                         className={'absolute grid h-5 w-5 place-items-center '+handleStyle[corner]}>
                         <span className="pointer-events-none h-2 w-2 border border-violet-700 bg-violet-100"/>
                     </button>)}

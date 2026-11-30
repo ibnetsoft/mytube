@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { panelImageRect, panelSample, type StdPanelComposition } from '@/lib/stdPanelComposition'
+import { stdUiText } from '@/lib/stdUiText'
+import type { SupportedLocale } from '@/lib/i18n'
 
 let fontPromise: Promise<void> | undefined
 function captionFont() {
@@ -61,8 +63,8 @@ export function drawScenePanels(ctx: CanvasRenderingContext2D, source: HTMLImage
     ctx.restore()
 }
 
-export default function StdScenePanelCanvas({src,composition,time,audioClock,sceneStart=0,fps=0,outputAspect='16:9'}:{
-    src:string;composition:StdPanelComposition;time:number|null;audioClock?:RefObject<(() => number|null)|null>;sceneStart?:number;fps?:number;outputAspect?:string
+export default function StdScenePanelCanvas({src,composition,time,audioClock,sceneStart=0,fps=0,outputAspect='16:9',locale='ko'}:{
+    src:string;composition:StdPanelComposition;time:number|null;audioClock?:RefObject<(() => number|null)|null>;sceneStart?:number;fps?:number;outputAspect?:string;locale?:SupportedLocale
 }) {
     const canvas=useRef<HTMLCanvasElement>(null)
     const [image,setImage]=useState<{src:string;image:HTMLImageElement|null}>()
@@ -101,8 +103,8 @@ export default function StdScenePanelCanvas({src,composition,time,audioClock,sce
     },[src,image,composition,time,font,audioClock,sceneStart,fps,outputAspect])
     const portrait=outputAspect==='9:16'
     return <div className="relative aspect-video w-full bg-black">
-        <canvas ref={canvas} width={portrait?1080:1920} height={portrait?1920:1080} aria-label="씬 패널 합성 미리보기" className="block h-full w-full object-contain"/>
+        <canvas ref={canvas} width={portrait?1080:1920} height={portrait?1920:1080} aria-label={stdUiText(locale,'씬 패널 합성 미리보기')} className="block h-full w-full object-contain"/>
         {((image?.src===src && !image.image) || (hasCaption && font==='failed')) &&
-            <span role="alert" className="absolute inset-x-0 bottom-0 bg-black/80 p-2 text-center text-xs text-white">{image?.image?'자막 글꼴을 불러올 수 없습니다.':'패널 원화를 불러올 수 없습니다.'}</span>}
+            <span role="alert" className="absolute inset-x-0 bottom-0 bg-black/80 p-2 text-center text-xs text-white">{stdUiText(locale,image?.image?'자막 글꼴을 불러올 수 없습니다.':'패널 원화를 불러올 수 없습니다.')}</span>}
     </div>
 }

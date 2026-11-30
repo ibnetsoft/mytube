@@ -1,6 +1,9 @@
 
 'use client'
 
+import type { SupportedLocale } from '@/lib/i18n'
+import { createSceneEffectUi, sceneEffectActivity, sceneEffectNotice } from '@/lib/stdSceneEffectUi'
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
 import StdSceneWhipEditor from './StdSceneWhipEditor'
@@ -18,7 +21,7 @@ type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_text
 type Draft = Fields & { base: string | null; draft_revision: string | null }
 type StoredDraft = Fields & { revision: string }
 
-export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean) {
+export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean, locale: SupportedLocale = 'ko') {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
     const [status, setStatus] = useState<Record<number, Status>>({})
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
@@ -125,7 +128,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         delete next[scene]
         return next
     })
-    return { status, drafts, storedDrafts, saving, notice, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    return { status, drafts, storedDrafts, saving, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
         saveDrafts: () => submit('PUT', Object.keys(drafts).map(Number)), requestScenes: (numbers: number[]) => submit('POST', numbers), discardLocalDraft, clipUrl }
 }
 
@@ -133,6 +136,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     panelRevision?:string|null
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
 }) {
+    const ui = createSceneEffectUi(editor.locale)
     const job = editor.status[scene]
     const stored = editor.storedDrafts[scene]
     const saved = stored?.direction ?? job?.direction ?? baseline
@@ -145,6 +149,11 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             || d.at !== previous.at || d.duration_seconds !== previous.duration_seconds
     })
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
+    const activity = job?.activity
+    const activityAction = activity ? sceneEffectActivity(editor.locale,activity.action) : ''
+    // During interpretation the worker shows the editor's original note as the current item.
+    const activityEffects = activity?.action === 'AE 지침에서 효과와 위치 지정'
+        ? activity.effects : activity?.effects.map(effect => sceneEffectActivity(editor.locale,effect)) ?? []
     const [expanded, setExpanded] = useState(false)
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
     const [busy, setBusy] = useState(false)
@@ -160,43 +169,43 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     return <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
         onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
-            AE 연출 지침{draft ? ' · 저장 전' : stored || selectedChanged ? ' · 작업 요청 전' : ''}
-            {job?.state === 'queued' ? ' · 작업 대기' : running ? ' · 작업 중' :
-                job?.state === 'processing' ? ' · 워커 응답 대기' : job?.state === 'failed' ? ' · 작업 오류' : job?.state === 'ready' && !selectedChanged ? ' · 재생 가능' : ''}
-            {running && job.activity && ' · ' + (job.activity.effects[0] || job.activity.action)}
+            {ui('AE 연출 지침')}{draft ? ' · ' + ui('저장 전') : stored || selectedChanged ? ' · ' + ui('작업 요청 전') : ''}
+            {job?.state === 'queued' ? ' · ' + ui('작업 대기') : running ? ' · ' + ui('작업 중') :
+                job?.state === 'processing' ? ' · ' + ui('워커 응답 대기') : job?.state === 'failed' ? ' · ' + ui('작업 오류') : job?.state === 'ready' && !selectedChanged ? ' · ' + ui('재생 가능') : ''}
+            {running && activity && ' · ' + (activityEffects[0] || activityAction)}
         </summary>
-        {running && job.activity && <p role="status" className="my-1 text-cyan-100">
-            {scene}씬 · {job.activity.action}{job.activity.effects.length > 0 && ' · ' + job.activity.effects.join(' · ')}
+        {running && activity && <p role="status" className="my-1 text-cyan-100">
+            {ui('씬 {scene}', {scene})} · {activityAction}{activityEffects.length > 0 && ' · ' + activityEffects.join(' · ')}
             <span aria-hidden="true" className="ml-1 inline-flex gap-1">{[0, 1, 2].map(i => <span key={i} className="size-1 rounded-full bg-cyan-300 motion-safe:animate-bounce" style={{ animationDelay: (i * 150) + 'ms' }} />)}</span>
         </p>}
-        {editor.offline && <p role="status" className="mt-1 text-amber-200">작업 상태 연결을 다시 시도하고 있습니다.</p>}
-        {conflicting && <p role="alert" className="mt-1 text-amber-200">다른 편집에서 이 씬을 변경했습니다. <button type="button" className="underline" onClick={() => editor.discardLocalDraft(scene)}>이 씬의 입력을 취소하고 최신 지침 열기</button></p>}
-        <label className="mt-2 block text-slate-300">씬 {scene} AE 지침
+        {editor.offline && <p role="status" className="mt-1 text-amber-200">{ui('작업 상태 연결을 다시 시도하고 있습니다.')}</p>}
+        {conflicting && <p role="alert" className="mt-1 text-amber-200">{ui('다른 편집에서 이 씬을 변경했습니다.')} <button type="button" className="underline" onClick={() => editor.discardLocalDraft(scene)}>{ui('이 씬의 입력을 취소하고 최신 지침 열기')}</button></p>}
+        <label className="mt-2 block text-slate-300">{ui('씬 {scene} AE 지침', {scene})}
             <textarea className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"
                 rows={3} maxLength={3000} disabled={!editor.loaded || editor.saving}
-                placeholder="효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요."
+                placeholder={ui('효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요.')}
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
-        {expanded && <StdSceneWhipEditor imageUrl={imageUrl} aspect={aspect} fps={fps}
+        {expanded && <StdSceneWhipEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps}
             value={draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null}
             disabled={!editor.loaded || editor.saving} onChange={value => editor.editWhipPan(scene,value)} />}
-        {expanded && lines.length > 0 && <StdSceneBubblePicker lines={lines} imageUrl={imageUrl}
+        {expanded && lines.length > 0 && <StdSceneBubblePicker locale={editor.locale} lines={lines} imageUrl={imageUrl}
             choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}
-        {expanded && <StdSceneTypographyEditor imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit}
+        {expanded && <StdSceneTypographyEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit}
             items={draft?.effect_texts ?? stored?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={!editor.loaded || editor.saving} onClick={() => void editor.requestScenes([scene])}>{job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청'}</button>
+                disabled={!editor.loaded || editor.saving} onClick={() => void editor.requestScenes([scene])}>{ui(job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청')}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
-                onClick={() => void open()}>{player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !selectedChanged ? 'AE 결과 재생' : '이전 결과 재생'}</button>}
+                onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !selectedChanged ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
         </div>
-        {job?.error && <p className="mt-2 text-amber-200">{job.error}</p>}
-        {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.join(' · ')}</p>}
-        {job?.state === 'ready' && job.notes.map(note => <p key={note} className="mt-1 text-amber-200">{note}</p>)}
-        {error && <p role="alert" className="mt-2 text-amber-200">{error}</p>}
+        {job?.error && <p className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,job.error)}</p>}
+        {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.map(effect => sceneEffectActivity(editor.locale,effect)).join(' · ')}</p>}
+        {job?.state === 'ready' && job.notes.map(note => <p key={note} className="mt-1 text-amber-200">{note === '이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.' ? ui(note) : note}</p>)}
+        {error && <p role="alert" className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,error)}</p>}
         {player && player.clip === job?.clip && <video key={player.clip} className="mt-2 aspect-video w-full max-w-xl rounded bg-black"
-            controls autoPlay playsInline src={player.url} aria-label={scene + '씬 AE 결과 영상'} />}
+            controls autoPlay playsInline src={player.url} aria-label={ui('{scene}씬 AE 결과 영상', {scene})} />}
     </details>
 }

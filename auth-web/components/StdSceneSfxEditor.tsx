@@ -1,5 +1,7 @@
 'use client'
 
+import type { SupportedLocale } from '@/lib/i18n'
+import { stdUiText } from '@/lib/stdUiText'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { generatedSfxForScene } from '@/lib/stdGeneratedSfxDisplay'
 
@@ -17,11 +19,12 @@ function withPlayingResult(previous: SceneSfx | null, next: SceneSfx) {
     return previous?.result && previous.result.asset_id === next.result?.asset_id ? { ...next, result: previous.result } : next
 }
 
-export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds, existingAssets, headers, onRegistered }: {
+export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds, existingAssets, headers, onRegistered, locale='ko' }: {
     project: { id: string }; scene: unknown; number: number; sceneSeconds?: number
-    existingAssets?: ReadonlySet<string>
+    existingAssets?: ReadonlySet<string>; locale?: SupportedLocale
     headers: Record<string, string>; onRegistered: (asset: SfxResult['asset']) => void
 }) {
+    const ui = stdUiText.bind(null, locale)
     const endpoint = '/api/std/projects/' + encodeURIComponent(project.id) + '/scene-sfx?scene=' + number
     const [open, setOpen] = useState(false)
     const [state, setState] = useState<SceneSfx | null>(null)
@@ -125,18 +128,18 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
         setOpen(event.currentTarget.open)
     }} onClick={event => event.stopPropagation()}
         className="my-1 rounded-md border border-violet-500/30 bg-[#151723] px-2 py-1.5 text-xs text-slate-200">
-        <summary aria-label={`씬 ${number} 효과음 생성`} className="cursor-pointer text-violet-200">
-            효과음 생성{working ? ' · 생성 중' : state?.request?.state === 'failed' ? ' · 생성 실패' : lastResult || (!state && existingAssets?.size) ? ' · 재생 가능' : ''}
+        <summary aria-label={ui('씬 {n} 효과음 생성',{n:number})} className="cursor-pointer text-violet-200">
+            {ui('효과음 생성')}{working ? ' · '+ui('생성 중') : state?.request?.state === 'failed' ? ' · '+ui('생성 실패') : lastResult || (!state && existingAssets?.size) ? ' · '+ui('재생 가능') : ''}
         </summary>
         {open && <div className="mt-2 space-y-2">
-            <label className="block">효과음 프롬프트
-                <textarea aria-label={`씬 ${number} 효과음 프롬프트`} rows={2} maxLength={2000} value={prompt}
+            <label className="block">{ui('효과음 프롬프트')}
+                <textarea aria-label={ui('씬 {n} 효과음 프롬프트',{n:number})} rows={2} maxLength={2000} value={prompt}
                     disabled={!state?.can_generate || working} onChange={event => { setPromptInput(event.currentTarget.value); setPostError('') }}
-                    placeholder="예: 돌에 금이 가며 낮게 울리고 작은 파편이 바닥에 떨어지는 소리"
+                    placeholder={ui('예: 돌에 금이 가며 낮게 울리고 작은 파편이 바닥에 떨어지는 소리')}
                     className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white placeholder:text-slate-500 disabled:opacity-60" />
             </label>
             <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-                <label>길이(초)<input type="number" aria-label={`씬 ${number} 효과음 길이(초)`} min={.01} max={maxSeconds} step=".01"
+                <label>{ui('길이(초)')}<input type="number" aria-label={ui('씬 {n} 효과음 길이(초)',{n:number})} min={.01} max={maxSeconds} step=".01"
                     placeholder={String(defaultSeconds)} onBlur={() => { if (!badLength && !duration.trim()) setLengthInput(String(defaultSeconds)) }}
                     value={duration} disabled={!state?.can_generate || working} onChange={event => {
                         setLengthInput(event.currentTarget.value); setBadLength(event.currentTarget.validity.badInput); setPostError('')
@@ -144,23 +147,23 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
                     className="mt-1 block h-8 w-20 rounded border border-white/15 bg-[#10131a] px-2 text-white" /></label>
                 <button type="button" disabled={!canGenerate}
                     onClick={() => void generate()} className="min-h-8 rounded bg-violet-700 px-3 font-semibold text-white hover:bg-violet-600 disabled:bg-slate-700 disabled:text-slate-400">
-                    {working ? '효과음 생성 중…' : sameResult ? '생성 완료' : blockedRetry ? '같은 요청 보류'
-                        : retryId ? '효과음 1개 다시 생성' : sameFailure ? '효과음 다시 생성' : '효과음 1개 생성'}
+                    {ui(working ? '효과음 생성 중…' : sameResult ? '생성 완료' : blockedRetry ? '같은 요청 보류'
+                        : retryId ? '효과음 1개 다시 생성' : sameFailure ? '효과음 다시 생성' : '효과음 1개 생성')}
                 </button>
             </div>
-            {!validSeconds && <p role="alert" className="text-amber-200">길이를 0.01~{maxSeconds}초 사이로 입력해 주세요.</p>}
-            {!state && !readError && <p role="status">효과음 상태를 불러오는 중…</p>}
-            {state?.can_generate === false && <p className="text-slate-400">이 프로젝트에서는 저장된 효과음을 들을 수 있습니다.</p>}
-            {working && <p role="status" className="text-violet-200">효과음 1개를 생성하고 있습니다.</p>}
-            {!!actionError && !working && !sameResult && <p role="alert" className="text-amber-200">{actionError}</p>}
-            {blockedRetry && !readError && <button type="button" className="text-violet-200 underline" onClick={reload}>생성 상태 다시 확인</button>}
-            {readError && <p role="alert" className="text-amber-200">{readError} <button type="button" className="underline" onClick={reload}>상태 다시 확인</button></p>}
+            {!validSeconds && <p role="alert" className="text-amber-200">{ui('길이를 0.01~{max}초 사이로 입력해 주세요.',{max:maxSeconds})}</p>}
+            {!state && !readError && <p role="status">{ui('효과음 상태를 불러오는 중…')}</p>}
+            {state?.can_generate === false && <p className="text-slate-400">{ui('이 프로젝트에서는 저장된 효과음을 들을 수 있습니다.')}</p>}
+            {working && <p role="status" className="text-violet-200">{ui('효과음 1개를 생성하고 있습니다.')}</p>}
+            {!!actionError && !working && !sameResult && <p role="alert" className="text-amber-200">{ui(actionError)}</p>}
+            {blockedRetry && !readError && <button type="button" className="text-violet-200 underline" onClick={reload}>{ui('생성 상태 다시 확인')}</button>}
+            {readError && <p role="alert" className="text-amber-200">{ui(readError)} <button type="button" className="underline" onClick={reload}>{ui('상태 다시 확인')}</button></p>}
             {lastResult && <div className="rounded border border-white/10 bg-black/20 p-2">
-                <p className="text-violet-200">{state?.request || posting ? '이전 생성 결과' : '생성된 효과음'} · {Number(lastResult.duration_seconds.toFixed(2))}초</p>
+                <p className="text-violet-200">{ui(state?.request || posting ? '이전 생성 결과' : '생성된 효과음')} · {ui('{seconds}초',{seconds:Number(lastResult.duration_seconds.toFixed(2))})}</p>
                 <p className="mt-1 break-words text-slate-300">{lastResult.prompt}</p>
-                <audio key={lastResult.asset_id + ':' + readVersion} aria-label={`씬 ${number} 생성 효과음 재생`} src={lastResult.url} controls preload="metadata"
+                <audio key={lastResult.asset_id + ':' + readVersion} aria-label={ui('씬 {n} 생성 효과음 재생',{n:number})} src={lastResult.url} controls preload="metadata"
                     className="mt-2 h-8 w-full" onCanPlay={() => setAudioError(false)} onError={() => setAudioError(true)} />
-                {audioError && <p role="alert" className="mt-1 text-amber-200">효과음 파일을 불러오지 못했습니다. <button type="button" className="underline" onClick={reload}>재생 주소 새로고침</button></p>}
+                {audioError && <p role="alert" className="mt-1 text-amber-200">{ui('효과음 파일을 불러오지 못했습니다.')} <button type="button" className="underline" onClick={reload}>{ui('재생 주소 새로고침')}</button></p>}
             </div>}
         </div>}
     </details>

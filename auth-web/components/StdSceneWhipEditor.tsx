@@ -1,5 +1,8 @@
 'use client'
 
+import type { SupportedLocale } from '@/lib/i18n'
+import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
+
 import { useEffect, useState } from 'react'
 import { NEW_SCENE_WHIP, WHIP_DIRECTIONS, whipFraming, type SceneWhip } from '@/lib/stdSceneWhip'
 
@@ -14,9 +17,10 @@ function Shot({ url, size, view, pan, at }: { url:string; size:Size|null; view:S
     </div>
 }
 
-export default function StdSceneWhipEditor({ imageUrl, value, onChange, disabled, aspect, fps }: {
-    imageUrl?:string|null; value:SceneWhip|null; onChange:(value:SceneWhip|null)=>void; disabled:boolean; aspect?:string; fps?:number
+export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, disabled, aspect, fps }: {
+    locale?: SupportedLocale; imageUrl?:string|null; value:SceneWhip|null; onChange:(value:SceneWhip|null)=>void; disabled:boolean; aspect?:string; fps?:number
 }) {
+    const ui = createSceneEffectUi(locale)
     const [media,setMedia] = useState<{url:string;size:Size}|null>(null)
     const [playing,setPlaying] = useState(false)
     const [progress,setProgress] = useState(0)
@@ -49,38 +53,38 @@ export default function StdSceneWhipEditor({ imageUrl, value, onChange, disabled
     }
     const button='rounded border border-white/15 px-2 py-1.5 text-cyan-100 hover:border-cyan-400 aria-pressed:border-cyan-300 aria-pressed:bg-cyan-950 disabled:opacity-45'
     const input='mt-1 block w-full rounded border border-white/15 bg-[#171d26] px-2 py-1.5 text-white'
-    return <section aria-label="빠른 화면 이동" className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
+    return <section aria-label={ui('빠른 화면 이동')} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="font-semibold text-cyan-100">빠른 화면 이동</h4>
-            {value && <button type="button" className={button} disabled={disabled} onClick={()=>update(null)}>빠른 이동 끄기</button>}
+            <h4 className="font-semibold text-cyan-100">{ui('빠른 화면 이동')}</h4>
+            {value && <button type="button" className={button} disabled={disabled} onClick={()=>update(null)}>{ui('빠른 이동 끄기')}</button>}
         </div>
-        <div role="group" aria-label="빠른 이동 방향" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div role="group" aria-label={ui('빠른 이동 방향')} className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {WHIP_DIRECTIONS.map(direction=><button type="button" key={direction.id} aria-pressed={value?.direction===direction.id}
                 className={button} disabled={disabled || !imageUrl}
-                onClick={()=>update({...NEW_SCENE_WHIP,...value,direction:direction.id})}>{direction.label}</button>)}
+                onClick={()=>update({...NEW_SCENE_WHIP,...value,direction:direction.id})}>{ui(direction.label)}</button>)}
         </div>
         {value && <>
             <div className="grid grid-cols-2 gap-2">
-                <label>이동 시작(초)<input type="number" step=".01" min=".04" max="3599"
+                <label>{ui('이동 시작(초)')}<input type="number" step=".01" min=".04" max="3599"
                     value={value.start} className={input} disabled={disabled}
                     onChange={e=>update({...value,start:e.currentTarget.valueAsNumber||.04})}/></label>
-                <label>이동 시간<select value={value.seconds} className={input} disabled={disabled}
+                <label>{ui('이동 시간')}<select value={value.seconds} className={input} disabled={disabled}
                     onChange={e=>update({...value,seconds:Number(e.currentTarget.value)})}>
-                    <option value={.10}>0.10초</option><option value={.16}>0.16초</option>
-                    <option value={.22}>0.22초</option><option value={.30}>0.30초</option>
+                    <option value={.10}>0.10{ui('초')}</option><option value={.16}>0.16{ui('초')}</option>
+                    <option value={.22}>0.22{ui('초')}</option><option value={.30}>0.30{ui('초')}</option>
                 </select></label>
             </div>
             {imageUrl && <>
                 <img key={imageUrl} src={imageUrl} alt="" className="sr-only"
                     onLoad={e=>setMedia({url:imageUrl,size:[e.currentTarget.naturalWidth,e.currentTarget.naturalHeight]})}/>
                 <div className="grid grid-cols-2 gap-2">
-                    <figure aria-label="시작 구도"><Shot url={imageUrl} size={size} view={view} pan={value} at={0}/>
-                        <figcaption className="mt-1 text-slate-300">시작 구도</figcaption></figure>
-                    <figure aria-label="도착 구도"><Shot url={imageUrl} size={size} view={view} pan={value} at={1}/>
-                        <figcaption className="mt-1 text-slate-300">도착 구도</figcaption></figure>
+                    <figure aria-label={ui('시작 구도')}><Shot url={imageUrl} size={size} view={view} pan={value} at={0}/>
+                        <figcaption className="mt-1 text-slate-300">{ui('시작 구도')}</figcaption></figure>
+                    <figure aria-label={ui('도착 구도')}><Shot url={imageUrl} size={size} view={view} pan={value} at={1}/>
+                        <figcaption className="mt-1 text-slate-300">{ui('도착 구도')}</figcaption></figure>
                 </div>
-                <button type="button" className={button} disabled={!size || playing} onClick={()=>{setProgress(0);setPlaying(true)}}>빠른 이동 미리보기</button>
-                {(playing || progress===1) && <div aria-label="빠른 이동 미리보기 화면">
+                <button type="button" className={button} disabled={!size || playing} onClick={()=>{setProgress(0);setPlaying(true)}}>{ui('빠른 이동 미리보기')}</button>
+                {(playing || progress===1) && <div aria-label={ui('빠른 이동 미리보기 화면')}>
                     <Shot url={imageUrl} size={size} view={view} pan={value} at={progress}/></div>}
             </>}
         </>}

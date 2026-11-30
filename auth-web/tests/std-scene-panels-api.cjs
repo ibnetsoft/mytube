@@ -51,6 +51,19 @@ test('stale composition is hidden, a cleared tombstone survives source loss, and
     f.state.owner=false;assert.equal((await f.get()).status,404)
     f.state.logged=false;assert.equal((await f.get()).status,401);assert.equal(f.state.saves.length,1)
 })
+test('Thai automatic panel labels and verbatim user names survive validation and persistence',async()=>{
+    const {stdUiText}=lib('lib/stdUiText.ts'),{panelDisplayName}=lib('lib/stdPanelComposition.ts')
+    const f=fixture(),initial=await(await f.get()).json(),ui=(key,values)=>stdUiText('th',key,values)
+    const base=composition.panels[0]
+    const plan={...composition,panels:[{...base,id:'main',name:'기본 패널'},
+        {...base,id:'panel-2',name:'패널 2',nameMode:'custom'},{...base,id:'panel-3',name:'직접 입력한 이름'}]}
+    assert.equal((await f.put({scene:18,base:null,source_asset_id:initial.source_asset_id,source_fingerprint:initial.source_fingerprint,composition:plan})).status,200)
+    const saved=f.state.saves[0].p_plan
+    assert.deepEqual(saved,plan)
+    assert.deepEqual(saved.panels.map(panel=>panelDisplayName(panel,ui)),['ช่องภาพหลัก','패널 2','직접 입력한 이름'])
+    assert.equal(panelDisplayName({...base,id:'panel-2',name:'패널 2'},ui),'ช่องภาพ 2')
+    assert.equal(saved.caption,'손목은 왜 그래?')
+})
 test('legacy Wuxia panel source honors actual review state and bound SHA in both read and freeze paths',()=>{
     const f=fixture(),{scenePanelSource}=lib('lib/stdScenePanelSource.ts')
     const sha='b'.repeat(64),cut={scene_number:18,cut_id:'CUT_018',source_image_sha256:sha,gcs_bucket:'fixture',gcs_path:'18.png'}

@@ -10,6 +10,7 @@ import StdAeRenderProgress from '@/components/StdAeRenderProgress'
 import type { FinalSceneDelivery, FinalScenePlayback } from '@/lib/stdFinalSceneDelivery'
 import StdWuxiaMotionControls from '@/components/StdWuxiaMotionControls'
 import { WUXIA_MOTIONS, wuxiaMotionValue, wuxiaMotionSpeed, splitWuxiaMotion } from '@/lib/stdWuxiaMotion'
+import { SCENE_TRANSITION_EFFECTS } from '@/lib/stdSceneTransitions'
 import { WUXIA_TRANSITIONS } from '@/lib/stdWuxiaTransition'
 import StdWuxiaScenePreview from '@/components/StdWuxiaScenePreview'
 import StdSceneEffectPicker from '@/components/StdSceneEffectPicker'
@@ -151,32 +152,6 @@ const STD_OFFICIAL_CATEGORIES = [
     { id: 13, name: '日本昔話', key: 'cat_japanese_folktales', language: 'ja' },
 ]
 
-const SCENE_TRANSITION_EFFECTS = [
-    { id: 'diagonal_wipe', label: '대각선 닦아내기' },
-    { id: 'morph', label: '모프' },
-    { id: 'darken', label: '어두워지기' },
-    { id: 'brighten', label: '밝아지기' },
-    { id: 'color_blend', label: '색상 섞기' },
-    { id: 'grayscale_fade', label: '흑백 페이드' },
-    { id: 'wipe_down', label: '아래로 닦아내기' },
-    { id: 'focus', label: '초점 맞추기' },
-    { id: 'ripple', label: '물결' },
-    { id: 'clockwise', label: '시계 방향' },
-    { id: 'blinds', label: '블라인드' },
-    { id: 'circle_spread', label: '원형 퍼지기' },
-    { id: 'horizontal_lines', label: '가로 실선' },
-    { id: 'push', label: '밀어내기' },
-    { id: 'zoom', label: '확대' },
-    { id: 'wipe_left', label: '왼쪽으로 닦아내기' },
-    { id: 'wipe_right', label: '오른쪽으로 닦아내기' },
-    { id: 'wipe_up', label: '위로 닦아내기' },
-    { id: 'none', label: '없음' },
-    { id: 'dissolve', label: '디졸브' },
-    { id: 'blur', label: '흐려지기' },
-    { id: 'directional_warp', label: '디렉셔널 워프' },
-    { id: 'static', label: '지지직' },
-    { id: 'mosaic', label: '모자이크' },
-] as const
 
 const sceneTransitionLabel = (effectId: string) => (
     WUXIA_TRANSITIONS.find(effect => effect.id === effectId)?.label || SCENE_TRANSITION_EFFECTS.find(effect => effect.id === effectId)?.label || effectId
@@ -1918,7 +1893,7 @@ export default function StdPortalPage() {
     const wuxiaProject = isWuxiaMovingtoon(selectedProject?.project)
     const sceneAeEnabled = sceneAeEditingEnabled(selectedProject?.project)
     const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
-    const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew')
+    const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale)
     const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
     const sceneAeBaseline = (scene: any, number: number) => {
         const structure = selectedProject?.project?.project_payload?.structure
@@ -3495,8 +3470,8 @@ export default function StdPortalPage() {
     }
 
     const saveSceneEffectChoice = async (choice: StdSceneEffectMutation, numbers: number[]) => {
-        if (!selectedProject || !numbers.length) throw new Error('효과를 적용할 씬을 선택해 주세요.')
-        if (sceneEffectSavingRef.current) throw new Error('씬 효과를 저장하는 중입니다.')
+        if (!selectedProject || !numbers.length) throw new Error(ui('효과를 적용할 씬을 선택해 주세요.'))
+        if (sceneEffectSavingRef.current) throw new Error(ui('씬 효과를 저장하는 중입니다.'))
         const projectId = selectedProject.project.id
         sceneEffectSavingRef.current = true
         setIsSceneEffectSaving(true)
@@ -3506,10 +3481,10 @@ export default function StdPortalPage() {
             })
             const result = await response.json()
             if (!response.ok || !result.success || !Array.isArray(result.scenes)) {
-                throw new Error(result.message || result.error || '씬 효과를 저장하지 못했습니다.')
+                throw new Error(ui(result.message || result.error || '씬 효과를 저장하지 못했습니다.'))
             }
             const patches = new Map<number, Record<string, unknown>>(result.scenes.map(({ scene_number, ...patch }: any) => [Number(scene_number), patch]))
-            if (numbers.some(n => !patches.has(n))) throw new Error('일부 씬의 저장 결과를 확인할 수 없습니다.')
+            if (numbers.some(n => !patches.has(n))) throw new Error(ui('일부 씬의 저장 결과를 확인할 수 없습니다.'))
             const mergeScenes = (scenes: any[]) => scenes.map((scene, index) => {
                 const patch = patches.get(Number(scene.scene_number || index + 1))
                 return patch ? { ...scene, ...patch, metadata: { ...scene.metadata, ...patch } } : scene
@@ -3537,13 +3512,13 @@ export default function StdPortalPage() {
     const renderSavedEffectDirections = (scene: any, number: number) => {
         const directions: StdSceneEffectDirection[] = scene?.metadata?.scene_effect_directions ?? scene?.scene_effect_directions ?? []
         if (!directions.length) return null
-        return <div className="my-1 flex flex-wrap gap-1" aria-label={`씬 ${number} AE 연출 지시`} onClick={e => e.stopPropagation()}>
+        return <div className="my-1 flex flex-wrap gap-1" aria-label={ui('씬 {scene} AE 연출 지시', {scene:number})} onClick={e => e.stopPropagation()}>
             {directions.map(direction => <span key={direction.id} className="inline-flex items-center rounded border border-violet-400/30 bg-violet-500/10 text-xs text-violet-200">
-                <button type="button" disabled={isSceneEffectSaving} className="px-1.5 py-1" aria-label={`${direction.label} 지시 편집`}
+                <button type="button" disabled={isSceneEffectSaving} className="px-1.5 py-1" aria-label={ui('{effect} 지시 편집', {effect:ui(direction.label)})}
                     onClick={() => { setEditingSceneDirection({ number, direction }); setIsTransitionPickerOpen(true) }}>
-                    {direction.label}{typeof direction.duration_seconds === 'number' && ` · ${direction.duration_seconds.toFixed(2)}초`} · AE 지시
+                    {ui(direction.label)}{typeof direction.duration_seconds === 'number' && ' · '+ui('{seconds}초',{seconds:direction.duration_seconds.toFixed(2)})} · {ui('AE 지시')}
                 </button>
-                <button type="button" disabled={isSceneEffectSaving} className="px-1.5" aria-label={`${direction.label} 지시 삭제`}
+                <button type="button" disabled={isSceneEffectSaving} className="px-1.5" aria-label={ui('{effect} 지시 삭제', {effect:ui(direction.label)})}
                     onClick={() => void saveSceneEffectChoice({ kind: 'remove_direction', id: direction.id }, [number]).catch(e => setMessage(e.message))}>×</button>
             </span>)}
         </div>
@@ -3554,7 +3529,7 @@ export default function StdPortalPage() {
         const open = isTransitionPickerOpen && Boolean(selectedProject) && targets.length > 0
         return <div className="inline-flex">
             <button type="button" disabled={disabled || isSceneEffectSaving} aria-haspopup="dialog" aria-expanded={open}
-                title={disabled ? '씬을 선택하면 효과를 적용할 수 있습니다.' : '선택한 씬의 연출 효과'}
+                title={ui(disabled ? '씬을 선택하면 효과를 적용할 수 있습니다.' : '선택한 씬의 연출 효과')}
                 onClick={event => {
                     event.stopPropagation()
                     setOpenVoicePickerKey(''); setIsMotionPickerOpen(false); setEditingSceneDirection(null)
@@ -3563,7 +3538,7 @@ export default function StdPortalPage() {
                 className="h-7 rounded-md border border-violet-400/40 bg-violet-500/10 px-2 text-[10px] font-bold text-violet-200 hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-45 inline-flex items-center gap-1">
                 <Sparkles size={12} />{ui('효과')}
             </button>
-            {open && selectedProject && createPortal(<StdSceneEffectPicker
+            {open && selectedProject && createPortal(<StdSceneEffectPicker locale={currentLocale}
                 key={selectedProject.project.id + ':' + targets.join(',') + ':' + (editingSceneDirection?.direction.id || '')}
                 scenes={effectPickerScenes} wuxia={isWuxiaMovingtoon(selectedProject.project)}
                 fps={effectPickerFps}
@@ -3599,7 +3574,7 @@ export default function StdPortalPage() {
                 <button
                     type="button"
                     disabled={disabled}
-                    title={disabled ? '자막 섹션을 선택하면 이미지 모션을 적용할 수 있습니다.' : '선택한 씬 이미지 모션'}
+                    title={ui(disabled ? '자막 섹션을 선택하면 이미지 모션을 적용할 수 있습니다.' : '선택한 씬 이미지 모션')}
                     onClick={(event) => {
                         event.stopPropagation()
                         if (disabled) return
@@ -3626,7 +3601,7 @@ export default function StdPortalPage() {
                         <div
                             role="dialog"
                             aria-modal="true"
-                            aria-label="이미지 모션 선택"
+                            aria-label={ui('이미지 모션 선택')}
                             className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#11151b] shadow-2xl"
                             onMouseDown={(event) => event.stopPropagation()}
                         >
@@ -3640,23 +3615,23 @@ export default function StdPortalPage() {
                                     disabled={isSceneEffectSaving}
                                     onClick={() => setIsMotionPickerOpen(false)}
                                     className="flex h-8 w-8 items-center justify-center rounded-full text-xl text-gray-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-                                    aria-label="닫기"
+                                    aria-label={ui('닫기')}
                                 >
                                     ×
                                 </button>
                             </div>
                             <div className="flex items-center justify-between gap-3 border-b border-white/5 bg-black/15 px-4 py-2.5">
                                 <div>
-                                    <div className="text-[10px] font-bold text-gray-500">적용 범위</div>
-                                    <div className="mt-0.5 text-xs font-black text-cyan-200">선택한 씬 {selectedSubtitleSceneNumbers.length}개</div>
+                                    <div className="text-[10px] font-bold text-gray-500">{ui('적용 범위')}</div>
+                                    <div className="mt-0.5 text-xs font-black text-cyan-200">{ui('선택한 씬 {count}개', {count:selectedSubtitleSceneNumbers.length})}</div>
                                 </div>
                                 {isSceneEffectSaving && (
-                                    <span className="text-xs font-bold text-cyan-200">모션 저장 중...</span>
+                                    <span className="text-xs font-bold text-cyan-200">{ui('모션 저장 중...')}</span>
                                 )}
                             </div>
                             <div className="overflow-y-auto p-4">
                                 <div className="flex flex-wrap justify-center gap-x-4 gap-y-4">
-                                    {isWuxiaMovingtoon(selectedProject?.project) ? <StdWuxiaMotionControls key={activeMotion} value={activeMotion || "none"} busy={isSceneEffectSaving} onSave={value=>void applySelectedSceneTransition(value, "image_effect")}/> : <>
+                                    {isWuxiaMovingtoon(selectedProject?.project) ? <StdWuxiaMotionControls locale={currentLocale} key={activeMotion} value={activeMotion || "none"} busy={isSceneEffectSaving} onSave={value=>void applySelectedSceneTransition(value, "image_effect")}/> : <>
 
                                     {SCENE_MOTIONS.map(motion => {
                                         const selected = activeMotion === motion.id
@@ -3682,8 +3657,8 @@ export default function StdPortalPage() {
                                                         </span>
                                                     )}
                                                 </div>
-                                                <div className={`mt-1 truncate text-center text-[9px] font-bold ${selected ? 'text-cyan-200' : 'text-gray-200'}`} title={motion.label}>
-                                                    {motion.label}
+                                                <div className={`mt-1 truncate text-center text-[9px] font-bold ${selected ? 'text-cyan-200' : 'text-gray-200'}`} title={ui(motion.label)}>
+                                                    {ui(motion.label)}
                                                 </div>
                                             </button>
                                         )
@@ -6233,10 +6208,10 @@ export default function StdPortalPage() {
         const editable=wuxia ? canEditWuxiaClip(project.status,Boolean(selectedProject.final_scene_delivery)) : canEditStdAsset(project,'video',number)
         const hasClip=wuxia ? states.some(s=>project.project_payload?.wuxia_state_clips?.[s.asset_id]) : Boolean(scene.video_url)
         const reason=!editable?'편집 가능한 프로젝트에서 클립을 변경할 수 있습니다.':!eligible?(wuxia?'이 씬에 연결할 수 있는 상태 원화가 없습니다.':'이 씬은 프로젝트의 정지 이미지 구간입니다.'):''
-        return <button type="button" disabled={Boolean(reason)} title={reason||undefined} aria-label={`씬 ${number} 영상 클립 ${hasClip?'관리':'업로드'}`}
+        return <button type="button" disabled={Boolean(reason)} title={reason?ui(reason):undefined} aria-label={ui(hasClip?'씬 {scene} 영상 클립 관리':'씬 {scene} 영상 클립 업로드',{scene:number})}
             className="mt-1 rounded border border-violet-500/40 px-2 py-1 text-[10px] font-bold text-violet-200 hover:bg-violet-500/10 disabled:opacity-40"
             onClick={event=>{event.stopPropagation();select();setSceneClipTarget({projectId:project.id,number,silentDuration})}}>
-            {hasClip?'영상 클립 관리':'영상 클립 업로드'}
+            {ui(hasClip?'영상 클립 관리':'영상 클립 업로드')}
         </button>
     }
 
@@ -6244,10 +6219,10 @@ export default function StdPortalPage() {
         if(!selectedProject || !sceneAeEnabled || !scene)return null
         const count=scene.metadata?.scene_panel_composition?.panels?.length
         const editable=canEditWuxiaClip(selectedProject.project.status,Boolean(selectedProject.final_scene_delivery))
-        return <button type="button" aria-label={`씬 ${number} 패널 구성`} disabled={!editable||!seconds}
+        return <button type="button" aria-label={ui('씬 {scene} 패널 구성',{scene:number})} disabled={!editable||!seconds}
             className="mt-1 rounded border border-violet-400/50 bg-violet-950/25 px-2 py-1 text-[10px] font-bold text-violet-200 disabled:opacity-40"
             onClick={event=>{event.stopPropagation();if(seconds){select();setPanelTarget({projectId:selectedProject.project.id,number,duration:seconds})}}}>
-            패널 구성{count?' · '+count+'개':''}
+            {count?ui('패널 구성 · {count}개',{count}):ui('패널 구성')}
         </button>
     }
 
@@ -6257,8 +6232,8 @@ export default function StdPortalPage() {
             const disabled = !scene || Boolean(uploadingKey) || !canEditStdAsset(selectedProject.project, 'image', number)
                 || !optInSceneVisualUpload(selectedProject.project, number, 'image')
             return <label onClick={event => event.stopPropagation()} className={`mt-1 inline-flex rounded border border-sky-500/40 px-2 py-1 text-[10px] font-bold ${disabled ? 'cursor-not-allowed text-gray-500' : 'cursor-pointer text-sky-300 hover:bg-sky-500/10'}`}>
-                {uploadingKey === number + '-image' ? '업로드 중' : '이미지 교체'}
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label={`씬 ${number} 이미지 교체`} disabled={disabled}
+                {ui(uploadingKey === number + '-image' ? '업로드 중' : '이미지 교체')}
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label={ui('씬 {scene} 이미지 교체',{scene:number})} disabled={disabled}
                     onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void uploadAsset(scene, 'image', file) }} />
             </label>
         }
@@ -6293,12 +6268,12 @@ export default function StdPortalPage() {
         }
         return <div onClick={event => event.stopPropagation()} className="mt-1 text-[10px]">
             <label className={`inline-flex rounded border border-sky-500/40 px-2 py-1 font-bold ${!editable || pending || sceneReviewUploading !== null ? 'cursor-not-allowed text-gray-500' : 'cursor-pointer text-sky-300 hover:bg-sky-500/10'}`}>
-                {sceneReviewUploading === number ? '업로드 중' : pending ? '검수 중' : '이미지 교체'}
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label={`씬 ${number} 이미지 교체`}
+                {ui(sceneReviewUploading === number ? '업로드 중' : pending ? '검수 중' : '이미지 교체')}
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label={ui('씬 {scene} 이미지 교체',{scene:number})}
                     disabled={!editable || pending || sceneReviewUploading !== null}
                     onChange={event => { const file = event.target.files?.[0] || null; event.target.value = ''; void send(file) }} />
             </label>
-            {review?.status === 'completed' && <div className="mt-1 text-emerald-300">검수 완료 · 입모양·효과 재검토 <button type="button" className="underline" onClick={() => void openProject(selectedProject.project.id, undefined, undefined, true)}>저장 후 다시 열기</button></div>}
+            {review?.status === 'completed' && <div className="mt-1 text-emerald-300">{ui('검수 완료 · 입모양·효과 재검토')} <button type="button" className="underline" onClick={() => void openProject(selectedProject.project.id, undefined, undefined, true)}>{ui('저장 후 다시 열기')}</button></div>}
             {review?.error && <p className="mt-1 text-amber-300">{review.error}</p>}
         </div>
     }
@@ -7681,7 +7656,7 @@ export default function StdPortalPage() {
     }
     const renderSceneSfx = (scene: any, number: number, seconds?: number) => {
         if (!selectedProject) return null
-        return <StdSceneSfxEditor key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
+        return <StdSceneSfxEditor locale={currentLocale} key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
             scene={scene} number={number} sceneSeconds={seconds} existingAssets={generatedSceneSfx.get(number)}
             headers={authedJsonHeaders} onRegistered={registerSelectedSfx} />
     }
@@ -9791,16 +9766,16 @@ export default function StdPortalPage() {
                             const motionEffect = wuxiaMode ? wuxiaMotionValue(sceneRecord) : sceneMotion(sceneRecord, cameraFallback)
                             return (
                                 <div onClick={event => event.stopPropagation()} className="mt-2 flex flex-col items-start gap-1 text-[9px] text-cyan-200">
-                                    <select aria-label={`씬 ${number} 이미지 모션`} value={wuxiaMode ? splitWuxiaMotion(motionEffect).id : motionEffect}
+                                    <select aria-label={ui('씬 {scene} 이미지 모션',{scene:number})} value={wuxiaMode ? splitWuxiaMotion(motionEffect).id : motionEffect}
                                         disabled={video || isSceneEffectSaving}
-                                        title={video ? '영상 씬은 원본 움직임을 사용합니다.' : '씬이 재생되는 동안 적용할 이미지 움직임'}
+                                        title={ui(video ? '영상 씬은 원본 움직임을 사용합니다.' : '씬이 재생되는 동안 적용할 이미지 움직임')}
                                         onChange={event => void applySelectedSceneTransition(event.target.value + (wuxiaMode && splitWuxiaMotion(motionEffect).heat ? '+heat' : ''), 'image_effect', [number])}
                                         className="w-full min-w-0 rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">
                                         {(wuxiaMode ? WUXIA_MOTIONS : SCENE_MOTIONS).map(motion => <option key={motion.id} value={motion.id}>{ui(motion.label)}</option>)}
                                     </select>
-                                    {wuxiaMode && <span className="flex items-center gap-1"><input type="checkbox" aria-label={`씬 ${number} 열기 왜곡`} disabled={video || isSceneEffectSaving} checked={splitWuxiaMotion(motionEffect).heat} onChange={event=>void applySelectedSceneTransition(splitWuxiaMotion(motionEffect).id+(event.target.checked?'+heat':''),'image_effect',[number])}/>열기 왜곡</span>}
+                                    {wuxiaMode && <span className="flex items-center gap-1"><input type="checkbox" aria-label={ui('씬 {scene} 열기 왜곡',{scene:number})} disabled={video || isSceneEffectSaving} checked={splitWuxiaMotion(motionEffect).heat} onChange={event=>void applySelectedSceneTransition(splitWuxiaMotion(motionEffect).id+(event.target.checked?'+heat':''),'image_effect',[number])}/>{ui('열기 왜곡')}</span>}
                                     <span className="flex items-center gap-1">{ui("속도")}
-                                        <select aria-label={`씬 ${number} 모션 속도`} value={wuxiaMode ? wuxiaMotionSpeed(sceneRecord) : sceneMotionSpeed(sceneRecord, cameraFallback)}
+                                        <select aria-label={ui('씬 {scene} 모션 속도',{scene:number})} value={wuxiaMode ? wuxiaMotionSpeed(sceneRecord) : sceneMotionSpeed(sceneRecord, cameraFallback)}
                                             disabled={video || motionEffect === 'none' || isSceneEffectSaving}
                                             onChange={event => void applySelectedSceneTransition(event.target.value, 'motion_speed', [number])}
                                             className="rounded border border-white/15 bg-[#14181f] p-1 text-white disabled:opacity-40">
@@ -10202,7 +10177,7 @@ export default function StdPortalPage() {
                                 <div className="order-2 bg-[#181d26] border border-white/10 rounded-lg sm:rounded-xl flex flex-col overflow-hidden shadow min-w-0 min-h-[360px] lg:order-none lg:min-h-0">
                                     <div className="flex min-w-0 shrink-0 flex-wrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
                                         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
-                                            {!wuxiaMode && <StdSceneAeSwitch key={selectedProject.project.id} projectId={selectedProject.project.id}
+                                            {!wuxiaMode && <StdSceneAeSwitch locale={currentLocale} key={selectedProject.project.id} projectId={selectedProject.project.id}
                                                 enabled={sceneAeEnabled} disabled={sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
                                                 headers={authedJsonHeaders} onSaved={enabled => {
                                                     const id = selectedProject.project.id
@@ -10262,9 +10237,9 @@ export default function StdPortalPage() {
                                                 {sceneAeEnabled && <button type="button"
                                                     disabled={!selectedSubtitleSceneNumbers.length || !sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving}
                                                     onClick={() => void sceneAe.requestScenes(selectedSubtitleSceneNumbers)}
-                                                    title={selectedSubtitleSceneNumbers.length ? '선택한 순서대로 씬 영상을 렌더합니다.' : 'AE 작업을 요청할 씬을 선택하세요.'}
+                                                    title={ui(selectedSubtitleSceneNumbers.length ? '선택한 순서대로 씬 영상을 렌더합니다.' : 'AE 작업을 요청할 씬을 선택하세요.')}
                                                     className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-violet-400/55 bg-violet-600/30 px-2 text-[10px] font-bold text-violet-100 hover:bg-violet-600/50 disabled:opacity-45">
-                                                    <Play size={12} aria-hidden="true" />AE 작업 요청
+                                                    <Play size={12} aria-hidden="true" />{ui('AE 작업 요청')}
                                                 </button>}
                                                 <div className="ml-0.5">
                                                     {renderSelectedSceneMotionPicker(!hasSelectedSubtitleSections)}
@@ -10416,8 +10391,8 @@ export default function StdPortalPage() {
                                                     await sceneAe.saveDrafts()
                                                 })().catch(() => {})}
                                                 disabled={sceneAe.saving || subtitleSaveState === 'saving' || (!localSubtitles.length && !sceneAeDraftCount)}
-                                                title={sceneAeDraftCount ? '편집한 ' + sceneAeDraftCount + '씬의 AE 지침 초안 저장' : ttsNoticeCopy(currentLocale).subtitleSaveHint}
-                                                aria-label={sceneAeDraftCount ? '편집한 씬 AE 일괄 저장' : ttsNoticeCopy(currentLocale).subtitleSaveLabel}
+                                                title={sceneAeDraftCount ? ui('편집한 {count}씬의 AE 지침 초안 저장',{count:sceneAeDraftCount}) : ttsNoticeCopy(currentLocale).subtitleSaveHint}
+                                                aria-label={sceneAeDraftCount ? ui('편집한 씬 AE 일괄 저장') : ttsNoticeCopy(currentLocale).subtitleSaveLabel}
                                                 className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">
                                                 {subtitleSaveState === 'saving' || sceneAe.saving ? <RefreshCw size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
                                             </button>
@@ -10447,16 +10422,16 @@ export default function StdPortalPage() {
 
 
                                     {sceneAeEnabled && (sceneAe.notice || sceneAeDraftCount > 0) && <p role="status" className="px-3 py-1 text-xs text-cyan-200">
-                                        {sceneAe.notice || '편집한 AE 지침 ' + sceneAeDraftCount + '씬 · 초안을 저장하거나 씬을 선택해 AE 작업을 요청할 수 있습니다.'}
+                                        {sceneAe.notice || ui('편집한 AE 지침 {count}씬 · 초안을 저장하거나 씬을 선택해 AE 작업을 요청할 수 있습니다.',{count:sceneAeDraftCount})}
                                     </p>}
-                                    <SubtitleWorkerTransitionList project={selectedProject?.project} />
+                                    <SubtitleWorkerTransitionList locale={currentLocale} project={selectedProject?.project} />
                                     {finalSceneDelivery && (
                                         <p className="px-3 py-1.5 text-xs font-semibold text-cyan-200">
-                                            최종본 v{finalSceneDelivery.master.render_version} · {finalSceneDelivery.scenes.length}씬 적용 효과
+                                            {ui('최종본 v{version} · {count}씬 적용 효과',{version:finalSceneDelivery.master.render_version,count:finalSceneDelivery.scenes.length})}
                                         </p>
                                     )}
                                     {finalSceneDelivery && finalScenePreview?.assetId === finalSceneDelivery.master.asset_id && (
-                                        <StdFinalScenePlayer range={finalScenePreview} version={finalSceneDelivery.master.render_version}
+                                        <StdFinalScenePlayer locale={currentLocale} range={finalScenePreview} version={finalSceneDelivery.master.render_version}
                                             src={projectAssetFileUrl(selectedProject.project.id, { id: finalScenePreview.assetId })!}
                                             onClose={() => setFinalScenePreview(null)} />
                                     )}
@@ -10483,16 +10458,16 @@ export default function StdPortalPage() {
                                                         setSilentScenePreview({ sceneNumber: sNum, start, duration, elapsed: 0 })
                                                     }
                                                     return <div key={`silent-scene-${sNum}`} onClick={selectSilentScene} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-2 ${checked ? 'border-cyan-400/70 bg-cyan-500/10' : active ? 'border-blue-500 bg-blue-600/10' : 'border-white/5 bg-[#14181f]'}`}>
-                                                        <div className="w-6 shrink-0 text-center" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`씬 ${sNum} 선택`} checked={checked} onChange={() => setSelectedSubtitleSceneNumbers(previous => checked ? previous.filter(number => number !== sNum) : [...previous, sNum])} className="h-4 w-4 accent-[#0b1f3a]" /><span className="block text-xs font-bold text-white">{sNum}</span></div>
+                                                        <div className="w-6 shrink-0 text-center" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={ui('씬 {scene} 선택',{scene:sNum})} checked={checked} onChange={() => setSelectedSubtitleSceneNumbers(previous => checked ? previous.filter(number => number !== sNum) : [...previous, sNum])} className="h-4 w-4 accent-[#0b1f3a]" /><span className="block text-xs font-bold text-white">{sNum}</span></div>
                                                         <div className="w-28 shrink-0 sm:w-40">
                                                             <div className="aspect-video overflow-hidden rounded-lg border border-white/10"><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
                                                             <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}</div>
                                                             {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
-                                                        {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
+                                                        {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition locale={currentLocale} project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
                                                         <div className="min-w-0 flex-1 text-xs text-gray-400">
-                                                            <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">씬 {sNum}</span>{sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음'} <span className="ml-2 text-cyan-300">미리보기 {duration.toFixed(1)}초</span>
-                                                            {finalSceneEffects.has(sNum) && <StdFinalSceneEffects scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
+                                                            <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">{ui('씬 {scene}',{scene:sNum})}</span>{ui(sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음')} <span className="ml-2 text-cyan-300">{ui('미리보기 {seconds}초',{seconds:duration.toFixed(1)})}</span>
+                                                            {finalSceneEffects.has(sNum) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 sceneSeconds={sceneSeconds}
@@ -10576,7 +10551,7 @@ export default function StdPortalPage() {
                                                                             : [...prev, Number(sNum)]
                                                                     ))
                                                                 }}
-                                                                aria-label={`씬 ${sNum} 선택`}
+                                                                aria-label={ui('씬 {scene} 선택',{scene:sNum})}
                                                                 className="w-4 h-4 accent-[#0b1f3a] cursor-pointer"
                                                             />
                                                             <span className="text-xs font-bold leading-none tabular-nums text-white">{sNum}</span>
@@ -10620,10 +10595,10 @@ export default function StdPortalPage() {
                                                                 {Number(group.start_time).toFixed(1)}s ~ {Number(group.end_time).toFixed(1)}s
                                                                 <span className="ml-1 text-[9px] text-gray-500">{duration.toFixed(1)}s</span>
                                                             </div>
-                                                            {!finalSceneEffects.has(Number(sNum)) && <SubtitleWorkerTransition project={selectedProject?.project} scene={sceneRecord} number={Number(sNum)} />}
+                                                            {!finalSceneEffects.has(Number(sNum)) && <SubtitleWorkerTransition locale={currentLocale} project={selectedProject?.project} scene={sceneRecord} number={Number(sNum)} />}
                                                             {transitionEffect && transitionEffect !== 'none' && (
                                                                 <div
-                                                                    title={`화면전환효과: ${ui(sceneTransitionLabel(transitionEffect))}`}
+                                                                    title={ui('화면전환효과: {effect}',{effect:ui(sceneTransitionLabel(transitionEffect))})}
                                                                     className="mt-1 truncate text-[8px] sm:text-[9px] font-bold text-violet-300"
                                                                 >
                                                                     {ui(sceneTransitionLabel(transitionEffect))}
@@ -10632,7 +10607,7 @@ export default function StdPortalPage() {
                                                             {isVrewSubtitleMode && (sceneAeEnabled || !isHook) && !originalVideo && sceneCamera(Number(sNum), sceneRecord, false)}
                                                         </div>
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
-                                                            {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
+                                                            {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
                                                                 sceneSeconds={sceneSeconds}
@@ -10980,17 +10955,17 @@ export default function StdPortalPage() {
                                         >
                                             {panelPreviewRequested && (!currentAeClip || !currentSubVideoUrl) ? (
                                                 previewPanelSource?.url && previewPanelSource.info?.composition
-                                                    ? <StdScenePanelCanvas src={previewPanelSource.url} composition={previewPanelSource.info.composition} time={panelSeconds}
+                                                    ? <StdScenePanelCanvas locale={currentLocale} src={previewPanelSource.url} composition={previewPanelSource.info.composition} time={panelSeconds}
                                                         sceneStart={panelSceneStart} fps={effectPickerFps} outputAspect={panelOutputAspect} audioClock={isPlayingPreview&&!silentScenePreview?vrewVisualClockRef:undefined}/>
                                                     : <div role="status" className="grid h-full w-full place-content-center bg-[#151b24] text-xs text-gray-300">
-                                                        {previewPanelSource?.error||'패널 원화 불러오는 중…'}
-                                                        {previewPanelSource?.error&&<button type="button" className="underline" onClick={()=>setPanelReadRetry(n=>n+1)}>다시 시도</button>}</div>
+                                                        {ui(previewPanelSource?.error||'패널 원화 불러오는 중…')}
+                                                        {previewPanelSource?.error&&<button type="button" className="underline" onClick={()=>setPanelReadRetry(n=>n+1)}>{ui('다시 시도')}</button>}</div>
                                             ) : currentSubVideoUrl ? (
                                                 <video
                                                     key={`${selectedProject?.project?.id}:${currentPreviewSceneNumber}:${currentSubVideoUrl}`}
                                                     ref={vrewPreviewVideoRef}
                                                     src={currentSubVideoUrl}
-                                                    aria-label={currentAeClip ? `씬 ${currentPreviewSceneNumber} AE 결과 미리보기` : undefined}
+                                                    aria-label={currentAeClip ? ui('씬 {scene} AE 결과 미리보기',{scene:currentPreviewSceneNumber}) : undefined}
                                                     poster={panelPreviewRequested ? undefined : currentSubImageUrl || undefined}
                                                     preload="auto"
                                                     onLoadedMetadata={event => {
@@ -11057,7 +11032,7 @@ export default function StdPortalPage() {
                                                     style={{ willChange: 'opacity, transform, filter' }}
                                                 >
                                                     {previewTransition.panel ? <div style={previewTransitionLayerStyle(previewTransition.effect,previewTransition.exiting)}>
-                                                        <StdScenePanelCanvas src={previewTransition.panel.src} composition={previewTransition.panel.composition} time={previewTransition.panel.seconds} outputAspect={panelOutputAspect}/>
+                                                        <StdScenePanelCanvas locale={currentLocale} src={previewTransition.panel.src} composition={previewTransition.panel.composition} time={previewTransition.panel.seconds} outputAspect={panelOutputAspect}/>
                                                     </div> : previewTransition.videoUrl && !previewTransition.imageUrl ? (
                                                         <video
                                                             src={previewTransition.videoUrl}
@@ -11078,11 +11053,11 @@ export default function StdPortalPage() {
                                                     )}
                                                 </div>
                                             )}
-                                            {currentAeClip && currentSubVideoUrl && <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-[10px] text-cyan-100">씬 {currentPreviewSceneNumber} · {currentAeClip === previewJob?.id ? 'AE 결과' : '이전 AE 결과'}</span>}
+                                            {currentAeClip && currentSubVideoUrl && <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-[10px] text-cyan-100">{ui('씬 {scene}',{scene:currentPreviewSceneNumber})} · {ui(currentAeClip === previewJob?.id ? 'AE 결과' : '이전 AE 결과')}</span>}
                                             {!currentAeClip && !panelPreviewRequested && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
                                                 savedImage={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_png_data_url}
                                                 savedLayers={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_layers} />}
-                                            {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
+                                            {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview locale={currentLocale} project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
                                                 if (!usesStandardSubtitles(selectedProject.project) || silentScenePreview || !localSubtitles.length) return null
@@ -11119,12 +11094,12 @@ export default function StdPortalPage() {
 
                                         {/* 커스텀 플레이어 바 */}
                                         {silentScenePreview ? <div className="flex items-center gap-3 border-t border-white/5 bg-[#13171e] p-2 text-xs text-gray-300">
-                                            <button type="button" aria-label={silentScenePlaying ? '씬 미리보기 일시정지' : '씬 미리보기 재생'} onClick={() => {
+                                            <button type="button" aria-label={ui(silentScenePlaying ? '씬 미리보기 일시정지' : '씬 미리보기 재생')} onClick={() => {
                                                 if (silentScenePreview.elapsed >= silentScenePreview.duration) setSilentScenePreview({ ...silentScenePreview, elapsed: 0 })
                                                 setSilentScenePlaying(!silentScenePlaying)
                                             }} className="rounded-full bg-cyan-500/10 p-1 text-cyan-400">{silentScenePlaying ? <Pause size={16} /> : <Play size={16} />}</button>
-                                            <span>씬 {silentScenePreview.sceneNumber} 미리보기 · {silentScenePreview.elapsed.toFixed(1)} / {silentScenePreview.duration.toFixed(1)}초</span>
-                                            <input aria-label="씬 미리보기 위치" type="range" min={0} max={silentScenePreview.duration} step={0.04} value={silentScenePreview.elapsed} onChange={event => { setSilentScenePlaying(false); setSilentScenePreview({ ...silentScenePreview, elapsed: Number(event.target.value) }) }} className="min-w-0 flex-1" />
+                                            <span>{ui('씬 {scene} 미리보기 · {elapsed} / {duration}초',{scene:silentScenePreview.sceneNumber,elapsed:silentScenePreview.elapsed.toFixed(1),duration:silentScenePreview.duration.toFixed(1)})}</span>
+                                            <input aria-label={ui('씬 미리보기 위치')} type="range" min={0} max={silentScenePreview.duration} step={0.04} value={silentScenePreview.elapsed} onChange={event => { setSilentScenePlaying(false); setSilentScenePreview({ ...silentScenePreview, elapsed: Number(event.target.value) }) }} className="min-w-0 flex-1" />
                                         </div> : <div className="p-2 bg-[#13171e] border-t border-white/5 flex flex-col gap-1.5">
                                             <div
                                                 role="slider" tabIndex={0} aria-label="Preview playback position"
@@ -11232,7 +11207,7 @@ export default function StdPortalPage() {
                                             </button>
                                         </div>
 
-                                        {subEditTab === 'subtitle' && silentScenePreview ? <div className="text-xs text-gray-400">씬 {silentScenePreview.sceneNumber}에는 편집할 음성 구간이 없습니다.</div> : subEditTab === 'subtitle' ? (
+                                        {subEditTab === 'subtitle' && silentScenePreview ? <div className="text-xs text-gray-400">{ui('씬 {scene}에는 편집할 음성 구간이 없습니다.',{scene:silentScenePreview.sceneNumber})}</div> : subEditTab === 'subtitle' ? (
                                             <div className="space-y-2">
                                                 <div className="flex flex-col gap-1.5 text-xs font-bold text-white min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                                                     <span>{t('sub_selected_range_edit')}</span>
@@ -11462,29 +11437,29 @@ export default function StdPortalPage() {
                                         speakerProgress={dialogueSpeakerProgress}
                                         onMotionApplied={() => { void (async () => { const r = await fetch(`/api/std/projects/${selectedProject.project.id}`, { headers: authedJsonHeaders }); if (r.ok) { const value = await r.json(); setSelectedProject(prev => prev && prev.project.id === value.project?.id ? { ...prev, scenes: value.scenes, assets: value.assets } : prev) } })() }}
                                         selectedSceneNumber={currentPreviewSceneNumber} />
-                                    {wuxiaMode && <StdWuxiaClipEditor project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentDuration={silentScenePreview?.duration} subtitles={localSubtitles} headers={authedJsonHeaders} completedDelivery={Boolean(selectedProject.final_scene_delivery)}
+                                    {wuxiaMode && <StdWuxiaClipEditor locale={currentLocale} project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentDuration={silentScenePreview?.duration} subtitles={localSubtitles} headers={authedJsonHeaders} completedDelivery={Boolean(selectedProject.final_scene_delivery)}
                                         onChange={(clipPayload,assets,updatedAt)=>setSelectedProject(prev=>prev?.project.id===selectedProject.project.id?{...prev,assets,project:{...prev.project,updated_at:updatedAt,project_payload:{...prev.project.project_payload,...clipPayload}}}:prev)} />}
                                     {openPanel && (editPanelSource?.info && (editPanelSource.url || (editPanelSource.info.stale_source&&!editPanelSource.info.image_url)) ?
-                                        <StdScenePanelComposer key={openPanel.projectId+':'+openPanel.number+':'+editPanelSource.info.source_fingerprint}
+                                        <StdScenePanelComposer locale={currentLocale} key={openPanel.projectId+':'+openPanel.number+':'+editPanelSource.info.source_fingerprint}
                                             sceneNumber={openPanel.number} sceneTitle={selectedProject.scenes.find(s=>Number(s.scene_number)===openPanel.number)?.scene_title}
                                             imageUrl={editPanelSource.url||''} duration={openPanel.duration} value={editPanelSource.info.composition} staleSource={editPanelSource.info.stale_source} outputAspect={panelOutputAspect}
                                             onClose={()=>setPanelTarget(null)} onApply={savePanelComposition}/>
-                                        : <div className="fixed inset-0 z-50 grid place-items-center bg-black/70" role="dialog" aria-modal="true" aria-label="패널 원화 열기">
+                                        : <div className="fixed inset-0 z-50 grid place-items-center bg-black/70" role="dialog" aria-modal="true" aria-label={ui('패널 원화 열기')}>
                                             <div className="rounded-xl border border-white/15 bg-[#181e29] p-5 text-sm text-white">
-                                                <p role="status">{editPanelSource?.error||'씬 원화를 불러오는 중…'}</p>
-                                                <div className="mt-4 flex justify-end gap-4">{editPanelSource?.error&&<button onClick={()=>setPanelReadRetry(n=>n+1)}>다시 시도</button>}
-                                                    <button onClick={()=>setPanelTarget(null)}>닫기</button></div>
+                                                <p role="status">{ui(editPanelSource?.error||'씬 원화를 불러오는 중…')}</p>
+                                                <div className="mt-4 flex justify-end gap-4">{editPanelSource?.error&&<button onClick={()=>setPanelReadRetry(n=>n+1)}>{ui('다시 시도')}</button>}
+                                                    <button onClick={()=>setPanelTarget(null)}>{ui('닫기')}</button></div>
                                             </div></div>)}
-                                    {sceneClipTarget?.projectId===selectedProject.project.id && <StdSceneClipDialog key={sceneClipTarget.projectId+':'+sceneClipTarget.number}
+                                    {sceneClipTarget?.projectId===selectedProject.project.id && <StdSceneClipDialog locale={currentLocale} key={sceneClipTarget.projectId+':'+sceneClipTarget.number}
                                         project={selectedProject.project} sceneNumber={sceneClipTarget.number} sceneTitle={selectedProject.scenes.find(s=>Number(s.scene_number)===sceneClipTarget.number)?.scene_title}
                                         silentDuration={sceneClipTarget.silentDuration} subtitles={localSubtitles} headers={authedJsonHeaders} wuxia={wuxiaMode} completedDelivery={Boolean(selectedProject.final_scene_delivery)}
                                         onStateClips={(clipPayload,assets,updatedAt)=>setSelectedProject(prev=>prev?.project.id===sceneClipTarget.projectId?{...prev,assets,project:{...prev.project,updated_at:updatedAt,project_payload:{...prev.project.project_payload,...clipPayload}}}:prev)}
                                         onUpload={file=>uploadAsset({scene_number:sceneClipTarget.number},'video',file)}
                                         onApplied={()=>{setMessage(`씬 ${sceneClipTarget.number} 영상 설정을 저장했습니다.`);setSceneClipTarget(null)}}
                                         onClose={()=>setSceneClipTarget(null)} />}
-                                    {wuxiaMode && <div role="note" className="order-5 lg:order-none lg:mt-auto rounded border border-cyan-700/50 bg-cyan-950/30 p-2 text-xs text-cyan-100">무협 무빙툰 · 아래 대본은 음성·화자 편집용입니다. 일반 자막은 출력하지 않습니다. 화면에는 저장된 말풍선·반응·효과음 타이포만 표시합니다. 현재 연출 미리보기는 실제 녹음의 단어별 동기화 검증과 구분됩니다.</div>}
+                                    {wuxiaMode && <div role="note" className="order-5 lg:order-none lg:mt-auto rounded border border-cyan-700/50 bg-cyan-950/30 p-2 text-xs text-cyan-100">{ui('무협 무빙툰 · 아래 대본은 음성·화자 편집용입니다. 일반 자막은 출력하지 않습니다. 화면에는 저장된 말풍선·반응·효과음 타이포만 표시합니다. 현재 연출 미리보기는 실제 녹음의 단어별 동기화 검증과 구분됩니다.')}</div>}
                                     {isVrewSubtitleMode && message && (
-                                        <div role="status" aria-live="polite" data-subtitle-action-status title={message}
+                                        <div role="status" aria-live="polite" data-subtitle-action-status title={localizeSubtitleStatus(message,currentLocale,true)}
                                             className="order-5 rounded-lg border border-cyan-400/20 bg-[#172333] px-3 py-2 text-xs text-cyan-100 lg:order-none">
                                             {localizeSubtitleStatus(message, currentLocale)}
                                         </div>

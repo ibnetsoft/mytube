@@ -1,5 +1,8 @@
 'use client'
 
+import type { SupportedLocale } from '@/lib/i18n'
+import { createSceneEffectUi, sceneEffectNotice } from '@/lib/stdSceneEffectUi'
+
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { effectTextDesign, effectTextPose, type EffectText } from '@/lib/stdEffectText'
 import { POINT_CAPTION_ANIMATIONS, pointCaptionFrame } from '@/lib/stdPointCaption'
@@ -23,11 +26,12 @@ function Seconds({ label, value, min, max, disabled, onChange }: {
         }} /></label>
 }
 
-export default function StdPointCaptionEditor({ items, index, aspect = '16:9', fps, sceneSeconds, imageUrl, sourceFit = 'cover',
+export default function StdPointCaptionEditor({ locale, items, index, aspect = '16:9', fps, sceneSeconds, imageUrl, sourceFit = 'cover',
     disabled, onChange, onRemove, children }: {
-    items: EffectText[]; index: number; aspect?: string; fps?: number; sceneSeconds?: number; imageUrl?: string | null
+    locale?: SupportedLocale; items: EffectText[]; index: number; aspect?: string; fps?: number; sceneSeconds?: number; imageUrl?: string | null
     sourceFit?: 'cover' | 'contain'; disabled: boolean; onChange: (change: Partial<EffectText>) => void; onRemove: () => void; children: ReactNode
 }) {
+    const ui = createSceneEffectUi(locale)
     const selected = items[index]
     const frame = pointCaptionFrame(aspect)
     const rate = fps === 30 ? 30 : 24
@@ -76,32 +80,32 @@ export default function StdPointCaptionEditor({ items, index, aspect = '16:9', f
         return () => cancelAnimationFrame(raf)
     }, [playFrom, total, rate])
     const timingText = selected.start + selected.duration > total && current?.design
-        ? '씬 끝까지 ' + Math.max(0, total - selected.start).toFixed(2) + '초 표시됩니다.' : ''
-    return <section aria-label="포인트 자막 편집" className="space-y-2">
+        ? ui('씬 끝까지 {seconds}초 표시됩니다.', {seconds:Math.max(0,total-selected.start).toFixed(2)}) : ''
+    return <section aria-label={ui('포인트 자막 편집')} className="space-y-2">
         <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
-            <label className="col-span-2 sm:col-span-3">포인트 자막 문구 <span className="text-slate-400">최대 두 줄 · 48자</span>
-                <textarea aria-label="포인트 자막 문구" rows={2} maxLength={48}
-                    className={field} placeholder="화면에서 강조할 문구를 입력하세요." value={selected.text} disabled={disabled}
+            <label className="col-span-2 sm:col-span-3">{ui('포인트 자막 문구')} <span className="text-slate-400">{ui('최대 두 줄 · 48자')}</span>
+                <textarea aria-label={ui('포인트 자막 문구')} rows={2} maxLength={48}
+                    className={field} placeholder={ui('화면에서 강조할 문구를 입력하세요.')} value={selected.text} disabled={disabled}
                     onChange={event => update({ text: event.currentTarget.value })} /></label>
-            <label>등장 애니메이션<select className={field} disabled={disabled} value={selected.animation}
+            <label>{ui('등장 애니메이션')}<select className={field} disabled={disabled} value={selected.animation}
                 onChange={event => update({ animation: event.currentTarget.value as EffectText['animation'] })}>
-                {POINT_CAPTION_ANIMATIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                {POINT_CAPTION_ANIMATIONS.map(([id, label]) => <option key={id} value={id}>{ui(label)}</option>)}
             </select></label>
-            <Seconds label="시작 시간(초)" value={selected.start} min={0} max={knownSeconds ?? 3600} disabled={disabled} onChange={start => update({ start })} />
-            <Seconds label="표시 시간(초)" value={selected.duration} min={.13} max={12} disabled={disabled} onChange={duration => update({ duration })} />
-            <label>자막 크기 · {(selected.size * 100).toFixed(1)}%<input type="range" aria-label="자막 크기" className="block h-7 w-full"
+            <Seconds label={ui('시작 시간(초)')} value={selected.start} min={0} max={knownSeconds ?? 3600} disabled={disabled} onChange={start => update({ start })} />
+            <Seconds label={ui('표시 시간(초)')} value={selected.duration} min={.13} max={12} disabled={disabled} onChange={duration => update({ duration })} />
+            <label>{ui('자막 크기')} · {(selected.size * 100).toFixed(1)}%<input type="range" aria-label={ui('자막 크기')} className="block h-7 w-full"
                 min={4} max={18} step={.1} value={Number((selected.size * 100).toFixed(1))} disabled={disabled}
                 onChange={event => update({ size: Number(event.currentTarget.value) / 100 })} /></label>
-            <label>가로 위치 · {Math.round(selected.x * 100)}%<input type="range" aria-label="자막 가로 위치" className="block h-7 w-full"
+            <label>{ui('가로 위치')} · {Math.round(selected.x * 100)}%<input type="range" aria-label={ui('자막 가로 위치')} className="block h-7 w-full"
                 min={0} max={100} step={1} value={Math.round(selected.x * 100)} disabled={disabled}
                 onChange={event => update({ x: Number(event.currentTarget.value) / 100 })} /></label>
-            <label>세로 위치 · {Math.round(selected.y * 100)}%<input type="range" aria-label="자막 세로 위치" className="block h-7 w-full"
+            <label>{ui('세로 위치')} · {Math.round(selected.y * 100)}%<input type="range" aria-label={ui('자막 세로 위치')} className="block h-7 w-full"
                 min={0} max={100} step={1} value={Math.round(selected.y * 100)} disabled={disabled}
                 onChange={event => update({ y: Number(event.currentTarget.value) / 100 })} /></label>
         </div>
         {children}
         <div className="rounded border border-white/10 bg-[#111722] p-1.5">
-            <button type="button" aria-label="씬 화면에서 포인트 자막 위치 지정" disabled={disabled}
+            <button type="button" aria-label={ui('씬 화면에서 포인트 자막 위치 지정')} disabled={disabled}
                 className="relative mx-auto block overflow-hidden rounded bg-black enabled:cursor-crosshair"
                 style={{ aspectRatio: frame.width + '/' + frame.height, width: 'min(100%, ' + (68 * frame.width / frame.height) + 'vh)' }}
                 onClick={event => {
@@ -136,18 +140,18 @@ export default function StdPointCaptionEditor({ items, index, aspect = '16:9', f
                         const start = scrubTime !== null && scrubTime < total ? scrubTime : 0
                         setScrubTime(start)
                         setPlayFrom(start)
-                    }}>{playFrom !== null ? '일시 정지' : '원화 자막 미리보기 재생'}</button>
-                <input type="range" aria-label="씬 미리보기 시간" className="h-7 min-w-20 flex-1" min={0} max={total} step="any"
+                    }}>{ui(playFrom !== null ? '일시 정지' : '원화 자막 미리보기 재생')}</button>
+                <input type="range" aria-label={ui('씬 미리보기 시간')} className="h-7 min-w-20 flex-1" min={0} max={total} step="any"
                     value={at} onChange={event => { setPlayFrom(null); setScrubTime(Number(event.currentTarget.value)) }} />
-                <span className="text-xs tabular-nums text-slate-300">{at.toFixed(2)} / {total.toFixed(2)}초</span>
+                <span className="text-xs tabular-nums text-slate-300">{at.toFixed(2)} / {total.toFixed(2)}{ui('초')}</span>
             </div>
         </div>
         {current?.design && (Math.abs(current.design.x - selected.x) > .005 || Math.abs(current.design.y - selected.y) > .005) &&
-            <p className="text-slate-300">문구가 화면 안에 들어오도록 중심을 가로 {Math.round(current.design.x * 100)}%, 세로 {Math.round(current.design.y * 100)}%에 맞췄습니다.</p>}
-        {current?.error ? <p role="status" className="text-amber-200">{current.error}</p>
-            : font.failed ? <p role="status" className="text-amber-200">자막 글꼴을 불러오지 못했습니다.</p>
-            : !font.source ? <p role="status" className="text-slate-300">자막 글꼴을 불러오는 중입니다.</p>
+            <p className="text-slate-300">{ui('문구가 화면 안에 들어오도록 중심을 가로 {x}%, 세로 {y}%에 맞췄습니다.', {x:Math.round(current.design.x * 100), y:Math.round(current.design.y * 100)})}</p>}
+        {current?.error ? <p role="status" className="text-amber-200">{sceneEffectNotice(locale,current.error)}</p>
+            : font.failed ? <p role="status" className="text-amber-200">{ui('자막 글꼴을 불러오지 못했습니다.')}</p>
+            : !font.source ? <p role="status" className="text-slate-300">{ui('자막 글꼴을 불러오는 중입니다.')}</p>
             : timingText && <p className="text-slate-300">{timingText}</p>}
-        <button type="button" className={button} disabled={disabled} onClick={onRemove}>이 포인트 자막 제거</button>
+        <button type="button" className={button} disabled={disabled} onClick={onRemove}>{ui('이 포인트 자막 제거')}</button>
     </section>
 }

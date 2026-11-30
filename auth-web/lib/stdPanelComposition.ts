@@ -1,6 +1,18 @@
 export type StdPanelRect = { x: number; y: number; w: number; h: number }
-export type StdScenePanel = { id: string; name: string; crop: StdPanelRect; frame: StdPanelRect; fit: 'contain' | 'cover'; start: number }
+export type StdScenePanel = { id: string; name: string; nameMode?: 'custom'; crop: StdPanelRect; frame: StdPanelRect; fit: 'contain' | 'cover'; start: number }
 export type StdPanelComposition = { version: 1; panels: StdScenePanel[]; caption: string; captionStart: number }
+
+type PanelUi = (key: string, values?: Record<string, string | number>) => string
+
+/** Keep canonical automatic names in saved layouts; labels actually entered by the author are literal. */
+export function panelDisplayName(panel: StdScenePanel, ui: PanelUi): string {
+    if (panel.nameMode !== 'custom') {
+        if (panel.id === 'main' && panel.name === '기본 패널') return ui('기본 패널')
+        const number = /^panel-(\d+)$/.exec(panel.id)?.[1]
+        if (number && panel.name === '패널 '+number) return ui('패널 {number}', {number})
+    }
+    return panel.name
+}
 
 function record(raw: unknown): Record<string, unknown> {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('패널 구성을 확인해 주세요.')
@@ -29,11 +41,11 @@ export function parseStdPanelComposition(raw: unknown, duration?: number): StdPa
     }
     const ids = new Set<string>()
     const panels = value.panels.map((p: unknown): StdScenePanel => {
-        const {id,name,crop,frame,fit,start} = record(p)
+        const {id,name,nameMode,crop,frame,fit,start} = record(p)
         if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || ids.has(id)) throw Error('패널 식별자가 유효하지 않습니다.')
         ids.add(id)
         if (typeof name !== 'string' || !name.trim() || name.length > 64 || (fit !== 'contain' && fit !== 'cover')) throw Error('패널 이름과 프레임 맞춤을 확인해 주세요.')
-        return { id, name:name.trim(), crop:readRect(crop), frame:readRect(frame), fit, start:seconds(start) }
+        return { id, name:name.trim(), ...(nameMode==='custom' ? {nameMode} : {}), crop:readRect(crop), frame:readRect(frame), fit, start:seconds(start) }
     })
     if (typeof value.caption !== 'string' || Array.from(value.caption).length > 48 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value.caption)) throw Error('포인트 자막은 한 줄, 48자까지 입력해 주세요.')
     const caption=value.caption.normalize('NFC').trim()

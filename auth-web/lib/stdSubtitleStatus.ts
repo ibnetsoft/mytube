@@ -25,6 +25,15 @@ const copy: Record<string, Copy> = {
   '씬 효과 저장에 실패했습니다. 다시 선택해 주세요.': { en: 'Could not save scene effects. Please select them again.', vi: 'Không thể lưu hiệu ứng cảnh. Vui lòng chọn lại.', th: 'บันทึกเอฟเฟกต์ฉากไม่สำเร็จ โปรดเลือกอีกครั้ง' },
 }
 const patterns: Array<[RegExp, string, string[]]> = [
+  [/^씬 (\d+)개에 AE 연출 지시를 저장했습니다\.$/, '씬 {count}개에 AE 연출 지시를 저장했습니다.', ['count']],
+  [/^씬 (\d+)개에 효과를 적용했습니다\.$/, '씬 {count}개에 효과를 적용했습니다.', ['count']],
+  [/^씬 (\d+) 패널 구성을 저장했습니다\. 이 씬 AE 작업 요청으로 렌더할 수 있습니다\.$/, '씬 {scene} 패널 구성을 저장했습니다. 이 씬 AE 작업 요청으로 렌더할 수 있습니다.', ['scene']],
+  [/^씬 (\d+)의 원화 구도를 복원했습니다\.$/, '씬 {scene}의 원화 구도를 복원했습니다.', ['scene']],
+  [/^씬 (\d+) 영상 설정을 저장했습니다\.$/, '씬 {scene} 영상 설정을 저장했습니다.', ['scene']],
+  [/^씬 (\d+) 이미지 검수를 요청했습니다\. 기존 이미지는 검수 중 유지됩니다\.$/, '씬 {scene} 이미지 검수를 요청했습니다. 기존 이미지는 검수 중 유지됩니다.', ['scene']],
+  [/^파일 \((.+)\) 스토리지 업로드 준비 중\.\.\.$/, '파일 ({file}) 스토리지 업로드 준비 중...', ['file']],
+  [/^파일 \((.+)\) 스토리지에 업로드 중\.\.\.$/, '파일 ({file}) 스토리지에 업로드 중...', ['file']],
+  [/^에셋 \((.+)\) 저장 완료! GCS API 보관본도 준비합니다\.$/, '에셋 ({file}) 저장 완료! GCS API 보관본도 준비합니다.', ['file']],
   [/^자막 미리듣기 준비 중\.\.\. \((\d+)\/(\d+)\)$/, '자막 미리듣기 준비 중... ({current}/{total})', ['current','total']],
   [/^씬 (\d+)의 자막 (\d+)개를 하나로 합쳤습니다\.$/, '씬 {scene}의 자막 {count}개를 하나로 합쳤습니다.', ['scene','count']],
   [/^씬 (\d+)의 자막을 2개로 분리했습니다\.$/, '씬 {scene}의 자막을 2개로 분리했습니다.', ['scene']],
@@ -37,19 +46,23 @@ const languageNames: Record<string, Copy> = {
   '한국어': { en:'Korean', vi:'tiếng Hàn', th:'ภาษาเกาหลี' }, '영어': { en:'English', vi:'tiếng Anh', th:'ภาษาอังกฤษ' },
   '베트남어': { en:'Vietnamese', vi:'tiếng Việt', th:'ภาษาเวียดนาม' }, '태국어': { en:'Thai', vi:'tiếng Thái', th:'ภาษาไทย' },
 }
-export function localizeSubtitleStatus(message: string, locale: SupportedLocale): string {
+export function localizeSubtitleStatus(message: string, locale: SupportedLocale, preserveUnknownDetail = false): string {
   if (locale === 'ko' || !message) return message
+  const renderHint = '렌더하려면 AE 작업 요청을 누르세요.'
+  if (locale === 'th' && message.endsWith(' ' + renderHint)) {
+    return localizeSubtitleStatus(message.slice(0, -renderHint.length).trimEnd(), locale, preserveUnknownDetail) + ' ' + stdUiText(locale, renderHint)
+  }
   let key = message
   const values: Record<string, string> = {}
   for (const [regex, template, names] of patterns) {
     const match = message.match(regex)
     if (match) { key = template; names.forEach((name, i) => { values[name] = name === 'language' ? languageNames[match[i+1]]?.[locale] || match[i+1] : match[i+1] }); break }
   }
-  const result = (copy[key]?.[locale] || stdUiText(locale, key, values))
-    .replace(/\{(\w+)\}/g, (_, name) => values[name] ?? `{${name}}`)
+  const template = copy[key]?.[locale]
+  const result = template ? template.replace(/\{(\w+)\}/g, (token, name) => values[name] ?? token) : stdUiText(locale, key, values)
   // Provider errors can be arbitrary. Keep their original detail in the status
   // element's title while showing a readable, truthful fallback in the UI.
-  if (result === message && (/[가-힣]/.test(result) || (locale !== 'en' && /error|failed|unable|could not|timed out/i.test(message)))) {
+  if (!preserveUnknownDetail && result === message && (/[가-힣]/.test(result) || (locale !== 'en' && /error|failed|unable|could not|timed out/i.test(message)))) {
     const failed = /실패|오류|못했|없습니다|않았습니다|중단|❌|error|failed|unable|could not|timed out/i.test(message)
     const pending = /중\.\.\.|중…|진행 중|준비 중/.test(message)
     const fallback = failed

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
 const { chromium, expect } = require('@playwright/test')
 
 const origin = process.env.STD_TEST_ORIGIN || 'http://127.0.0.1:3029'
@@ -26,6 +27,7 @@ async function run(){
     const browser=await chromium.launch({channel:'chrome',headless:true})
     const page=await browser.newPage({viewport:{width:1440,height:950}})
     const errors=[],reads=[],writes=[],requests=[]
+    let rejectNextSave=false
     const job={id:oldClip,clip:oldClip,state:'ready',created_at:'2026-11-30T00:00:00Z',clip_panel_revision:null,notes:[],effects:[]}
     let state={composition:null,revision:null,source_asset_id:sourceId,source_fingerprint:sourceFingerprint,image_url:sourceUrl}
     page.on('pageerror',e=>errors.push(String(e)))
@@ -53,12 +55,17 @@ async function run(){
                 body=state
             } else {
                 assert.equal(req.method(),'PUT')
+                if(rejectNextSave){
+                    rejectNextSave=false
+                    return route.fulfill({status:409,json:{error:'씬 또는 패널 설정이 변경되었습니다. 현재 씬을 다시 열어 주세요.'}})
+                }
                 const edit=req.postDataJSON()
                 assert.equal(edit.scene,1);assert.equal(edit.base,state.revision)
                 assert.equal(edit.source_asset_id,sourceId);assert.equal(edit.source_fingerprint,sourceFingerprint)
                 writes.push(edit)
-                state={...state,composition:edit.composition,revision}
-                scenes[0].metadata={scene_panel_composition:state.composition,panel_composition_revision:revision,
+                const nextRevision = !state.revision ? revision : JSON.stringify(state.composition) === JSON.stringify(edit.composition) ? state.revision : randomUUID()
+                state={...state,composition:edit.composition,revision:nextRevision}
+                scenes[0].metadata={scene_panel_composition:state.composition,panel_composition_revision:nextRevision,
                     panel_source_asset_id:sourceId,panel_source_fingerprint:sourceFingerprint}
                 body={...state,updated_at:'2026-11-30T03:00:00Z'}
             }
@@ -133,8 +140,52 @@ async function run(){
         Object.assign(job,{id:revisedClip,clip:revisedClip,clip_panel_revision:revision,created_at:'2026-11-30T04:00:00Z'})
         await page.reload({waitUntil:'domcontentloaded'})
         await expect(resultClip).toHaveAttribute('src',origin+'/fixture/revised.mp4',{timeout:30000})
+        // Reopen a Korean-authored composition through the language switch in the actual editor.
+        await page.getByRole('button',{name:'ภาษาไทย',exact:true}).click()
+        await page.getByRole('checkbox',{name:'เลือกฉาก 1',exact:true}).check()
+        await page.getByRole('button',{name:'เอฟเฟกต์',exact:true}).click()
+        const effectDialog = page.getByRole('dialog',{name:'เอฟเฟกต์ของฉาก'})
+        await effectDialog.getByRole('button',{name:/^เอฟเฟกต์ภาพ/}).click()
+        await effectDialog.getByRole('button',{name:'แรงกระแทกและแอ็กชัน'}).click()
+        await effectDialog.getByRole('button',{name:/^สั่นตามแรงกระแทก/}).click()
+        await expect(effectDialog.getByRole('spinbutton',{name:'ระยะเวลา (วินาที)'})).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(effectDialog).toHaveCount(0)
+        const thaiCard=page.getByRole('button',{name:'จัดช่องภาพในฉาก 1',exact:true})
+        const thaiDialog=page.getByRole('dialog',{name:'จัดช่องภาพเว็บตูน'})
+        const thaiButton=name=>thaiDialog.getByRole('button',{name,exact:true})
+        await thaiCard.click()
+        await expect(thaiButton('เลือกพื้นที่ใหม่')).toBeEnabled()
+        await expect(thaiDialog.getByRole('button',{name:'ย้ายพื้นที่ครอปของ ช่องภาพหลัก'})).toBeVisible()
+        // "씬 1" is the untouched user-authored scene title in this fixture.
+        const checkThaiControls=async()=>{
+            const text=await thaiDialog.evaluate(el=>[el.textContent,...Array.from(el.querySelectorAll('[aria-label]'),node=>node.getAttribute('aria-label'))].join(' '))
+            assert.doesNotMatch(text.replaceAll('씬 1',''),/[가-힣]/)
+        }
+        await checkThaiControls()
+        await thaiButton('ถัดไป · จัดวางช่องภาพ').click()
+        await expect(thaiDialog.getByLabel('ชื่อช่องภาพ',{exact:true})).toHaveValue('ช่องภาพหลัก')
+        await checkThaiControls()
+        await thaiButton('ถัดไป · ดูตัวอย่าง').click()
+        await expect(thaiDialog.getByLabel('ข้อความ',{exact:true})).toHaveValue('손목은 왜 그래?')
+        await checkThaiControls()
+        rejectNextSave=true
+        await thaiButton('ใช้กับฉาก 1').click()
+        await expect(thaiDialog.getByRole('alert')).toHaveText('ข้อมูลฉากหรือการตั้งค่าช่องภาพมีการเปลี่ยนแปลง กรุณาเปิดฉากปัจจุบันอีกครั้ง')
+        await thaiButton('ก่อนหน้า').click()
+        const nameField=thaiDialog.getByLabel('ชื่อช่องภาพ',{exact:true})
+        await nameField.fill('기본 패널');await nameField.blur()
+        await thaiButton('ถัดไป · ดูตัวอย่าง').click()
+        await thaiButton('ใช้กับฉาก 1').click()
+        await expect(thaiDialog).toHaveCount(0)
+        assert.equal(writes.at(-1).composition.panels[0].name,'기본 패널')
+        assert.equal(writes.at(-1).composition.panels[0].nameMode,'custom')
+        assert.equal(writes.at(-1).composition.panels[1].name,'패널 2')
+        assert.equal(writes.at(-1).composition.caption,'손목은 왜 그래?')
+        await thaiCard.click();await thaiButton('ถัดไป · จัดวางช่องภาพ').click()
+        await expect(nameField).toHaveValue('기본 패널')
         assert.deepEqual(errors,[])
-        console.log('Panel authoring on /std: authenticated source, save, stale clip replacement, readback and pixels, reopen, scene AE request and matching revision video passed.')
+        console.log('Panel authoring on /std: crop, save, preview, AE request, Thai controls and errors, and verbatim author-entered content passed.')
     } finally {await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

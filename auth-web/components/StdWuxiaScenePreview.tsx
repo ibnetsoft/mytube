@@ -1,4 +1,6 @@
 'use client'
+import type { SupportedLocale } from '@/lib/i18n'
+import { stdUiText } from '@/lib/stdUiText'
 import StdWuxiaStateVideo from './StdWuxiaStateVideo'
 import StdWuxiaCinematic from './StdWuxiaCinematic'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,8 +12,8 @@ import { wuxiaBubbleContour } from '@/lib/stdWuxiaBubble'
 import { wuxiaFontFamily, wuxiaTextLines, wuxiaGraphicPose } from '@/lib/stdWuxiaGraphic'
 
 const color = (v: any, fallback: string) => Array.isArray(v) ? `rgb(${v.slice(0, 3).map((n: number) => Math.round(n * 255)).join(',')})` : fallback
-export function StdWuxiaGraphics({ graphics, animate = true }: { graphics: any[]; animate?: boolean }) {
- return <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1920 1080" role="img" aria-label="저장된 말풍선과 선택 타이포">
+export function StdWuxiaGraphics({ graphics, animate = true, locale = 'ko' }: { graphics: any[]; animate?: boolean; locale?: SupportedLocale }) {
+ return <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1920 1080" role="img" aria-label={stdUiText(locale, '저장된 말풍선과 선택 타이포')}>
   {graphics.map((g: any, i: number) => {
    const l=g.layout,s=g.style||{},speech=g.kind==='speech_bubble'
    if(!l?.center||!l?.size)return null
@@ -30,8 +32,8 @@ export function StdWuxiaGraphics({ graphics, animate = true }: { graphics: any[]
   })}
  </svg>
 }
-export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, seconds, headers, playing = false, audioClock, silentClock, stillSource = true }: {
-    project: any; sceneNumber: number; subtitles: any[]; seconds: number; headers: Record<string, string>; playing?: boolean; audioClock?: { current: (() => number | null) | null }; silentClock?: {start:number;duration:number}|null; stillSource?: boolean
+export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, seconds, headers, playing = false, audioClock, silentClock, stillSource = true, locale = 'ko' }: {
+    locale?: SupportedLocale; project: any; sceneNumber: number; subtitles: any[]; seconds: number; headers: Record<string, string>; playing?: boolean; audioClock?: { current: (() => number | null) | null }; silentClock?: {start:number;duration:number}|null; stillSource?: boolean
 }) {
     const [preciseSeconds,setPreciseSeconds]=useState<number|null>(null)
     const fps=project?.project_payload?.render_settings?.motion?.fps||24
@@ -129,7 +131,12 @@ export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, 
         }
         return () => { live = false; controller.abort() }
     }, [sourcesKey, headers])
-    if (!frame) return frameError ? <div role="alert" className="absolute inset-0 z-10 flex items-center justify-center bg-black p-3 text-sm text-white">{frameError}</div> : null
+    if (!frame && frameError) {
+        const numbered = /^(\d+)(번 씬.+)$/.exec(frameError)
+        const message = numbered ? stdUiText(locale,'{n}'+numbered[2],{n:numbered[1]}) : stdUiText(locale,frameError)
+        return <div role="alert" className="absolute inset-0 z-10 flex items-center justify-center bg-black p-3 text-sm text-white">{message}</div>
+    }
+    if (!frame) return null
     const art=(
         <div className="absolute inset-0" data-wuxia-effect-clock="editor" data-wuxia-audio-seconds={previewSeconds} data-wuxia-effect-active={frame.effects.active.join(',')} data-wuxia-effect-issues={frame.effects.issues.join(',')} style={{transform:`translate(${frame.effects.dx/19.2}%, ${frame.effects.dy/10.8}%) scale(${frame.effects.scale})`,transformOrigin:'50% 50%'}}>
         {images[source] && <img src={images[source]} alt="" className="absolute inset-0 h-full w-full object-cover" />}
@@ -144,7 +151,7 @@ export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, 
         </svg>}
         </div>
     )
-    return <div className="absolute inset-0 pointer-events-none overflow-hidden bg-black" data-wuxia-presentation="authored-graphics" data-wuxia-transition={frame.transition.kind} data-wuxia-transition-issues={frame.transition.issues.join(',')} aria-label="무협 말풍선·타이포 미리보기">
+    return <div className="absolute inset-0 pointer-events-none overflow-hidden bg-black" data-wuxia-presentation="authored-graphics" data-wuxia-transition={frame.transition.kind} data-wuxia-transition-issues={frame.transition.issues.join(',')} aria-label={stdUiText(locale,'무협 말풍선·타이포 미리보기')}>
         {frame.transition.backdrop>0&&images[backdrop]&&<img src={images[backdrop]} alt="" className="absolute inset-0 h-full w-full object-cover"/>}
         <div className="absolute inset-0" style={{transform:`translate(${frame.transition.dx*100}%, ${frame.transition.dy*100}%) scale(${frame.transition.scale})`,opacity:frame.transition.opacity,transformOrigin:'50% 50%'}}>
         <div className="absolute inset-0" data-wuxia-camera-clock="editor" data-wuxia-motion-issues={frame.motion.issues.join(',')} style={{transform:`translate(${frame.motion.dx*100}%, ${frame.motion.dy*100}%) scale(${frame.motion.scale})`,transformOrigin:'50% 50%'}}>
@@ -152,11 +159,11 @@ export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, 
         {frame.cinematic.blur_radius>0&&frame.cinematic.descriptor.lettering_boxes.map((b:number[],i:number)=><div key={`sharp-letter-${i}`} className="absolute inset-0" style={{clipPath:`inset(${b[1]*100}% ${(1-b[2])*100}% ${(1-b[3])*100}% ${b[0]*100}%)`}}>{art}</div>)}
         {frame.motion.heat.map((dx:number,i:number)=>dx!==0&&<div key={i} className="absolute inset-0" data-wuxia-heat-band={i} style={{clipPath:`inset(${i/frame.motion.heat.length*100}% 0 ${(1-(i+1)/frame.motion.heat.length)*100}% 0)`}}><div className="absolute inset-0" style={{transform:`translateX(${dx/19.2}%)`}}>{art}</div></div>)}
         <StdWuxiaCinematic frame={frame.cinematic}/>
-        {(!source || images[source]) && <StdWuxiaGraphics graphics={frame.graphics} animate={playing} />}
+        {(!source || images[source]) && <StdWuxiaGraphics locale={locale} graphics={frame.graphics} animate={playing} />}
         </div>
         </div>
-        {preloadClips.map((clip:any)=><StdWuxiaStateVideo key={clip.asset_id} frame={frame.video?.clip.asset_id===clip.asset_id?frame.video:{clip,source_seconds:clip.source_in_seconds}} active={frame.video?.clip.asset_id===clip.asset_id} headers={headers}/>)}
-        {frame.video&&<StdWuxiaGraphics graphics={frame.graphics} animate={playing}/>}
+        {preloadClips.map((clip:any)=><StdWuxiaStateVideo locale={locale} key={clip.asset_id} frame={frame.video?.clip.asset_id===clip.asset_id?frame.video:{clip,source_seconds:clip.source_in_seconds}} active={frame.video?.clip.asset_id===clip.asset_id} headers={headers}/>)}
+        {frame.video&&<StdWuxiaGraphics locale={locale} graphics={frame.graphics} animate={playing}/>}
         {frame.transition.flash>0&&<div className="absolute inset-0 bg-white" data-wuxia-transition-flash style={{opacity:frame.transition.flash}}/>}
     </div>
 }
