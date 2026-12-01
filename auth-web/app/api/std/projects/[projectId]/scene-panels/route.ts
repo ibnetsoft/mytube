@@ -43,11 +43,13 @@ export async function GET(req: Request,{params}:Context) {
     if (!auth.ok) return auth.response
     try {
         const n=Number(new URL(req.url).searchParams.get('scene'))
-        const {scene,source} = await load(params.projectId,auth.requester.email,n,true)
+        const {project,scene,source} = await load(params.projectId,auth.requester.email,n,true)
+        const cut = project.project_payload?.structure?.scenes?.find((item: any) => Number(item.scene_number ?? item.scene_order) === n)
         const m=scene.metadata || {}
         const stale=Boolean(m.scene_panel_composition && !panelSourceMatches(m,source))
         return reply({composition:stale ? null : m.scene_panel_composition ?? null,revision:m.panel_composition_revision ?? null,
-            source_asset_id:source?.image.id ?? null,source_fingerprint:source?.fingerprint ?? null,image_url:source?.url ?? null,stale_source:stale})
+            source_asset_id:source?.image.id ?? null,source_fingerprint:source?.fingerprint ?? null,image_url:source?.url ?? null,stale_source:stale,
+            source_review_required: !source && Boolean(cut?.image_url || cut?.metadata?.cowork_image_asset || cut?.gcs_path)})
     } catch(e) {return reply({error:e instanceof Error ? e.message : '패널 설정을 읽지 못했습니다.'},e instanceof PanelError ? e.status : 400)}
 }
 

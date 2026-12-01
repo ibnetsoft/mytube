@@ -71,6 +71,9 @@ test('legacy Wuxia panel source honors actual review state and bound SHA in both
     assert.equal(scenePanelSource(f.project,f.scene,f.images),null)
     cut.anatomy_review={source_sha256:sha,verdict:'pass'}
     assert.equal(scenePanelSource(f.project,f.scene,f.images).image.metadata.sha256,sha)
+    f.project.topic_queue_id=3445
+    f.project.project_payload.strict_content_identity=true
+    assert.equal(scenePanelSource(f.project,f.scene,[]).image.metadata.sha256,sha)
     cut.image_use_status='uncertain';assert.equal(scenePanelSource(f.project,f.scene,f.images),null)
 })
 test('partial or legacy panel output never supersedes native verified compositions',()=>{

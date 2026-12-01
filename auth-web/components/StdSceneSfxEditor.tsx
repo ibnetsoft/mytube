@@ -19,13 +19,15 @@ function withPlayingResult(previous: SceneSfx | null, next: SceneSfx) {
     return previous?.result && previous.result.asset_id === next.result?.asset_id ? { ...next, result: previous.result } : next
 }
 
-export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds, existingAssets, headers, onRegistered, locale='ko' }: {
+export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds, existingAssets, headers, onRegistered, grouped = false, workVersion = 0, onUnsaved, locale='ko' }: {
     project: { id: string }; scene: unknown; number: number; sceneSeconds?: number
-    existingAssets?: ReadonlySet<string>; locale?: SupportedLocale
+    existingAssets?: ReadonlySet<string>; grouped?: boolean; workVersion?: number; onUnsaved?: (number: number, value: boolean) => void; locale?: SupportedLocale
     headers: Record<string, string>; onRegistered: (asset: SfxResult['asset']) => void
 }) {
     const ui = stdUiText.bind(null, locale)
     const endpoint = '/api/std/projects/' + encodeURIComponent(project.id) + '/scene-sfx?scene=' + number
+    const workEndpoint = '/api/std/projects/' + encodeURIComponent(project.id) + '/scene-work?scene=' + number
+    const [draft, setDraft] = useState<{ revision: string; prompt: string; duration_seconds: number } | null>(null)
     const [open, setOpen] = useState(false)
     const [state, setState] = useState<SceneSfx | null>(null)
     const [promptInput, setPromptInput] = useState<string | null>(null)
@@ -49,9 +51,9 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
     const maxSeconds = sceneSeconds && Number.isFinite(sceneSeconds) && sceneSeconds > 0
         ? Math.min(30, Math.max(.01, Math.floor(sceneSeconds * 100 + 1e-7) / 100)) : 30
     const defaultSeconds = Math.min(3, maxSeconds)
-    const saved = state?.request ?? lastResult
+    const saved = draft ?? state?.request ?? lastResult
     const prompt = promptInput ?? saved?.prompt ?? suggestion
-    const duration = lengthInput ?? String(state?.request?.duration_seconds ?? lastResult?.requested_duration_seconds ?? defaultSeconds)
+    const duration = lengthInput ?? String(draft?.duration_seconds ?? state?.request?.duration_seconds ?? lastResult?.requested_duration_seconds ?? defaultSeconds)
     const normalized = prompt.trim().normalize('NFC')
     const seconds = duration.trim() ? Number(duration) : defaultSeconds
     const validSeconds = !badLength && Number.isFinite(seconds) && seconds >= .01 && seconds <= maxSeconds
@@ -61,6 +63,13 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
     const blockedRetry = sameFailure && state?.request?.retryable === false && !retryId
     const working = posting || pending
     const canGenerate = state?.can_generate && !working && !readError && normalized && validSeconds && !sameResult && !blockedRetry
+
+    const unsaved = grouped && (posting || (promptInput !== null || lengthInput !== null)
+        && (normalized !== saved?.prompt || seconds !== (draft?.duration_seconds ?? state?.request?.duration_seconds ?? lastResult?.requested_duration_seconds)))
+    useEffect(() => {
+        if (unsaved) onUnsaved?.(number, true)
+        return () => { if (unsaved) onUnsaved?.(number, false) }
+    }, [number, onUnsaved, unsaved])
 
     useEffect(() => () => post.current?.abort(), [endpoint])
     useEffect(() => {
@@ -79,6 +88,13 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
                 const data = await response.json()
                 if (!response.ok || data.scene !== number || typeof data.can_generate !== 'boolean') throw Error(data.error || '효과음 상태를 불러오지 못했습니다.')
                 if (controller.signal.aborted) return
+                if (grouped) {
+                    const savedResponse = await fetch(workEndpoint, { headers, cache: 'no-store', signal: controller.signal })
+                    const savedWork = await savedResponse.json()
+                    if (!savedResponse.ok) throw Error(savedWork.error || '저장한 효과음을 읽지 못했습니다.')
+                    if (controller.signal.aborted) return
+                    setDraft(savedWork.draft)
+                }
                 const next = data as SceneSfx
                 // Polling a new request must not restart an earlier recording that is playing.
                 const refreshUrl = renewAudio.current
@@ -97,7 +113,7 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
         }
         void read()
         return () => { controller.abort(); clearTimeout(timer) }
-    }, [open, posting, endpoint, number, headers, readVersion])
+    }, [open, posting, endpoint, number, headers, readVersion, grouped, workEndpoint, workVersion])
 
     const generate = async () => {
         if (post.current || !canGenerate) return
@@ -121,15 +137,33 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
             if (!controller.signal.aborted) { post.current = null; setPosting(false) }
         }
     }
+    const saveDraft = async (clear = false) => {
+        if (post.current || !state?.can_generate || readError || (!clear && (!normalized || !validSeconds))) return
+        const controller = new AbortController()
+        post.current = controller
+        setPosting(true); setPostError('')
+        try {
+            const response = await fetch(workEndpoint, { method: 'PUT', headers, signal: controller.signal,
+                body: JSON.stringify({ base: draft?.revision ?? null, clear, prompt: normalized,
+                    duration_seconds: seconds, ...(retryId && { retry_id: retryId }) }) })
+            const data = await response.json()
+            if (!response.ok) throw Error(data.error || '효과음 작업을 저장하지 못했습니다.')
+            setDraft(data.draft); setPromptInput(null); setLengthInput(null)
+        } catch (error) {
+            if (!controller.signal.aborted) setPostError(error instanceof Error ? error.message : '효과음 작업 저장 실패')
+        } finally {
+            if (!controller.signal.aborted) { post.current = null; setPosting(false) }
+        }
+    }
     const reload = () => { renewAudio.current = true; setAudioError(false); setReadVersion(version => version + 1) }
-    const actionError = state?.request?.state === 'failed' ? state.request.error || '효과음을 생성하지 못했습니다.' : postError
+    const actionError = postError || (state?.request?.state === 'failed' ? state.request.error || '효과음을 생성하지 못했습니다.' : '')
     return <details onToggle={event => {
         if (event.currentTarget.open) renewAudio.current = true
         setOpen(event.currentTarget.open)
     }} onClick={event => event.stopPropagation()}
         className="my-1 rounded-md border border-violet-500/30 bg-[#151723] px-2 py-1.5 text-xs text-slate-200">
         <summary aria-label={ui('씬 {n} 효과음 생성',{n:number})} className="cursor-pointer text-violet-200">
-            {ui('효과음 생성')}{working ? ' · '+ui('생성 중') : state?.request?.state === 'failed' ? ' · '+ui('생성 실패') : lastResult || (!state && existingAssets?.size) ? ' · '+ui('재생 가능') : ''}
+            {ui('효과음 생성')}{grouped && draft && ' · ' + ui('작업저장 완료')}{working ? ' · '+ui(grouped && posting ? '저장 중' : '생성 중') : state?.request?.state === 'failed' ? ' · '+ui('생성 실패') : lastResult || (!state && existingAssets?.size) ? ' · '+ui('재생 가능') : ''}
         </summary>
         {open && <div className="mt-2 space-y-2">
             <label className="block">{ui('효과음 프롬프트')}
@@ -145,17 +179,19 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
                         setLengthInput(event.currentTarget.value); setBadLength(event.currentTarget.validity.badInput); setPostError('')
                     }}
                     className="mt-1 block h-8 w-20 rounded border border-white/15 bg-[#10131a] px-2 text-white" /></label>
-                <button type="button" disabled={!canGenerate}
-                    onClick={() => void generate()} className="min-h-8 rounded bg-violet-700 px-3 font-semibold text-white hover:bg-violet-600 disabled:bg-slate-700 disabled:text-slate-400">
-                    {ui(working ? '효과음 생성 중…' : sameResult ? '생성 완료' : blockedRetry ? '같은 요청 보류'
+                <button type="button" disabled={grouped ? !state?.can_generate || working || !!readError || !normalized || !validSeconds : !canGenerate}
+                    onClick={() => void (grouped ? saveDraft() : generate())} className="min-h-8 rounded bg-violet-700 px-3 font-semibold text-white hover:bg-violet-600 disabled:bg-slate-700 disabled:text-slate-400">
+                    {ui(grouped ? (posting ? '저장 중' : '작업저장') : working ? '효과음 생성 중…' : sameResult ? '생성 완료' : blockedRetry ? '같은 요청 보류'
                         : retryId ? '효과음 1개 다시 생성' : sameFailure ? '효과음 다시 생성' : '효과음 1개 생성')}
                 </button>
+                {grouped && draft && <button type="button" disabled={working || !state?.can_generate}
+                    onClick={() => void saveDraft(true)} className="px-2 py-1 underline">{ui('저장한 효과음 제외')}</button>}
             </div>
             {!validSeconds && <p role="alert" className="text-amber-200">{ui('길이를 0.01~{max}초 사이로 입력해 주세요.',{max:maxSeconds})}</p>}
             {!state && !readError && <p role="status">{ui('효과음 상태를 불러오는 중…')}</p>}
             {state?.can_generate === false && <p className="text-slate-400">{ui('이 프로젝트에서는 저장된 효과음을 들을 수 있습니다.')}</p>}
-            {working && <p role="status" className="text-violet-200">{ui('효과음 1개를 생성하고 있습니다.')}</p>}
-            {!!actionError && !working && !sameResult && <p role="alert" className="text-amber-200">{ui(actionError)}</p>}
+            {(pending || (!grouped && posting)) && <p role="status" className="text-violet-200">{ui('효과음 1개를 생성하고 있습니다.')}</p>}
+            {!!actionError && !working && (!sameResult || !!postError) && <p role="alert" className="text-amber-200">{ui(actionError)}</p>}
             {blockedRetry && !readError && <button type="button" className="text-violet-200 underline" onClick={reload}>{ui('생성 상태 다시 확인')}</button>}
             {readError && <p role="alert" className="text-amber-200">{ui(readError)} <button type="button" className="underline" onClick={reload}>{ui('상태 다시 확인')}</button></p>}
             {lastResult && <div className="rounded border border-white/10 bg-black/20 p-2">

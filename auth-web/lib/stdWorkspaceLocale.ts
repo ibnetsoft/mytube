@@ -1,6 +1,11 @@
 // Static interface copy only. Content, identifiers and saved design text are never translated.
 export const STD_WORKSPACE_COPY: Record<string, Record<string, string>> = {
   "en": {
+    "작업저장": "Save work",
+    "작업요청": "Request work",
+    "씬 {n} 작업요청": "Request work for scene {n}",
+    "작업저장 완료": "Work saved",
+    "저장한 효과음 제외": "Remove saved sound effect",
     "완료": "Complete",
     "미완료": "Incomplete",
     "변경사항 저장 중": "Saving changes",
@@ -386,6 +391,11 @@ export const STD_WORKSPACE_COPY: Record<string, Record<string, string>> = {
     "대사 화자 지정 {confirmed}/{total}개 자막": "Dialogue speakers assigned: {confirmed}/{total} subtitles"
   },
   "vi": {
+    "작업저장": "Lưu công việc",
+    "작업요청": "Gửi yêu cầu",
+    "씬 {n} 작업요청": "Gửi yêu cầu cho cảnh {n}",
+    "작업저장 완료": "Đã lưu công việc",
+    "저장한 효과음 제외": "Bỏ hiệu ứng âm thanh đã lưu",
     "미완료": "Chưa hoàn tất",
     "변경사항 저장 중": "Đang lưu thay đổi",
     "변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.": "Vui lòng chờ trong khi hệ thống lưu thay đổi trước khi chuyển trang.",
@@ -769,6 +779,11 @@ export const STD_WORKSPACE_COPY: Record<string, Record<string, string>> = {
     "대사 화자 지정 {confirmed}/{total}개 자막": "Đã gán người nói: {confirmed}/{total} phụ đề"
   },
   "th": {
+    "작업저장": "บันทึกงาน",
+    "작업요청": "ส่งคำของาน",
+    "씬 {n} 작업요청": "ส่งคำของานฉาก {n}",
+    "작업저장 완료": "บันทึกงานแล้ว",
+    "저장한 효과음 제외": "นำเสียงเอฟเฟกต์ที่บันทึกออก",
     "변경사항 저장 중": "กำลังบันทึกการเปลี่ยนแปลง",
     "변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.": "กรุณารอสักครู่ ระบบจะบันทึกการเปลี่ยนแปลงก่อนเปลี่ยนหน้า",
     "TTS 재생성 필요": "ต้องสร้างเสียง TTS ใหม่",

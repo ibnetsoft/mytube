@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { assertAssetScope, assetMatchesContentRevision } from './stdContentIdentity'
+import { assertAssetScope, assetContentIdentity, assetMatchesContentRevision } from './stdContentIdentity'
 import { withReviewedPayloadImages } from './stdReviewedPayloadImages'
 import { storageSourceForAsset } from './stdSceneMedia'
 import { timedBoundarySource } from './stdWuxiaNative'
@@ -27,6 +27,10 @@ export function scenePanelSource(project: any, scene: any, assets: any[]) {
     const image = wuxia ? timedBoundarySource(project,number,fallback) : fallback
     const ref = storageSourceForAsset(image)
     if (!ref || !image?.id) return null
+    // This image was synthesized from the current project's reviewed state, not an asset-table upload.
+    if (image !== fallback && project.project_payload?.strict_content_identity && image.metadata?.source_state_asset_id) {
+        image.metadata.content_identity = assetContentIdentity(project, { type: 'image', scene })
+    }
     assertAssetScope(project,image,scene)
     const meta = image.metadata || {}
     const review = meta.wuxia_anatomy_check

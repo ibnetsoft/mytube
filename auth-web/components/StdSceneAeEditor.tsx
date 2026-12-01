@@ -31,6 +31,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
     const [storedDrafts, setStoredDrafts] = useState<Record<number, StoredDraft>>({})
     const [saving, setSaving] = useState(false)
+    const [workResults, setWorkResults] = useState<Record<number, { message: string; version: number }>>({})
     const [notice, setNotice] = useState('')
     const [loaded, setLoaded] = useState(false)
     const posting = useRef(false)
@@ -42,7 +43,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     useEffect(() => {
         request.current++
         posting.current = false
-        setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
+        setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
 
     const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -84,16 +85,15 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         update(number, { effect_texts: JSON.stringify(items) === JSON.stringify(storedDrafts[number]?.effect_texts ?? status[number]?.effect_texts ?? []) ? undefined : items })
     const editWhipPan = (number: number, value: SceneWhip | null) =>
         update(number, { whip_pan: JSON.stringify(value) === JSON.stringify(storedDrafts[number]?.whip_pan !== undefined ? storedDrafts[number].whip_pan : status[number]?.whip_pan ?? null) ? undefined : value })
-    const submit = async (method: 'PUT' | 'POST', numbers: number[]) => {
+    const save = async (numbers: number[]) => {
         const edits = numbers.map(scene => ({
             scene, ...(drafts[scene] || { base: status[scene]?.id ?? null, draft_revision: storedDrafts[scene]?.revision ?? null }),
-            ...(method === 'POST' ? { request_render: true, retry: status[scene]?.state === 'failed' } : {}),
         }))
         if (posting.current || !edits.length) return
         posting.current = true
         setSaving(true); setNotice('')
         try {
-            const res = await fetch(endpoint, { method, headers, body: JSON.stringify({ edits }) })
+            const res = await fetch(endpoint, { method: 'PUT', headers, body: JSON.stringify({ edits }) })
             const data = await res.json()
             if (project.current !== projectId) return
             if (!res.ok) {
@@ -108,16 +108,51 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             setStoredDrafts(previous => {
                 const next = { ...previous }
                 for (const scene of numbers) {
-                    if (method === 'PUT' && data.drafts?.[scene]) next[scene] = data.drafts[scene]
+                    if (data.drafts?.[scene]) next[scene] = data.drafts[scene]
                     else delete next[scene]
                 }
                 return next
             })
-            setNotice(method === 'PUT' ? 'AE 지침을 저장했습니다. 렌더할 씬을 선택하고 AE 작업 요청을 누르세요.'
-                : data.registered.length ? 'AE 작업 요청 · 씬 ' + data.registered.join(' → ') : '선택한 씬은 같은 지침으로 이미 요청했습니다.')
+            setNotice('AE 연출을 저장했습니다. 작업요청을 누르면 실행합니다.')
             await refresh().catch(() => {})
         } catch (error) {
             if (project.current === projectId) setNotice(error instanceof Error ? error.message : 'AE 지침을 저장하지 못했습니다.')
+        } finally {
+            if (project.current === projectId) { posting.current = false; setSaving(false) }
+        }
+    }
+    const requestSavedWork = async (numbers: number[], onAsset: (asset: any) => void, renderAe: (number: number) => boolean) => {
+        if (posting.current || !numbers.length) return
+        if (numbers.some(number => drafts[number])) {
+            setNotice('AE 연출의 작업저장을 먼저 눌러 주세요.')
+            return
+        }
+        posting.current = true
+        setSaving(true)
+        setNotice('')
+        const results: string[] = []
+        try {
+            for (const number of numbers) {
+                if (project.current !== projectId) break
+                let message: string
+                try {
+                    const res = await fetch('/api/std/projects/' + projectId + '/scene-work?scene=' + number, {
+                        method: 'POST', headers, body: JSON.stringify({ base: status[number]?.id ?? null,
+                            draft_revision: storedDrafts[number]?.revision ?? null, renderAe: renderAe(number) }),
+                    })
+                    const data = await res.json()
+                    if (project.current !== projectId) break
+                    if (data.asset) onAsset(data.asset)
+                    message = data.message || data.error || (res.ok ? '작업 접수' : '작업 요청 실패')
+                } catch { message = '작업 요청 결과를 확인하지 못했습니다. 다시 확인해 주세요.' }
+                if (project.current !== projectId) break
+                results.push(number + '씬 · ' + message)
+                setWorkResults(prev => ({ ...prev, [number]: { message, version: (prev[number]?.version || 0) + 1 } }))
+            }
+            if (project.current === projectId) {
+                setNotice(results.join(' / '))
+                await refresh().catch(() => {})
+            }
         } finally {
             if (project.current === projectId) { posting.current = false; setSaving(false) }
         }
@@ -133,7 +168,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         return next
     })
     return { projectId, headers, status, drafts, storedDrafts, saving, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
-        saveDrafts: () => submit('PUT', Object.keys(drafts).map(Number)), requestScenes: (numbers: number[]) => submit('POST', numbers), discardLocalDraft, clipUrl }
+        workResults, requestSavedWork, saveScene: (number: number) => save([number]), saveDrafts: () => save(Object.keys(drafts).map(Number)), discardLocalDraft, clipUrl }
 }
 
 export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace }: {
@@ -225,7 +260,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={!editor.loaded || editor.offline || editor.saving || cameraSaving} onClick={() => void editor.requestScenes([scene])}>{ui(job?.clip || job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청')}</button>
+                disabled={!draft || conflicting || !editor.loaded || editor.offline || editor.saving || cameraSaving} onClick={() => void editor.saveScene(scene)}>{ui('작업저장')}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
                 onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !pendingChanges ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
         </div>

@@ -32,6 +32,7 @@ export function useScenePanelSources(projectId:string, headers:Record<string,str
                 if(!res.ok)throw Error(info.error||'패널 원화를 조회할 수 없습니다.')
                 if(signal.aborted)return
                 entry.info=info
+                if(!info.image_url && info.source_review_required)throw Error('씬 이미지는 등록되어 있습니다. 원화의 검토 기록과 파일 연결을 확인해 주세요.')
                 if(!info.image_url)throw Error('이 씬에 연결된 원화가 없습니다. 이미지를 등록한 뒤 다시 열어 주세요.')
                 const url=new URL(info.image_url,window.location.origin)
                 if(url.origin!==window.location.origin || !url.pathname.startsWith('/api/std/'))throw Error('씬 원화의 저장 경로를 확인해 주세요.')

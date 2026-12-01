@@ -7669,11 +7669,34 @@ export default function StdPortalPage() {
             Number(scene?.duration_seconds), fallbackSeconds]
         return clocks.find((seconds): seconds is number => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0)
     }
+    const [unsavedSoundScenes, setUnsavedSoundScenes] = useState<Set<number>>(new Set())
+    const noteUnsavedSound = useCallback((number: number, unsaved: boolean) => {
+        setUnsavedSoundScenes(previous => {
+            if (previous.has(number) === unsaved) return previous
+            const next = new Set(previous)
+            if (unsaved) next.add(number)
+            else next.delete(number)
+            return next
+        })
+    }, [])
+    const requestSavedSceneWork = (numbers: number[]) => sceneAe.requestSavedWork(numbers, registerSelectedSfx, number => {
+        const scene = selectedProject?.scenes.find(s => Number(s.scene_number) === number)
+        return Boolean(scene?.metadata?.panel_composition_revision || sceneAe.status[number]?.id)
+    })
     const renderSceneSfx = (scene: any, number: number, seconds?: number) => {
         if (!selectedProject) return null
-        return <StdSceneSfxEditor locale={currentLocale} key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
+        return <><StdSceneSfxEditor onUnsaved={noteUnsavedSound} grouped={sceneAeEnabled} workVersion={sceneAe.workResults[number]?.version} locale={currentLocale} key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
             scene={scene} number={number} sceneSeconds={seconds} existingAssets={generatedSceneSfx.get(number)}
             headers={authedJsonHeaders} onRegistered={registerSelectedSfx} />
+            {sceneAeEnabled && <div className="my-2 flex flex-wrap items-center gap-2" onClick={event => event.stopPropagation()}>
+                <button type="button" aria-label={ui('씬 {n} 작업요청', {n:number})}
+                    disabled={!sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving || unsavedSoundScenes.has(number) || Boolean(sceneAe.drafts[number])}
+                    title={ui(unsavedSoundScenes.has(number) || sceneAe.drafts[number] ? '편집한 섹션의 작업저장을 먼저 눌러 주세요.' : '이 씬에 저장한 얼굴 표정·AE 연출·효과음을 실행합니다.')}
+                    className="rounded bg-violet-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+                    onClick={() => void requestSavedSceneWork([number])}>{ui('작업요청')}</button>
+                {sceneAe.workResults[number] && <span role="status" className="text-xs text-violet-200">{sceneAe.workResults[number].message}</span>}
+            </div>}
+        </>
     }
     const effectPickerFps = selectedProject?.project.project_payload?.render_settings?.motion?.fps === 30 ? 30 : 24
     const effectPickerScenes = useMemo(() => {
@@ -10261,11 +10284,11 @@ export default function StdPortalPage() {
                                                 )}
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
                                                 {sceneAeEnabled && <button type="button"
-                                                    disabled={!selectedSubtitleSceneNumbers.length || !sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving}
-                                                    onClick={() => void sceneAe.requestScenes(selectedSubtitleSceneNumbers)}
+                                                    disabled={!selectedSubtitleSceneNumbers.length || !sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving || selectedSubtitleSceneNumbers.some(n => unsavedSoundScenes.has(n) || sceneAe.drafts[n])}
+                                                    onClick={() => void requestSavedSceneWork(selectedSubtitleSceneNumbers)}
                                                     title={ui(selectedSubtitleSceneNumbers.length ? '선택한 순서대로 씬 영상을 렌더합니다.' : 'AE 작업을 요청할 씬을 선택하세요.')}
                                                     className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-violet-400/55 bg-violet-600/30 px-2 text-[10px] font-bold text-violet-100 hover:bg-violet-600/50 disabled:opacity-45">
-                                                    <Play size={12} aria-hidden="true" />{ui('AE 작업 요청')}
+                                                    <Play size={12} aria-hidden="true" />{ui('작업요청')}
                                                 </button>}
                                                 <div className="ml-0.5">
                                                     {renderSelectedSceneMotionPicker(!hasSelectedSubtitleSections)}

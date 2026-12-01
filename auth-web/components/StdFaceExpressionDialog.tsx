@@ -238,7 +238,7 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
                 <button type="button" className={secondary} disabled={saving} onClick={onClose}>{ui('취소')}</button>
                 <button type="button" disabled={!next || saving} onClick={() => void save()}
                     className="rounded-md bg-violet-200 px-4 py-2 font-bold text-violet-950 hover:bg-violet-100 disabled:opacity-50">
-                    {ui(saving ? '저장 중' : 'AE 지침 저장')}</button>
+                    {ui(saving ? '저장 중' : '작업저장')}</button>
             </div>
         </footer>
     </dialog>

@@ -1,3 +1,5 @@
+import { assetContentIdentity } from './stdContentIdentity'
+
 /** Expose only source-bound, anatomy-reviewed payload images to motion editors. */
 export function withReviewedPayloadImages(project: any, assets: any[]) {
     const scenes = project?.project_payload?.structure?.scenes
@@ -15,7 +17,9 @@ export function withReviewedPayloadImages(project: any, assets: any[]) {
             || !/^[a-f0-9]{64}$/.test(sha) || !scene.gcs_bucket || !scene.gcs_path) return []
         return [{ id: `reviewed-payload:${number}:${sha}`, project_id: project.id, asset_type: 'image',
             status: 'assigned', scene_number: number, mime_type: 'image/png',
-            metadata: { storage_provider: 'gcs', gcs_bucket: scene.gcs_bucket, gcs_path: scene.gcs_path, reviewed_source_sha256: sha } }]
+            metadata: { ...(project.project_payload.strict_content_identity ? {
+                content_identity: assetContentIdentity(project, { type: 'image', scene: { scene_number: number, image_prompt: scene.image_prompt } }),
+            } : {}), storage_provider: 'gcs', gcs_bucket: scene.gcs_bucket, gcs_path: scene.gcs_path, reviewed_source_sha256: sha } }]
     })
     return [...assets, ...images]
 }
