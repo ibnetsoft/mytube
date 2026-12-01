@@ -4,7 +4,7 @@ import { freezePanelSource } from './stdScenePanelSource'
 import { legacyAttachedPlate, withWuxiaStateClips, wuxiaClipStates } from './stdWuxiaClips'
 import { bindSavedSceneExecution, savedScene, hasSavedSceneExecution } from './stdSavedSceneExecution'
 import { freezeAmbientLoops, hasAmbientLoops } from './stdAmbientLoop'
-import { isWuxiaMovingtoon } from './stdWuxiaPresentation'
+import { isWuxiaMovingtoon, usesStandardSubtitles } from './stdWuxiaPresentation'
 import { sceneAeEditingEnabled } from './stdSceneAeEditing'
 import { SCENE_MOTIONS, sceneMotionPose, sceneMotionSpeed } from './stdSceneMotion'
 import { freezeWuxiaScene, wuxiaStateSource } from './stdWuxiaNative'
@@ -244,7 +244,11 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
             sceneScope.has(Number(row.scene_number))?[{...row,editor_row:index,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}]:[])
         return {ordered,audio,subtitles,motion:{aspect:motion.aspect,fps:motion.fps}}
     }
-    const settings=await persistTemplateOverlay(project.id,{...project.project_payload?.settings,...project.project_payload?.render_settings,...(isWuxiaMovingtoon(project)?{subtitles_enabled:false}:{})})
+    const settings=await persistTemplateOverlay(project.id,{
+        ...project.project_payload?.settings,
+        ...project.project_payload?.render_settings,
+        subtitles_enabled:usesStandardSubtitles(project),
+    })
     await templateOverlayPng(settings)
     const subtitles=project.project_payload.subtitles.map((row:any,index:number)=>({...row,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}))
     const bgmId=settings.bgm_asset_id||project.project_payload.bgm_asset_id

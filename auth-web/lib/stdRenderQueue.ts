@@ -686,11 +686,12 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         language: project.language || 'ko',
     }
 
+    const useSubtitles = !isNonverbalProject(project) && usesStandardSubtitles(project)
     const config = {
         project_id: pseudoProjectId,
         project_name: project.title || `Project ${pseudoProjectId}`,
         email: project.employee_email || 'unknown',
-        use_subtitles: !isNonverbalProject(project) && usesStandardSubtitles(project),
+        use_subtitles: useSubtitles,
         ...(isWuxiaMovingtoon(project) ? {wuxia_ae_package: correctedWuxiaPackage(project.project_payload?.structure?.wuxia_ae_package), screen_text_mode: 'authored_wuxia_graphics'} : {}),
         resolution: '1080p',
         aspect_ratio: motionOutputAspect(project, isWebtoonVideoProject(project) ? '9:16' : '16:9'),
@@ -701,7 +702,7 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene)), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
+        render_settings: { ...renderSettings, subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene)), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
         image_effects: scenes.map((scene: any) => sceneMotion(scene)),
@@ -939,13 +940,14 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
         } : {}),
     }
 
+    const useSubtitles = !isNonverbalProject(project) && usesStandardSubtitles(project)
     const finalConfig = {
         final_renderer:finalRenderMethod(project),
         ...(finalRenderMethod(project)==='filmcraft'?{final_renderer_contract:filmcraftFinalContract}:{}),
         project_id: pseudoProjectId,
         project_name: project.title || `Project ${pseudoProjectId}`,
         email: project.employee_email || 'unknown',
-        use_subtitles: !isNonverbalProject(project) && usesStandardSubtitles(project),
+        use_subtitles: useSubtitles,
         ...(isWuxiaMovingtoon(project) ? {wuxia_ae_package: correctedWuxiaPackage(project.project_payload?.structure?.wuxia_ae_package), screen_text_mode: 'authored_wuxia_graphics'} : {}),
         resolution: '1080p',
         aspect_ratio: motionOutputAspect(project, isWebtoonVideoProject(project) ? '9:16' : '16:9'),
@@ -958,7 +960,7 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
         subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene)), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
+        render_settings: { ...renderSettings, subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene)), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
         image_effects: scenes.map((scene: any) => sceneMotion(scene)),

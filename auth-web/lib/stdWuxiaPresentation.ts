@@ -6,16 +6,17 @@ import { wuxiaTransitionFrame } from './stdWuxiaTransition'
 import { wuxiaMotionFrame } from './stdWuxiaMotion'
 import { ambientFrameIndex, ambientLoopsForState } from './stdAmbientLoop'
 import { mouthMatchesRecording, wuxiaMouthFrame, stateMouths } from './stdWuxiaMouth'
-/** Wuxia voice rows are speech input, never the on-screen caption track. */
 export function isWuxiaMovingtoon(project: any): boolean {
     const p = project?.project_payload || project || {}, s = p.structure || {}
     return s.wuxia_ae_package?.contract === 'wuxia_still_ae_episode/v1'
         || (s.image_style || p.image_style || s.effective_user_settings?.image_style) === 'wuxia_webtoon'
 }
 export function usesStandardSubtitles(project: any): boolean {
-    if (isWuxiaMovingtoon(project)) return false
     const p = project?.project_payload || project || {}
-    return (p.render_settings?.subtitles_enabled ?? p.structure?.render_settings?.subtitles_enabled) !== false
+    const explicit = p.render_settings?.standard_subtitles_enabled
+    if (typeof explicit === 'boolean') return explicit
+    if (isWuxiaMovingtoon(project)) return false
+    return (p.render_settings?.subtitles_enabled ?? p.structure?.render_settings?.subtitles_enabled ?? p.settings?.subtitles_enabled) !== false
 }
 // Correct the original first-scene layout only while that exact image and
 // original placement remain in use. Artist-edited layouts remain authoritative.

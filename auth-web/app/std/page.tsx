@@ -1185,6 +1185,7 @@ export default function StdPortalPage() {
     const [subPosY, setSubPosY] = useState(5)
     const [subBgStrip, setSubBgStrip] = useState(true)
     const [hideNarrationSubtitles, setHideNarrationSubtitles] = useState(false)
+    const [showStandardSubtitles, setShowStandardSubtitles] = useState(true)
     const [subBgColor, setSubBgColor] = useState('#000000')
     const [subBgOpacity, setSubBgOpacity] = useState('0.5')
     const [subBgVOffset, setSubBgVOffset] = useState('0')
@@ -1896,6 +1897,7 @@ export default function StdPortalPage() {
 
     const wuxiaProject = isWuxiaMovingtoon(selectedProject?.project)
     const sceneAeEnabled = sceneAeEditingEnabled(selectedProject?.project)
+    const subtitleNavLabel = sceneAeEnabled ? ui('자막·음성·연출') : t('nav_subtitles')
     const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
     const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale)
     const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
@@ -5037,6 +5039,7 @@ export default function StdPortalPage() {
         }
         setSubBgStrip(Boolean(renderSettings.subtitle_bg_enabled ?? renderSettings.bg_enabled ?? true))
         setHideNarrationSubtitles(renderSettings.hide_narration_subtitles === true)
+        setShowStandardSubtitles(usesStandardSubtitles(selectedProject?.project))
         if (renderSettings.subtitle_bg_color || renderSettings.bg_color) {
             setSubBgColor(String(renderSettings.subtitle_bg_color || renderSettings.bg_color))
         }
@@ -5680,6 +5683,7 @@ export default function StdPortalPage() {
 
         return {
             hide_narration_subtitles: overrides.hideNarrationSubtitles ?? hideNarrationSubtitles,
+            standard_subtitles_enabled: overrides.showStandardSubtitles ?? showStandardSubtitles,
             subtitle_bg_enabled: nextSubBgStrip ? 1 : 0,
             bg_enabled: nextSubBgStrip ? 1 : 0,
             subtitle_bg_color: nextSubBgColor,
@@ -9057,7 +9061,7 @@ export default function StdPortalPage() {
         { id: 'topics', label: ui("기획"), isDone: status.isPlanningDone },
         { id: 'script_gen', label: ui("대본"), isDone: status.isScriptDone },
         { id: 'image_gen', label: t('nav_image'), isDone: status.isVideoStepDone ?? status.isImageDone, notRequired: status.videoNotRequired },
-        { id: 'subtitle_vrew', label: wuxiaProject ? '음성·연출' : sceneAeEnabled ? '자막·연출' : ui("자막"), isDone: status.isSubtitlesDone },
+        { id: 'subtitle_vrew', label: sceneAeEnabled ? subtitleNavLabel : ui("자막"), isDone: status.isSubtitlesDone },
         { id: 'thumbnail', label: ui("썸네일"), isDone: status.isThumbnailDone },
         ]
         return (
@@ -9632,7 +9636,7 @@ export default function StdPortalPage() {
                             { id: 'topic_submissions', label: t('nav_topic_submissions') },
                                     { id: 'topics', label: t('nav_topics') },
                                     { id: 'image_gen', label: t('nav_image') },
-                                    { id: 'subtitle_vrew', label: wuxiaProject ? '음성·연출' : sceneAeEnabled ? '자막·연출' : t('nav_subtitles') },
+                                    { id: 'subtitle_vrew', label: subtitleNavLabel },
                                     { id: 'thumbnail', label: t('nav_thumbnail') },
                                     { id: 'template', label: t('nav_template') },
                                     { id: 'settings', label: t('nav_settings') },
@@ -9731,7 +9735,7 @@ export default function StdPortalPage() {
                             { id: 'topic_submissions', label: t('nav_topic_submissions') },
                             { id: 'topics', label: t('nav_topics') },
                             { id: 'image_gen', label: t('nav_image') },
-                            { id: 'subtitle_vrew', label: wuxiaProject ? '음성·연출' : sceneAeEnabled ? '자막·연출' : t('nav_subtitles') },
+                            { id: 'subtitle_vrew', label: subtitleNavLabel },
                             { id: 'thumbnail', label: t('nav_thumbnail') },
                             { id: 'template', label: t('nav_template') },
                             { id: 'settings', label: t('nav_settings') },
@@ -9846,8 +9850,7 @@ export default function StdPortalPage() {
                         const narrationVoiceName = voiceNameById.get(narrationVoiceId) || narrationVoiceId.replace('gemini:', '')
                         return (
                         <div className="space-y-3 w-full flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden">
-                            {/* 1. 상단 2줄 스타일 툴바 (설치형 유저앱과 100% 동일 + 모바일 오밀조밀 최적화 & 숨김/펼침) */}
-                            <div className={`${wuxiaMode ? 'hidden' : 'flex'} std-subtitle-controls relative z-30 bg-[#1c2027] border border-white/10 rounded-lg sm:rounded-xl p-2 sm:p-2.5 shadow-md flex-col gap-2 shrink-0 overflow-visible`}>
+                            <section aria-label={ui('자막·성우 스타일')} className="std-subtitle-controls relative z-30 flex flex-col gap-2 shrink-0 overflow-visible rounded-lg border border-white/10 bg-[#1c2027] p-2 shadow-md sm:rounded-xl sm:p-2.5">
                                 {/* 모바일 전용 상단 패널 숨김/펼침 토글 바 (기본값: 숨김 ▲) */}
                                 <div className="flex md:hidden items-center justify-between gap-2 border-b border-white/5 pb-1.5">
                                     <div className="flex items-center gap-1.5 min-w-0">
@@ -10215,10 +10218,21 @@ export default function StdPortalPage() {
                                                 <span aria-hidden="true" className="relative h-3.5 w-7 rounded-full bg-gray-700 after:absolute after:left-0.5 after:top-px after:size-3 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-blue-600 peer-checked:after:translate-x-3 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-300" />
                                                 {ui('내레이션 자막 숨기기')}
                                             </label>
+                                            {sceneAeEnabled && <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] text-gray-300 cursor-pointer">
+                                                <input type="checkbox" role="switch" checked={showStandardSubtitles}
+                                                    onChange={event => {
+                                                        const show = event.target.checked
+                                                        setShowStandardSubtitles(show)
+                                                        persistSubtitleRenderSettings({ showStandardSubtitles: show })
+                                                    }}
+                                                    className="sr-only peer" />
+                                                <span aria-hidden="true" className="relative h-3.5 w-7 rounded-full bg-gray-700 after:absolute after:left-0.5 after:top-px after:size-3 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-blue-600 peer-checked:after:translate-x-3 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-300" />
+                                                {ui('일반 자막 표시')}
+                                            </label>}
                                         </div>
                                     </div>
                                 </div>
-                            </div>
+                            </section>
 
                             {/* 2. 메인 바디: 좌측(자막 레이어 목록) + 우측(프리뷰 & 편집) */}
                             <div className="std-subtitle-body grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_430px] xl:grid-cols-[minmax(0,1fr)_450px] gap-3 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
@@ -10226,8 +10240,8 @@ export default function StdPortalPage() {
                                 <div className="order-2 bg-[#181d26] border border-white/10 rounded-lg sm:rounded-xl flex flex-col overflow-hidden shadow min-w-0 min-h-[360px] lg:order-none lg:min-h-0">
                                     <div className="flex min-w-0 shrink-0 flex-wrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
                                         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
-                                            {!wuxiaMode && <StdSceneAeSwitch locale={currentLocale} key={selectedProject.project.id} projectId={selectedProject.project.id}
-                                                enabled={sceneAeEnabled} disabled={sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
+                                            <StdSceneAeSwitch locale={currentLocale} key={selectedProject.project.id} projectId={selectedProject.project.id}
+                                                enabled={sceneAeEnabled} disabled={wuxiaMode || sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
                                                 headers={authedJsonHeaders} onSaved={enabled => {
                                                     const id = selectedProject.project.id
                                                     if (mediaScopeRef.current.projectId !== id) return
@@ -10241,7 +10255,7 @@ export default function StdPortalPage() {
                                                         setSilentScenePreview(null)
                                                         setSilentScenePlaying(false)
                                                     }
-                                                }} />}
+                                                }} />
                                             <label className="flex items-center gap-1.5 text-[10px] font-bold text-gray-300 cursor-pointer whitespace-nowrap shrink-0">
                                                 <input
                                                     type="checkbox"
@@ -10386,7 +10400,7 @@ export default function StdPortalPage() {
                                                     {subtitleReviewCopy?.retry}
                                                 </span>
                                             )}
-                                            {wuxiaMode && renderVoicePicker('all-dialogue-bulk', '', async (voiceId) => {
+                                            {sceneAeEnabled && renderVoicePicker('all-dialogue-bulk', '', async (voiceId) => {
                                                 const nextVoiceId = String(voiceId || '')
                                                 const nextVoiceName = voiceNameById.get(nextVoiceId) || nextVoiceId
                                                 if (!nextVoiceId) return
@@ -10674,7 +10688,7 @@ export default function StdPortalPage() {
                                                                     {ui('씬')} {sNum}
                                                                 </span>
                                                                 <span className="hidden text-[10px] text-gray-500 sm:inline">
-                                                                    {wuxiaMode ? `음성 구간 ${group.subtitles.length}개` : ui('자막 {count}개', { count: group.subtitles.length })}
+                                                                    {ui(sceneAeEnabled ? '음성 구간 {count}개' : '자막 {count}개', { count: group.subtitles.length })}
                                                                 </span>
                                                                 {directionBadges.map((badge: any) => {
                                                                     const BadgeIcon = badge.kind === 'eye' ? Eye
@@ -11109,7 +11123,7 @@ export default function StdPortalPage() {
                                             {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview locale={currentLocale} project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
-                                                if (!usesStandardSubtitles(selectedProject.project) || silentScenePreview || !localSubtitles.length) return null
+                                                if (!showStandardSubtitles || silentScenePreview || !localSubtitles.length) return null
                                                 if (hideNarrationSubtitles && !(currentSub.dialogue_override ??
                                                     (currentSub.dialogue_kind === 'dialogue' || isSubtitleDialogue(currentSub, selectedSubIndex)))) return null
                                                 return (
@@ -11509,7 +11523,6 @@ export default function StdPortalPage() {
                                         onUpload={file=>uploadAsset({scene_number:sceneClipTarget.number},'video',file)}
                                         onApplied={()=>{setMessage(`씬 ${sceneClipTarget.number} 영상 설정을 저장했습니다.`);setSceneClipTarget(null)}}
                                         onClose={()=>setSceneClipTarget(null)} />}
-                                    {wuxiaMode && <div role="note" className="order-5 lg:order-none lg:mt-auto rounded border border-cyan-700/50 bg-cyan-950/30 p-2 text-xs text-cyan-100">{ui('무협 무빙툰 · 아래 대본은 음성·화자 편집용입니다. 일반 자막은 출력하지 않습니다. 화면에는 저장된 말풍선·반응·효과음 타이포만 표시합니다. 현재 연출 미리보기는 실제 녹음의 단어별 동기화 검증과 구분됩니다.')}</div>}
                                     {isVrewSubtitleMode && message && (
                                         <div role="status" aria-live="polite" data-subtitle-action-status title={localizeSubtitleStatus(message,currentLocale,true)}
                                             className="order-5 rounded-lg border border-cyan-400/20 bg-[#172333] px-3 py-2 text-xs text-cyan-100 lg:order-none">
