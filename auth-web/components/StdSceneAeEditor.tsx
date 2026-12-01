@@ -16,9 +16,11 @@ import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdFaceExpressionDialog from './StdFaceExpressionDialog'
 import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
+import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
+import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
-    created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; error: string | null; clip: string | null; effects: string[]; notes: string[] }
+    created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; error: string | null; clip: string | null; effects: string[]; notes: string[]; revision_counts?: SceneAeRevisionCounts }
 type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null }
 type Draft = Fields & { base: string | null; draft_revision: string | null }
 type StoredDraft = Fields & { revision: string }
@@ -141,6 +143,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
 }) {
     const ui = createSceneEffectUi(editor.locale)
     const job = editor.status[scene]
+    const counts = job?.revision_counts
     const stored = editor.storedDrafts[scene]
     const saved = stored?.direction ?? job?.direction ?? baseline
     const draft = editor.drafts[scene]
@@ -153,6 +156,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             || JSON.stringify(d.face_expression) !== JSON.stringify(previous.face_expression)
             || JSON.stringify(d.face_expressions) !== JSON.stringify(previous.face_expressions)
     })
+    const pendingChanges = Boolean(draft || stored || selectedChanged)
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const activity = job?.activity
     const activityAction = activity ? sceneEffectActivity(editor.locale,activity.action) : ''
@@ -179,6 +183,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         className="my-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
         disabled={!editor.loaded || editor.saving || !sceneSeconds || !imageUrl} onClick={event => { event.stopPropagation(); setFaceOpen(true) }}>
         {ui('얼굴 표정')}{cues.length > 0 && ' · ' + ui('표정 {count}개', { count: cues.length })}
+        <StdSceneAeRevisionDots count={counts?.face} locale={editor.locale} />
     </button>
     {faceOpen && sceneSeconds && <StdFaceExpressionDialog project={editor.projectId} headers={editor.headers} scene={scene}
         seconds={sceneSeconds} fps={fps === 30 ? 30 : 24} locale={editor.locale} value={cues}
@@ -188,9 +193,10 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
         onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
-            {ui('AE 연출 지침')}{draft ? ' · ' + ui('저장 전') : stored || selectedChanged ? ' · ' + ui('작업 요청 전') : ''}
+            {ui('AE 연출 지침')}<StdSceneAeRevisionDots count={counts?.total} locale={editor.locale} />
+            {draft ? ' · ' + ui('저장 전') : stored || selectedChanged ? ' · ' + ui('작업 요청 전') : ''}
             {job?.state === 'queued' ? ' · ' + ui('작업 대기') : running ? ' · ' + ui('작업 중') :
-                job?.state === 'processing' ? ' · ' + ui('워커 응답 대기') : job?.state === 'failed' ? ' · ' + ui('작업 오류') : job?.state === 'ready' && !selectedChanged ? ' · ' + ui('재생 가능') : ''}
+                job?.state === 'processing' ? ' · ' + ui('워커 응답 대기') : job?.state === 'failed' ? ' · ' + ui('작업 오류') : job?.state === 'ready' && !pendingChanges ? ' · ' + ui('재생 가능') : ''}
             {running && activity && ' · ' + (activityEffects[0] || activityAction)}
         </summary>
         {running && activity && <p role="status" className="my-1 text-cyan-100">
@@ -200,25 +206,26 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {editor.offline && <p role="status" className="mt-1 text-amber-200">{ui('작업 상태 연결을 다시 시도하고 있습니다.')}</p>}
         {conflicting && <p role="alert" className="mt-1 text-amber-200">{ui('다른 편집에서 이 씬을 변경했습니다.')} <button type="button" className="underline" onClick={() => editor.discardLocalDraft(scene)}>{ui('이 씬의 입력을 취소하고 최신 지침 열기')}</button></p>}
         <label className="mt-2 block text-slate-300">{ui('씬 {scene} AE 지침', {scene})}
+            <StdSceneAeRevisionDots count={counts?.direction} locale={editor.locale} />
             <textarea className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"
                 rows={3} maxLength={3000} disabled={!editor.loaded || editor.saving}
                 placeholder={ui('효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요.')}
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
-        {expanded && <StdSceneWhipEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps}
+        {expanded && <StdSceneWhipEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}
             value={draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null}
             disabled={!editor.loaded || editor.saving} onChange={value => editor.editWhipPan(scene,value)} />}
-        {expanded && lines.length > 0 && <StdSceneBubblePicker locale={editor.locale} lines={lines} imageUrl={imageUrl}
+        {expanded && lines.length > 0 && <StdSceneBubblePicker locale={editor.locale} lines={lines} imageUrl={imageUrl} revisionCount={counts?.bubble}
             choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}
-        {expanded && <StdSceneTypographyEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit}
+        {expanded && <StdSceneTypographyEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit} revisionCounts={counts}
             items={draft?.effect_texts ?? stored?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={!editor.loaded || editor.saving} onClick={() => void editor.requestScenes([scene])}>{ui(job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청')}</button>
+                disabled={!editor.loaded || editor.offline || editor.saving} onClick={() => void editor.requestScenes([scene])}>{ui(job?.clip || job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청')}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
-                onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !selectedChanged ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
+                onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !pendingChanges ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
         </div>
         {job?.error && <p className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,job.error)}</p>}
         {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.map(effect => sceneEffectActivity(editor.locale,effect)).join(' · ')}</p>}

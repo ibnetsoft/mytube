@@ -3,6 +3,7 @@ import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
 import { sceneAeEditingEnabled } from '@/lib/stdSceneAeEditing'
 import StdSceneSfxEditor from '@/components/StdSceneSfxEditor'
+import StdSceneAeRevisionDots from '@/components/StdSceneAeRevisionDots'
 import { scriptSceneSpeech, scriptSceneVisual } from '@/lib/stdScriptSceneFields'
 import { SubtitleWorkerTransition, SubtitleWorkerTransitionList } from '@/components/SubtitleWorkerTransition'
 import { StdFinalSceneEffects, StdFinalScenePlayer } from '@/components/StdFinalSceneEffects'
@@ -3524,6 +3525,7 @@ export default function StdPortalPage() {
                 <button type="button" disabled={isSceneEffectSaving} className="px-1.5 py-1" aria-label={ui('{effect} 지시 편집', {effect:ui(direction.label)})}
                     onClick={() => { setEditingSceneDirection({ number, direction }); setIsTransitionPickerOpen(true) }}>
                     {ui(direction.label)}{typeof direction.duration_seconds === 'number' && ' · '+ui('{seconds}초',{seconds:direction.duration_seconds.toFixed(2)})} · {ui('AE 지시')}
+                    <StdSceneAeRevisionDots locale={currentLocale} count={sceneAe.status[number]?.revision_counts?.presets[direction.id]} />
                 </button>
                 <button type="button" disabled={isSceneEffectSaving} className="px-1.5" aria-label={ui('{effect} 지시 삭제', {effect:ui(direction.label)})}
                     onClick={() => void saveSceneEffectChoice({ kind: 'remove_direction', id: direction.id }, [number]).catch(e => setMessage(e.message))}>×</button>
@@ -6230,6 +6232,7 @@ export default function StdPortalPage() {
             className="mt-1 rounded border border-violet-400/50 bg-violet-950/25 px-2 py-1 text-[10px] font-bold text-violet-200 disabled:opacity-40"
             onClick={event=>{event.stopPropagation();if(seconds){select();setPanelTarget({projectId:selectedProject.project.id,number,duration:seconds})}}}>
             {count?ui('패널 구성 · {count}개',{count}):ui('패널 구성')}
+            <StdSceneAeRevisionDots locale={currentLocale} count={sceneAe.status[number]?.revision_counts?.panel} />
         </button>
     }
 

@@ -6,6 +6,7 @@ import { motionActivity } from '@/lib/stdMotionJobStatus'
 import { SceneAeError, saveSceneAeDrafts, submitSceneAe } from '@/lib/stdSceneAeQueue'
 import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 import { matchingFaceExpressionReceipt } from '@/lib/stdFaceExpression'
+import { sceneAeRevisionHistory } from '@/lib/stdSceneAeRevisions'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -28,7 +29,7 @@ async function project(req: Request, id: string) {
 }
 
 function jobs(id: string) {
-    return db.from('std_project_assets').select(columns + ',scene_effect_directions:metadata->scene_effect_directions,panel_composition_revision:metadata->>panel_composition_revision,panel_source_asset_id:metadata->>panel_source_asset_id').eq('project_id', id)
+    return db.from('std_project_assets').select(columns + ',scene_effect_directions:metadata->scene_effect_directions,panel_composition_revision:metadata->>panel_composition_revision,panel_source_asset_id:metadata->>panel_source_asset_id,panel_composition:metadata->input->scenes->0->scene_panel_composition').eq('project_id', id)
         .eq('metadata->>kind', kind).in('status', ['uploaded', 'assigned'])
 }
 
@@ -66,21 +67,28 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             return NextResponse.json({ url: await createGcsSignedReadUrl({ bucket: result.gcs_bucket, objectPath: result.gcs_path, expiresInMinutes: 60 }) }, noStore)
         }
         const latest = new Map<number, any>(), ready = new Map<number, any>()
+        const history = sceneAeRevisionHistory()
         const limit = 500
         for (let start = 0; ; start += limit) {
             const { data, error } = await jobs(id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(start, start + limit - 1)
             if (error) throw error
             for (const item of (data || []) as any[]) {
                 if (!latest.has(item.scene_number)) latest.set(item.scene_number, item)
-                if (item.state === 'ready' && item.result?.gcs_path && verifiedOutput(item) && !ready.has(item.scene_number)) ready.set(item.scene_number, item)
+                if (item.state === 'ready' && item.result?.gcs_path && item.result?.gcs_bucket && verifiedOutput(item)) {
+                    if (!ready.has(item.scene_number)) ready.set(item.scene_number, item)
+                    history.add(item.scene_number, item)
+                }
             }
             if ((data || []).length < limit) break
         }
         const drafts = await db.from('std_project_scenes').select('scene_number,draft:metadata->scene_ae_draft')
             .eq('project_id', id).not('metadata->scene_ae_draft', 'is', null)
         if (drafts.error) throw drafts.error
+        const counts = history.finish()
         return NextResponse.json({
-            scenes: Object.fromEntries([...latest].map(([number, item]) => [number, withStatus(item, ready.get(number))])),
+            scenes: Object.fromEntries([...latest].map(([number, item]) => [number, {
+                ...withStatus(item, ready.get(number)), revision_counts: counts.get(number),
+            }])),
             drafts: Object.fromEntries((drafts.data || []).map((item: any) => [item.scene_number, item.draft])),
         }, noStore)
     } catch { return response('씬 AE 작업 상태를 읽지 못했습니다.', 503) }

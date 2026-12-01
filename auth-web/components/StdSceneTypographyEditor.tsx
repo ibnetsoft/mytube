@@ -1,5 +1,8 @@
 'use client'
 
+import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
+import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 
@@ -83,8 +86,9 @@ function TypographyColors({ locale, item, disabled, onChange }: {
     </div>
 }
 
-export default function StdSceneTypographyEditor({ locale, items, imageUrl, onChange, disabled, sceneSeconds, aspect, fps, sourceFit }: {
+export default function StdSceneTypographyEditor({ locale, items, imageUrl, onChange, disabled, sceneSeconds, aspect, fps, sourceFit, revisionCounts }: {
     locale?: SupportedLocale; items: EffectText[]; imageUrl?: string | null; onChange: (items: EffectText[]) => void; disabled: boolean; sceneSeconds?: number; aspect?: string; fps?: number; sourceFit?: 'cover' | 'contain'
+    revisionCounts?: Pick<SceneAeRevisionCounts, 'effectText' | 'pointCaption'>
 }) {
     const ui = createSceneEffectUi(locale)
     const [selection, setSelection] = useState(0)
@@ -162,9 +166,9 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
     const button = 'rounded border border-white/15 px-2 py-1 text-cyan-100 hover:border-cyan-400 disabled:opacity-40'
     return <section aria-label={ui('효과 글자')} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
         <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={button} disabled={disabled || items.length >= 12} onClick={add}>{ui('효과 글자 추가')}</button>
+            <button type="button" className={button} disabled={disabled || items.length >= 12} onClick={add}>{ui('효과 글자 추가')}<StdSceneAeRevisionDots count={revisionCounts?.effectText} locale={locale} /></button>
             <button type="button" className={button} disabled={disabled || items.length >= 12 || (sceneSeconds != null && sceneSeconds < minVisibleSeconds - 1e-7)}
-                onClick={addCaption}>{ui('포인트 자막 추가')}</button>
+                onClick={addCaption}>{ui('포인트 자막 추가')}<StdSceneAeRevisionDots count={revisionCounts?.pointCaption} locale={locale} /></button>
             {items.length > 1 && <select aria-label={ui(hasCaptions ? '편집할 글자 또는 자막' : '편집할 효과 글자')} className="min-w-0 max-w-full rounded bg-[#171d26] p-1.5 text-white"
                 value={index} onChange={event=>{setSelection(Number(event.currentTarget.value));setPlay(0)}}>
                 {items.map((item,i)=><option key={i} value={i}>{hasCaptions && (ui(item.kind === 'point_caption' ? '포인트 자막' : '효과 글자')+' · ')}{item.text.replace(/\n/g,' ') || ui(item.kind === 'point_caption' ? '새 자막' : '효과 글자')} · {item.start}{ui('초')}</option>)}

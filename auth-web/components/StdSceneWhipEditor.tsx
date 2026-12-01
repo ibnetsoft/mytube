@@ -1,5 +1,7 @@
 'use client'
 
+import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 
@@ -17,8 +19,8 @@ function Shot({ url, size, view, pan, at }: { url:string; size:Size|null; view:S
     </div>
 }
 
-export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, disabled, aspect, fps }: {
-    locale?: SupportedLocale; imageUrl?:string|null; value:SceneWhip|null; onChange:(value:SceneWhip|null)=>void; disabled:boolean; aspect?:string; fps?:number
+export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, disabled, aspect, fps, revisionCount }: {
+    locale?: SupportedLocale; imageUrl?:string|null; value:SceneWhip|null; onChange:(value:SceneWhip|null)=>void; disabled:boolean; aspect?:string; fps?:number; revisionCount?:number
 }) {
     const ui = createSceneEffectUi(locale)
     const [media,setMedia] = useState<{url:string;size:Size}|null>(null)
@@ -55,7 +57,7 @@ export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, 
     const input='mt-1 block w-full rounded border border-white/15 bg-[#171d26] px-2 py-1.5 text-white'
     return <section aria-label={ui('빠른 화면 이동')} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="font-semibold text-cyan-100">{ui('빠른 화면 이동')}</h4>
+            <h4 className="font-semibold text-cyan-100">{ui('빠른 화면 이동')}<StdSceneAeRevisionDots count={revisionCount} locale={locale} /></h4>
             {value && <button type="button" className={button} disabled={disabled} onClick={()=>update(null)}>{ui('빠른 이동 끄기')}</button>}
         </div>
         <div role="group" aria-label={ui('빠른 이동 방향')} className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">

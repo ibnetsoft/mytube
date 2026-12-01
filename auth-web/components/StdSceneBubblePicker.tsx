@@ -1,5 +1,7 @@
 'use client'
 
+import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 
@@ -26,8 +28,8 @@ function ArtworkBubble({ style, text, center, tail, icon = false }: {
     </svg>
 }
 
-export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl, disabled, onChange }: {
-    locale?: SupportedLocale; lines: BubbleLine[]; choices: BubbleChoice[]; imageUrl?: string | null; disabled: boolean; onChange: (choices: BubbleChoice[]) => void
+export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl, disabled, onChange, revisionCount }: {
+    locale?: SupportedLocale; lines: BubbleLine[]; choices: BubbleChoice[]; imageUrl?: string | null; disabled: boolean; onChange: (choices: BubbleChoice[]) => void; revisionCount?: number
 }) {
     const ui = createSceneEffectUi(locale)
     const [active, setActive] = useState<number | null>(null)
@@ -42,7 +44,7 @@ export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl,
         if (selected) setChoice(positionTail ? { ...selected, tail: point } : { ...selected, center: point })
     }
     return <section className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2" aria-label={ui('대사별 말풍선')}>
-        <label className="block font-semibold text-cyan-100">{ui('말풍선 · 대사 선택')}
+        <label className="block font-semibold text-cyan-100">{ui('말풍선 · 대사 선택')}<StdSceneAeRevisionDots count={revisionCount} locale={locale} />
             <select value={current.row} onChange={event => { setActive(Number(event.target.value)); setPositionTail(false) }}
                 className="mt-1 block w-full rounded border border-white/15 bg-[#171d26] p-1.5 text-white">
                 {lines.map(line => {
