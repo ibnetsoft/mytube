@@ -336,6 +336,7 @@ function buildRenderSubtitles(project: any, scenes: any[]) {
             volume: subtitleGain(subtitle) * 100,
             dialogue_kind: subtitle.dialogue_kind === 'dialogue' ? 'dialogue' : 'narration',
             dialogue_speaker: subtitle.dialogue_speaker || null,
+            ...(typeof subtitle.dialogue_override === 'boolean' ? { dialogue_override: subtitle.dialogue_override } : {}),
             ...(Number.isFinite(sceneNumber) && sceneNumber > 0 ? { scene_number: sceneNumber } : {}),
             ...(subtitle?.voice_id || subtitle?.voiceId ? { voice_id: String(subtitle.voice_id || subtitle.voiceId) } : {}),
             ...(subtitle?.voice_name || subtitle?.voiceName ? { voice_name: String(subtitle.voice_name || subtitle.voiceName) } : {}),

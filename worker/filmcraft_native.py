@@ -405,6 +405,7 @@ def render_master(snapshot,*,sources,plans,voice,directory,fresh,settings=None,s
         w,h=info['video']['width'],info['video']['height']
         timeline.batch([timeline.param(clip,'motion','uniform_scale',False),timeline.param(clip,'motion','scale',size[1]/h*100),
             timeline.param(clip,'motion','scale_width',size[0]/w*100)])
-    timeline.captions(snapshot.get('subtitles',[]),settings)
+    from services.subtitle_layout import screen_subtitle_rows
+    timeline.captions(screen_subtitle_rows(snapshot.get('subtitles',[]),settings),settings)
     timeline.soundtrack(voice,settings,sfx_cues or [])
     return timeline.export(export_settings=export_settings)

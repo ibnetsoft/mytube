@@ -191,7 +191,7 @@ def test_worker_dispatch_is_strictly_opt_in(monkeypatch):
     module = ast.fix_missing_locations(ast.Module(body=[wrapper], type_ignores=[]))
     called = []
     monkeypatch.setattr(service, 'render_comic', lambda **kw: called.append(kw))
-    env = dict(temp_dir='tmp', images=['a'], durations=[1], audio_path='voice', subs=[{'text':'hi'}],
+    env = dict(temp_dir='tmp', images=['a'], durations=[1], audio_path='voice', screen_subtitles=[{'text':'hi'}],
                metadata={'use_subtitles':True,'scene_numbers':[8]}, target_resolution=(1280,720), sfx_cues=[], update_progress=lambda *_: None)
     exec(compile(module, '<worker-dispatch>', 'exec'), env)
     for settings in [{}, {'comic': {'mode':'comic'}}, {'comic': {'version':1,'mode':'standard'}}]:

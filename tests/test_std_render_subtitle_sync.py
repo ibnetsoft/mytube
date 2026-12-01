@@ -9,7 +9,7 @@ REMOTE_RENDER = (ROOT / "services" / "remote_render_service.py").read_text(encod
 def test_render_queue_uses_saved_subtitles_and_requests_preserved_timings():
     assert "function buildRenderSubtitles(project: any, scenes: any[])" in STD_RENDER_QUEUE
     assert "project?.project_payload?.subtitles" in STD_RENDER_QUEUE
-    assert "const subtitles = buildRenderSubtitles(project, scenes)" in STD_RENDER_QUEUE
+    assert "const subtitles = isNonverbalProject(project) ? [] : buildRenderSubtitles(project, scenes)" in STD_RENDER_QUEUE
     assert "subtitle_sync_mode: 'preserve_subtitle_timings'" in STD_RENDER_QUEUE
 
 

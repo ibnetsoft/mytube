@@ -1184,6 +1184,7 @@ export default function StdPortalPage() {
     const [subStrokeWidth, setSubStrokeWidth] = useState('0')
     const [subPosY, setSubPosY] = useState(5)
     const [subBgStrip, setSubBgStrip] = useState(true)
+    const [hideNarrationSubtitles, setHideNarrationSubtitles] = useState(false)
     const [subBgColor, setSubBgColor] = useState('#000000')
     const [subBgOpacity, setSubBgOpacity] = useState('0.5')
     const [subBgVOffset, setSubBgVOffset] = useState('0')
@@ -5034,6 +5035,7 @@ export default function StdPortalPage() {
             ...(selectedProject?.project?.project_payload?.render_settings || {}),
         }
         setSubBgStrip(Boolean(renderSettings.subtitle_bg_enabled ?? renderSettings.bg_enabled ?? true))
+        setHideNarrationSubtitles(renderSettings.hide_narration_subtitles === true)
         if (renderSettings.subtitle_bg_color || renderSettings.bg_color) {
             setSubBgColor(String(renderSettings.subtitle_bg_color || renderSettings.bg_color))
         }
@@ -5676,6 +5678,7 @@ export default function StdPortalPage() {
         const nextSubPosY = overrides.subPosY ?? subPosY
 
         return {
+            hide_narration_subtitles: overrides.hideNarrationSubtitles ?? hideNarrationSubtitles,
             subtitle_bg_enabled: nextSubBgStrip ? 1 : 0,
             bg_enabled: nextSubBgStrip ? 1 : 0,
             subtitle_bg_color: nextSubBgColor,
@@ -10177,6 +10180,17 @@ export default function StdPortalPage() {
                                                     title={ui("세로 여백/오프셋")}
                                                 />
                                             </div>
+                                            <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] text-gray-300 cursor-pointer">
+                                                <input type="checkbox" role="switch" checked={hideNarrationSubtitles}
+                                                    onChange={event => {
+                                                        const hide = event.target.checked
+                                                        setHideNarrationSubtitles(hide)
+                                                        persistSubtitleRenderSettings({ hideNarrationSubtitles: hide })
+                                                    }}
+                                                    className="sr-only peer" />
+                                                <span aria-hidden="true" className="relative h-3.5 w-7 rounded-full bg-gray-700 after:absolute after:left-0.5 after:top-px after:size-3 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-blue-600 peer-checked:after:translate-x-3 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-300" />
+                                                {ui('내레이션 자막 숨기기')}
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
@@ -11074,8 +11088,11 @@ export default function StdPortalPage() {
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
                                                 if (!usesStandardSubtitles(selectedProject.project) || silentScenePreview || !localSubtitles.length) return null
+                                                if (hideNarrationSubtitles && !(currentSub.dialogue_override ??
+                                                    (currentSub.dialogue_kind === 'dialogue' || isSubtitleDialogue(currentSub, selectedSubIndex)))) return null
                                                 return (
                                             <div
+                                                    data-testid="std-screen-subtitle"
                                                     className="absolute inset-x-0 text-center select-none flex items-center justify-center pointer-events-none"
                                                 style={{
                                                     bottom: `${subPosY}%`,

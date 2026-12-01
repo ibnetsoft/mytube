@@ -538,7 +538,8 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
 
 def assemble_master(snapshot,*,sources,plans,voice,ordered,settings,cues,overlay,final_dir,fresh,ai_sources):
     """Use the selected final composer after scene effects have been reviewed."""
-    screen_subtitles=[] if settings.get('subtitles_enabled') is False else snapshot['subtitles']
+    from services.subtitle_layout import screen_subtitle_rows
+    screen_subtitles=screen_subtitle_rows(snapshot['subtitles'],settings)
     if snapshot.get('final_renderer') and snapshot.get('renderer',{}).get('engine')=='filmcraft':
         from filmcraft_render import render_master
         # This master normally replays instructions from original media. Use the
@@ -1281,6 +1282,8 @@ def process_one(engine='ae', job_id=None):
         correlation=float(np.corrcoef(source_audio[:length],final_audio[:length])[0,1]) if np.std(source_audio[:length])>1 else 1.
         if abs(len(final_audio)/8000-snapshot['scenes'][-1]['end'])>.12 or not math.isfinite(correlation) or correlation<.5:raise NeedsReview('Final soundtrack no longer preserves the recorded narration')
         final_reviews=[]
+        from services.subtitle_layout import screen_subtitle_rows
+        screen_subtitles=screen_subtitle_rows(snapshot['subtitles'],settings)
         compact_review=(os.getenv('AIR_WUXIA_RELEASE_NATIVE_TEMP')=='1' and any(s.get('wuxia_timeline') for s in snapshot['scenes']))
         from wuxia_render_cache import capture_review_frame,release_review_evidence
         for index,scene in enumerate(snapshot['scenes']):
@@ -1297,7 +1300,7 @@ def process_one(engine='ae', job_id=None):
             segment=media_directory(final_dir)/f'review-{scene["number"]}.mp4'
             run([ffmpeg(),'-v','error','-y','-ss',str(scene['start']),'-i',str(output),'-t',str(scene['end']-scene['start']),'-c:v','libx264','-c:a','aac',str(segment)])
             # Final soundtrack may intentionally contain BGM/SFX; identity of voice is already checked per scene.
-            context={'_local_image_paths':[], 'scene':scene['number'],'subtitles':[s for s in snapshot['subtitles'] if int(s.get('scene_number',0))==scene['number']],'source_review':ordered[index]['review'],'final_audio_correlation':correlation}
+            context={'_local_image_paths':[], 'scene':scene['number'],'subtitles':[s for s in screen_subtitles if int(s.get('scene_number',0))==scene['number']],'source_review':ordered[index]['review'],'final_audio_correlation':correlation}
             from ae_scene_review_contract import valid_review
             final_fractions={.01,.1,.5,.9,.99}
             for effect in scene.get('reviewed_depth_effects',[]):
@@ -1318,7 +1321,7 @@ def process_one(engine='ae', job_id=None):
                         frame=capture_review_frame(output,t,final_dir/f'boundary-{t:.6f}.png',compact=compact_review);context['_local_image_paths'].append(str(frame.resolve()))
             from final_caption_evidence import caption_samples
             context['caption_frame_evidence']=[]
-            for sample in caption_samples(snapshot['subtitles'],scene,snapshot['motion']['fps'],snapshot['scenes'][-1]['end']):
+            for sample in caption_samples(screen_subtitles,scene,snapshot['motion']['fps'],snapshot['scenes'][-1]['end']):
                 frame=capture_review_frame(output,sample['time'],final_dir/f'caption-{sample["subtitle_index"]}-{sample["phase"]}.png',compact=compact_review)
                 context['_local_image_paths'].append(str(frame.resolve()))
                 context['caption_frame_evidence'].append({**sample,'file':str(frame.resolve())})

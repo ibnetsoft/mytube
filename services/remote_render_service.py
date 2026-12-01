@@ -104,6 +104,7 @@ def _sanitize_subtitles_for_render(subtitles):
             'anchor_text': sub.get('anchor_text', sub.get('text', '')),
             'dialogue_kind': 'dialogue' if sub.get('dialogue_kind') == 'dialogue' else 'narration',
             'dialogue_speaker': sub.get('dialogue_speaker'),
+            **({'dialogue_override': sub['dialogue_override']} if isinstance(sub.get('dialogue_override'), bool) else {}),
             'start': sub.get('start', 0),
             'end': sub.get('end', 0),
             **({'volume': sub['volume']} if sub.get('volume') is not None else {}),
@@ -1101,13 +1102,15 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
             raise Exception('원격 렌더링에 사용할 이미지 리소스를 찾을 수 없습니다.')
 
         durations = _compute_image_durations(image_timing_starts, len(images), audio_duration)
+        from services.subtitle_layout import screen_subtitle_rows
+        screen_subtitles = screen_subtitle_rows(subs, render_settings) if metadata.get('use_subtitles') else []
         if metadata.get('final_renderer')=='filmcraft':
             from services.filmcraft_final_service import render_final
             overlay_name=metadata.get('template_overlay_filename')
             overlay=os.path.join(temp_dir,'overlays',overlay_name) if overlay_name else None
             if not overlay or not os.path.isfile(overlay):overlay=_render_std_template_overlay_png(render_settings,temp_dir,target_resolution)
             render_final(temp_dir=temp_dir,images=images,durations=durations,audio_path=audio_path,
-                subtitles=subs if metadata.get('use_subtitles') else [],settings=render_settings,resolution=target_resolution,
+                subtitles=screen_subtitles,settings=render_settings,resolution=target_resolution,
                 scene_numbers=metadata.get('scene_numbers'),sfx_cues=sfx_cues,template_overlay_path=overlay,
                 image_effects=image_effects,transition_effects=transition_effects,progress_callback=update_progress,
                 intro_video_path=os.path.join(temp_dir,metadata['intro_filename']) if metadata.get('intro_filename') else None)
@@ -1119,7 +1122,7 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
             if not motion_overlay or not os.path.isfile(motion_overlay):
                 motion_overlay=_render_std_template_overlay_png(render_settings,temp_dir,target_resolution)
             render_motion(temp_dir=temp_dir, images=images, durations=durations, audio_path=audio_path,
-                          subtitles=subs if metadata.get('use_subtitles') else [], settings=render_settings,
+                          subtitles=screen_subtitles, settings=render_settings,
                           resolution=target_resolution, scene_numbers=metadata.get('scene_numbers'),
                           sfx_cues=sfx_cues, progress_callback=update_progress,template_overlay_path=motion_overlay)
             update_progress(100, 'Motion Studio 렌더링 완료')
@@ -1129,7 +1132,7 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
         if isinstance(comic_options, dict) and comic_options.get('version') == 1 and comic_options.get('mode') in ('comic', 'moving_comic', 'webtoon_video'):
             from services.comic_render_service import render_comic
             render_comic(temp_dir=temp_dir, images=images, durations=durations,
-                         audio_path=audio_path, subtitles=subs if metadata.get('use_subtitles') else [],
+                         audio_path=audio_path, subtitles=screen_subtitles,
                          settings=render_settings, resolution=target_resolution,
                          scene_numbers=metadata.get('scene_numbers'), sfx_cues=sfx_cues,
                          progress_callback=update_progress)
@@ -1151,7 +1154,7 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
                 images=images,
                 audio_path=audio_path,
                 durations=durations,
-                subtitles=subs if metadata.get('use_subtitles') else [],
+                subtitles=screen_subtitles,
                 subtitle_settings=render_settings,
                 image_effects=image_effects,
                 transition_effects=transition_effects,
@@ -1190,7 +1193,7 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
                 fps=24,
                 resolution=target_resolution,
                 project_id=metadata.get('project_id'),
-                subtitles=subs if metadata.get('use_subtitles') else [],
+                subtitles=screen_subtitles,
                 subtitle_settings=render_settings,
                 template_overlay_path=template_overlay_path if template_overlay_path and os.path.exists(template_overlay_path) else None,
                 intro_video_path=intro_video_path if intro_video_path and os.path.exists(intro_video_path) else None,
