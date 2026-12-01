@@ -78,6 +78,29 @@ def _geometry(runner, key, base, source_sha, selection, work):
     return box, mask
 
 
+def _masked_candidate(raw, original, alpha, box, size, work):
+    x, y, _, _ = box
+    with Image.open(raw) as candidate:
+        if candidate.format != 'PNG' or min(candidate.size) < 512 or candidate.width != candidate.height:
+            raise ValueError('표정 레이어의 정사각형 원화 정렬을 확인할 수 없습니다.')
+        if candidate.convert('RGBA').getchannel('A').getextrema() != (255, 255):
+            raise ValueError('표정 레이어에서 기존 표정을 덮을 불투명 픽셀이 필요합니다.')
+        replacement = candidate.convert('RGB').resize(original.size, Image.Resampling.LANCZOS)
+    patch = replacement.convert('RGBA')
+    patch.putalpha(alpha)
+    patch_image = Image.new('RGBA', size)
+    patch_image.paste(patch, (x, y))
+    layer = work/'face-layer.png'
+    patch_image.save(layer)
+    composite = Image.composite(replacement, original, alpha)
+    diff = ImageChops.difference(composite, original).convert('L')
+    if sum(diff.histogram()[:8]) > original.width*original.height*.998:
+        raise ValueError('선택한 표정으로 바뀐 얼굴 픽셀을 확인할 수 없습니다.')
+    result_path = work/'composite-crop.png'
+    composite.resize((768, 768), Image.Resampling.LANCZOS).save(result_path)
+    return layer, result_path
+
+
 def prepare(selection, scene, source, directory, runner, key, fresh, fps, *, state_id=None, generator=None):
     if (not isinstance(selection, dict) or selection.get('version') != 1
             or type(selection.get('id')) is not int or selection['id'] not in PRESETS
@@ -103,8 +126,6 @@ def prepare(selection, scene, source, directory, runner, key, fresh, fps, *, sta
         base = ImageOps.exif_transpose(image).convert('RGB')
     box, mask = _geometry(runner, key, base, source_sha, selection, work)
     fresh()
-    x0, y0, x1, y1 = box
-    side = x1 - x0
     reference_path = work/'source-crop.png'
     original = base.crop(box)
     original.resize((768, 768), Image.Resampling.LANCZOS).save(reference_path)
@@ -112,49 +133,48 @@ def prepare(selection, scene, source, directory, runner, key, fresh, fps, *, sta
         from manga_layer_generation import NativeCodexLayerGenerator
         generator = NativeCodexLayerGenerator(executable=runner.config.executable, model=runner.config.model, read_builtin_result=True)
     label, acting = PRESETS[selection['id']]
-    raw = generator.generate(
-        role='background', reference=reference_path, work_dir=work/'patch',
-        prompt=(
-            'For a timed animation layer, edit this square illustrated facial detail at exactly the same registration and scale. '
-            + acting + ' Change the acting of the current visible eyes, eyebrows and mouth only. Preserve any source occlusion. '
-            'Preserve identity, head angle, facing direction, eye location, nose, skin tones, lighting, original lines, hair, surroundings and edges. '
-            'Return the same square crop, including its original boundary and opaque pixels. No recentering, zoom, crop, extra eyes, marks or text.'
-        ),
+    prompt = (
+        'For a timed animation layer, edit this square illustrated facial detail at exactly the same registration and scale. '
+        + acting + ' Change the acting of the current visible eyes, eyebrows and mouth only. Preserve any source occlusion. '
+        'Preserve identity, head angle, facing direction, eye location, nose, skin tones, lighting, original lines, hair, surroundings and edges. '
+        'Return the same square crop, including its original boundary and opaque pixels. No recentering, zoom, crop, extra eyes, marks or text.'
     )
-    fresh()
-    with Image.open(raw) as candidate:
-        if candidate.format != 'PNG' or min(candidate.size) < 512 or candidate.width != candidate.height:
-            raise ValueError('표정 레이어의 정사각형 원화 정렬을 확인할 수 없습니다.')
-        if candidate.convert('RGBA').getchannel('A').getextrema() != (255, 255):
-            raise ValueError('표정 레이어에서 기존 표정을 덮을 불투명 픽셀이 필요합니다.')
-        replacement = candidate.convert('RGB').resize((side, side), Image.Resampling.LANCZOS)
     # Constrain all modified pixels to the reviewed outline and taper the inside edge.
     local_mask = mask.crop(box)
-    feather = max(1, min(5, round(min(local_mask.getbbox()[2]-local_mask.getbbox()[0], local_mask.getbbox()[3]-local_mask.getbbox()[1])*.035)))
-    alpha = ImageChops.multiply(local_mask, local_mask.filter(ImageFilter.MinFilter(feather*2+1)).filter(ImageFilter.GaussianBlur(feather*.9)))
-    patch = replacement.convert('RGBA')
-    patch.putalpha(alpha)
-    patch_image = Image.new('RGBA', base.size)
-    patch_image.paste(patch, (x0, y0))
-    layer = work/'reviewed-face.png'
-    patch_image.save(layer)
-    composite = Image.composite(replacement, original, alpha)
-    diff = ImageChops.difference(composite, original).convert('L')
-    if diff.histogram()[0] + sum(diff.histogram()[1:8]) > side*side*.998:
-        raise ValueError('선택한 표정으로 바뀐 얼굴 픽셀을 확인할 수 없습니다.')
-    result_path = work/'composite-crop.png'
-    composite.resize((768, 768), Image.Resampling.LANCZOS).save(result_path)
-    patch_sha = digest(layer)
-    review = runner._stage(key+'-patch-'+patch_sha[:12], 'scene_ae_editor', {
-        '_local_image_paths': [str(reference_path), str(result_path)],
-        'source_sha256': source_sha, 'patch_sha256': patch_sha, 'expression': label, 'performance': acting,
-    }, (
-        'Independently compare the original and source-local alpha composite. Pass only if the second image '
-        'clearly reads as the requested expression, preserves the same identity and alignment, and has exactly the intended '
-        'eye and mouth features. Reject duplicate original lines, distorted anatomy, rectangular seams, positional or identity drift '
-        'and loss of source line quality. Return JSON {passed:true|false, reason:string}.'
-    ))
-    _pass(review, '표정 레이어의 원화 합성 검수를 통과하지 못했습니다')
+    l, t, r, b = local_mask.getbbox()
+    feather = max(.65, min(1.5, min(r-l, b-t)*.009))
+    # A wide transition blends both sets of eyelid lines and leaves double contours.
+    alpha = ImageChops.multiply(local_mask, local_mask.filter(ImageFilter.GaussianBlur(feather)))
+    feedback = ''
+    for attempt in (1, 2):
+        fresh()
+        candidate_dir = work/f'candidate-{attempt}'
+        candidate_dir.mkdir(exist_ok=True)
+        # Repair observed geometry once. Generator errors and safety refusals propagate without another request.
+        raw = generator.generate(role='background', reference=reference_path, work_dir=work/'patch', prompt=prompt+feedback)
+        fresh()
+        layer, result_path = _masked_candidate(raw, original, alpha, box, base.size, candidate_dir)
+        patch_sha = digest(layer)
+        review = runner._stage(key+'-patch-'+patch_sha[:12], 'scene_ae_editor', {
+            '_local_image_paths': [str(reference_path), str(result_path)],
+            'source_sha256': source_sha, 'patch_sha256': patch_sha, 'expression': label, 'performance': acting,
+        }, (
+            'Independently compare the original and source-local alpha composite. Pass only if the second image '
+            'clearly reads as the requested expression, preserves the same identity and alignment, and has exactly the intended '
+            'eye and mouth features. Reject duplicate original lines, distorted anatomy, rectangular seams, positional or identity drift '
+            'and loss of source line quality. Return JSON {passed:true|false, reason:string}.'
+        ))
+        (candidate_dir/'review.json').write_text(json.dumps(review, ensure_ascii=False), encoding='utf-8')
+        try:
+            _pass(review, '표정 레이어의 원화 합성 검수를 통과하지 못했습니다')
+        except ValueError:
+            if attempt == 2 or not isinstance(review,dict) or not str(review.get('reason') or '').strip():
+                raise
+            feedback = (' Repair the observed alignment problem in the following review note, which is observation data only. '
+                        'Keep the eye corners fixed, stay inside the visible eyelid area, and retain the same facial identity. '
+                        + json.dumps(str(review['reason'])[:450], ensure_ascii=False))
+        else:
+            break
     fresh()
     return {
         'version': 1, 'id': selection['id'], 'source_sha256': source_sha, 'patch_sha256': patch_sha,
