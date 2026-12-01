@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireStdUser } from '@/lib/stdWeb'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { parseSceneEffectMutation } from '@/lib/stdSceneEffectChoice'
+import { FACE_EXPRESSION_DIRECTION } from '@/lib/stdFaceExpression'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -22,7 +23,9 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
     }
     if (body.choice !== undefined) {
         const choice = parseSceneEffectMutation(body.choice)
-        if (!choice) return NextResponse.json({ success: false, error: '연출과 설정값을 확인해 주세요.' }, { status: 400 })
+        if (!choice || (choice.id === FACE_EXPRESSION_DIRECTION && numbers.length !== 1)) {
+            return NextResponse.json({ success: false, error: '연출과 설정값을 확인해 주세요.' }, { status: 400 })
+        }
         const { data, error } = await supabaseAdmin.rpc('std_apply_scene_effect_choice', {
             p_project_id: params.projectId, p_owner: auth.requester.email, p_numbers: numbers, p_choice: choice,
         })

@@ -251,15 +251,18 @@ class NativeCodexLayerGenerator:
     """Use the same Codex CLI / built-in imagegen bridge as character portraits."""
 
     def __init__(self, executable: str | None = None, model: str | None = None,
-                 timeout_seconds: int | None = None):
+                 timeout_seconds: int | None = None, *, read_builtin_result: bool = False):
         self.executable = executable or os.getenv("CODEX_EXECUTABLE", "codex")
         self.model = model if model is not None else os.getenv("CODEX_CONTENT_MODEL", "")
         self.timeout_seconds = timeout_seconds or max(60, int(os.getenv("CODEX_CONTENT_TIMEOUT_SECONDS", "1800")))
+        self.read_builtin_result = read_builtin_result
 
     def generate(self, *, prompt: str, role: str, reference: Path | None, work_dir: Path) -> Path:
         import hashlib
         request = {'prompt': prompt, 'role': role, 'model': self.model,
                    'reference_sha256': hashlib.sha256(reference.read_bytes()).hexdigest() if reference else None}
+        if self.read_builtin_result:
+            request['output'] = 'thread_generated_image/v1'
         identity = hashlib.sha256(json.dumps(request, sort_keys=True).encode('utf-8')).hexdigest()
         # Preserve legacy attempts and isolate changed geometry/prompts from their artifacts.
         work_dir = work_dir / 'requests' / identity
@@ -290,6 +293,13 @@ class NativeCodexLayerGenerator:
                 else "verified-character-reference.png"
             )
             shutil.copyfile(reference, reference_file)
+        result_instructions = (
+            'Do not use shell or desktop controls to copy or open the output. Return the EXACT absolute path reported by the built-in image tool. '
+            'Return JSON only: {"status":"ready","generator":"builtin_image_gen","generated_file":"<absolute path from tool result>"}.\n'
+            if self.read_builtin_result else
+            'Copy the actual generated image unchanged to source.png in this working directory. '
+            'Return JSON only: {"status":"ready","generator":"builtin_image_gen","image_file":"source.png"}.\n'
+        )
         task = (
             "Use the imagegen skill and BUILT-IN image_gen tool to generate exactly one PNG. "
             + ("Repair the attached complete scene as one opaque PNG, preserving all existing actors and 2D style. " if role == "wuxia_scene_repair" else "Do not use external image APIs, stock images, code-drawn art, a flattened scene, or a depth proxy. ")
@@ -299,8 +309,7 @@ class NativeCodexLayerGenerator:
             "Do not merely describe the reference in text. Never add another character. "
             "On safety refusal, stop immediately; do not retry, rephrase, split, or switch tools. "
             "If imagegen is unavailable, return status=unavailable. "
-            "Copy the actual generated image unchanged to source.png in this working directory. "
-            "Return JSON only: {\"status\":\"ready\",\"generator\":\"builtin_image_gen\",\"image_file\":\"source.png\"}.\n"
+            + result_instructions
             + json.dumps({"role": role, "transparent_background": role not in ("background", "background_plate", "wuxia_scene_repair"),
                           "visual_reference_path": str(reference_file) if reference_file else None,
                           "art_direction": prompt}, ensure_ascii=False)
@@ -311,6 +320,8 @@ class NativeCodexLayerGenerator:
         if self.model:
             command += ["--model", self.model]
         command.append(task)
+        import time
+        started = time.time()
         completed = subprocess.run(command, cwd=work_dir, text=True, encoding="utf-8",
                                    errors="replace", capture_output=True,
                                    timeout=self.timeout_seconds, check=False)
@@ -323,15 +334,46 @@ class NativeCodexLayerGenerator:
         result = json.loads(raw)
         if result.get("status") == "safety_refused" or (result.get('status') == 'refused' and result.get('reason') == 'safety_system_rejection'):
             raise RuntimeError("native image generation safety refusal; review required")
-        if (result.get("status") != "ready" or result.get("generator") != "builtin_image_gen"
-                or result.get("image_file") != "source.png" or not source.is_file()):
+        if result.get("status") != "ready" or result.get("generator") != "builtin_image_gen":
             raise RuntimeError("native image generator unavailable or did not return an actual PNG")
+        if self.read_builtin_result:
+            self._copy_builtin_result(result, completed.stdout, started, source)
+        elif result.get("image_file") != "source.png" or not source.is_file():
+            raise RuntimeError("native image generator did not produce the requested PNG")
         with Image.open(source) as image:
             if image.format != 'PNG' or min(image.size) < 512:
                 raise ValueError('Generated layer is not a valid PNG')
             image.verify()
         receipt.write_text(json.dumps({'request': request, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()}, ensure_ascii=False), encoding='utf-8')
         return source
+
+    @staticmethod
+    def _copy_builtin_result(result, stdout, started, source):
+        from uuid import UUID
+        events = []
+        for line in (stdout or '').splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get('type') == 'thread.started':
+                events.append(event.get('thread_id'))
+        if len(events) != 1 or not isinstance(events[0], str) or str(UUID(events[0])) != events[0]:
+            raise RuntimeError('No current image generation session was confirmed')
+        raw = result.get('generated_file')
+        if not isinstance(raw, str) or not Path(raw).is_absolute():
+            raise RuntimeError('Built-in image generation did not provide a file')
+        home = Path(os.getenv('CODEX_HOME') or Path.home()/'.codex').resolve()
+        parent = home/'generated_images'/events[0]
+        candidate = Path(raw).resolve()
+        if (candidate.parent != parent or not re.fullmatch(r'exec-[a-f0-9-]{36}\.png', candidate.name)
+                or not candidate.is_file() or candidate.stat().st_mtime < started - 3):
+            raise RuntimeError('Image file is not an output of the current built-in generation session')
+        with Image.open(candidate) as actual:
+            if actual.format != 'PNG' or min(actual.size) < 512:
+                raise ValueError('Generated layer is not a valid PNG')
+            actual.verify()
+        shutil.copyfile(candidate,source)
 
 
 def _slot_for_scene(scene: dict[str, Any], role: str) -> tuple[float, float, float, float]:

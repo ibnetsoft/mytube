@@ -393,6 +393,8 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         from advisory_review import note
         note(snapshot,scene,'camera_policy','사용자 지침에 따라 느린 줌을 제거하고 고정 배율로 제작합니다.')
     has_panels = scene.get('scene_panel_composition') is not None
+    face = snapshot.get('editor_face_expression')
+    face_source = source
     if has_panels:
         from scene_panel_composition import validate as validate_panels, oriented_source
         validate_panels(scene,snapshot['motion'])
@@ -409,7 +411,7 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         from effectcraft_render import render_scene
         return render_scene(snapshot,scene,plan,source,directory,fresh)
     from uploaded_video_passthrough import eligible
-    if eligible(scene,plan,runtime_resolved=True):
+    if not face and eligible(scene,plan,runtime_resolved=True):
         fresh()
         return Path(source)
     from ae_media_utils import ffmpeg,run
@@ -486,6 +488,25 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
             def download_patch(frame,path):
                 _download(frame['gcs_bucket'],frame['gcs_path'],path)
             prepared['plan']['ambient_runtime']=prepare_runtime(source,scene['ambient_loops'],directory/'ambient',fresh,download_patch)
+        if face:
+            from editor_face_expression import prepare as prepare_face
+            runtime = prepared['plan'].get('wuxia_runtime')
+            state = next((s for s in runtime['states'] if s['asset_id'] == face['state_id']), None) if runtime else None
+            if (scene['source_kind'] != 'image' or (runtime and not state) or
+                    prepared['plan'].get('script_ae_parallax_runtime')):
+                raise ValueError('선택한 얼굴은 같은 스틸 원화가 유지되는 구간에서 합성할 수 있습니다.')
+            if state:
+                frames = runtime['samples'][face['start_frame']:face['end_frame']]
+                if not frames or any(f['state'] != state['asset_id'] or f.get('video') for f in frames):
+                    raise ValueError('얼굴 표정 구간에 다른 자세 원화 또는 영상이 포함되어 있습니다.')
+            patch = prepare_face(face, scene, Path(state['file']) if state else face_source,
+                directory, runner, directory.name, fresh, snapshot['motion']['fps'],
+                state_id=state['asset_id'] if state else None)
+            if state:
+                state['face_expression'] = patch
+            else:
+                prepared['plan']['face_expression'] = patch
+            scene['_editor_face_expression_runtime'] = patch
         validate_purpose_native(scene,prepared['plan'])
         if scene.get('_editor_camera'):
             prepared['plan']['continuous_editor_camera']=True

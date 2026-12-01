@@ -315,13 +315,26 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         labels = {'zoom_in':'줌인','zoom_out':'줌아웃','pan_left':'왼쪽 이동','pan_right':'오른쪽 이동',
                   'pan_up':'위로 이동','pan_down':'아래로 이동','none':'고정'}
         effects.append('카메라 ' + labels[scene['editor_image_motion']['id']])
+    face = snapshot.get('editor_face_expression')
+    if face:
+        from editor_face_expression import PRESETS
+        if not isinstance(face,dict) or type(face.get('id')) is not int or face['id'] not in PRESETS:
+            raise ValueError('저장된 얼굴 표정 번호를 확인해 주세요.')
+        report('얼굴 표정 레이어 준비 및 AE 컷 렌더', effects + [f'얼굴 표정 #{face["id"]}'])
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
     manual_bubbles = replace_editor_bubbles(scene, snapshot)
-    report('After Effects 컷 렌더', effects)
+    if not face:
+        report('After Effects 컷 렌더', effects)
     fresh()
     visual = render_base(snapshot, scene, plan, source, preview, runner, directory, fresh)
     if visual.resolve() == source.resolve():
         raise RuntimeError('After Effects가 새 씬 클립을 출력하지 못했습니다.')
+    face_runtime = None
+    if face:
+        face_runtime = scene.get('_editor_face_expression_runtime')
+        if not face_runtime:
+            raise ValueError('렌더에 사용할 표정 레이어가 준비되지 않았습니다.')
+        effects.append(f'얼굴 표정 #{face["id"]}')
     typography = snapshot.get('editor_typography')
     if typography and (typography.get('version') != 1 or not isinstance(typography.get('items'),list)):
         raise ValueError('저장된 효과 글자 버전을 확인해 주세요.')
@@ -372,10 +385,16 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
          '-movflags', '+faststart', str(output)])
     health = check_output(output, voice, scene, snapshot['motion']['fps'], pcm, digest, preview,
                           mix_reference=(audio_file, audio_start) if mix else None)
+    face_receipt = None
+    if face_runtime:
+        from editor_face_expression import review_render as review_face_render
+        report('AE 영상에서 얼굴 표정 확인', [f'얼굴 표정 #{face["id"]}'])
+        face_receipt = review_face_render(face_runtime, output, directory, runner, fresh)
     if (source_check.get('previous_owner_use') or {}).get('original_decision') not in (None, 'passed'):
         notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
     shake = scene.get('_editor_impact_shake')
     return output, {'sha256': health['render_sha256'], 'effects': list(dict.fromkeys(effects)), 'notes': notes,
+                    **({'editor_face_expression':face_receipt} if face_receipt else {}),
                     **({'panel_renderer':'ae_scene_panels/v1','panel_source_asset_id':scene['panel_source_asset_id'],
                         'panel_composition_revision':scene.get('panel_composition_revision')} if scene.get('scene_panel_composition') else {}),
                     **({'delivery_audio': {'master_asset_id': mix[0]['id'], 'master_sha256': mix[0]['metadata']['sha256'],

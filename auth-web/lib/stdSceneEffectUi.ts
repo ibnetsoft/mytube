@@ -1,6 +1,7 @@
 import type { SupportedLocale } from './i18n'
 import { stdUiText } from './stdUiText'
 import { SCENE_EFFECT_THAI } from './stdSceneEffectThai'
+import { faceExpressionLabel } from './stdFaceExpression'
 
 type Values = Record<string, string | number>
 export function sceneEffectUi(locale: SupportedLocale = 'ko', key: string, values: Values = {}): string {
@@ -14,6 +15,8 @@ export const createSceneEffectUi = (locale?: SupportedLocale) =>
     (key: string, values?: Values) => sceneEffectUi(locale, key, values)
 
 export function sceneEffectActivity(locale: SupportedLocale = 'ko', label: string): string {
+    const face = /^얼굴 표정 #([2-9]|1[0-2])$/.exec(label)
+    if (face) return sceneEffectUi(locale, '얼굴 표정') + ' · ' + faceExpressionLabel(Number(face[1]), locale)
     if (locale !== 'th') return label
     const ui = createSceneEffectUi(locale)
     const quoted = /^(포인트 자막|효과 글자) (“[\s\S]*”)$/.exec(label)

@@ -83,6 +83,11 @@ def jsx(timeline,duration,fps):
    active=sample['state']==state['asset_id']
    if active!=previous:keys.append([sample['at'],100 if active else 0]);previous=active
   patches=[]
+  expression=state.get('face_expression')
+  if expression:
+   if digest(Path(expression['file']))!=expression['patch_sha256']:raise ValueError('검수한 얼굴 표정 레이어가 변경되었습니다.')
+   patches.append({'file':expression['file'],'keys':[[expression['start_frame']/fps,100],[min(duration,expression['end_frame']/fps),0]],
+                   'layer_name':'editor_face_expression'})
   for loop_id,loop in enumerate(state['ambient_runtime']):
    frame_keys=[[] for _ in loop['frames']];previous=None
    for sample in timeline['samples']:
@@ -124,7 +129,7 @@ def jsx(timeline,duration,fps):
     semanticLayers.original.enabled=false;
     var authoredDepth=semanticLayers.parallax_background;
     if(authoredDepth){semanticLayers.original.enabled=true;if(wrig){semanticLayers.parallax_background.parent=wrig;semanticLayers.parallax_character.parent=wrig;semanticLayers.parallax_foreground.parent=wrig;}}
-    for(var wi=0;wi<WT.states.length;wi++){var ws=WT.states[wi];if(!authoredDepth)wimage(ws,'wuxia_state_'+wi);for(var wp=0;wp<ws.patches.length;wp++)wimage(ws.patches[wp],'wuxia_ambient_'+wi+'_'+wp);}
+    for(var wi=0;wi<WT.states.length;wi++){var ws=WT.states[wi];if(!authoredDepth)wimage(ws,'wuxia_state_'+wi);for(var wp=0;wp<ws.patches.length;wp++)wimage(ws.patches[wp],ws.patches[wp].layer_name||'wuxia_ambient_'+wi+'_'+wp);}
     if(wrig){
       var tr=wrig.property('ADBE Transform Group'),pos=tr.property('ADBE Position'),sca=tr.property('ADBE Scale');
       for(var ei=0;ei<WT.effect_samples.length;ei++){

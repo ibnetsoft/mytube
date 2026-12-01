@@ -3,6 +3,7 @@ import { WUXIA_MOTIONS } from './stdWuxiaMotion'
 import { WUXIA_TRANSITIONS } from './stdWuxiaTransition'
 import { STD_SCENE_DIRECTIONS } from './stdSceneEffectCatalog'
 import { effectDurationFits, isEffectDurationSeconds, isOutgoingEffectDirection } from './stdEffectDuration'
+import { FACE_EXPRESSION_DIRECTION, parseFaceExpression, type FaceExpression } from './stdFaceExpression'
 
 export type StdSceneEffectDirection = {
     kind: 'direction'
@@ -13,6 +14,7 @@ export type StdSceneEffectDirection = {
     y: number
     at: number
     duration_seconds?: number
+    face_expression?: FaceExpression
 }
 export type StdSceneEffectChoice =
     | { kind: 'transition'; id: string }
@@ -39,6 +41,14 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
     }
     // Allow removal of previously saved direction IDs even if a preset is later retired.
     if (v.kind === 'remove_direction' && /^[a-z0-9_-]{1,64}$/.test(v.id)) return { kind: 'remove_direction', id: v.id }
+    if (v.kind === 'direction' && v.id === FACE_EXPRESSION_DIRECTION && v.duration_seconds === undefined) {
+        try {
+            const face = parseFaceExpression(v.face_expression)
+            if (face) return { kind: 'direction', id: FACE_EXPRESSION_DIRECTION, label: '얼굴 표정',
+                note: '', x: face.center[0], y: face.center[1], at: 0, face_expression: face }
+        } catch { /* Reject malformed structured directions before calling the scene edit RPC. */ }
+        return null
+    }
     if (v.kind !== 'direction' || !fraction(v.x) || !fraction(v.y) || !fraction(v.at)
         || typeof v.note !== 'string' || v.note.length > 600) return null
     const preset = STD_SCENE_DIRECTIONS.find(item => item.id === v.id)
@@ -58,7 +68,7 @@ export function assertSceneEffectTiming(directions: StdSceneEffectDirection[], s
 }
 
 export function sceneEffectDirectionText(directions: StdSceneEffectDirection[]): string {
-    return directions.map(({ id, label, note, x, y, at, duration_seconds }) => {
+    return directions.filter(direction => direction.id !== FACE_EXPRESSION_DIRECTION).map(({ id, label, note, x, y, at, duration_seconds }) => {
         const percent = (n: number) => Math.round(n * 10000) / 100 + '%'
         const timing = duration_seconds !== undefined && isOutgoingEffectDirection(id)
             ? '씬 끝에 맞춰 전환' : '씬 시작 기준 ' + percent(at)

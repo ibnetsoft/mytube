@@ -20,6 +20,7 @@ import StdScenePanelCanvas from '@/components/StdScenePanelCanvas'
 import { useScenePanelSources, type PanelSourceRequest } from '@/components/useScenePanelSources'
 import type { StdPanelComposition } from '@/lib/stdPanelComposition'
 import type { StdSceneEffectMutation, StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
+import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
 import { canEditWuxiaClip, legacyPickerPlate, wuxiaClipStates } from '@/lib/stdWuxiaClips'
@@ -3509,8 +3510,14 @@ export default function StdPortalPage() {
         }
     }
 
+    const saveSceneFace = (number: number, face: FaceExpression | null) => saveSceneEffectChoice(face ? {
+        kind: 'direction', id: FACE_EXPRESSION_DIRECTION, label: '얼굴 표정', note: '',
+        x: face.center[0], y: face.center[1], at: 0, face_expression: face,
+    } : { kind: 'remove_direction', id: FACE_EXPRESSION_DIRECTION }, [number])
+
     const renderSavedEffectDirections = (scene: any, number: number) => {
-        const directions: StdSceneEffectDirection[] = scene?.metadata?.scene_effect_directions ?? scene?.scene_effect_directions ?? []
+        const directions: StdSceneEffectDirection[] = (scene?.metadata?.scene_effect_directions ?? scene?.scene_effect_directions ?? [])
+            .filter((direction: StdSceneEffectDirection) => direction.id !== FACE_EXPRESSION_DIRECTION)
         if (!directions.length) return null
         return <div className="my-1 flex flex-wrap gap-1" aria-label={ui('씬 {scene} AE 연출 지시', {scene:number})} onClick={e => e.stopPropagation()}>
             {directions.map(direction => <span key={direction.id} className="inline-flex items-center rounded border border-violet-400/30 bg-violet-500/10 text-xs text-violet-200">
@@ -10470,7 +10477,7 @@ export default function StdPortalPage() {
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
-                                                                sceneSeconds={sceneSeconds}
+                                                                sceneSeconds={sceneSeconds} saveFace={saveSceneFace}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
@@ -10610,7 +10617,7 @@ export default function StdPortalPage() {
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
-                                                                sceneSeconds={sceneSeconds}
+                                                                sceneSeconds={sceneSeconds} saveFace={saveSceneFace}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
