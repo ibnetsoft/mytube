@@ -1,5 +1,6 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
 import { sceneAeEditingEnabled } from '@/lib/stdSceneAeEditing'
 import StdSceneSfxEditor from '@/components/StdSceneSfxEditor'
@@ -2905,6 +2906,36 @@ export default function StdPortalPage() {
 
     const sceneEffectSavingRef = useRef(false)
     const [isSceneEffectSaving, setIsSceneEffectSaving] = useState(false)
+    const [savedSceneOptions, setSavedSceneOptions] = useState<ReadonlySet<number>>(new Set())
+    const sceneOptionsKey = selectedProject?.project.id ? 'std_unsubmitted_scene_options:' + selectedProject.project.id : ''
+    const draftOptions = useRef<{ key: string; numbers: ReadonlySet<number> }>({ key: '', numbers: new Set() })
+    const activeSceneOptionsKey = useRef(sceneOptionsKey)
+    activeSceneOptionsKey.current = sceneOptionsKey
+    useEffect(() => {
+        let numbers: number[] = []
+        try {
+            const saved = sceneOptionsKey && localStorage.getItem(sceneOptionsKey)
+            if (saved) {
+                const value = JSON.parse(saved)
+                if (Array.isArray(value)) numbers = value.filter(n => Number.isSafeInteger(n) && n > 0)
+            }
+        } catch { /* Changes can still be requested in this session. */ }
+        const restored = new Set(numbers)
+        draftOptions.current = { key: sceneOptionsKey, numbers: restored }
+        setSavedSceneOptions(restored)
+    }, [sceneOptionsKey])
+    const rememberSceneOptions = (numbers: number[], pending: boolean) => {
+        if (sceneOptionsKey !== activeSceneOptionsKey.current) return
+        const next = new Set(draftOptions.current.key === sceneOptionsKey ? draftOptions.current.numbers : [])
+        for (const number of numbers) {
+            if (pending) next.add(number)
+            else next.delete(number)
+        }
+        draftOptions.current = { key: sceneOptionsKey, numbers: next }
+        setSavedSceneOptions(next)
+        try { if (sceneOptionsKey) localStorage.setItem(sceneOptionsKey, JSON.stringify([...next])) }
+        catch { /* Changes can still be requested in this session. */ }
+    }
     const applySelectedSceneTransition = async (effectId: string, field: 'transition_effect' | 'image_effect' | 'motion_speed' = 'transition_effect', targets = selectedSubtitleSceneNumbers) => {
         targets = field !== 'transition_effect' && !sceneAeEnabled ? targets.filter(sceneNumber => Number(sceneNumber) > 12) : targets
         if (!selectedProject?.project?.id || targets.length === 0) return
@@ -2962,6 +2993,7 @@ export default function StdPortalPage() {
                 }),
             })
             if (!response.ok) throw new Error(await response.text())
+            if (sceneAeEnabled) rememberSceneOptions([...selectedSceneSet], true)
             setSelectedProject(prev => {
                 if (prev?.project?.id !== updatedProject.project.id) return prev
                 const next = {
@@ -7688,22 +7720,30 @@ export default function StdPortalPage() {
             return next
         })
     }, [])
-    const requestSavedSceneWork = (numbers: number[]) => sceneAe.requestSavedWork(numbers, registerSelectedSfx, number => {
-        const scene = selectedProject?.scenes.find(s => Number(s.scene_number) === number)
-        return Boolean(scene?.metadata?.panel_composition_revision || sceneAe.status[number]?.id)
+    const savedWorkFor = (scene: any, number: number): SceneWork => ({
+        ae: sceneHasSavedAeWork({ metadata: scene?.metadata, job: sceneAe.status[number],
+            stored: sceneAe.storedDrafts[number], whipZoom: sceneWhipZoom(scene, isWuxiaMovingtoon(selectedProject?.project)),
+            optionsEdited: savedSceneOptions.has(number) }),
+        sound: sceneAe.soundWork[number] === 'pending',
     })
     const renderSceneSfx = (scene: any, number: number, seconds?: number) => {
         if (!selectedProject) return null
+        const work = sceneAeEnabled ? savedWorkFor(scene, number) : null
+        const requesting = sceneAe.requesting.has(number)
+        const waitingToRequest = Boolean(sceneAe.loaded && work && (work.ae || work.sound) && !requesting
+            && !unsavedSoundScenes.has(number) && !sceneAe.drafts[number])
+        const result = sceneAe.workResults[number]
         return <><StdSceneSfxEditor onUnsaved={noteUnsavedSound} grouped={sceneAeEnabled} workVersion={sceneAe.workResults[number]?.version} locale={currentLocale} key={selectedProject.project.id + ':sfx:' + number} project={selectedProject.project}
             scene={scene} number={number} sceneSeconds={seconds} existingAssets={generatedSceneSfx.get(number)}
-            headers={authedJsonHeaders} onRegistered={registerSelectedSfx} />
-            {sceneAeEnabled && <div className="my-2 flex flex-wrap items-center gap-2" onClick={event => event.stopPropagation()}>
-                <button type="button" aria-label={ui('씬 {n} 작업요청', {n:number})}
-                    disabled={!sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving || unsavedSoundScenes.has(number) || Boolean(sceneAe.drafts[number])}
-                    title={ui(unsavedSoundScenes.has(number) || sceneAe.drafts[number] ? '편집한 섹션의 작업저장을 먼저 눌러 주세요.' : '이 씬에 저장한 얼굴 표정·AE 연출·효과음을 실행합니다.')}
+            headers={authedJsonHeaders} onRegistered={registerSelectedSfx} onWorkSaved={sceneAe.refreshSavedSound} requesting={requesting} />
+            {sceneAeEnabled && (waitingToRequest || requesting || result) && <div className="my-2 flex flex-wrap items-center gap-2" onClick={event => event.stopPropagation()}>
+                {waitingToRequest && work && <button type="button" aria-label={ui('씬 {n} 작업요청', {n:number})}
+                    disabled={sceneAe.offline}
+                    title={ui('이 씬의 저장한 작업을 실행합니다.')}
                     className="rounded bg-violet-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
-                    onClick={() => void requestSavedSceneWork([number])}>{ui('작업요청')}</button>
-                {sceneAe.workResults[number] && <span role="status" className="text-xs text-violet-200">{sceneAe.workResults[number].message}</span>}
+                    onClick={() => void sceneAe.requestSavedWork(number, work, registerSelectedSfx, () => rememberSceneOptions([number], false))}>{ui('작업요청')}</button>}
+                {requesting ? <span role="status" className="text-xs text-violet-200">{ui('작업 요청 중…')}</span>
+                    : result && <span role="status" className="text-xs text-violet-200">{ui(result.message)}</span>}
             </div>}
         </>
     }
@@ -10302,13 +10342,6 @@ export default function StdPortalPage() {
                                                     { description: voiceCopy.sceneScope, speakerContext: { name: '', gender: '', count: localSubtitles.filter(isSubtitleNarration).length, narration: true } }
                                                 )}
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
-                                                {sceneAeEnabled && <button type="button"
-                                                    disabled={!selectedSubtitleSceneNumbers.length || !sceneAe.loaded || sceneAe.offline || sceneAe.saving || isSceneEffectSaving || selectedSubtitleSceneNumbers.some(n => unsavedSoundScenes.has(n) || sceneAe.drafts[n])}
-                                                    onClick={() => void requestSavedSceneWork(selectedSubtitleSceneNumbers)}
-                                                    title={ui(selectedSubtitleSceneNumbers.length ? '선택한 순서대로 씬 영상을 렌더합니다.' : 'AE 작업을 요청할 씬을 선택하세요.')}
-                                                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-violet-400/55 bg-violet-600/30 px-2 text-[10px] font-bold text-violet-100 hover:bg-violet-600/50 disabled:opacity-45">
-                                                    <Play size={12} aria-hidden="true" />{ui('작업요청')}
-                                                </button>}
                                                 <div className="ml-0.5">
                                                     {renderSelectedSceneMotionPicker(!hasSelectedSubtitleSections)}
                                                 </div>

@@ -8,6 +8,7 @@ import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 import { matchingFaceExpressionReceipt } from '@/lib/stdFaceExpression'
 import { matchingFaceMotionReceipt } from '@/lib/stdFaceMotionFreeze'
 import { sceneAeRevisionHistory } from '@/lib/stdSceneAeRevisions'
+import { loadSceneSoundWork } from '@/lib/stdSceneSoundWork'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -30,7 +31,7 @@ async function project(req: Request, id: string) {
 }
 
 function jobs(id: string) {
-    return db.from('std_project_assets').select(columns + ',scene_effect_directions:metadata->scene_effect_directions,panel_composition_revision:metadata->>panel_composition_revision,panel_source_asset_id:metadata->>panel_source_asset_id,panel_composition:metadata->input->scenes->0->scene_panel_composition').eq('project_id', id)
+    return db.from('std_project_assets').select(columns + ',scene_options:metadata->scene_options,scene_effect_directions:metadata->scene_effect_directions,panel_composition_revision:metadata->>panel_composition_revision,panel_source_asset_id:metadata->>panel_source_asset_id,panel_composition:metadata->input->scenes->0->scene_panel_composition').eq('project_id', id)
         .eq('metadata->>kind', kind).in('status', ['uploaded', 'assigned'])
 }
 
@@ -52,7 +53,8 @@ function withStatus(row: any, previous: any) {
         bubble_choices: row.bubble_choices || [], effect_texts: row.effect_texts || [], whip_pan: row.whip_pan ?? null,
         whip_zoom_end: row.whip_zoom_end ?? 1, effect_text_outline_version: row.effect_text_outline_version, activity: motionActivity(row), error: row.state === 'failed' || row.state === 'queued' ? row.error : null,
         clip: previous?.id || null, clip_panel_revision: previous?.panel_composition_revision || null, effects: previous?.result?.effects || [],
-        notes: previous?.result?.notes || [] }
+        notes: previous?.result?.notes || [], submitted_panel_revision: row.panel_composition_revision || null,
+        scene_options: row.scene_options ?? null }
 }
 
 export async function GET(req: Request, { params }: { params: { projectId: string } }) {
@@ -85,8 +87,11 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             }
             if ((data || []).length < limit) break
         }
-        const drafts = await db.from('std_project_scenes').select('scene_number,draft:metadata->scene_ae_draft')
-            .eq('project_id', id).not('metadata->scene_ae_draft', 'is', null)
+        const [drafts, soundWork] = await Promise.all([
+            db.from('std_project_scenes').select('scene_number,draft:metadata->scene_ae_draft')
+                .eq('project_id', id).not('metadata->scene_ae_draft', 'is', null),
+            loadSceneSoundWork(id),
+        ])
         if (drafts.error) throw drafts.error
         const counts = history.finish()
         return NextResponse.json({
@@ -94,6 +99,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
                 ...withStatus(item, ready.get(number)), revision_counts: counts.get(number),
             }])),
             drafts: Object.fromEntries((drafts.data || []).map((item: any) => [item.scene_number, item.draft])),
+            sound_work: soundWork,
         }, noStore)
     } catch { return response('씬 AE 작업 상태를 읽지 못했습니다.', 503) }
 }

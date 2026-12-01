@@ -19,10 +19,11 @@ function withPlayingResult(previous: SceneSfx | null, next: SceneSfx) {
     return previous?.result && previous.result.asset_id === next.result?.asset_id ? { ...next, result: previous.result } : next
 }
 
-export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds, existingAssets, headers, onRegistered, grouped = false, workVersion = 0, onUnsaved, locale='ko' }: {
+export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds, existingAssets, headers, onRegistered, grouped = false, workVersion = 0, onUnsaved, onWorkSaved, requesting = false, locale='ko' }: {
     project: { id: string }; scene: unknown; number: number; sceneSeconds?: number
     existingAssets?: ReadonlySet<string>; grouped?: boolean; workVersion?: number; onUnsaved?: (number: number, value: boolean) => void; locale?: SupportedLocale
     headers: Record<string, string>; onRegistered: (asset: SfxResult['asset']) => void
+    onWorkSaved?: (number: number, saved: boolean) => void; requesting?: boolean
 }) {
     const ui = stdUiText.bind(null, locale)
     const endpoint = '/api/std/projects/' + encodeURIComponent(project.id) + '/scene-sfx?scene=' + number
@@ -61,7 +62,7 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
     const sameFailure = state?.request?.state === 'failed' && state.request.prompt === normalized && state.request.duration_seconds === seconds
     const retryId = sameFailure && state.request?.can_regenerate ? state.request.retry_id : undefined
     const blockedRetry = sameFailure && state?.request?.retryable === false && !retryId
-    const working = posting || pending
+    const working = posting || pending || requesting
     const canGenerate = state?.can_generate && !working && !readError && normalized && validSeconds && !sameResult && !blockedRetry
 
     const unsaved = grouped && (posting || (promptInput !== null || lengthInput !== null)
@@ -149,6 +150,7 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
             const data = await response.json()
             if (!response.ok) throw Error(data.error || '효과음 작업을 저장하지 못했습니다.')
             setDraft(data.draft); setPromptInput(null); setLengthInput(null)
+            onWorkSaved?.(number, Boolean(data.draft))
         } catch (error) {
             if (!controller.signal.aborted) setPostError(error instanceof Error ? error.message : '효과음 작업 저장 실패')
         } finally {
@@ -179,7 +181,7 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
                         setLengthInput(event.currentTarget.value); setBadLength(event.currentTarget.validity.badInput); setPostError('')
                     }}
                     className="mt-1 block h-8 w-20 rounded border border-white/15 bg-[#10131a] px-2 text-white" /></label>
-                <button type="button" disabled={grouped ? !state?.can_generate || working || !!readError || !normalized || !validSeconds : !canGenerate}
+                <button type="button" disabled={grouped ? !state?.can_generate || working || !!readError || !normalized || !validSeconds || sameResult || blockedRetry : !canGenerate}
                     onClick={() => void (grouped ? saveDraft() : generate())} className="min-h-8 rounded bg-violet-700 px-3 font-semibold text-white hover:bg-violet-600 disabled:bg-slate-700 disabled:text-slate-400">
                     {ui(grouped ? (posting ? '저장 중' : '작업저장') : working ? '효과음 생성 중…' : sameResult ? '생성 완료' : blockedRetry ? '같은 요청 보류'
                         : retryId ? '효과음 1개 다시 생성' : sameFailure ? '효과음 다시 생성' : '효과음 1개 생성')}

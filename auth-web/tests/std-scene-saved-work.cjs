@@ -56,3 +56,32 @@ test('a sound-only request does not require an AE render, and a removed draft do
     assert.equal(calls.length, 2)
     assert.ok(Array.isArray(calls[1]))
 })
+
+test('an explicit per-scene request dispatches only the awaiting work', async () => {
+    const { calls, request } = editor()
+    await request('PUT', { base: null, prompt: 'door', duration_seconds: 2 })
+    const ae = await (await request('POST', { base: null, draft_revision: null, work: { ae: true, sound: false } })).json()
+    assert.equal(ae.ae_accepted, true)
+    assert.deepEqual(calls, [[{ scene: 2, base: null, draft_revision: null, request_render: true }]])
+    const sound = await (await request('POST', { base: null, draft_revision: null, work: { ae: false, sound: true } })).json()
+    assert.equal(sound.ae_accepted, false)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1], 'door')
+})
+
+test('AE request visibility follows saved differences and the latest submitted revision', () => {
+    const { sceneHasSavedAeWork, sceneWorkOptions } = require('./load-ts-module.cjs')('lib/stdSceneWorkState.ts')
+    const selected = { id: 'face_expression', label: '얼굴 표정', face_expressions: [{ id: 2, character: '도겸 부인' }] }
+    const metadata = { scene_effect_directions: [selected], panel_composition_revision: 'panel-v2', image_effect: 'none' }
+    const check = input => sceneHasSavedAeWork({ whipZoom: 1, ...input })
+    assert.equal(check({}), false)
+    assert.equal(check({ metadata }), true)
+    assert.equal(check({ stored: { direction: '새 지시' } }), true)
+    const submitted = { scene_effect_directions: [{ face_expressions: [{ character: '도겸 부인', id: 2 }], id: 'face_expression', label: 'Face' }],
+        submitted_panel_revision: 'panel-v2', scene_options: sceneWorkOptions(metadata) }
+    for (const state of ['queued', 'processing', 'ready'])
+        assert.equal(check({ metadata, job: { ...submitted, state } }), false)
+    assert.equal(check({ metadata, job: { ...submitted, state: 'failed' } }), true)
+    assert.equal(check({ metadata: { ...metadata, scene_effect_directions: [] }, job: { ...submitted, state: 'ready' } }), true)
+    assert.equal(check({ metadata: { ...metadata, image_effect: 'zoom_in' }, job: { ...submitted, state: 'ready' } }), true)
+})

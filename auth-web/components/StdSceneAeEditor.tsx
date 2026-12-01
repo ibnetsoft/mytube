@@ -20,9 +20,11 @@ import { faceMotionLabels, faceMotionSetting, type FaceMotionCue, type FaceMotio
 import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
 import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+import { sceneDirectionsChanged, sceneWorkOptions, type SceneWork, type SoundWorkState } from '@/lib/stdSceneWorkState'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; whip_zoom_end?: number; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
-    created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; error: string | null; clip: string | null; effects: string[]; notes: string[]; revision_counts?: SceneAeRevisionCounts }
+    created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; submitted_panel_revision?:string|null; scene_options?:ReturnType<typeof sceneWorkOptions>|null;
+    error: string | null; clip: string | null; effects: string[]; notes: string[]; revision_counts?: SceneAeRevisionCounts }
 type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null }
 type Draft = Fields & { base: string | null; draft_revision: string | null }
 type StoredDraft = Fields & { revision: string }
@@ -34,6 +36,10 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const [storedDrafts, setStoredDrafts] = useState<Record<number, StoredDraft>>({})
     const [saving, setSaving] = useState(false)
     const [workResults, setWorkResults] = useState<Record<number, { message: string; version: number }>>({})
+    const [soundWork, setSoundWork] = useState<Record<number, SoundWorkState>>({})
+    const workPosting = useRef(new Map<number, symbol>())
+    const [requesting, setRequesting] = useState<ReadonlySet<number>>(new Set())
+    const aeWorkTail = useRef(Promise.resolve())
     const [notice, setNotice] = useState('')
     const [loaded, setLoaded] = useState(false)
     const posting = useRef(false)
@@ -45,6 +51,9 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     useEffect(() => {
         request.current++
         posting.current = false
+        workPosting.current.clear()
+        aeWorkTail.current = Promise.resolve()
+        setRequesting(new Set()); setSoundWork({})
         setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
 
@@ -53,11 +62,13 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         try {
             const res = await fetch(endpoint, { headers, signal })
             if (!res.ok) throw Error('씬 AE 작업 상태를 불러오지 못했습니다.')
-            const { scenes, drafts: saved } = await res.json()
+            const { scenes, drafts: saved, sound_work: sounds } = await res.json()
             if (!signal?.aborted && revision === request.current) {
                 setLoaded(true); setStatus(scenes || {}); setStoredDrafts(saved || {}); setOffline(false)
+                setSoundWork(sounds || {})
             }
-            return (Object.values(scenes || {}) as Status[]).some(s => s.state === 'processing' || s.state === 'queued') ? 3000 : 30000
+            return ((Object.values(scenes || {}) as Status[]).some(s => s.state === 'processing' || s.state === 'queued')
+                || Object.values(sounds || {}).includes('processing')) ? 3000 : 30000
         } catch (error) {
             if (!signal?.aborted && revision === request.current) setOffline(true)
             throw error
@@ -91,7 +102,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         const edits = numbers.map(scene => ({
             scene, ...(drafts[scene] || { base: status[scene]?.id ?? null, draft_revision: storedDrafts[scene]?.revision ?? null }),
         }))
-        if (posting.current || !edits.length) return
+        if (posting.current || !edits.length || numbers.some(number => workPosting.current.has(number))) return
         posting.current = true
         setSaving(true); setNotice('')
         try {
@@ -123,40 +134,50 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             if (project.current === projectId) { posting.current = false; setSaving(false) }
         }
     }
-    const requestSavedWork = async (numbers: number[], onAsset: (asset: any) => void, renderAe: (number: number) => boolean) => {
-        if (posting.current || !numbers.length) return
-        if (numbers.some(number => drafts[number])) {
-            setNotice('AE 연출의 작업저장을 먼저 눌러 주세요.')
-            return
-        }
-        posting.current = true
-        setSaving(true)
-        setNotice('')
-        const results: string[] = []
+    const refreshSavedSound = useCallback((number: number, saved: boolean) => {
+        setSoundWork(previous => ({ ...previous, [number]: saved ? 'pending' : 'done' }))
+        void refresh().catch(() => {})
+    }, [refresh])
+
+    const requestSavedWork = async (number: number, work: SceneWork, onAsset: (asset: any) => void, onAeAccepted: () => void) => {
+        if (workPosting.current.has(number) || drafts[number] || (!work.ae && !work.sound)) return
+        const token = Symbol()
+        workPosting.current.set(number, token)
+        setRequesting(previous => new Set(previous).add(number))
+        const current = () => project.current === projectId && workPosting.current.get(number) === token
+        const preceding = aeWorkTail.current
+        let release: (() => void) | undefined
+        // Send AE requests in click order so the office queue can preserve that order.
+        if (work.ae) aeWorkTail.current = new Promise<void>(resolve => { release = resolve })
         try {
-            for (const number of numbers) {
-                if (project.current !== projectId) break
-                let message: string
-                try {
-                    const res = await fetch('/api/std/projects/' + projectId + '/scene-work?scene=' + number, {
-                        method: 'POST', headers, body: JSON.stringify({ base: status[number]?.id ?? null,
-                            draft_revision: storedDrafts[number]?.revision ?? null, renderAe: renderAe(number) }),
-                    })
-                    const data = await res.json()
-                    if (project.current !== projectId) break
-                    if (data.asset) onAsset(data.asset)
-                    message = data.message || data.error || (res.ok ? '작업 접수' : '작업 요청 실패')
-                } catch { message = '작업 요청 결과를 확인하지 못했습니다. 다시 확인해 주세요.' }
-                if (project.current !== projectId) break
-                results.push(number + '씬 · ' + message)
-                setWorkResults(prev => ({ ...prev, [number]: { message, version: (prev[number]?.version || 0) + 1 } }))
-            }
-            if (project.current === projectId) {
-                setNotice(results.join(' / '))
-                await refresh().catch(() => {})
-            }
+            if (work.ae) await preceding
+            if (!current()) return
+            const res = await fetch('/api/std/projects/' + projectId + '/scene-work?scene=' + number, {
+                method: 'POST', headers, body: JSON.stringify({ base: status[number]?.id ?? null,
+                    draft_revision: storedDrafts[number]?.revision ?? null, work }),
+            })
+            const data = await res.json()
+            release?.()
+            if (!current()) return
+            if (data.asset) onAsset(data.asset)
+            if (data.ae_accepted) onAeAccepted()
+            const message = data.message || data.error || (res.ok ? '작업 접수' : '작업 요청 실패')
+            setWorkResults(previous => ({ ...previous, [number]: { message, version: (previous[number]?.version || 0) + 1 } }))
+            await refresh().catch(() => {})
+        } catch {
+            if (current()) setWorkResults(previous => ({ ...previous, [number]: {
+                message: '작업 요청 결과를 확인하지 못했습니다. 다시 확인해 주세요.', version: (previous[number]?.version || 0) + 1,
+            } }))
         } finally {
-            if (project.current === projectId) { posting.current = false; setSaving(false) }
+            release?.()
+            if (current()) {
+                workPosting.current.delete(number)
+                setRequesting(previous => {
+                    const next = new Set(previous)
+                    next.delete(number)
+                    return next
+                })
+            }
         }
     }
     const clipUrl = useCallback(async (id: string, signal?: AbortSignal) => {
@@ -170,7 +191,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         return next
     })
     return { projectId, headers, status, drafts, storedDrafts, saving, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
-        workResults, requestSavedWork, saveScene: (number: number) => save([number]), saveDrafts: () => save(Object.keys(drafts).map(Number)), discardLocalDraft, clipUrl }
+        workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
+        saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
 export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion }: {
@@ -186,15 +208,8 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const saved = stored?.direction ?? job?.direction ?? baseline
     const draft = editor.drafts[scene]
     const conflicting = draft && (draft.base !== (job?.id ?? null) || draft.draft_revision !== (stored?.revision ?? null))
-    const previousDirections = job?.scene_effect_directions || []
-    const selectedChanged = (panelRevision||null)!==(job?.clip_panel_revision||null) || effectDirections.length !== previousDirections.length || effectDirections.some((d, i) => {
-        const previous = previousDirections[i]
-        return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y
-            || d.at !== previous.at || d.duration_seconds !== previous.duration_seconds
-            || JSON.stringify(d.face_expression) !== JSON.stringify(previous.face_expression)
-            || JSON.stringify(d.face_expressions) !== JSON.stringify(previous.face_expressions)
-            || faceMotionSetting(d.face_motion) !== faceMotionSetting(previous.face_motion)
-    })
+    const selectedChanged = (panelRevision || null) !== (job?.submitted_panel_revision || null)
+        || sceneDirectionsChanged(effectDirections, job?.scene_effect_directions)
     const whip = draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null
     const zoomChanged = Boolean(whip && whipZoom !== (job?.whip_zoom_end ?? 1))
     const pendingChanges = Boolean(draft || stored || selectedChanged || zoomChanged)
@@ -279,7 +294,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={!draft || conflicting || !editor.loaded || editor.offline || editor.saving || cameraSaving} onClick={() => void editor.saveScene(scene)}>{ui('작업저장')}</button>
+                disabled={!draft || conflicting || !editor.loaded || editor.offline || editor.saving || editor.requesting.has(scene) || cameraSaving} onClick={() => void editor.saveScene(scene)}>{ui('작업저장')}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
                 onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !pendingChanges ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
         </div>

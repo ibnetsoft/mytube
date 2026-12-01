@@ -18,6 +18,7 @@ import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 import { FACE_EXPRESSION_DIRECTION, freezeFaceExpressionWindows, matchingFaceExpressionReceipt, parseFaceExpressionList } from './stdFaceExpression'
 import { scenePanelSource } from './stdScenePanelSource'
 import { freezeFaceMotion, matchingFaceMotionReceipt } from './stdFaceMotionFreeze'
+import { sceneWorkOptions } from './stdSceneWorkState'
 
 export class SceneAeError extends Error {
     constructor(message: string, readonly status: number) { super(message) }
@@ -264,7 +265,8 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             ...(entry && priorScene ? { incoming_transition:{effect:entry.effect, previous:entry.previous, asset:priorScene.source,
                 kind:priorScene.source_kind, duration:priorScene.end - priorScene.start, fit:priorScene.prepared_direction.fit,...panelBoundary(priorScene)} } : {}),
         }
-        const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+        const sceneOptions = sceneWorkOptions(scenes[index]?.metadata)
+        const fingerprint = createHash('sha256').update(JSON.stringify({ ...input, scene_options: sceneOptions })).digest('hex')
         if (previous?.metadata.fingerprint === fingerprint) {
             let retry=edit.retry && previous.metadata.state==='failed'
             if(edit.retry && previous.metadata.state==='ready' && (scene.panel_source_asset_id || expression || faceMotion)){
@@ -282,7 +284,8 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             id: [key.slice(0, 8), key.slice(8, 12), '5' + key.slice(13, 16), 'a' + key.slice(17, 20), key.slice(20, 32)].join('-'),
             project_id: id, scene_number: scene.number, asset_type: 'other', status: 'uploaded',
             file_name: 'scene-' + scene.number + '-ae.json', mime_type: 'application/json',
-            metadata: { kind, state: 'queued', direction, ...(scene.panel_composition_revision ? {panel_composition_revision:scene.panel_composition_revision} : {}), ...(scene.panel_source_asset_id ? {panel_source_asset_id:scene.panel_source_asset_id} : {}), ...(selected.length ? {scene_effect_directions:selected} : {}), ...(choices.length ? { bubble_choices: choices } : {}),
+            metadata: { kind, state: 'queued', direction, scene_options: sceneOptions,
+                ...(scene.panel_composition_revision ? {panel_composition_revision:scene.panel_composition_revision} : {}), ...(scene.panel_source_asset_id ? {panel_source_asset_id:scene.panel_source_asset_id} : {}), ...(selected.length ? {scene_effect_directions:selected} : {}), ...(choices.length ? { bubble_choices: choices } : {}),
                 ...(texts.length ? { effect_texts: texts, effect_text_outline_version: 1 } : {}),
                 ...(whip ? { whip_pan: whip } : {}), fingerprint, input },
         })
