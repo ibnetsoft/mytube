@@ -199,10 +199,10 @@ def _render_native(prepared, directory, duration, *, only_frame=None):
         # AE quantizes fractional composition lengths; include every frozen sample.
         render_duration = len(prepared['plan']['wuxia_runtime']['samples']) / prepared.get('fps', 24)
     writer(prepared['plan'], prepared['layers'], project, native, jsx, render_duration, prepared.get('fps', 24))
-    editor_overlay = any(prepared['plan'].get(k) for k in ('scene_panel_composition','editor_whip_pan','editor_typography','editor_impact_shake','face_expression',
+    editor_overlay = any(prepared['plan'].get(k) for k in ('scene_panel_composition','editor_whip_pan','editor_typography','editor_impact_shake','face_expression','face_expressions',
                                                          'editor_timed_effects','editor_timed_cameras')) or any(
         cue.get('geometry') for cue in (prepared['plan'].get('speech_bubbles') or {}).get('bubbles', [])) or any(
-        s.get('face_expression') for s in (prepared['plan'].get('wuxia_runtime') or {}).get('states', []))
+        s.get('face_expression') or s.get('face_expressions') for s in (prepared['plan'].get('wuxia_runtime') or {}).get('states', []))
     ae._run_afterfx_script(afterfx, jsx, project, timeout=240, **({'isolated': True} if editor_overlay else {}))
     render_args=[str(aerender), '-project', str(project), '-comp', 'ae_scene', '-output', str(native)]
     if only_frame is not None:

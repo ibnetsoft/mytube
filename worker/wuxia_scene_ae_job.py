@@ -316,11 +316,11 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
                   'pan_up':'위로 이동','pan_down':'아래로 이동','none':'고정'}
         effects.append('카메라 ' + labels[scene['editor_image_motion']['id']])
     face = snapshot.get('editor_face_expression')
+    face_labels = []
     if face:
-        from editor_face_expression import PRESETS
-        if not isinstance(face,dict) or type(face.get('id')) is not int or face['id'] not in PRESETS:
-            raise ValueError('저장된 얼굴 표정 번호를 확인해 주세요.')
-        report('얼굴 표정 레이어 준비 및 AE 컷 렌더', effects + [f'얼굴 표정 #{face["id"]}'])
+        from editor_face_expression import frozen_cues
+        face_labels = list(dict.fromkeys(f'얼굴 표정 #{cue["id"]}' for cue in frozen_cues(face)))
+        report('얼굴 표정 레이어 준비 및 AE 컷 렌더', effects + face_labels)
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
     manual_bubbles = replace_editor_bubbles(scene, snapshot)
     if not face:
@@ -334,7 +334,7 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         face_runtime = scene.get('_editor_face_expression_runtime')
         if not face_runtime:
             raise ValueError('렌더에 사용할 표정 레이어가 준비되지 않았습니다.')
-        effects.append(f'얼굴 표정 #{face["id"]}')
+        effects.extend(face_labels)
     typography = snapshot.get('editor_typography')
     if typography and (typography.get('version') != 1 or not isinstance(typography.get('items'),list)):
         raise ValueError('저장된 효과 글자 버전을 확인해 주세요.')
@@ -388,8 +388,9 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
     face_receipt = None
     if face_runtime:
         from editor_face_expression import review_render as review_face_render
-        report('AE 영상에서 얼굴 표정 확인', [f'얼굴 표정 #{face["id"]}'])
-        face_receipt = review_face_render(face_runtime, output, directory, runner, fresh)
+        report('AE 영상에서 얼굴 표정 확인', face_labels)
+        reviewed = [review_face_render(cue, output, directory, runner, fresh) for cue in face_runtime]
+        face_receipt = reviewed[0] if face['version'] == 1 else {'version':2, 'cues':reviewed}
     if (source_check.get('previous_owner_use') or {}).get('original_decision') not in (None, 'passed'):
         notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
     shake = scene.get('_editor_impact_shake')

@@ -3510,9 +3510,9 @@ export default function StdPortalPage() {
         }
     }
 
-    const saveSceneFace = (number: number, face: FaceExpression | null) => saveSceneEffectChoice(face ? {
+    const saveSceneFace = (number: number, cues: FaceExpression[]) => saveSceneEffectChoice(cues.length ? {
         kind: 'direction', id: FACE_EXPRESSION_DIRECTION, label: '얼굴 표정', note: '',
-        x: face.center[0], y: face.center[1], at: 0, face_expression: face,
+        x: cues[0].center[0], y: cues[0].center[1], at: 0, face_expressions: cues,
     } : { kind: 'remove_direction', id: FACE_EXPRESSION_DIRECTION }, [number])
 
     const renderSavedEffectDirections = (scene: any, number: number) => {

@@ -15,7 +15,7 @@ import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdFaceExpressionDialog from './StdFaceExpressionDialog'
-import { FACE_EXPRESSION_DIRECTION, faceExpressionLabel, type FaceExpression } from '@/lib/stdFaceExpression'
+import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; error: string | null; clip: string | null; effects: string[]; notes: string[] }
@@ -137,7 +137,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
 export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], saveFace }: {
     panelRevision?:string|null
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
-    saveFace: (scene: number, value: FaceExpression | null) => Promise<void>
+    saveFace: (scene: number, value: FaceExpression[]) => Promise<void>
 }) {
     const ui = createSceneEffectUi(editor.locale)
     const job = editor.status[scene]
@@ -151,6 +151,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         return !previous || d.id !== previous.id || d.note !== previous.note || d.x !== previous.x || d.y !== previous.y
             || d.at !== previous.at || d.duration_seconds !== previous.duration_seconds
             || JSON.stringify(d.face_expression) !== JSON.stringify(previous.face_expression)
+            || JSON.stringify(d.face_expressions) !== JSON.stringify(previous.face_expressions)
     })
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const activity = job?.activity
@@ -160,7 +161,8 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         ? activity.effects : activity?.effects.map(effect => sceneEffectActivity(editor.locale,effect)) ?? []
     const [expanded, setExpanded] = useState(false)
     const [faceOpen, setFaceOpen] = useState(false)
-    const face = effectDirections.find(direction => direction.id === FACE_EXPRESSION_DIRECTION)?.face_expression ?? null
+    const face = effectDirections.find(direction => direction.id === FACE_EXPRESSION_DIRECTION)
+    const cues = face?.face_expressions ?? (face?.face_expression ? [face.face_expression] : [])
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -176,12 +178,12 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 얼굴 표정', {scene})}
         className="my-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
         disabled={!editor.loaded || editor.saving || !sceneSeconds || !imageUrl} onClick={event => { event.stopPropagation(); setFaceOpen(true) }}>
-        {ui('얼굴 표정')}{face && ' · ' + faceExpressionLabel(face.id, editor.locale)}
+        {ui('얼굴 표정')}{cues.length > 0 && ' · ' + ui('표정 {count}개', { count: cues.length })}
     </button>
     {faceOpen && sceneSeconds && <StdFaceExpressionDialog project={editor.projectId} headers={editor.headers} scene={scene}
-        seconds={sceneSeconds} fps={fps === 30 ? 30 : 24} locale={editor.locale} value={face}
+        seconds={sceneSeconds} fps={fps === 30 ? 30 : 24} locale={editor.locale} value={cues}
         speakers={[...new Set(lines.map(line => line.speaker.trim()).filter(Boolean))]}
-        onSave={value => JSON.stringify(value) === JSON.stringify(face) ? Promise.resolve() : saveFace(scene, value)}
+        onSave={value => JSON.stringify(value) === JSON.stringify(cues) ? Promise.resolve() : saveFace(scene, value)}
         onClose={() => setFaceOpen(false)} />}
     <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
         onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>

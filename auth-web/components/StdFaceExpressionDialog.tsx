@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import type { SupportedLocale } from '@/lib/i18n'
-import { faceExpressionFrames, faceExpressionLabel, faceExpressions, type FaceExpression } from '@/lib/stdFaceExpression'
+import { faceExpressionLabel, faceExpressions, freezeFaceExpressionWindows, parseFaceExpressionList, type FaceExpression } from '@/lib/stdFaceExpression'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 import { useScenePanelSources } from './useScenePanelSources'
 
@@ -14,8 +14,8 @@ type Props = {
     fps: number
     locale: SupportedLocale
     speakers: string[]
-    value: FaceExpression | null
-    onSave: (value: FaceExpression | null) => Promise<void>
+    value: FaceExpression[]
+    onSave: (value: FaceExpression[]) => Promise<void>
     onClose: () => void
 }
 
@@ -26,12 +26,14 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
     const ui = createSceneEffectUi(locale)
     const title = useId()
     const dialog = useRef<HTMLDialogElement>(null)
-    const [expression, setExpression] = useState(value?.id ?? 1)
-    const [character, setCharacter] = useState(value?.character || '')
-    const [anchor, setAnchor] = useState(value && { point: value.center, fingerprint: value.source_fingerprint })
-    const [partial, setPartial] = useState(Boolean(value?.window))
-    const [start, setStart] = useState(String(value?.window?.start ?? Math.min(2, Math.max(0, seconds - 1))))
-    const [duration, setDuration] = useState(String(value?.window?.duration ?? Math.min(1, seconds)))
+    const [cues, setCues] = useState(value)
+    const [editing, setEditing] = useState<number | null>(null)
+    const [expression, setExpression] = useState(1)
+    const [character, setCharacter] = useState('')
+    const [anchor, setAnchor] = useState<{ point: FaceExpression['center']; fingerprint: string } | null>(null)
+    const [partial, setPartial] = useState(true)
+    const [start, setStart] = useState('0')
+    const [duration, setDuration] = useState(String(Math.min(1, seconds)))
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
     const key = project + '/face/' + scene
@@ -46,10 +48,20 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
     const badTime = partial && (!Number.isFinite(from) || !Number.isFinite(span) || from < 0 || span < .1 || seconds < from + span - 1e-7)
     const selection = fingerprint && point && expression !== 1
         ? { id: expression, character: character.trim(), center: point, source_fingerprint: fingerprint, window } : null
-    let valid = expression === 1 || Boolean(selection && image && !badTime)
-    if (valid && selection) {
-        try { faceExpressionFrames(selection, seconds, fps) }
-        catch { valid = false }
+    const hasForm = expression !== 1 || editing !== null
+    const candidate = selection && image && !badTime
+        ? editing === null ? [...cues, selection] : cues.map((cue, i) => i === editing ? selection : cue)
+        : hasForm ? null : cues
+    let next: FaceExpression[] | null = null
+    let timingError = ''
+    if (candidate) try {
+        next = candidate.length ? parseFaceExpressionList({ face_expressions: candidate }) : []
+        freezeFaceExpressionWindows(next, seconds, fps)
+        if (fingerprint && next.some(cue => cue.source_fingerprint !== fingerprint))
+            throw Error('현재 원화에서 각 인물의 얼굴 위치를 다시 지정해 주세요.')
+    } catch (error) {
+        next = null
+        timingError = error instanceof Error ? ui(error.message) : ''
     }
     const secondsLabel = (s: number) => s.toFixed(2)
     useEffect(() => {
@@ -58,15 +70,36 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
         return () => element?.close()
     }, [])
     async function save() {
-        if (!valid || saving) return
+        if (!next || saving) return
         setSaving(true)
         setSaveError('')
         try {
-            await onSave(selection)
+            await onSave(next)
             onClose()
         } catch (error) {
             setSaveError(error instanceof Error ? error.message : ui('AE 지침을 저장하지 못했습니다. 씬의 상태를 확인해 주세요.'))
         } finally { setSaving(false) }
+    }
+    function editCue(index: number) {
+        const cue = cues[index]
+        setEditing(index)
+        setExpression(cue.id)
+        setCharacter(cue.character)
+        setAnchor({ point: cue.center, fingerprint: cue.source_fingerprint })
+        setPartial(Boolean(cue.window))
+        setStart(String(cue.window?.start ?? 0))
+        setDuration(String(cue.window?.duration ?? Math.min(1, seconds)))
+    }
+
+    function clearEdit() {
+        setEditing(null)
+        setExpression(1)
+    }
+
+    function addCue() {
+        if (!next || !selection) return
+        setCues(next)
+        clearEdit()
     }
     return <dialog ref={dialog} aria-labelledby={title} onClick={e => e.stopPropagation()}
         onCancel={event => { event.preventDefault(); if (!saving) onClose() }}
@@ -98,6 +131,30 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
                         </button>
                     })}
                 </div>
+                <div className="mt-4 border-t border-[#2b3444] pt-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold">{ui('표정 타임라인')}</h3>
+                        <span className="text-xs text-slate-400">{ui('표정 {count}개', { count: cues.length })}</span>
+                    </div>
+                    {cues.length ? <ol className="space-y-1.5">
+                        {cues.map((cue, i) => <li key={i} className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs ${editing === i ? 'border-violet-300/60 bg-violet-950/40' : 'border-white/10 bg-[#10151e]'}`}>
+                            <span className="tabular-nums text-violet-200">
+                                {cue.window ? `${secondsLabel(cue.window.start)}–${secondsLabel(cue.window.start + cue.window.duration)} ${ui('초')}` : ui('씬 전체')}{' · '}
+                                {cue.character || ui('지정한 인물')}{' · '}{faceExpressionLabel(cue.id, locale)}
+                            </span>
+                            <span className="flex gap-1.5">
+                                <button type="button" disabled={saving} className="rounded px-2 py-1 text-slate-200 hover:bg-white/10"
+                                    aria-label={ui('{index}번 표정 구간 편집', {index:i+1})} onClick={() => editCue(i)}>{ui('편집')}</button>
+                                <button type="button" disabled={saving} className="rounded px-2 py-1 text-slate-300 hover:bg-white/10"
+                                    aria-label={ui('{index}번 표정 구간 삭제', {index:i+1})} onClick={() => {
+                                        setCues(previous => previous.filter((_, j) => j !== i))
+                                        if (editing === i) clearEdit()
+                                        else if (editing !== null && editing > i) setEditing(editing - 1)
+                                    }}>{ui('삭제')}</button>
+                            </span>
+                        </li>)}
+                    </ol> : <p className="text-xs text-slate-400">{ui('표정과 인물, 적용 시간을 고른 뒤 구간을 추가하세요.')}</p>}
+                </div>
             </section>
             <section className="border-t border-[#2b3444] bg-[#141923] px-4 py-4 md:border-s md:border-t-0" aria-label={ui('대상 인물')}>
                 <h3 className="mb-2 text-sm font-bold">{ui('대상 인물')}</h3>
@@ -127,7 +184,10 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
                 {speakers.length > 0 && <div className="flex flex-wrap gap-1.5">
                     {speakers.map(name => <button type="button" className={secondary + (name === character ? ' border-violet-300 text-violet-200' : '')}
                         key={name} aria-pressed={name === character} disabled={saving} onClick={() => {
-                            if (character !== name) setAnchor(null)
+                            if (character !== name) {
+                                const prior = cues.find(cue => cue.character === name && cue.source_fingerprint === fingerprint)
+                                setAnchor(prior ? {point:prior.center,fingerprint:prior.source_fingerprint} : null)
+                            }
                             setCharacter(name)
                         }}>{name}</button>)}
                 </div>}
@@ -155,6 +215,14 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
                                 width: expression === 1 || !partial ? '100%' : badTime ? '0%' : span / seconds * 100 + '%' }} />
                     </div>
                     {expression !== 1 && badTime && <p role="status" className="mt-2 text-xs text-amber-200">{ui('표정 시작 시간과 지속시간을 씬 구간에 맞춰 주세요.')}</p>}
+                    {timingError && <p role="status" className="mt-2 text-xs text-amber-200">{timingError}</p>}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className={secondary + ' border-violet-400/60 text-violet-100'}
+                            disabled={saving || !next || !selection} onClick={addCue}>
+                            {ui(editing === null ? '표정 구간 추가' : '표정 구간 수정')}
+                        </button>
+                        {hasForm && <button type="button" className={secondary} disabled={saving} onClick={clearEdit}>{ui('입력 취소')}</button>}
+                    </div>
                 </div>
             </section>
         </div>
@@ -168,7 +236,7 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
             </div>
             <div className="ms-auto flex gap-2">
                 <button type="button" className={secondary} disabled={saving} onClick={onClose}>{ui('취소')}</button>
-                <button type="button" disabled={!valid || saving} onClick={() => void save()}
+                <button type="button" disabled={!next || saving} onClick={() => void save()}
                     className="rounded-md bg-violet-200 px-4 py-2 font-bold text-violet-950 hover:bg-violet-100 disabled:opacity-50">
                     {ui(saving ? '저장 중' : 'AE 지침 저장')}</button>
             </div>

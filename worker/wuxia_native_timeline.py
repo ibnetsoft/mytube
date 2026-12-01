@@ -83,8 +83,8 @@ def jsx(timeline,duration,fps):
    active=sample['state']==state['asset_id']
    if active!=previous:keys.append([sample['at'],100 if active else 0]);previous=active
   patches=[]
-  expression=state.get('face_expression')
-  if expression:
+  expressions=state.get('face_expressions') or ([state['face_expression']] if state.get('face_expression') else [])
+  for expression in expressions:
    if digest(Path(expression['file']))!=expression['patch_sha256']:raise ValueError('검수한 얼굴 표정 레이어가 변경되었습니다.')
    patches.append({'file':expression['file'],'keys':[[expression['start_frame']/fps,100],[min(duration,expression['end_frame']/fps),0]],
                    'layer_name':'editor_face_expression'})

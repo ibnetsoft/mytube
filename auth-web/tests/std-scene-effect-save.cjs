@@ -50,6 +50,21 @@ test('reports locked or missing projects without reporting success',async()=>{
  }
 })
 
+test('stores an ordered list of face cues and rejects competing cues for the same face',async()=>{
+ const writes=[]
+ const api=route(user,async(_,args)=>{writes.push(args.p_choice);return {data:{success:true,scenes:[]}}})
+ const base={id:3,character:'강유진',center:[.35,.23],source_fingerprint:'a'.repeat(64),window:{start:2,duration:1}}
+ const laugh={...base,id:5,window:{start:5,duration:1.5}}
+ const other={...base,id:5,character:'한서아',center:[.67,.31],window:{start:4,duration:2}}
+ const send=list=>api.PATCH(request({scene_numbers:[17],choice:{kind:'direction',id:'face_expression',face_expressions:list}}),{params:{projectId:id}})
+ assert.equal((await send([laugh,base,other])).status,200)
+ assert.deepEqual(writes[0].face_expressions,[base,other,laugh])
+ assert.equal((await send([base,{...laugh,window:{start:2.5,duration:1}}])).status,400)
+ assert.equal((await send([base,{...other,character:'',center:[.36,.23],window:{start:2.5,duration:1}}])).status,400)
+ assert.equal((await send([base,{...other,source_fingerprint:'f'.repeat(64)}])).status,400)
+ assert.equal(writes.length,1)
+})
+
 test('picker sends a single validated owner-scoped mutation and reads back row-specific settings',async()=>{
  const writes=[],saved=[{scene_number:1,image_effect:'zoom_in+heat'},{scene_number:2,image_effect:'zoom_in'}]
  const api=route(user,async(name,p)=>{assert.equal(name,'std_apply_scene_effect_choice');writes.push(p);return {data:{success:true,scenes:saved}}})

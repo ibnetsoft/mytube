@@ -15,7 +15,7 @@ import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneW
 import { ordinaryTransitions, sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
 import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
-import { FACE_EXPRESSION_DIRECTION, faceExpressionFrames, matchingFaceExpressionReceipt, parseFaceExpression } from './stdFaceExpression'
+import { FACE_EXPRESSION_DIRECTION, freezeFaceExpressionWindows, matchingFaceExpressionReceipt, parseFaceExpressionList } from './stdFaceExpression'
 import { scenePanelSource } from './stdScenePanelSource'
 
 export class SceneAeError extends Error {
@@ -184,24 +184,28 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             throw new SceneAeError(scene.number + '씬 빠른 화면 이동은 한 장의 스틸 원화에 적용할 수 있습니다.', 400)
         const camera = whip ? freezeSceneWhip(whip,scene.number,scene.end-scene.start,frozen.motion.fps) : null
         const faceDirection = selected.find(item => item.id === FACE_EXPRESSION_DIRECTION)
-        const face = faceDirection ? parseFaceExpression(faceDirection.face_expression) : null
+        const faces = parseFaceExpressionList(faceDirection)
         let expression
-        if (face) {
+        if (faces.length) {
             const row = scenes.find(s => Number(s.scene_number) === scene.number)
             const art = scenePanelSource(sourceProject, row, assets)
-            if (!art || art.fingerprint !== face.source_fingerprint) throw Error(`${scene.number}번 씬 원화가 변경되었습니다. 얼굴 위치를 다시 지정해 주세요.`)
-            const clock = faceExpressionFrames(face, scene.end - scene.start, frozen.motion.fps, scene.wuxia_timeline?.samples.length)
+            if (!art || art.fingerprint !== faces[0].source_fingerprint) throw Error(`${scene.number}번 씬 원화가 변경되었습니다. 얼굴 위치를 다시 지정해 주세요.`)
+            const clocks = freezeFaceExpressionWindows(faces, scene.end - scene.start, frozen.motion.fps, scene.wuxia_timeline?.samples.length)
             const still = storageSourceForAsset(art.image)
             const active = storageSourceForAsset(scene.source)
-            const state = states?.find((s: any) => s.sha256 === (art.image.metadata.sha256 || art.image.metadata.reviewed_source_sha256))
+            const sha = art.image.metadata.sha256 || art.image.metadata.reviewed_source_sha256 || null
+            const state = states?.find((s: any) => sha && s.sha256 === sha)
             const matchingState = state && !state.anatomy_hold
-                && scene.wuxia_timeline.samples.slice(clock.start_frame, clock.end_frame).every((s: any) => s.state === state.asset_id && !s.video)
+                && clocks.every(clock => scene.wuxia_timeline.samples.slice(clock.start_frame, clock.end_frame)
+                    .every((s: any) => s.state === state.asset_id && !s.video))
             if (scene.source_kind !== 'image' || (states ? !matchingState : !still || !active ||
                 still.gcsBucket !== active.gcsBucket || still.gcsPath !== active.gcsPath)) {
                 throw Error(`${scene.number}번 씬의 얼굴 표정은 지정한 스틸 원화가 유지되는 구간에 적용할 수 있습니다.`)
             }
-            expression = { version: 1, id: face.id, character: face.character, center: face.center, ...clock,
-                state_id: state?.asset_id || null, source_sha256: art.image.metadata.sha256 || art.image.metadata.reviewed_source_sha256 || null }
+            const cues = clocks.map(({ id, character, center, start_frame, end_frame }) => ({
+                version: 1, id, character, center, start_frame, end_frame, state_id: state?.asset_id || null, source_sha256: sha,
+            }))
+            expression = cues.length === 1 ? cues[0] : { version: 2, cues }
         }
         const source = storageSourceForAsset(frozen.audio)
         if (!source) throw new SceneAeError('확정 음성 원본을 찾을 수 없습니다.', 400)

@@ -81,10 +81,11 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         script=script.replace('    ownsProject=true;', '    ownsProject=true; app.project.workingSpace=""; app.project.linearBlending=false; app.project.linearizeWorkingSpace=false; app.project.bitsPerChannel=8;')
         source_js,graphic_js=wuxia_jsx(plan['wuxia_runtime'],duration,fps)
         script=script.replace('    applySceneEffects(source,semanticLayers);',source_js+'\n    applySceneEffects(source,semanticLayers);')
-    if plan.get('face_expression') and not (plan.get('mouth_runtime') or {}).get('enabled'):
+    faces = plan.get('face_expressions') or ([plan['face_expression']] if plan.get('face_expression') else [])
+    if faces and not (plan.get('mouth_runtime') or {}).get('enabled'):
         from editor_face_expression import jsx as face_jsx
         anchor = '    applySceneEffects(source,semanticLayers);'
-        script = script.replace(anchor, face_jsx(plan['face_expression'], 'source', duration) + anchor)
+        script = script.replace(anchor, ''.join(face_jsx(face, 'source', duration) for face in faces) + anchor)
     if plan.get('ambient_runtime'):
         from ambient_loop import jsx as ambient_jsx
         script=script.replace('    applySceneEffects(source,semanticLayers);',ambient_jsx(plan['ambient_runtime'],duration,fps)+'\n    applySceneEffects(source,semanticLayers);')
@@ -95,10 +96,10 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
     if plan.get('mouth_runtime'):
         from ae_mouth import mouth_jsx
         mouth_script = mouth_jsx(plan['mouth_runtime'])
-        if plan['mouth_runtime'].get('enabled') and plan.get('face_expression'):
+        if plan['mouth_runtime'].get('enabled') and faces:
             from editor_face_expression import jsx as face_jsx
             anchor = '    var mouthPoses = ["closed", "half", "open"];'
-            mouth_script = mouth_script.replace(anchor, face_jsx(plan['face_expression'], 'mouthComp', duration)+anchor)
+            mouth_script = mouth_script.replace(anchor, ''.join(face_jsx(face, 'mouthComp', duration) for face in faces)+anchor)
         script=script.replace('var footage=app.project.importFile(new ImportOptions(f));', 'var footage=app.project.importFile(new ImportOptions(f)); footage=(function(footage){var DUR=S.duration,FPS=S.fps;'+mouth_script+' return footage;})(footage);')
     # Original footage remains at 1x; only saved camera transforms are animated.
     script = script.replace('layer.outPoint=S.duration;', 'layer.outPoint=S.duration; if(layer.hasAudio) layer.audioEnabled=false;')

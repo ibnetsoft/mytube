@@ -489,24 +489,31 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
                 _download(frame['gcs_bucket'],frame['gcs_path'],path)
             prepared['plan']['ambient_runtime']=prepare_runtime(source,scene['ambient_loops'],directory/'ambient',fresh,download_patch)
         if face:
-            from editor_face_expression import prepare as prepare_face
+            from editor_face_expression import assert_disjoint_active_faces, frozen_cues, prepare as prepare_face
             runtime = prepared['plan'].get('wuxia_runtime')
-            state = next((s for s in runtime['states'] if s['asset_id'] == face['state_id']), None) if runtime else None
-            if (scene['source_kind'] != 'image' or (runtime and not state) or
-                    prepared['plan'].get('script_ae_parallax_runtime')):
+            if scene['source_kind'] != 'image' or prepared['plan'].get('script_ae_parallax_runtime'):
                 raise ValueError('선택한 얼굴은 같은 스틸 원화가 유지되는 구간에서 합성할 수 있습니다.')
-            if state:
-                frames = runtime['samples'][face['start_frame']:face['end_frame']]
-                if not frames or any(f['state'] != state['asset_id'] or f.get('video') for f in frames):
-                    raise ValueError('얼굴 표정 구간에 다른 자세 원화 또는 영상이 포함되어 있습니다.')
-            patch = prepare_face(face, scene, Path(state['file']) if state else face_source,
-                directory, runner, directory.name, fresh, snapshot['motion']['fps'],
-                state_id=state['asset_id'] if state else None)
-            if state:
-                state['face_expression'] = patch
-            else:
-                prepared['plan']['face_expression'] = patch
-            scene['_editor_face_expression_runtime'] = patch
+            patches, reusable = [], {}
+            for index, cue in enumerate(frozen_cues(face)):
+                state = next((s for s in runtime['states'] if s['asset_id'] == cue['state_id']), None) if runtime else None
+                if runtime and not state:
+                    raise ValueError('얼굴 표정 구간에 지정한 자세 원화가 없습니다.')
+                if state:
+                    frames = runtime['samples'][cue['start_frame']:cue['end_frame']]
+                    if len(frames) != cue['end_frame']-cue['start_frame'] or any(
+                            f['state'] != state['asset_id'] or f.get('video') for f in frames):
+                        raise ValueError('얼굴 표정 구간에 다른 자세 원화 또는 영상이 포함되어 있습니다.')
+                reuse_key = (cue['id'], cue['character'], tuple(cue['center']), cue['state_id'], cue.get('source_sha256'))
+                if reuse_key not in reusable:
+                    reusable[reuse_key] = prepare_face(cue, scene, Path(state['file']) if state else face_source,
+                        directory if face.get('version') == 1 else directory/f'face-cue-{index+1}',
+                        runner, directory.name, fresh, snapshot['motion']['fps'],
+                        state_id=state['asset_id'] if state else None)
+                patch = {**reusable[reuse_key], 'start_frame':cue['start_frame'], 'end_frame':cue['end_frame']}
+                patches.append(patch)
+                (state if state else prepared['plan']).setdefault('face_expressions', []).append(patch)
+            assert_disjoint_active_faces(patches)
+            scene['_editor_face_expression_runtime'] = patches
         validate_purpose_native(scene,prepared['plan'])
         if scene.get('_editor_camera'):
             prepared['plan']['continuous_editor_camera']=True

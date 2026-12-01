@@ -3,7 +3,7 @@ import { WUXIA_MOTIONS } from './stdWuxiaMotion'
 import { WUXIA_TRANSITIONS } from './stdWuxiaTransition'
 import { STD_SCENE_DIRECTIONS } from './stdSceneEffectCatalog'
 import { effectDurationFits, isEffectDurationSeconds, isOutgoingEffectDirection } from './stdEffectDuration'
-import { FACE_EXPRESSION_DIRECTION, parseFaceExpression, type FaceExpression } from './stdFaceExpression'
+import { FACE_EXPRESSION_DIRECTION, parseFaceExpressionList, type FaceExpression } from './stdFaceExpression'
 
 export type StdSceneEffectDirection = {
     kind: 'direction'
@@ -15,6 +15,7 @@ export type StdSceneEffectDirection = {
     at: number
     duration_seconds?: number
     face_expression?: FaceExpression
+    face_expressions?: FaceExpression[]
 }
 export type StdSceneEffectChoice =
     | { kind: 'transition'; id: string }
@@ -43,9 +44,10 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
     if (v.kind === 'remove_direction' && /^[a-z0-9_-]{1,64}$/.test(v.id)) return { kind: 'remove_direction', id: v.id }
     if (v.kind === 'direction' && v.id === FACE_EXPRESSION_DIRECTION && v.duration_seconds === undefined) {
         try {
-            const face = parseFaceExpression(v.face_expression)
-            if (face) return { kind: 'direction', id: FACE_EXPRESSION_DIRECTION, label: '얼굴 표정',
-                note: '', x: face.center[0], y: face.center[1], at: 0, face_expression: face }
+            const faces = parseFaceExpressionList(v)
+            return { kind: 'direction', id: FACE_EXPRESSION_DIRECTION, label: '얼굴 표정',
+                note: '', x: faces[0].center[0], y: faces[0].center[1], at: 0,
+                ...(v.face_expressions === undefined ? { face_expression: faces[0] } : { face_expressions: faces }) }
         } catch { /* Reject malformed structured directions before calling the scene edit RPC. */ }
         return null
     }

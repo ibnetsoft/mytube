@@ -137,6 +137,32 @@ test('freezes the exact source and face clock and hides a purported result witho
     assert.equal((await h.get(job.id)).status,200)
 })
 
+test('one request freezes all expression changes and requires a receipt for every target and frame window', async () => {
+    const fingerprint='b'.repeat(64), sha='c'.repeat(64)
+    const person={id:3,character:'강유진',center:[.35,.24],source_fingerprint:fingerprint,window:{start:.25,duration:.25}}
+    const other={...person,id:5,character:'한서아',center:[.67,.29],window:{start:.75,duration:.75}}
+    const again={...person,id:5,window:{start:1,duration:.75}}
+    const selected = [{kind:'direction',id:'face_expression',label:'얼굴 표정',note:'',x:.35,y:.24,at:0,
+        face_expressions:[again,person,other]}]
+    const art = {fingerprint,image:{id:'asset-12',metadata:{sha256:sha}}}
+    const h = harness({selected,faceArt:art})
+    assert.deepEqual(await (await h.post([{scene:12,base:null,request_render:true}])).json(),{registered:[12]})
+    const job = h.jobs[0]
+    const input = job.metadata.input.editor_face_expression
+    assert.equal(input.version,2)
+    assert.deepEqual(input.cues.map(x=>[x.character,x.id,x.start_frame,x.end_frame]),
+        [['강유진',3,6,12],['한서아',5,18,36],['강유진',5,24,42]])
+    assert.deepEqual(h.jobs.map(x=>x.scene_number),[12])
+    const receipts = input.cues.map(cue=>({...cue,reviewed:true,patch_sha256:'e'.repeat(64)}))
+    const result = {gcs_path:'face.mp4',gcs_bucket:'clips',editor_face_expression:{version:2,cues:receipts.slice(0,2)}}
+    Object.assign(job.metadata,{state:'ready',result})
+    assert.equal((await h.get(job.id)).status,404)
+    result.editor_face_expression.cues=[receipts[0],{...receipts[1],center:receipts[0].center},receipts[2]]
+    assert.equal((await h.get(job.id)).status,404)
+    result.editor_face_expression.cues=receipts
+    assert.equal((await h.get(job.id)).status,200)
+})
+
 test('a saved picker direction reaches AE separately from the editable narration and a change can render alone', async () => {
     const selected=[{kind:'direction',id:'glow',label:'글로우',x:.26,y:.52,at:.47,note:'불씨만'}]
     const h=harness({selected})
