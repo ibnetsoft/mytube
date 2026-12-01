@@ -25,7 +25,9 @@ const field = 'mt-1 block w-full rounded border border-white/15 bg-[#10151e] p-2
 export default function StdFaceExpressionDialog({ project, headers, scene, seconds, fps, locale, speakers, value, onSave, onClose }: Props) {
     const ui = createSceneEffectUi(locale)
     const title = useId()
+    const targetHint = useId()
     const dialog = useRef<HTMLDialogElement>(null)
+    const artwork = useRef<HTMLImageElement>(null)
     const [cues, setCues] = useState(value)
     const [editing, setEditing] = useState<number | null>(null)
     const [expression, setExpression] = useState(1)
@@ -49,6 +51,7 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
     const selection = fingerprint && point && expression !== 1
         ? { id: expression, character: character.trim(), center: point, source_fingerprint: fingerprint, window } : null
     const hasForm = expression !== 1 || editing !== null
+    const needsFace = hasForm && !point
     const candidate = selection && image && !badTime
         ? editing === null ? [...cues, selection] : cues.map((cue, i) => i === editing ? selection : cue)
         : hasForm ? null : cues
@@ -158,11 +161,11 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
             </section>
             <section className="border-t border-[#2b3444] bg-[#141923] px-4 py-4 md:border-s md:border-t-0" aria-label={ui('대상 인물')}>
                 <h3 className="mb-2 text-sm font-bold">{ui('대상 인물')}</h3>
-                {image ? <button type="button" className="relative block w-full overflow-hidden rounded-lg border border-white/15 bg-black"
-                    disabled={saving} aria-label={ui('원화에서 얼굴 중심 선택')}
+                {image ? <button type="button" className={`relative block w-full cursor-crosshair overflow-hidden rounded-lg border bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-200 ${needsFace ? 'border-amber-300' : 'border-white/15'}`}
+                    disabled={saving || !fingerprint} aria-label={ui('원화에서 얼굴 중심 선택')} aria-describedby={targetHint}
                     onClick={event => {
-                        if (!fingerprint) return
-                        const bounds = event.currentTarget.getBoundingClientRect()
+                        const bounds = artwork.current?.getBoundingClientRect()
+                        if (!fingerprint || !bounds?.width || !bounds.height) return
                         const unit = (n: number) => Math.min(1, Math.max(0, Math.round(n * 100000) / 100000))
                         setAnchor({ point: event.detail ? [unit((event.clientX - bounds.left) / bounds.width),
                             unit((event.clientY - bounds.top) / bounds.height)] : point || [.5, .5], fingerprint })
@@ -175,16 +178,20 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
                     }}>
                     {/* The button uses the intrinsic source aspect so its normalized coordinates are the artwork's coordinates. */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={image} alt={ui('현재 씬 원화')} className="block w-full" />
+                    <img ref={artwork} src={image} alt={ui('현재 씬 원화')} className="block w-full" />
                     {point && <span aria-hidden="true" className="pointer-events-none absolute size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-violet-200 shadow-[0_0_0_2px_#2b2343]" style={{ left: point[0] * 100 + '%', top: point[1] * 100 + '%' }} />}
                 </button> : <div className="grid aspect-video place-content-center rounded-lg border border-white/10 px-3 text-xs text-slate-400">
                     {ui(original?.error || (source ? '표정을 지정할 원화가 없습니다.' : '원화를 불러오는 중…'))}
                 </div>}
-                <p className="my-2 text-xs text-slate-400">{ui('원화에서 적용할 얼굴의 중심을 눌러 주세요.')}</p>
+                <p id={targetHint} aria-live="polite" className={`my-2 text-xs ${image && needsFace ? 'rounded bg-amber-400/10 px-2.5 py-2 font-semibold text-amber-200' : 'text-slate-400'}`}>
+                    {ui(point ? '얼굴 위치를 지정했습니다.' : image && needsFace
+                        ? '작업저장하려면 원화 속 얼굴 가운데를 눌러 주세요.'
+                        : '원화에서 적용할 얼굴의 중심을 눌러 주세요.')}
+                </p>
                 {speakers.length > 0 && <div className="flex flex-wrap gap-1.5">
                     {speakers.map(name => <button type="button" className={secondary + (name === character ? ' border-violet-300 text-violet-200' : '')}
                         key={name} aria-pressed={name === character} disabled={saving} onClick={() => {
-                            if (character !== name) {
+                            if (character !== name && (character.trim() || !point)) {
                                 const prior = cues.find(cue => cue.character === name && cue.source_fingerprint === fingerprint)
                                 setAnchor(prior ? {point:prior.center,fingerprint:prior.source_fingerprint} : null)
                             }
@@ -236,7 +243,7 @@ export default function StdFaceExpressionDialog({ project, headers, scene, secon
             </div>
             <div className="ms-auto flex gap-2">
                 <button type="button" className={secondary} disabled={saving} onClick={onClose}>{ui('취소')}</button>
-                <button type="button" disabled={!next || saving} onClick={() => void save()}
+                <button type="button" disabled={!next || saving} aria-describedby={needsFace ? targetHint : undefined} onClick={() => void save()}
                     className="rounded-md bg-violet-200 px-4 py-2 font-bold text-violet-950 hover:bg-violet-100 disabled:opacity-50">
                     {ui(saving ? '저장 중' : '작업저장')}</button>
             </div>

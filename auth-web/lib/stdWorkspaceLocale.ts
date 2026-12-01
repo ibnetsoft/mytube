@@ -2,6 +2,8 @@
 export const STD_WORKSPACE_COPY: Record<string, Record<string, string>> = {
   "en": {
     "작업저장": "Save work",
+    "작업저장하려면 원화 속 얼굴 가운데를 눌러 주세요.": "Select the center of the face in the artwork to save.",
+    "얼굴 위치를 지정했습니다.": "Face position selected.",
     "작업요청": "Request work",
     "씬 {n} 작업요청": "Request work for scene {n}",
     "작업저장 완료": "Work saved",
@@ -395,6 +397,8 @@ export const STD_WORKSPACE_COPY: Record<string, Record<string, string>> = {
   },
   "vi": {
     "작업저장": "Lưu công việc",
+    "작업저장하려면 원화 속 얼굴 가운데를 눌러 주세요.": "Chọn giữa khuôn mặt trong ảnh gốc để lưu.",
+    "얼굴 위치를 지정했습니다.": "Đã chọn vị trí khuôn mặt.",
     "작업요청": "Gửi yêu cầu",
     "씬 {n} 작업요청": "Gửi yêu cầu cho cảnh {n}",
     "작업저장 완료": "Đã lưu công việc",
