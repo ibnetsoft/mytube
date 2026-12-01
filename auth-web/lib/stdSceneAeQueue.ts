@@ -11,7 +11,7 @@ import { timedBoundarySource, wuxiaStateSource } from '@/lib/stdWuxiaNative'
 import { bubbleGeometry, bubblePreset, WUXIA_BUBBLE_VERSION, type BubbleChoice } from '@/lib/stdEditorBubbles'
 import { loadServerBrushOutline, loadServerInkOutline, loadServerPointCaptionOutline } from '@/lib/stdBrushGlyphsServer'
 import { freezeEffectTexts, needsBrushOutline, needsInkOutline, parseEffectTexts, readSavedEffectTexts, type EffectText } from '@/lib/stdEffectText'
-import { freezeSceneWhip, parseSceneWhip, type SceneWhip } from '@/lib/stdSceneWhip'
+import { freezeSceneWhip, parseSceneWhip, sceneWhipZoom, type SceneWhip } from '@/lib/stdSceneWhip'
 import { ordinaryTransitions, sceneEffectDirectionText, type StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
 import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
@@ -159,6 +159,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
     for (const scene of frozen.ordered) {
         const edit = revisions.get(scene.number)
         if (!edit) continue
+        const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
         const previous = latest.get(scene.number)
         const draft = drafts.get(edit.scene)
         const direction = edit.direction ?? draft?.direction ?? previous?.metadata.direction ?? null
@@ -182,13 +183,13 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const states = scene.wuxia_timeline?.states
         if (whip && (scene.source_kind !== 'image' || (states && (states.length !== 1 || states[0].clip))))
             throw new SceneAeError(scene.number + '씬 빠른 화면 이동은 한 장의 스틸 원화에 적용할 수 있습니다.', 400)
-        const camera = whip ? freezeSceneWhip(whip,scene.number,scene.end-scene.start,frozen.motion.fps) : null
+        const camera = whip ? freezeSceneWhip(whip,scene.number,scene.end-scene.start,frozen.motion.fps,
+            sceneWhipZoom(scenes[index], wuxia)) : null
         const faceDirection = selected.find(item => item.id === FACE_EXPRESSION_DIRECTION)
         const faces = parseFaceExpressionList(faceDirection)
         let expression
         if (faces.length) {
-            const row = scenes.find(s => Number(s.scene_number) === scene.number)
-            const art = scenePanelSource(sourceProject, row, assets)
+            const art = scenePanelSource(sourceProject, scenes[index], assets)
             if (!art || art.fingerprint !== faces[0].source_fingerprint) throw Error(`${scene.number}번 씬 원화가 변경되었습니다. 얼굴 위치를 다시 지정해 주세요.`)
             const clocks = freezeFaceExpressionWindows(faces, scene.end - scene.start, frozen.motion.fps, scene.wuxia_timeline?.samples.length)
             const still = storageSourceForAsset(art.image)
@@ -209,7 +210,6 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         }
         const source = storageSourceForAsset(frozen.audio)
         if (!source) throw new SceneAeError('확정 음성 원본을 찾을 수 없습니다.', 400)
-        const index = scenes.findIndex(s => Number(s.scene_number) === scene.number)
         const nextNumber = Number(scenes[index + 1]?.scene_number)
         const timedTransition = selected.some(item => item.duration_seconds !== undefined && isOutgoingEffectDirection(item.id))
         const needsBoundary = timedTransition || boundaryWords.test(renderDirection)

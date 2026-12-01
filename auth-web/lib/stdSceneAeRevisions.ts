@@ -23,6 +23,7 @@ type RevisionRow = {
     effect_texts?: { kind?: string }[] | null
     bubble_choices?: unknown[] | null
     whip_pan?: unknown
+    whip_zoom_end?: number | null
 }
 
 // JSONB key order can change when a saved setting is read back.
@@ -45,7 +46,7 @@ function snapshot(row?: RevisionRow) {
         effectText: setting(texts.filter(item => item.kind !== 'point_caption')),
         pointCaption: setting(texts.filter(item => item.kind === 'point_caption')),
         bubble: setting(row?.bubble_choices || []),
-        whip: setting(row?.whip_pan ?? null),
+        whip: setting(row?.whip_pan ? { pan: row.whip_pan, zoomEnd: row.whip_zoom_end ?? 1 } : null),
         presets: new Map(directions.filter(item => item.id !== FACE_EXPRESSION_DIRECTION)
             .map(({ id, label, ...fields }) => [id, setting(fields)])),
     }

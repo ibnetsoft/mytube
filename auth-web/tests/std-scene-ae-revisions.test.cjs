@@ -45,3 +45,11 @@ test('ignores JSON key order and counts a feature removal after rendering', () =
     assert.equal(counts.effectText, 1)
     assert.equal(counts.pointCaption, 2)
 })
+
+test('counts a zoom change on an otherwise unchanged pan', () => {
+    const history = sceneAeRevisionHistory()
+    const whip_pan = { direction: 'left_right', start: .33, seconds: 1 }
+    history.add(1, { id: 'second', whip_pan, whip_zoom_end: 1.06 })
+    history.add(1, { id: 'first', whip_pan })
+    assert.equal(history.finish().get(1).whip, 2)
+})

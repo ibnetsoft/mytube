@@ -5,8 +5,10 @@ DIRECTIONS = {'left_right':'좌 → 우','right_left':'우 → 좌','up_down':'�
 
 def bind_pan(plan, spec, duration, fps):
     version = spec.get('version')
+    zoom_end = spec.get('zoom_end') if version == 3 else 1
     max_move_frames = 11 if version == 1 else fps
-    if (version not in (1, 2) or spec.get('fps') != fps or spec.get('direction') not in DIRECTIONS
+    if (version not in (1, 2, 3) or spec.get('fps') != fps or spec.get('direction') not in DIRECTIONS
+            or type(zoom_end) not in (int, float) or not (1.02 if version == 3 else 1) <= zoom_end <= 1.12
             or type(spec.get('start_frame')) is not int or type(spec.get('move_frames')) is not int
             or spec['start_frame'] < 1 or not 2 <= spec['move_frames'] <= max_move_frames
             or spec['start_frame'] + spec['move_frames'] + 1 >= math.ceil(duration*fps)):
@@ -19,10 +21,11 @@ def bind_pan(plan, spec, duration, fps):
     base=max(out_w/width,out_h/height)
     # Match browser: travel no less than 20% of the viewport, and use the
     # full available edge-to-edge framing when the source is longer.
-    zoom=max(base, out_w*1.20/width if horizontal else out_h*1.20/height)
-    half=out_w/(2*width*zoom) if horizontal else out_h/(2*height*zoom)
+    start_scale = max(base, out_w*1.20/width if horizontal else out_h*1.20/height)
     def pose(t, amount):
         eased=amount*amount*(3-2*amount)
+        zoom = start_scale * (1 + (zoom_end - 1) * eased)
+        half = out_w/(2*width*zoom) if horizontal else out_h/(2*height*zoom)
         position=1-eased if reverse else eased
         center=half+(1-2*half)*position
         return {'t':t,'x':center if horizontal else .5,'y':.5 if horizontal else center,

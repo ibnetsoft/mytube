@@ -32,3 +32,32 @@ def test_motion_requires_a_destination_hold():
     plan={'width':890,'height':420,'output':{'width':1920,'height':1080}}
     with pytest.raises(ValueError,match='프레임'):
         bind_pan(plan,{'version':1,'direction':'up_down','fps':24,'start_frame':18,'move_frames':5},1,24)
+
+
+@pytest.mark.parametrize('direction,axis,reverse',[
+    ('left_right','x',False),('right_left','x',True),('up_down','y',False),('down_up','y',True),
+])
+def test_pan_and_zoom_share_one_clock_and_fill_each_frame(direction,axis,reverse):
+    width,height=1672,941
+    out_w,out_h=1920,1080
+    base=max(out_w/width,out_h/height)
+    plan={'width':width,'height':height,'output':{'width':out_w,'height':out_h}}
+    spec={'version':3,'direction':direction,'fps':24,'start_frame':8,'move_frames':24,'zoom_end':1.06}
+    bind_pan(plan,spec,2,24)
+    keys=plan['camera']
+    assert all(p[axis] > q[axis] if reverse else p[axis] < q[axis] for p,q in zip(keys[1:-2],keys[2:-1]))
+    for key in keys:
+        x_half=out_w/(2*width*base*key['scale'])
+        y_half=out_h/(2*height*base*key['scale'])
+        assert x_half-1e-9 <= key['x'] <= 1-x_half+1e-9
+        assert y_half-1e-9 <= key['y'] <= 1-y_half+1e-9
+    assert keys[0]['scale'] == keys[1]['scale']
+    assert keys[13]['scale'] == pytest.approx(keys[0]['scale'] * 1.03)
+    assert keys[-1]['scale'] == keys[-2]['scale'] == pytest.approx(keys[0]['scale'] * 1.06)
+
+
+@pytest.mark.parametrize('zoom_end',[None,1,1.13,float('nan'),True])
+def test_new_pan_rejects_invalid_zoom(zoom_end):
+    plan={'width':1920,'height':1080,'output':{'width':1920,'height':1080}}
+    with pytest.raises(ValueError,match='프레임'):
+        bind_pan(plan,{'version':3,'direction':'left_right','fps':24,'start_frame':8,'move_frames':24,'zoom_end':zoom_end},2,24)

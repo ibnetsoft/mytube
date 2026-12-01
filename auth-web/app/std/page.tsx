@@ -229,6 +229,7 @@ import { SupportedLocale, getTranslation } from '@/lib/i18n'
 import { parseScriptToVoiceSegments } from '@/lib/stdMultiVoice'
 import { detectDialogueCandidates } from '@/lib/stdDialogueCandidates'
 import { SCENE_MOTIONS, sceneMotion, sceneMotionSpeed, sceneMotionStyle } from '@/lib/stdSceneMotion'
+import { sceneWhipZoom } from '@/lib/stdSceneWhip'
 import { abortable, measureSubtitleDurations, readAudioDuration } from '@/lib/stdTimingSync'
 import { calculateLongformPayoutByScenes } from '@/lib/stdPayoutPolicy'
 
@@ -10481,6 +10482,7 @@ export default function StdPortalPage() {
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace}
+                                                                whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
@@ -10621,6 +10623,7 @@ export default function StdPortalPage() {
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace}
+                                                                whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}

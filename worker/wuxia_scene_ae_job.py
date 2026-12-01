@@ -307,6 +307,8 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
             raise ValueError('빠른 화면 이동은 한 장의 스틸 원화에 적용할 수 있습니다.')
         scene['_editor_whip_pan'] = whip
         effects.append('빠른 화면 이동 ' + DIRECTIONS.get(whip.get('direction'), ''))
+        if whip.get('version') == 3:
+            effects.append('이동 중 확대')
     effects = list(dict.fromkeys(effects + timeline_effect_names(scene)))
     if scene.get('scene_panel_composition'):
         effects.append('웹툰 패널 구성')

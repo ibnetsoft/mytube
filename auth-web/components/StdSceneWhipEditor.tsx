@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react'
 import { NEW_SCENE_WHIP, SCENE_WHIP_DURATIONS, WHIP_DIRECTIONS, whipFraming, type SceneWhip } from '@/lib/stdSceneWhip'
 
 type Size = [number,number]
-function Shot({ url, size, view, pan, at }: { url:string; size:Size|null; view:Size; pan:SceneWhip; at:number }) {
-    const crop = size && whipFraming(size[0],size[1],view[0],view[1],pan.direction,at)
+function Shot({ url, size, view, pan, at, zoomEnd }: { url:string; size:Size|null; view:Size; pan:SceneWhip; at:number; zoomEnd:number }) {
+    const crop = size && whipFraming(size[0],size[1],view[0],view[1],pan.direction,at,zoomEnd)
     return <div className="relative overflow-hidden rounded bg-black ring-1 ring-inset ring-white/10" style={{aspectRatio:view[0]+'/'+view[1]}}>
         <img src={url} alt="" draggable={false}
             className={crop ? 'absolute left-0 top-0 max-w-none' : 'absolute inset-0 h-full w-full object-cover'}
@@ -19,8 +19,8 @@ function Shot({ url, size, view, pan, at }: { url:string; size:Size|null; view:S
     </div>
 }
 
-export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, disabled, aspect, fps, revisionCount }: {
-    locale?: SupportedLocale; imageUrl?:string|null; value:SceneWhip|null; onChange:(value:SceneWhip|null)=>void; disabled:boolean; aspect?:string; fps?:number; revisionCount?:number
+export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, disabled, aspect, fps, revisionCount, zoomEnd }: {
+    locale?: SupportedLocale; imageUrl?:string|null; value:SceneWhip|null; onChange:(value:SceneWhip|null)=>void; disabled:boolean; aspect?:string; fps?:number; revisionCount?:number; zoomEnd:number
 }) {
     const ui = createSceneEffectUi(locale)
     const [media,setMedia] = useState<{url:string;size:Size}|null>(null)
@@ -67,6 +67,7 @@ export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, 
                 onClick={()=>update({...NEW_SCENE_WHIP,...value,direction:direction.id})}>{ui(direction.label)}</button>)}
         </div>
         {value && <>
+            {zoomEnd > 1 && <p className="text-cyan-200">{ui('이동 중 확대')}</p>}
             <div className="grid grid-cols-2 gap-2">
                 <label>{ui('이동 시작(초)')}<input type="number" step=".01" min=".04" max="3599"
                     value={value.start} className={input} disabled={disabled}
@@ -81,14 +82,14 @@ export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, 
                 <img key={imageUrl} src={imageUrl} alt="" className="sr-only"
                     onLoad={e=>setMedia({url:imageUrl,size:[e.currentTarget.naturalWidth,e.currentTarget.naturalHeight]})}/>
                 <div className="grid grid-cols-2 gap-2">
-                    <figure aria-label={ui('시작 구도')}><Shot url={imageUrl} size={size} view={view} pan={value} at={0}/>
+                    <figure aria-label={ui('시작 구도')}><Shot url={imageUrl} size={size} view={view} pan={value} at={0} zoomEnd={zoomEnd}/>
                         <figcaption className="mt-1 text-slate-300">{ui('시작 구도')}</figcaption></figure>
-                    <figure aria-label={ui('도착 구도')}><Shot url={imageUrl} size={size} view={view} pan={value} at={1}/>
+                    <figure aria-label={ui('도착 구도')}><Shot url={imageUrl} size={size} view={view} pan={value} at={1} zoomEnd={zoomEnd}/>
                         <figcaption className="mt-1 text-slate-300">{ui('도착 구도')}</figcaption></figure>
                 </div>
                 <button type="button" className={button} disabled={!size || playing} onClick={()=>{setProgress(0);setPlaying(true)}}>{ui('빠른 이동 미리보기')}</button>
                 {(playing || progress===1) && <div aria-label={ui('빠른 이동 미리보기 화면')}>
-                    <Shot url={imageUrl} size={size} view={view} pan={value} at={progress}/></div>}
+                    <Shot url={imageUrl} size={size} view={view} pan={value} at={progress} zoomEnd={zoomEnd}/></div>}
             </>}
         </>}
     </section>

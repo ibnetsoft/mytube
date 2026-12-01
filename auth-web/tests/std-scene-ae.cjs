@@ -9,12 +9,15 @@ function load(path, resolver) {
 }
 const effectText = () => require('./load-ts-module.cjs')('lib/stdEffectText.ts')
 const faceExpression = () => require('./load-ts-module.cjs')('lib/stdFaceExpression.ts')
-function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, faceArt, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
+function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, faceArt, motionByScene = {}, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
-    const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number, ...(entryEffect && scene_number === 12 ? {metadata:{transition_effect:entryEffect}} : {}) }))
+    const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number, metadata: {
+        ...(entryEffect && scene_number === 12 ? { transition_effect:entryEffect } : {}), ...motionByScene[scene_number],
+    } }))
     const project = {id:projectId,status:'review_requested',updated_at:'version',scene_ae_editing:optedIn,
         project_payload:{image_style:wuxia ? 'wuxia_webtoon' : 'korean_webtoon'}}
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata,
+        whip_zoom_end: item.metadata.input?.editor_whip_pan?.zoom_end,
         expression_input:item.metadata.input?.editor_face_expression })
     const db = { async rpc(name, params) {
         if (name === 'std_scene_ae_project') return {data: owned ? project : null}
@@ -71,7 +74,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         '@/lib/stdEffectDuration': require('./load-ts-module.cjs')('lib/stdEffectDuration.ts'),
         '@/lib/stdPanelRenderReceipt': require('./load-ts-module.cjs')('lib/stdPanelRenderReceipt.ts'),
         '@/lib/stdEffectText': effectText(),
-        '@/lib/stdSceneWhip': load('lib/stdSceneWhip.ts'),
+        '@/lib/stdSceneWhip': require('./load-ts-module.cjs')('lib/stdSceneWhip.ts'),
         '@/lib/stdBrushGlyphsServer': require('./load-ts-module.cjs')('lib/stdBrushGlyphsServer.ts'),
         '@/lib/stdEditorBubbles': load('lib/stdEditorBubbles.ts', name => name === './stdWuxiaGraphic'
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
@@ -88,7 +91,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
     const route = load('app/api/std/projects/[projectId]/scene-ae/route.ts', name => stub[name] || require(name))
     const params = { projectId }
     const url = 'https://studio.test/api/std/projects/' + projectId + '/scene-ae'
-    return { jobs, scopes,
+    return { jobs, scopes, scenes,
         put: edits => route.PUT(new Request(url,{method:'PUT',body:JSON.stringify({edits})}),{params}),
         post: edits => route.POST(new Request(url, { method: 'POST', body: JSON.stringify({ edits }) }), { params }),
         get: (clip) => route.GET(new Request(url + (clip ? '?clip=' + clip : '')), { params }) }
@@ -479,6 +482,30 @@ test('fast pan freezes the four-frame move and preserves saved selection until e
     assert.equal((await h.post([{scene:14,base:null,whip_pan:slow}])).status,200)
     assert.deepEqual(h.jobs[4].metadata.input.editor_whip_pan,{...spec,move_frames:24})
     assert.deepEqual((await(await h.get()).json()).scenes[14].whip_pan,slow)
+})
+
+test('left-side zoom changes a saved pan on re-render and matches the preview framing', async () => {
+    const motionByScene = { 11: {image_effect:'zoom_in', motion_speed:1.5} }
+    const h = harness({ wuxia:false, optedIn:true, motionByScene })
+    const whip_pan = {direction:'left_right',start:.33,seconds:1}
+    assert.equal((await h.post([{scene:11,base:null,whip_pan}])).status,200)
+    const zoomPan = h.jobs[0]
+    assert.deepEqual(zoomPan.metadata.input.editor_whip_pan,
+        {version:3,direction:'left_right',fps:24,start_frame:8,move_frames:24,zoom_end:1.06})
+    assert.equal((await(await h.get()).json()).scenes[11].whip_zoom_end,1.06)
+
+    const { sceneWhipZoom, whipFraming } = require('./load-ts-module.cjs')('lib/stdSceneWhip.ts')
+    const zoomEnd = sceneWhipZoom({metadata:motionByScene[11]},false)
+    const frames = [0,.5,1].map(at=>whipFraming(1672,941,1920,1080,whip_pan.direction,at,zoomEnd))
+    assert.deepEqual(frames[0],whipFraming(1672,941,1920,1080,whip_pan.direction,0))
+    assert.ok(frames[2].left < frames[1].left && frames[1].left < frames[0].left)
+    assert.ok(Math.abs(frames[1].width/frames[0].width-1.03) < 1e-9)
+    assert.ok(Math.abs(frames[2].height/frames[0].height-1.06) < 1e-9)
+
+    h.scenes[0].metadata.image_effect = 'none'
+    assert.deepEqual(await(await h.post([{scene:11,base:zoomPan.id,request_render:true}])).json(),{registered:[11]})
+    assert.equal(h.jobs[1].metadata.input.editor_whip_pan.version,2)
+    assert.deepEqual(h.jobs[1].metadata.whip_pan,whip_pan)
 })
 
 test('delivered cut audio requires the master, recording, unchanged source chain and matching cut window',()=>{

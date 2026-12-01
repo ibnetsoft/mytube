@@ -19,7 +19,7 @@ import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExp
 import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
 
-type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
+type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; whip_zoom_end?: number; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; error: string | null; clip: string | null; effects: string[]; notes: string[]; revision_counts?: SceneAeRevisionCounts }
 type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null }
 type Draft = Fields & { base: string | null; draft_revision: string | null }
@@ -136,10 +136,10 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         saveDrafts: () => submit('PUT', Object.keys(drafts).map(Number)), requestScenes: (numbers: number[]) => submit('POST', numbers), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], saveFace }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace }: {
     panelRevision?:string|null
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
-    saveFace: (scene: number, value: FaceExpression[]) => Promise<void>
+    whipZoom: number; cameraSaving: boolean; saveFace: (scene: number, value: FaceExpression[]) => Promise<void>
 }) {
     const ui = createSceneEffectUi(editor.locale)
     const job = editor.status[scene]
@@ -156,7 +156,9 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             || JSON.stringify(d.face_expression) !== JSON.stringify(previous.face_expression)
             || JSON.stringify(d.face_expressions) !== JSON.stringify(previous.face_expressions)
     })
-    const pendingChanges = Boolean(draft || stored || selectedChanged)
+    const whip = draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null
+    const zoomChanged = Boolean(whip && whipZoom !== (job?.whip_zoom_end ?? 1))
+    const pendingChanges = Boolean(draft || stored || selectedChanged || zoomChanged)
     const running = !editor.offline && job?.state === 'processing' && Date.now() - Date.parse(job.heartbeat) < 60000
     const activity = job?.activity
     const activityAction = activity ? sceneEffectActivity(editor.locale,activity.action) : ''
@@ -194,7 +196,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
             {ui('AE 연출 지침')}<StdSceneAeRevisionDots count={counts?.total} locale={editor.locale} />
-            {draft ? ' · ' + ui('저장 전') : stored || selectedChanged ? ' · ' + ui('작업 요청 전') : ''}
+            {draft ? ' · ' + ui('저장 전') : stored || selectedChanged || zoomChanged ? ' · ' + ui('작업 요청 전') : ''}
             {job?.state === 'queued' ? ' · ' + ui('작업 대기') : running ? ' · ' + ui('작업 중') :
                 job?.state === 'processing' ? ' · ' + ui('워커 응답 대기') : job?.state === 'failed' ? ' · ' + ui('작업 오류') : job?.state === 'ready' && !pendingChanges ? ' · ' + ui('재생 가능') : ''}
             {running && activity && ' · ' + (activityEffects[0] || activityAction)}
@@ -212,8 +214,8 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 placeholder={ui('효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요.')}
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
-        {expanded && <StdSceneWhipEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}
-            value={draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null}
+        {expanded && <StdSceneWhipEditor key={whipZoom} locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}
+            value={whip} zoomEnd={whipZoom}
             disabled={!editor.loaded || editor.saving} onChange={value => editor.editWhipPan(scene,value)} />}
         {expanded && lines.length > 0 && <StdSceneBubblePicker locale={editor.locale} lines={lines} imageUrl={imageUrl} revisionCount={counts?.bubble}
             choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
@@ -223,7 +225,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             onChange={items => editor.editEffectTexts(scene,items)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
-                disabled={!editor.loaded || editor.offline || editor.saving} onClick={() => void editor.requestScenes([scene])}>{ui(job?.clip || job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청')}</button>
+                disabled={!editor.loaded || editor.offline || editor.saving || cameraSaving} onClick={() => void editor.requestScenes([scene])}>{ui(job?.clip || job?.state === 'failed' ? '이 씬 AE 다시 요청' : '이 씬 AE 작업 요청')}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
                 onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !pendingChanges ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
         </div>
