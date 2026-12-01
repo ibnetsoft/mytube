@@ -84,6 +84,9 @@ def editor_revision(scene, snapshot, preview, runner, key, *, resource_media=Non
 
     text = snapshot.get('editor_direction') or ''
     selected = scene.get('editor_effect_directions') or []
+    if snapshot.get('editor_face_expression'):
+        # The frozen expression schedule already has its own native AE compositor.
+        selected = [choice for choice in selected if choice.get('id') != 'face_expression']
     custom_timed_shake = None
     timed = [c for c in selected if c.get('id') != 'impact_shake' and 'duration_seconds' in c]
     if selected and ('editor_freeform_direction' in snapshot or any('duration_seconds' in c for c in selected)):

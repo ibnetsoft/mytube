@@ -55,6 +55,24 @@ def test_legacy_selection_without_duration_is_compiled_as_before(monkeypatch):
     assert '기존 메모' in compiler.call_args.args[0]
 
 
+def test_thai_direction_and_face_cues_keep_their_respective_execution_paths(tmp_path):
+    note = 'ให้มีแสงแฟลชสีขาวตรงกลางภาพตั้งแต่วินาทีที่ 2 ถึง 2.25'
+    face = {'kind':'direction','id':'face_expression','face_expressions':[{'id':3},{'id':5}]}
+    scene = {'number':17,'start':0,'end':7,'editor_effect_directions':[face]}
+    snapshot = {'editor_direction':note,'editor_freeform_direction':note, 'subtitles':[], 'motion':{'fps':24},
+                'editor_face_expression':{'version':2,'cues':[{'id':3},{'id':5}]}}
+    runner = Mock()
+    runner._stage.return_value = {'effects':[operation('impact_flash')]}
+    assert editor_revision(scene, snapshot, tmp_path/'source.png', runner, 'thai')['effects']
+    assert runner._stage.call_args.args[2]['editor_direction'] == note
+    scene['editor_effect_directions'].append({'kind':'direction','id':'glow','label':'글로우','note':'', 'x':.5,'y':.5,'at':0})
+    editor_revision(scene, snapshot, tmp_path/'source.png', runner, 'thai-with-picker')
+    forwarded = runner._stage.call_args.args[2]['editor_direction']
+    assert forwarded.startswith(note)
+    assert [entry['id'] for entry in json.loads(forwarded.splitlines()[-1])] == ['glow']
+    assert snapshot['editor_face_expression']['cues'] == [{'id':3},{'id':5}]
+
+
 @pytest.mark.parametrize('ident,at,seconds,count,expected', [
     ('glow', 0, .1, None, (0,2)),
     ('glow', .5, 1.3, None, (31,62)),
