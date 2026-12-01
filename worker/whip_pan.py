@@ -4,9 +4,11 @@ import math
 DIRECTIONS = {'left_right':'좌 → 우','right_left':'우 → 좌','up_down':'위 → 아래','down_up':'아래 → 위'}
 
 def bind_pan(plan, spec, duration, fps):
-    if (spec.get('version') != 1 or spec.get('fps') != fps or spec.get('direction') not in DIRECTIONS
+    version = spec.get('version')
+    max_move_frames = 11 if version == 1 else fps
+    if (version not in (1, 2) or spec.get('fps') != fps or spec.get('direction') not in DIRECTIONS
             or type(spec.get('start_frame')) is not int or type(spec.get('move_frames')) is not int
-            or spec['start_frame'] < 1 or not 2 <= spec['move_frames'] <= 11
+            or spec['start_frame'] < 1 or not 2 <= spec['move_frames'] <= max_move_frames
             or spec['start_frame'] + spec['move_frames'] + 1 >= math.ceil(duration*fps)):
         raise ValueError('빠른 화면 이동의 방향 또는 씬 프레임 구간이 올바르지 않습니다.')
     width,height=plan['width'],plan['height']

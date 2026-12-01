@@ -60,6 +60,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         '@/lib/stdWeb': { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'owner@test', user: { id: 'owner' } } } : { response: Response.json({}, { status: 401 }) } },
         '@/lib/stdWuxiaPresentation': require('./load-ts-module.cjs')('lib/stdWuxiaPresentation.ts'),
         '@/lib/stdSceneAeEditing': require('./load-ts-module.cjs')('lib/stdSceneAeEditing.ts'),
+        '@/lib/stdSceneAeRevisions': require('./load-ts-module.cjs')('lib/stdSceneAeRevisions.ts'),
         '@/lib/stdProjectAssets': { loadStdProjectAssets: async () => ({ data: [...assets,...jobs].reverse() }) },
         '@/lib/stdReviewedPayloadImages': { withReviewedPayloadImages: (project, assets) => assets },
         '@/lib/gcsStorage': { createGcsSignedReadUrl: async ({ objectPath }) => 'https://media.test/' + objectPath },
@@ -466,7 +467,7 @@ test('fast pan freezes the four-frame move and preserves saved selection until e
     assert.equal(wrong.status,400)
     assert.deepEqual(await (await h.post(effects)).json(),{registered:[11,12]})
     const spec=h.jobs[0].metadata.input.editor_whip_pan
-    assert.deepEqual(spec,{version:1,direction:'left_right',fps:24,start_frame:8,move_frames:4})
+    assert.deepEqual(spec,{version:2,direction:'left_right',fps:24,start_frame:8,move_frames:4})
     assert.deepEqual((await(await h.get()).json()).scenes[12].whip_pan,effects[1].whip_pan)
     await h.post([{scene:11,base:h.jobs[0].id,direction:'빛 추가'}])
     assert.deepEqual(h.jobs[2].metadata.input.editor_whip_pan,spec)
@@ -474,6 +475,10 @@ test('fast pan freezes the four-frame move and preserves saved selection until e
     assert.equal(h.jobs[3].metadata.input.editor_whip_pan,undefined)
     const late=await h.post([{scene:14,base:null,whip_pan:{...effects[0].whip_pan,start:1.98}}])
     assert.equal(late.status,400)
+    const slow = {direction:'left_right',start:.33,seconds:1}
+    assert.equal((await h.post([{scene:14,base:null,whip_pan:slow}])).status,200)
+    assert.deepEqual(h.jobs[4].metadata.input.editor_whip_pan,{...spec,move_frames:24})
+    assert.deepEqual((await(await h.get()).json()).scenes[14].whip_pan,slow)
 })
 
 test('delivered cut audio requires the master, recording, unchanged source chain and matching cut window',()=>{

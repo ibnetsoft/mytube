@@ -6,16 +6,16 @@ import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 
 import { useEffect, useState } from 'react'
-import { NEW_SCENE_WHIP, WHIP_DIRECTIONS, whipFraming, type SceneWhip } from '@/lib/stdSceneWhip'
+import { NEW_SCENE_WHIP, SCENE_WHIP_DURATIONS, WHIP_DIRECTIONS, whipFraming, type SceneWhip } from '@/lib/stdSceneWhip'
 
 type Size = [number,number]
 function Shot({ url, size, view, pan, at }: { url:string; size:Size|null; view:Size; pan:SceneWhip; at:number }) {
     const crop = size && whipFraming(size[0],size[1],view[0],view[1],pan.direction,at)
-    return <div className="relative overflow-hidden rounded border border-white/10 bg-black" style={{aspectRatio:view[0]+'/'+view[1]}}>
+    return <div className="relative overflow-hidden rounded bg-black ring-1 ring-inset ring-white/10" style={{aspectRatio:view[0]+'/'+view[1]}}>
         <img src={url} alt="" draggable={false}
-            className={crop ? 'absolute max-w-none' : 'absolute inset-0 h-full w-full object-cover'}
-            style={crop ? {width:crop.width*100+'%',height:crop.height*100+'%',left:crop.left*100+'%',top:crop.top*100+'%',
-                filter:at>0 && at<1 ? 'blur(1.5px)' : undefined} : undefined} />
+            className={crop ? 'absolute left-0 top-0 max-w-none' : 'absolute inset-0 h-full w-full object-cover'}
+            style={crop ? {width:crop.width*100+'%',height:crop.height*100+'%',
+                transform:`translate3d(${crop.left/crop.width*100}%, ${crop.top/crop.height*100}%, 0)`} : undefined} />
     </div>
 }
 
@@ -48,6 +48,7 @@ export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, 
 
     if(!imageUrl && !value) return null
     const size = media && media.url===imageUrl ? media.size : null
+    const durations: readonly number[] = SCENE_WHIP_DURATIONS
     const update=(next:SceneWhip|null)=>{
         setPlaying(false)
         setProgress(0)
@@ -72,8 +73,8 @@ export default function StdSceneWhipEditor({ locale, imageUrl, value, onChange, 
                     onChange={e=>update({...value,start:e.currentTarget.valueAsNumber||.04})}/></label>
                 <label>{ui('이동 시간')}<select value={value.seconds} className={input} disabled={disabled}
                     onChange={e=>update({...value,seconds:Number(e.currentTarget.value)})}>
-                    <option value={.10}>0.10{ui('초')}</option><option value={.16}>0.16{ui('초')}</option>
-                    <option value={.22}>0.22{ui('초')}</option><option value={.30}>0.30{ui('초')}</option>
+                    {!durations.includes(value.seconds) && <option value={value.seconds}>{value.seconds}{ui('초')}</option>}
+                    {durations.map(seconds=><option key={seconds} value={seconds}>{seconds.toFixed(2)}{ui('초')}</option>)}
                 </select></label>
             </div>
             {imageUrl && <>
