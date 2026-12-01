@@ -81,8 +81,8 @@ function harness(locale = 'ko', options = {}) {
             selectedProject, restoreSavedSubtitleSnapshot,
             subtitleSceneVisual: (subtitle, index, scenes) => scenes.find(scene => scene.scene_number === subtitle.scene_number),
         })
-    const handleSaveSubtitles = extract('    const handleSaveSubtitles =', '    const openProject =', 'handleSaveSubtitles', {
-        ...context, ...actions, matchSubtitlesToSceneVisuals,
+    const handleSaveSubtitles = extract('    const handleSaveSubtitles =', '    navigationConfigRef.current =', 'handleSaveSubtitles', {
+        ...context, ...actions, matchSubtitlesToSceneVisuals, refreshProjectList() {},
         templateOverlaySettings: async settings => { if (options.templateGate) await options.templateGate.promise; return settings },
         subtitleRenderSettings: () => ({ subtitle_font_family: 'NanumSquare', subtitle_font_size: 5.4 }),
     })

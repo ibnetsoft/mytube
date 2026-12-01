@@ -73,7 +73,7 @@ export function assignSpeakerVoice(subtitles: any[], target: number, voiceId: st
 
 // Resolve identity across the project, never from a translated label or the row's fallback narrator.
 export function confirmSubtitleSpeaker(subtitles: any[], target: number, name: string, gender: string,
-    speakers: (SpeakerInfo | null)[], voiceNameById: ReadonlyMap<string, string>, voiceSources: SpeakerVoiceSource[] = []) {
+    speakers: (SpeakerInfo | null)[], voiceNameById: ReadonlyMap<string, string>, voiceSources: SpeakerVoiceSource[] = [], markDialogue = false) {
     name = name.trim()
     if (!name || !subtitles[target]) return { subtitles, voiceId: null, conflict: false }
     const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
@@ -96,6 +96,9 @@ export function confirmSubtitleSpeaker(subtitles: any[], target: number, name: s
         if (index !== target && (row.dialogue_override === false || speakers[index]?.name !== name)) return row
         return {
             ...row,
+            ...(markDialogue && index === target ? {
+                dialogue_override: true, dialogue_kind: 'dialogue', dialogue_source: 'user', dialogue_speaker: name,
+            } : {}),
             editor_speaker: { name, gender, text: row.text },
             ...(voiceId && (index === target || !text(row.voice_id)) ? { voice_id: voiceId, voice_name: voiceName } : {}),
         }

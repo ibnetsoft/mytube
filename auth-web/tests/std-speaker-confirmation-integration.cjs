@@ -159,7 +159,10 @@ function backgroundHarness() {
             return pending
         },
     })
-    const handleSaveSubtitles = extract('    const handleSaveSubtitles =', '    const openProject =', 'handleSaveSubtitles', {
+    const handleSaveSubtitles = extract('    const handleSaveSubtitles =', '    navigationConfigRef.current =', 'handleSaveSubtitles', {
+        ttsNoticeCopy: () => ({ subtitleSaving: 'Saving', subtitleSaved: 'Saved' }),
+        mediaScopeRef: { current: { session: 'test' } }, getProjectSyncedTitle: () => 'Test',
+        setTtsNotice() {}, refreshProjectList() {},
         ...context, ...actions, matchSubtitlesToSceneVisuals: subtitles => subtitles,
         subtitleRenderSettings: () => ({}), templateOverlaySettings: async settings => settings,
     })
@@ -249,4 +252,16 @@ test('an obsolete background failure does not show an error when a newer complet
     assert.equal(h.state.saveState, 'saved')
     assert.deepEqual(h.state.messages, [])
     assert.deepEqual(h.state.project.project.project_payload.subtitles.slice(0, 2).map(item => item.editor_speaker.name), ['仙太郎', 'お鈴'])
+})
+
+test('confirming a character restores an explicitly narrated line as dialogue and preserves the recording', () => {
+    const target = { ...row(1), dialogue_override: false, dialogue_kind: 'narration' }
+    const other = row(2, '도겸', 'actor')
+    const { subtitles } = helpers.confirmSubtitleSpeaker([target, other], 0, '도겸 부인', 'female', [null, null], new Map(), [], true)
+    assert.equal(subtitles[0].dialogue_override, true)
+    assert.equal(subtitles[0].dialogue_kind, 'dialogue')
+    assert.equal(subtitles[0].dialogue_speaker, '도겸 부인')
+    assert.equal(subtitles[0].editor_speaker.name, '도겸 부인')
+    assert.equal(subtitles[0].audio_asset_id, target.audio_asset_id)
+    assert.equal(subtitles[1], other)
 })

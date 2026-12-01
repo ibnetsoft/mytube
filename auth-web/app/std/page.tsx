@@ -3053,7 +3053,8 @@ export default function StdPortalPage() {
         return scanDialogueQuoteState(text).isDialogue
     }
 
-    const [speakerEditorIndex, setSpeakerEditorIndex] = useState<number | null>(null)
+    const [speakerEditor, setSpeakerEditor] = useState<{ index: number; markDialogue?: boolean } | null>(null)
+    const speakerEditorIndex = speakerEditor?.index ?? null
     const aiDialogueParts = useMemo(() => mapDialogueAnnotations(localSubtitles || [],
         selectedProject?.project?.project_payload?.structure?.dialogue_annotations), [localSubtitles, selectedProject])
 
@@ -3093,9 +3094,9 @@ export default function StdPortalPage() {
         })
         updated.forEach((item, i) => { if (item !== currentSubtitles[i]) markVrewSegmentStale(item, i) })
         await persistVrewVoiceSubtitles(updated, { signal: new AbortController().signal, strict: true })
-        if (updated[index]?.dialogue_override === true && !updated[index]?.editor_speaker?.name) setSpeakerEditorIndex(index)
+        if (updated[index]?.dialogue_override === true && !updated[index]?.editor_speaker?.name) setSpeakerEditor({ index })
     }
-    const saveSubtitleSpeaker = (index: number, name: string, gender: string) => {
+    const saveSubtitleSpeaker = (index: number, name: string, gender: string, markDialogue = false) => {
         const project = selectedProject?.project
         const currentSubtitles = speechSubtitlesRef.current
         const currentDialogueParts = mapDialogueAnnotations(currentSubtitles, project?.project_payload?.structure?.dialogue_annotations)
@@ -3105,7 +3106,7 @@ export default function StdPortalPage() {
             { voice_map: characterVoices, explicit: true },
             project?.project_payload || {},
             project?.progress_payload || {},
-        ])
+        ], markDialogue)
         const changedVoiceIndexes = result.subtitles.flatMap((item, i) => (
             String(item.voice_id || selectedVoice) !== String(currentSubtitles[i]?.voice_id || selectedVoice) ? [i] : []
         ))
@@ -3461,7 +3462,7 @@ export default function StdPortalPage() {
                     speaker={subtitleSpeakers[speakerEditorIndex]} names={speakerNames} characters={speakerCharacters}
                     locale={currentLocale} translations={speakerNameTranslations} projectId={selectedProject?.project?.id}
                     headers={authedJsonHeaders} onTranslations={rememberSpeakerNameTranslations}
-                    onSave={(name, gender) => saveSubtitleSpeaker(speakerEditorIndex, name, gender)} onClose={() => setSpeakerEditorIndex(null)} />}
+                    onSave={(name, gender) => saveSubtitleSpeaker(speakerEditorIndex, name, gender, speakerEditor?.markDialogue)} onClose={() => setSpeakerEditor(null)} />}
                 {isOpen && <UnifiedVoiceDialog locale={currentLocale} historyUserId={isImpersonating ? impersonateEmail : user?.id || user?.email} value={voiceId} voices={allVoices}
                     initialTab={options.elevenLabsOnly || tone === 'dialogue' ? 'elevenlabs' : 'google'}
                     title={popupTitle} headers={authedJsonHeaders}
@@ -10717,7 +10718,7 @@ export default function StdPortalPage() {
                                                                                 {ui(groupVoiceNames[0])}
                                                                             </span>
                                                                         )}
-                                                                        <VoiceStudioPicker locale={currentLocale} historyUserId={isImpersonating ? impersonateEmail : user?.id || user?.email}
+                                                                        {groupNarrationSubtitle && <VoiceStudioPicker locale={currentLocale} historyUserId={isImpersonating ? impersonateEmail : user?.id || user?.email}
                                                                             voices={allVoices}
                                                                             microphone
                                                                             buttonText={ui("내레이션")}
@@ -10728,7 +10729,7 @@ export default function StdPortalPage() {
                                                                             narrationCount={localSubtitles.filter(isSubtitleNarration).length}
                                                                             headers={authedJsonHeaders}
                                                                             onChange={(id, direction, allNarration) => setSubtitleGroupVoice(group, id, direction, allNarration)}
-                                                                        />
+                                                                        />}
                                                                     </div>
                                                                 )}
                                                             </div>
@@ -10790,7 +10791,7 @@ export default function StdPortalPage() {
                                                                                 <div className={`${subtitleReviewLocale ? 'flex-col items-stretch sm:flex-row sm:items-center' : 'items-center'} flex min-w-0 gap-2 text-[11px] leading-relaxed font-sans sm:text-xs`}>
                                                                                     {sfxSubtitleIndexes.has(item.subtitleIndex) && <span role="img" aria-label={ui("효과음 있음")} title={ui("효과음이 배치된 자막")} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-purple-400/50 bg-purple-500/10 text-[11px] leading-none text-purple-100">★</span>}
                                                                                     <div className={`${subtitleReviewLocale ? 'flex sm:basis-[48%]' : 'flex flex-1'} min-w-0 items-center text-white`}>
-                                                                                        {isDialogueBlock && <button type="button" onClick={event => { event.stopPropagation(); setSpeakerEditorIndex(item.subtitleIndex) }} title={ui('화자 정보 편집 (TTS·영상 자막 제외)')} className={`mr-2 shrink-0 rounded border px-1.5 py-1 text-[10px] ${speakerInfo?.gender === 'female' ? 'border-pink-400/40 bg-pink-500/15 text-pink-200' : speakerInfo?.gender === 'male' ? 'border-sky-200 bg-sky-300/90 text-sky-950' : 'border-amber-300/30 text-amber-200'}`}>{speakerInfo?.label || ui('화자 확인 필요')}{speakerInfo?.gender !== 'male' && speakerInfo?.gender !== 'female' ? ' · ?' : ''}</button>}
+                                                                                        {isDialogueBlock && <button type="button" onClick={event => { event.stopPropagation(); setSpeakerEditor({ index: item.subtitleIndex }) }} title={ui('화자 정보 편집 (TTS·영상 자막 제외)')} className={`mr-2 shrink-0 rounded border px-1.5 py-1 text-[10px] ${speakerInfo?.gender === 'female' ? 'border-pink-400/40 bg-pink-500/15 text-pink-200' : speakerInfo?.gender === 'male' ? 'border-sky-200 bg-sky-300/90 text-sky-950' : 'border-amber-300/30 text-amber-200'}`}>{speakerInfo?.label || ui('화자 확인 필요')}{speakerInfo?.gender !== 'male' && speakerInfo?.gender !== 'female' ? ' · ?' : ''}</button>}
                                                                                         <span className="min-w-0 break-words whitespace-normal sm:truncate" title={String(item.text || '')}>
                                                                                             {candidates.length ? (() => {
                                                                                                 const parts: React.ReactNode[] = []
@@ -10815,7 +10816,7 @@ export default function StdPortalPage() {
                                                                                                 isDialogueBlock ? 'dialogue' : 'default',
                                                                                                 'left',
                                                                                                 false,
-                                                                                                { elevenLabsOnly: true, speakerContext: isDialogueBlock ? { name: speakerDisplayName, gender: speakerInfo?.gender || '', count: speakerInfo ? subtitleSpeakers.filter(s => s?.name === speakerInfo.name).length : 1, thai: currentLocale === 'th' } : { name: '', gender: '', count: localSubtitles.filter(isSubtitleNarration).length, narration: true } }
+                                                                                                { elevenLabsOnly: true, buttonLabel: isDialogueBlock ? voiceCopy.dialogueTitle : undefined, speakerContext: isDialogueBlock ? { name: speakerDisplayName, gender: speakerInfo?.gender || '', count: speakerInfo ? subtitleSpeakers.filter(s => s?.name === speakerInfo.name).length : 1, thai: currentLocale === 'th' } : { name: '', gender: '', count: localSubtitles.filter(isSubtitleNarration).length, narration: true } }
                                                                                             )}
                                                                                             <SubtitleVolumePicker
                                                                                                 volume={item.volume ?? (item.volume_ratio != null ? Math.round(item.volume_ratio * 100) : 100)}
@@ -10853,32 +10854,30 @@ export default function StdPortalPage() {
                                                                                                     : subtitleReviewCopy.pending)}
                                                                                         </div>
                                                                                     )}
-                                                                                    {(isDialogueBlock || candidates.length > 0 || typeof item.dialogue_override === 'boolean') && (
-                                                                                        <span className="inline-flex shrink-0 items-center gap-2 text-[10px]">
-                                                                                            {candidates.length > 0 && <span className="text-amber-300" title={candidates[0].reason}>{subtitleReviewCopy?.candidate || ui("대사 후보")}</span>}
-                                                                                            <button type="button" className="text-emerald-300 underline" title={ui("이 자막 줄 전체를 대사로 지정합니다. 목소리는 대사 일괄 적용으로 선택하세요.")} onClick={() => {
-                                                                                                const updated = localSubtitles.map((sub, index) => index === item.subtitleIndex ? { ...sub, dialogue_override: true } : sub)
-                                                                                                void persistVrewVoiceSubtitles(updated)
-                                                                                            }}>{subtitleReviewCopy?.markDialogue || ui("대사로 지정")}</button>
-                                                                                            <button type="button" className="text-gray-400 underline" onClick={() => {
-                                                                                                const current = speechSubtitlesRef.current
-                                                                                                const updated = assignSubtitleNarration(current, item.subtitleIndex, selectedVoice, voiceNameById, isSubtitleNarration)
-                                                                                                if (String(updated[item.subtitleIndex]?.voice_id || selectedVoice) !== String(current[item.subtitleIndex]?.voice_id || selectedVoice)) {
-                                                                                                    if (isPlayingPreview) stopVrewPlayback()
-                                                                                                    markVrewSegmentStale(updated[item.subtitleIndex], item.subtitleIndex)
-                                                                                                }
-                                                                                                void persistVrewVoiceSubtitles(updated)
-                                                                                            }}>{subtitleReviewCopy?.markNarration || ui("내레이션")}</button>
-                                                                                            {typeof item.dialogue_override === 'boolean' && <button type="button" className="text-amber-300 underline" onClick={() => {
-                                                                                                const updated = localSubtitles.map((sub, index) => {
-                                                                                                    if (index !== item.subtitleIndex) return sub
-                                                                                                    const { dialogue_override, ...rest } = sub
-                                                                                                    return rest
-                                                                                                })
-                                                                                                void persistVrewVoiceSubtitles(updated)
-                                                                                            }}>{subtitleReviewCopy?.automatic || ui("자동 판별")}</button>}
-                                                                                        </span>
-                                                                                    )}
+                                                                                    <span className="inline-flex shrink-0 items-center gap-2 text-[10px]">
+                                                                                        {candidates.length > 0 && <span className="text-amber-300" title={candidates[0].reason}>{subtitleReviewCopy?.candidate || ui("대사 후보")}</span>}
+                                                                                        <button type="button" className="text-emerald-300 underline" aria-pressed={isDialogueBlock} onClick={event => {
+                                                                                            event.stopPropagation()
+                                                                                            setSpeakerEditor({ index: item.subtitleIndex, markDialogue: true })
+                                                                                        }}>{subtitleReviewCopy?.markDialogue || ui("대사로 지정")}</button>
+                                                                                        <button type="button" className="text-gray-400 underline" onClick={() => {
+                                                                                            const current = speechSubtitlesRef.current
+                                                                                            const updated = assignSubtitleNarration(current, item.subtitleIndex, selectedVoice, voiceNameById, isSubtitleNarration)
+                                                                                            if (String(updated[item.subtitleIndex]?.voice_id || selectedVoice) !== String(current[item.subtitleIndex]?.voice_id || selectedVoice)) {
+                                                                                                if (isPlayingPreview) stopVrewPlayback()
+                                                                                                markVrewSegmentStale(updated[item.subtitleIndex], item.subtitleIndex)
+                                                                                            }
+                                                                                            void persistVrewVoiceSubtitles(updated)
+                                                                                        }}>{subtitleReviewCopy?.markNarration || ui("내레이션")}</button>
+                                                                                        {typeof item.dialogue_override === 'boolean' && <button type="button" className="text-amber-300 underline" onClick={() => {
+                                                                                            const updated = localSubtitles.map((sub, index) => {
+                                                                                                if (index !== item.subtitleIndex) return sub
+                                                                                                const { dialogue_override, ...rest } = sub
+                                                                                                return rest
+                                                                                            })
+                                                                                            void persistVrewVoiceSubtitles(updated)
+                                                                                        }}>{subtitleReviewCopy?.automatic || ui("자동 판별")}</button>}
+                                                                                    </span>
                                                                                 {!hasSingleGroupVoice && (
                                                                                     <span
                                                                                         title={ui(blockVoiceName)}
