@@ -15,6 +15,8 @@ import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdFaceExpressionDialog from './StdFaceExpressionDialog'
+import StdFaceMotionDialog from './StdFaceMotionDialog'
+import { faceMotionLabels, faceMotionSetting, type FaceMotionCue, type FaceMotionId } from '@/lib/stdFaceMotion'
 import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
 import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
@@ -171,10 +173,11 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         workResults, requestSavedWork, saveScene: (number: number) => save([number]), saveDrafts: () => save(Object.keys(drafts).map(Number)), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion }: {
     panelRevision?:string|null
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
     whipZoom: number; cameraSaving: boolean; saveFace: (scene: number, value: FaceExpression[]) => Promise<void>
+    saveFaceMotion: (scene: number, mode: FaceMotionId, value: FaceMotionCue[]) => Promise<void>
 }) {
     const ui = createSceneEffectUi(editor.locale)
     const job = editor.status[scene]
@@ -190,6 +193,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             || d.at !== previous.at || d.duration_seconds !== previous.duration_seconds
             || JSON.stringify(d.face_expression) !== JSON.stringify(previous.face_expression)
             || JSON.stringify(d.face_expressions) !== JSON.stringify(previous.face_expressions)
+            || faceMotionSetting(d.face_motion) !== faceMotionSetting(previous.face_motion)
     })
     const whip = draft?.whip_pan !== undefined ? draft.whip_pan : stored?.whip_pan !== undefined ? stored.whip_pan : job?.whip_pan ?? null
     const zoomChanged = Boolean(whip && whipZoom !== (job?.whip_zoom_end ?? 1))
@@ -202,6 +206,8 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         ? activity.effects : activity?.effects.map(effect => sceneEffectActivity(editor.locale,effect)) ?? []
     const [expanded, setExpanded] = useState(false)
     const [faceOpen, setFaceOpen] = useState(false)
+    const [motionOpen, setMotionOpen] = useState<FaceMotionId | null>(null)
+    const motionCues = motionOpen ? effectDirections.find(direction => direction.id === motionOpen)?.face_motion || [] : []
     const face = effectDirections.find(direction => direction.id === FACE_EXPRESSION_DIRECTION)
     const cues = face?.face_expressions ?? (face?.face_expression ? [face.face_expression] : [])
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
@@ -222,6 +228,19 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {ui('얼굴 표정')}{cues.length > 0 && ' · ' + ui('표정 {count}개', { count: cues.length })}
         <StdSceneAeRevisionDots count={counts?.face} locale={editor.locale} />
     </button>
+    {(Object.keys(faceMotionLabels) as FaceMotionId[]).map(mode => {
+        const count = effectDirections.find(direction => direction.id === mode)?.face_motion?.length || 0
+        return <button type="button" key={mode} aria-haspopup="dialog" aria-label={ui('씬 {scene} {effect}', { scene, effect: ui(faceMotionLabels[mode]) })}
+            className="my-1 ml-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
+            disabled={!editor.loaded || editor.saving || !sceneSeconds || !imageUrl} onClick={event => { event.stopPropagation(); setMotionOpen(mode) }}>
+            {ui(faceMotionLabels[mode])}{count > 0 && ' · ' + ui('구간 {count}개', { count })}
+            <StdSceneAeRevisionDots count={counts?.presets[mode]} locale={editor.locale} />
+        </button>
+    })}
+    {motionOpen && sceneSeconds && <StdFaceMotionDialog key={motionOpen} mode={motionOpen} project={editor.projectId} headers={editor.headers} scene={scene}
+        seconds={sceneSeconds} locale={editor.locale} lines={lines} value={motionCues}
+        onSave={value => faceMotionSetting(value) === faceMotionSetting(motionCues) ? Promise.resolve() : saveFaceMotion(scene, motionOpen, value)}
+        onClose={() => setMotionOpen(null)} />}
     {faceOpen && sceneSeconds && <StdFaceExpressionDialog project={editor.projectId} headers={editor.headers} scene={scene}
         seconds={sceneSeconds} fps={fps === 30 ? 30 : 24} locale={editor.locale} value={cues}
         speakers={[...new Set(lines.map(line => line.speaker.trim()).filter(Boolean))]}

@@ -17,6 +17,7 @@ import { isOutgoingEffectDirection } from '@/lib/stdEffectDuration'
 import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 import { FACE_EXPRESSION_DIRECTION, freezeFaceExpressionWindows, matchingFaceExpressionReceipt, parseFaceExpressionList } from './stdFaceExpression'
 import { scenePanelSource } from './stdScenePanelSource'
+import { freezeFaceMotion, matchingFaceMotionReceipt } from './stdFaceMotionFreeze'
 
 export class SceneAeError extends Error {
     constructor(message: string, readonly status: number) { super(message) }
@@ -208,6 +209,28 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             }))
             expression = cues.length === 1 ? cues[0] : { version: 2, cues }
         }
+        const motion = freezeFaceMotion(selected, subtitles, { number: scene.number, start: scene.start, end: scene.end,
+            fps: frozen.motion.fps, frames: scene.wuxia_timeline?.samples.length })
+        let faceMotion
+        if (motion) {
+            const art = scenePanelSource(sourceProject, scenes[index], assets)
+            if (!art || art.fingerprint !== motion.fingerprint)
+                throw Error(`${scene.number}번 씬의 원화가 변경되었습니다. 입이나 눈을 다시 지정해 주세요.`)
+            const still = storageSourceForAsset(art.image)
+            const active = storageSourceForAsset(scene.source)
+            const sha = art.image.metadata.sha256 || art.image.metadata.reviewed_source_sha256 || null
+            const state = states?.find((candidate: any) => sha && candidate.sha256 === sha)
+            const matching = state && !state.anatomy_hold && motion.cues.every(cue => cue.ranges.every(range => {
+                const samples = scene.wuxia_timeline.samples.slice(range.start_frame, range.end_frame)
+                return samples.length === range.end_frame - range.start_frame
+                    && samples.every((sample: any) => sample.state === state.asset_id && !sample.video)
+            }))
+            if (scene.source_kind !== 'image'
+                || (states ? !matching : !still || !active || still.gcsBucket !== active.gcsBucket || still.gcsPath !== active.gcsPath)) {
+                throw Error(`${scene.number}번 씬의 입모양과 눈 깜빡임은 지정한 스틸 원화가 유지되는 구간에 적용할 수 있습니다.`)
+            }
+            faceMotion = { version: 1, fps: motion.fps, cues: motion.cues, state_id: state?.asset_id || null, source_sha256: sha }
+        }
         const source = storageSourceForAsset(frozen.audio)
         if (!source) throw new SceneAeError('확정 음성 원본을 찾을 수 없습니다.', 400)
         const nextNumber = Number(scenes[index + 1]?.scene_number)
@@ -234,6 +257,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             ...(selected.length ? { editor_freeform_direction: direction || '' } : {}),
             ...(camera ? { editor_whip_pan: camera } : {}),
             ...(expression ? { editor_face_expression: expression } : {}),
+            ...(faceMotion ? { editor_face_motion: faceMotion } : {}),
             ...(typography.length ? { editor_typography: { version: 1, items: typography } } : {}),
             ...(bubbles.length ? { editor_bubbles: { version: WUXIA_BUBBLE_VERSION, bubbles } } : {}),
             ...(nextAsset ? { boundary: { scene: nextNumber, asset: nextAsset,...panelBoundary(nextPanel) } } : {}),
@@ -243,11 +267,12 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
         if (previous?.metadata.fingerprint === fingerprint) {
             let retry=edit.retry && previous.metadata.state==='failed'
-            if(edit.retry && previous.metadata.state==='ready' && (scene.panel_source_asset_id || expression)){
+            if(edit.retry && previous.metadata.state==='ready' && (scene.panel_source_asset_id || expression || faceMotion)){
                 const {data,error}=await db.from('std_project_assets').select('result:metadata->result').eq('project_id',id).eq('id',previous.id).maybeSingle()
                 if(error)throw new SceneAeError('이전 패널 출력 기록을 읽지 못했습니다.',503)
                 retry=!matchingPanelReceipt(scene.panel_source_asset_id,scene.panel_composition_revision,data?.result)
                     || !matchingFaceExpressionReceipt(expression,data?.result)
+                    || !matchingFaceMotionReceipt(faceMotion,data?.result)
             }
             if(!retry)continue
         }

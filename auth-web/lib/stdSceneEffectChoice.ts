@@ -4,6 +4,7 @@ import { WUXIA_TRANSITIONS } from './stdWuxiaTransition'
 import { STD_SCENE_DIRECTIONS } from './stdSceneEffectCatalog'
 import { effectDurationFits, isEffectDurationSeconds, isOutgoingEffectDirection } from './stdEffectDuration'
 import { FACE_EXPRESSION_DIRECTION, parseFaceExpressionList, type FaceExpression } from './stdFaceExpression'
+import { faceMotionLabels, isFaceMotionId, parseFaceMotion, type FaceMotionCue } from './stdFaceMotion'
 
 export type StdSceneEffectDirection = {
     kind: 'direction'
@@ -16,6 +17,7 @@ export type StdSceneEffectDirection = {
     duration_seconds?: number
     face_expression?: FaceExpression
     face_expressions?: FaceExpression[]
+    face_motion?: FaceMotionCue[]
 }
 export type StdSceneEffectChoice =
     | { kind: 'transition'; id: string }
@@ -42,6 +44,14 @@ export function parseSceneEffectMutation(raw: unknown): StdSceneEffectMutation |
     }
     // Allow removal of previously saved direction IDs even if a preset is later retired.
     if (v.kind === 'remove_direction' && /^[a-z0-9_-]{1,64}$/.test(v.id)) return { kind: 'remove_direction', id: v.id }
+    if (v.kind === 'direction' && isFaceMotionId(v.id) && v.duration_seconds === undefined) {
+        const cues = parseFaceMotion(v.id, v.face_motion)
+        if (!cues) return null
+        const first = cues[0]
+        const box = 'mouth' in first ? first.mouth : first.left
+        return { kind: 'direction', id: v.id, label: faceMotionLabels[v.id], note: '',
+            x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, at: 0, face_motion: cues }
+    }
     if (v.kind === 'direction' && v.id === FACE_EXPRESSION_DIRECTION && v.duration_seconds === undefined) {
         try {
             const faces = parseFaceExpressionList(v)
@@ -70,7 +80,7 @@ export function assertSceneEffectTiming(directions: StdSceneEffectDirection[], s
 }
 
 export function sceneEffectDirectionText(directions: StdSceneEffectDirection[]): string {
-    return directions.filter(direction => direction.id !== FACE_EXPRESSION_DIRECTION).map(({ id, label, note, x, y, at, duration_seconds }) => {
+    return directions.filter(direction => direction.id !== FACE_EXPRESSION_DIRECTION && !isFaceMotionId(direction.id)).map(({ id, label, note, x, y, at, duration_seconds }) => {
         const percent = (n: number) => Math.round(n * 10000) / 100 + '%'
         const timing = duration_seconds !== undefined && isOutgoingEffectDirection(id)
             ? '씬 끝에 맞춰 전환' : '씬 시작 기준 ' + percent(at)

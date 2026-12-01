@@ -86,6 +86,10 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         from editor_face_expression import jsx as face_jsx
         anchor = '    applySceneEffects(source,semanticLayers);'
         script = script.replace(anchor, ''.join(face_jsx(face, 'source', duration) for face in faces) + anchor)
+    if plan.get('editor_face_motion'):
+        from editor_face_motion import jsx as face_motion_jsx
+        anchor = '    applySceneEffects(source,semanticLayers);'
+        script = script.replace(anchor, face_motion_jsx(plan['editor_face_motion']) + anchor)
     if plan.get('ambient_runtime'):
         from ambient_loop import jsx as ambient_jsx
         script=script.replace('    applySceneEffects(source,semanticLayers);',ambient_jsx(plan['ambient_runtime'],duration,fps)+'\n    applySceneEffects(source,semanticLayers);')

@@ -87,6 +87,9 @@ def editor_revision(scene, snapshot, preview, runner, key, *, resource_media=Non
     if snapshot.get('editor_face_expression'):
         # The frozen expression schedule already has its own native AE compositor.
         selected = [choice for choice in selected if choice.get('id') != 'face_expression']
+    if snapshot.get('editor_face_motion'):
+        from editor_face_motion import LABELS
+        selected = [choice for choice in selected if choice.get('id') not in LABELS]
     custom_timed_shake = None
     timed = [c for c in selected if c.get('id') != 'impact_shake' and 'duration_seconds' in c]
     if selected and ('editor_freeform_direction' in snapshot or any('duration_seconds' in c for c in selected)):
@@ -321,6 +324,11 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
                   'pan_up':'위로 이동','pan_down':'아래로 이동','none':'고정'}
         effects.append('카메라 ' + labels[scene['editor_image_motion']['id']])
     face = snapshot.get('editor_face_expression')
+    face_motion = snapshot.get('editor_face_motion')
+    if face_motion:
+        from editor_face_motion import LABELS
+        effects.extend(LABELS[cue['mode']] for cue in face_motion['cues'])
+        report('입과 눈 애니메이션 레이어 준비 및 AE 컷 렌더', effects)
     face_labels = []
     if face:
         from editor_face_expression import frozen_cues
@@ -328,10 +336,10 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         report('얼굴 표정 레이어 준비 및 AE 컷 렌더', effects + face_labels)
     from speech_bubbles import apply as apply_bubbles, replace_editor_bubbles
     manual_bubbles = replace_editor_bubbles(scene, snapshot)
-    if not face:
+    if not face and not face_motion:
         report('After Effects 컷 렌더', effects)
     fresh()
-    visual = render_base(snapshot, scene, plan, source, preview, runner, directory, fresh)
+    visual = render_base(snapshot, scene, plan, source, preview, runner, directory, fresh, face_motion_voice=voice)
     if visual.resolve() == source.resolve():
         raise RuntimeError('After Effects가 새 씬 클립을 출력하지 못했습니다.')
     face_runtime = None
@@ -396,11 +404,21 @@ def execute(snapshot, directory, download, report, fresh, key, runner=None):
         report('AE 영상에서 얼굴 표정 확인', face_labels)
         reviewed = [review_face_render(cue, output, directory, runner, fresh) for cue in face_runtime]
         face_receipt = reviewed[0] if face['version'] == 1 else {'version':2, 'cues':reviewed}
+    motion_receipt = None
+    if face_motion:
+        from editor_face_motion import review_render as review_motion_render
+        records = scene.get('_editor_face_motion_records')
+        if not records:
+            raise ValueError('렌더할 입모양과 눈 레이어가 준비되지 않았습니다.')
+        report('AE 영상에서 입모양과 눈 깜빡임 확인', [LABELS[record['mode']] for record in records])
+        motion_receipt = review_motion_render(records, output, directory, runner, fresh)
+        notes.extend(record['render_review']['reason'] for record in records if not record['render_review']['passed'])
     if (source_check.get('previous_owner_use') or {}).get('original_decision') not in (None, 'passed'):
         notes.append('이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.')
     shake = scene.get('_editor_impact_shake')
     return output, {'sha256': health['render_sha256'], 'effects': list(dict.fromkeys(effects)), 'notes': notes,
                     **({'editor_face_expression':face_receipt} if face_receipt else {}),
+                    **({'editor_face_motion':motion_receipt} if motion_receipt else {}),
                     **({'panel_renderer':'ae_scene_panels/v1','panel_source_asset_id':scene['panel_source_asset_id'],
                         'panel_composition_revision':scene.get('panel_composition_revision')} if scene.get('scene_panel_composition') else {}),
                     **({'delivery_audio': {'master_asset_id': mix[0]['id'], 'master_sha256': mix[0]['metadata']['sha256'],

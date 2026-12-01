@@ -110,6 +110,9 @@ def jsx(timeline,duration,fps):
      if current is not None:pose_keys[current].append([sample['at'],100])
      previous=current
    patches.extend({'file':mouth['files'][p],'keys':k} for p,k in pose_keys.items())
+  if state.get('editor_face_motion'):
+   from editor_face_motion import verified_patches
+   patches.extend(verified_patches(state['editor_face_motion']))
   states.append({'file':state['file'],'keys':keys,'patches':patches})
  graphics=[]
  for identity,g in timeline['graphics'].items():

@@ -18,7 +18,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         project_payload:{image_style:wuxia ? 'wuxia_webtoon' : 'korean_webtoon'}}
     const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata,
         whip_zoom_end: item.metadata.input?.editor_whip_pan?.zoom_end,
-        expression_input:item.metadata.input?.editor_face_expression })
+        expression_input:item.metadata.input?.editor_face_expression, face_motion_input:item.metadata.input?.editor_face_motion })
     const db = { async rpc(name, params) {
         if (name === 'std_scene_ae_project') return {data: owned ? project : null}
         if (name === 'std_scene_ae_history') return {data:{motion:[], latest:[...jobs].reverse().filter((r,i,all)=>all.findIndex(v=>v.scene_number===r.scene_number)===i)}}
@@ -58,6 +58,8 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         './stdFaceExpression': faceExpression(),
         '@/lib/stdFaceExpression': faceExpression(),
         './stdScenePanelSource': { scenePanelSource: () => faceArt },
+        './stdFaceMotionFreeze': require('./load-ts-module.cjs')('lib/stdFaceMotionFreeze.ts'),
+        '@/lib/stdFaceMotionFreeze': require('./load-ts-module.cjs')('lib/stdFaceMotionFreeze.ts'),
         './stdSceneAeDeliveryAudio': require('./load-ts-module.cjs')('lib/stdSceneAeDeliveryAudio.ts'),
         'next/server': { NextResponse: Response }, '@/lib/supabaseAdmin': { supabaseAdmin: db },
         '@/lib/stdWeb': { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'owner@test', user: { id: 'owner' } } } : { response: Response.json({}, { status: 401 }) } },
@@ -107,6 +109,43 @@ test('blue save only persists the draft; explicit AE requests use the checked or
     assert.deepEqual((await(await h.get()).json()).drafts,{})
     assert.deepEqual(await (await h.post(submit)).json(),{registered:[]})
     assert.deepEqual(await (await h.post(h.jobs.map(j=>({scene:j.scene_number,base:j.id,draft_revision:null,request_render:true})))).json(),{registered:[]})
+})
+
+test('structured mouth and eye controls freeze separate frame ranges and require matching render evidence', async () => {
+    const sha = 'a'.repeat(64)
+    const common = { kind: 'direction', note: '', x: .5, y: .5, at: 0 }
+    const faceArt = { fingerprint: sha, image: { metadata: { sha256: sha } } }
+    const selected = [
+        { ...common, id: 'editor_mouth_motion', label: '입모양 움직임', face_motion: [
+            { character: '서진', source_fingerprint: sha, mouth: [.45, .52, .55, .61], dialogue: [{ row: 4, text: '뭐지?' }] },
+        ] },
+        { ...common, id: 'editor_eye_blink', label: '눈 깜빡임', face_motion: [
+            { character: '서진', source_fingerprint: sha, left: [.38, .3, .46, .39], right: [.53, .3, .6, .39], start: .25, duration: .2 },
+        ] },
+    ]
+    const h = harness({ selected, faceArt })
+    const request = { scene: 12, base: null, request_render: true }
+    const response = await h.post([request])
+    assert.equal(response.status, 200, JSON.stringify(await response.clone().json()))
+    const input = h.jobs[0].metadata.input.editor_face_motion
+    assert.equal(h.jobs[0].metadata.input.editor_direction, '')
+    assert.deepEqual(input.cues.map(cue => cue.ranges), [
+        [{ start_frame: 5, end_frame: 12 }], [{ start_frame: 6, end_frame: 11 }],
+    ])
+    h.jobs[0].metadata.state = 'ready'
+    h.jobs[0].metadata.result = { gcs_path: 'test.mp4', gcs_bucket: 'media' }
+    assert.equal((await (await h.get()).json()).scenes[12].state, 'failed')
+    h.jobs[0].metadata.result.editor_face_motion = { version: 1, cues: input.cues.map(cue => ({
+        ...cue, source_sha256: sha, patches: Array(cue.speech ? 3 : 2).fill(sha),
+        render_review: { passed: true, reason: 'visual evidence', frame_sha256: sha },
+    })) }
+    const status = (await (await h.get()).json()).scenes[12]
+    assert.equal(status.state, 'ready')
+    assert.equal(status.revision_counts.presets.editor_mouth_motion, 1)
+    assert.equal(status.revision_counts.presets.editor_eye_blink, 1)
+    selected[0].face_motion[0].dialogue = [{ row: 5, text: '뭐지?' }]
+    const stale = harness({ selected, faceArt })
+    assert.match((await (await stale.post([request])).json()).error, /대사가 변경되었습니다/)
 })
 
 test('opted-in fantasy scene queues only the requested cut with its actual incoming source', async () => {

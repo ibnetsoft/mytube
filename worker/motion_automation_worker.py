@@ -384,7 +384,7 @@ def native_cache_covers_frame_clock(snapshot,scene,record):
     return abs(info['fps']-fps)<1e-6 and info['frames']>=required
 
 
-def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
+def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh,*,face_motion_voice=None):
     from camera_speed_policy import constrain, VERSION as CAMERA_POLICY
     from editor_timed_effects import bind_timed_editor_plan
     keys,suppressed=constrain(plan.get('scene',{}).get('keys'),scene['end']-scene['start'])
@@ -394,6 +394,9 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         note(snapshot,scene,'camera_policy','사용자 지침에 따라 느린 줌을 제거하고 고정 배율로 제작합니다.')
     has_panels = scene.get('scene_panel_composition') is not None
     face = snapshot.get('editor_face_expression')
+    face_motion = snapshot.get('editor_face_motion')
+    if face_motion and (scene['source_kind'] != 'image' or not face_motion_voice):
+        raise ValueError('입모양과 눈 깜빡임에는 스틸 원화와 확정 음성이 필요합니다.')
     face_source = source
     if has_panels:
         from scene_panel_composition import validate as validate_panels, oriented_source
@@ -411,7 +414,7 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
         from effectcraft_render import render_scene
         return render_scene(snapshot,scene,plan,source,directory,fresh)
     from uploaded_video_passthrough import eligible
-    if not face and eligible(scene,plan,runtime_resolved=True):
+    if not face and not face_motion and eligible(scene,plan,runtime_resolved=True):
         fresh()
         return Path(source)
     from ae_media_utils import ffmpeg,run
@@ -514,6 +517,16 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh):
                 (state if state else prepared['plan']).setdefault('face_expressions', []).append(patch)
             assert_disjoint_active_faces(patches)
             scene['_editor_face_expression_runtime'] = patches
+        if face_motion:
+            from editor_face_motion import prepare as prepare_face_motion
+            if prepared['plan'].get('script_ae_parallax_runtime'):
+                raise ValueError('입모양과 눈 깜빡임은 깊이 레이어로 분리하기 전의 스틸 원화 구간에 적용할 수 있습니다.')
+            runtime = prepared['plan'].get('wuxia_runtime')
+            patches, records = prepare_face_motion(face_motion, face_source, face_motion_voice, scene, directory,
+                runner, fresh, snapshot['motion']['fps'], runtime=runtime)
+            if not runtime:
+                prepared['plan']['editor_face_motion'] = patches
+            scene['_editor_face_motion_records'] = records
         validate_purpose_native(scene,prepared['plan'])
         if scene.get('_editor_camera'):
             prepared['plan']['continuous_editor_camera']=True

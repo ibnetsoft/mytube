@@ -6,12 +6,13 @@ import { motionActivity } from '@/lib/stdMotionJobStatus'
 import { SceneAeError, saveSceneAeDrafts, submitSceneAe } from '@/lib/stdSceneAeQueue'
 import { matchingPanelReceipt } from '@/lib/stdPanelRenderReceipt'
 import { matchingFaceExpressionReceipt } from '@/lib/stdFaceExpression'
+import { matchingFaceMotionReceipt } from '@/lib/stdFaceMotionFreeze'
 import { sceneAeRevisionHistory } from '@/lib/stdSceneAeRevisions'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 const kind = 'wuxia_scene_ae'
-const columns = 'id,scene_number,created_at,state:metadata->>state,direction:metadata->>direction,bubble_choices:metadata->bubble_choices,effect_texts:metadata->effect_texts,whip_pan:metadata->whip_pan,whip_zoom_end:metadata->input->editor_whip_pan->zoom_end,expression_input:metadata->input->editor_face_expression,effect_text_outline_version:metadata->effect_text_outline_version,fingerprint:metadata->>fingerprint,heartbeat:metadata->>heartbeat_at,current_activity:metadata->current_activity,result:metadata->result,error:metadata->>error'
+const columns = 'id,scene_number,created_at,state:metadata->>state,direction:metadata->>direction,bubble_choices:metadata->bubble_choices,effect_texts:metadata->effect_texts,whip_pan:metadata->whip_pan,whip_zoom_end:metadata->input->editor_whip_pan->zoom_end,expression_input:metadata->input->editor_face_expression,face_motion_input:metadata->input->editor_face_motion,effect_text_outline_version:metadata->effect_text_outline_version,fingerprint:metadata->>fingerprint,heartbeat:metadata->>heartbeat_at,current_activity:metadata->current_activity,result:metadata->result,error:metadata->>error'
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 function response(error: string, status: number) {
@@ -39,11 +40,13 @@ function verifiedPanelOutput(row:any) {
 
 function verifiedOutput(row: any) {
     return verifiedPanelOutput(row) && matchingFaceExpressionReceipt(row.expression_input, row.result)
+        && matchingFaceMotionReceipt(row.face_motion_input, row.result)
 }
 
 function withStatus(row: any, previous: any) {
     if (row.state === 'ready' && !verifiedOutput(row)) row = { ...row, state: 'failed',
         error: !verifiedPanelOutput(row) ? '패널 구성과 일치하는 AE 출력 기록을 확인할 수 없습니다. 이 씬 AE 작업을 다시 요청해 주세요.'
+            : !matchingFaceMotionReceipt(row.face_motion_input, row.result) ? '입모양과 눈 깜빡임의 AE 출력 기록을 확인할 수 없습니다. 이 씬 AE 작업을 다시 요청해 주세요.'
             : '얼굴 표정과 일치하는 AE 출력 기록을 확인할 수 없습니다. 이 씬 AE 작업을 다시 요청해 주세요.' }
     return { id: row.id, direction: row.direction, state: row.state, heartbeat: row.heartbeat, created_at: row.created_at, clip_created_at: previous?.created_at || null, scene_effect_directions: row.scene_effect_directions || [],
         bubble_choices: row.bubble_choices || [], effect_texts: row.effect_texts || [], whip_pan: row.whip_pan ?? null,
