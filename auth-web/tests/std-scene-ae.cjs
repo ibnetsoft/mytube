@@ -8,12 +8,14 @@ function load(path, resolver) {
     return exports
 }
 const effectText = () => require('./load-ts-module.cjs')('lib/stdEffectText.ts')
-function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
+const faceExpression = () => require('./load-ts-module.cjs')('lib/stdFaceExpression.ts')
+function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, faceArt, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number, ...(entryEffect && scene_number === 12 ? {metadata:{transition_effect:entryEffect}} : {}) }))
     const project = {id:projectId,status:'review_requested',updated_at:'version',scene_ae_editing:optedIn,
         project_payload:{image_style:wuxia ? 'wuxia_webtoon' : 'korean_webtoon'}}
-    const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata })
+    const projected = item => ({ id: item.id, scene_number: item.scene_number, ...item.metadata,
+        expression_input:item.metadata.input?.editor_face_expression })
     const db = { async rpc(name, params) {
         if (name === 'std_scene_ae_project') return {data: owned ? project : null}
         if (name === 'std_scene_ae_history') return {data:{motion:[], latest:[...jobs].reverse().filter((r,i,all)=>all.findIndex(v=>v.scene_number===r.scene_number)===i)}}
@@ -50,6 +52,9 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         return q
     } }
     const stub = {
+        './stdFaceExpression': faceExpression(),
+        '@/lib/stdFaceExpression': faceExpression(),
+        './stdScenePanelSource': { scenePanelSource: () => faceArt },
         './stdSceneAeDeliveryAudio': require('./load-ts-module.cjs')('lib/stdSceneAeDeliveryAudio.ts'),
         'next/server': { NextResponse: Response }, '@/lib/supabaseAdmin': { supabaseAdmin: db },
         '@/lib/stdWeb': { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'owner@test', user: { id: 'owner' } } } : { response: Response.json({}, { status: 401 }) } },
@@ -108,6 +113,28 @@ test('opted-in fantasy scene queues only the requested cut with its actual incom
     assert.deepEqual(input.incoming_transition,{effect:'wipe_up',previous:11,asset:{id:'asset-11'},kind:'image',duration:2,fit:'contain'})
     assert.deepEqual(input.scenes.map(s=>s.number),[12])
     assert.equal((await harness({wuxia:false}).post([{scene:12,base:null,request_render:true}])).status,400)
+})
+
+test('freezes the exact source and face clock and hides a purported result without matching AE evidence', async () => {
+    const fingerprint='b'.repeat(64), sha='c'.repeat(64)
+    const face = {id:3,character:'한서아',center:[.67,.29],source_fingerprint:fingerprint,window:{start:.75,duration:.5}}
+    const selected = [{kind:'direction',id:'face_expression',label:'얼굴 표정',note:'',x:.67,y:.29,at:0,face_expression:face}]
+    const art = {fingerprint,image:{id:'asset-12',metadata:{sha256:sha}}}
+    const h = harness({selected,faceArt:art})
+    const request = {scene:12,base:null,request_render:true}
+    assert.equal((await harness({selected,faceArt:{...art,fingerprint:'d'.repeat(64)}}).post([request])).status,400)
+    assert.deepEqual(await (await h.post([request])).json(),{registered:[12]})
+    const job = h.jobs[0]
+    const input = {version:1,id:3,character:'한서아',center:[.67,.29],start_frame:18,end_frame:30,state_id:null,source_sha256:sha}
+    assert.deepEqual(job.metadata.input.editor_face_expression,input)
+    assert.equal(job.metadata.input.editor_direction,'')
+    job.metadata.state = 'ready'
+    job.metadata.result = {gcs_path:'face.mp4',gcs_bucket:'clips'}
+    assert.equal((await (await h.get()).json()).scenes[12].state,'failed')
+    assert.equal((await h.get(job.id)).status,404)
+    job.metadata.result.editor_face_expression={...input,reviewed:true,patch_sha256:'e'.repeat(64)}
+    assert.equal((await (await h.get()).json()).scenes[12].state,'ready')
+    assert.equal((await h.get(job.id)).status,200)
 })
 
 test('a saved picker direction reaches AE separately from the editable narration and a change can render alone', async () => {

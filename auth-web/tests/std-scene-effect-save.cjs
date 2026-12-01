@@ -2,14 +2,33 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 function route(auth, rpc) {
  const src=fs.readFileSync(path.join(__dirname,'../app/api/std/projects/[projectId]/scene-effects/route.ts'),'utf8')
  const exports={}
+ const load = require('./load-ts-module.cjs')
  const mocks={'next/server':{NextResponse:Response},'@/lib/stdWeb':{requireStdUser:auth},'@/lib/supabaseAdmin':{supabaseAdmin:{rpc}},
-  '@/lib/stdSceneEffectChoice':require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdSceneEffectChoice.ts'))}
+  '@/lib/stdSceneEffectChoice':load(path.join(__dirname,'../lib/stdSceneEffectChoice.ts')),
+  '@/lib/stdFaceExpression':load(path.join(__dirname,'../lib/stdFaceExpression.ts'))}
  new Function('exports','require',ts.transpileModule(src,{compilerOptions:{module:1,target:9}}).outputText)(exports,n=>mocks[n]||require(n))
  return exports
 }
 const id='53195c94-2ea7-4748-b413-db41265ebfaa'
 const request=body=>new Request('https://example.test/api',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
 const user=async()=>({ok:true,requester:{email:'owner@example.test'}})
+
+test('a face direction saves a typed expression with one scene, one target and its source fingerprint',async()=>{
+ const writes=[]
+ const api=route(user,async(name,args)=>{
+  assert.equal(name,'std_apply_scene_effect_choice');writes.push(args)
+  return {data:{success:true,scenes:[{scene_number:17,scene_effect_directions:[args.p_choice]}]}}
+ })
+ const face={id:3,character:'한서아',center:[.66,.29],source_fingerprint:'a'.repeat(64),window:{start:2,duration:1}}
+ const apply=(value,scene_numbers=[17])=>api.PATCH(request({scene_numbers,choice:{kind:'direction',id:'face_expression',face_expression:value}}),{params:{projectId:id}})
+ assert.equal((await apply(face,[17,18])).status,400)
+ assert.equal((await apply({...face,source_fingerprint:'stale'})).status,400)
+ const saved=await apply(face)
+ assert.equal(saved.status,200)
+ assert.equal(writes.length,1)
+ const [direction]=(await saved.json()).scenes[0].scene_effect_directions
+ assert.deepEqual(direction,{kind:'direction',id:'face_expression',label:'얼굴 표정',note:'',x:.66,y:.29,at:0,face_expression:face})
+})
 test('saves only selected numbers and the selected effect',async()=>{
  let args
  const api=route(user,async(name,params)=>{assert.equal(name,'std_save_scene_effect');args=params;return {data:{success:true},error:null}})
