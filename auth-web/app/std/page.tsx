@@ -214,6 +214,7 @@ import { createSaveBeforeNavigationGuard } from '@/lib/stdSaveBeforeNavigation'
 import { restoreSavedSubtitleSnapshot, splitSourceRecoveryPlaceholders } from '@/lib/stdSubtitleSnapshot'
 import { applyRecordedSubtitleTiming } from '@/lib/stdRecordedSubtitleTiming'
 import { createSubtitleSaveQueue } from '@/lib/stdSubtitlePersistence'
+import { subtitleVoiceBaseline } from '@/lib/stdSubtitleVoiceMerge'
 import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { isStdImageFirstProject, isStdRequiredVideoScene as baseIsStdRequiredVideoScene, isStdRequiredClipScene as baseIsStdRequiredClipScene, isStdVideoPromptScene as baseIsStdVideoPromptScene, isStdMiddleVideoScene as baseIsStdMiddleVideoScene, stdRequiredVideoSceneCount } from '@/lib/stdPolicy'
 import {
@@ -3283,6 +3284,7 @@ export default function StdPortalPage() {
         try {
             const project = await saveSubtitleProject(projectId, {
                 render_settings_scope: 'subtitle',
+                subtitle_voice_base: subtitleVoiceBaseline(selectedProject?.project?.project_payload?.subtitles || []),
                 ...(options?.deletedScenes ? { deleted_subtitle_scene_numbers: options.deletedScenes } : {}),
                 progress_payload: {
                     subtitles_saved: true,

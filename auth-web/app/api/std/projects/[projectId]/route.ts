@@ -11,6 +11,7 @@ import { dialogueSceneIndex } from '@/lib/stdDialogueSceneIndex'
 import { normalizeSubtitleFragments } from '@/lib/stdSubtitleFragments'
 import { readSubtitleSaveContext, saveSubtitlePatchWithVerification } from '@/lib/stdSubtitleSaveContext'
 import { preserveSubtitleScenes } from '@/lib/stdSubtitleSceneIntegrity'
+import { mergeSubtitleVoices } from '@/lib/stdSubtitleVoiceMerge'
 import { normalizeComicSettings, isComicProject } from '@/lib/stdComic'
 import { normalizeMotionDraft } from '@/lib/stdMotionStudio'
 import { canEditStdProject } from '@/lib/stdProjectEditPolicy'
@@ -484,7 +485,7 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
         && Array.isArray(body?.project_payload?.subtitles)
         && Object.keys(body.project_payload).every(key => ['subtitles', 'subtitles_saved', 'render_settings'].includes(key))
         && Object.keys(body.progress_payload || {}).every(key => ['subtitles_saved', 'subtitles_completed', 'subtitle_tts_completed', 'subtitle_tts_completed_at'].includes(key))
-        && Object.keys(body).every(key => ['render_settings_scope', 'project_payload', 'progress_payload', 'deleted_subtitle_scene_numbers'].includes(key))
+        && Object.keys(body).every(key => ['render_settings_scope', 'project_payload', 'progress_payload', 'deleted_subtitle_scene_numbers', 'subtitle_voice_base'].includes(key))
     let { data: project, error: projectError } = compactSubtitleSave
         ? await readSubtitleSaveContext(() => supabaseAdmin.rpc('std_subtitle_save_context', { p_project_id: params.projectId }))
         : await supabaseAdmin
@@ -532,7 +533,14 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
         const repaired = preserveSubtitleScenes(
             normalizeSubtitleFragments(incomingProjectPayload.subtitles, 20, { punctuationOnly: true }),
             normalizeSubtitleFragments(currentEditorRows, 20, { punctuationOnly: true }), sceneManifest, deletedSubtitleScenes)
-        incomingProjectPayload.subtitles = repaired.subtitles
+        if (body.subtitle_voice_base !== undefined && !Array.isArray(body.subtitle_voice_base)) {
+            return NextResponse.json({ success: false, error: 'Invalid subtitle voice baseline' }, { status: 400 })
+        }
+        try {
+            incomingProjectPayload.subtitles = mergeSubtitleVoices(repaired.subtitles, currentEditorRows, body.subtitle_voice_base)
+        } catch (error: any) {
+            return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        }
         incomingProjectPayload.deleted_subtitle_scene_numbers = deletedSubtitleScenes
         incomingProjectPayload.deleted_subtitle_scene_archive = {
             ...(currentSubtitlePayload.deleted_subtitle_scene_archive || {}),
