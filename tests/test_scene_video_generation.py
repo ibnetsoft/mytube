@@ -44,5 +44,23 @@ class SceneVideoGenerationTests(unittest.TestCase):
             self.assertEqual((info['width'],info['height']),(1280,720));self.assertEqual(len(info['sha256']),64)
             with self.assertRaises(video.VideoNeedsAttention):video.prepare_video(raw,directory,{'duration':5,'aspect':'16:9'})
 
+    def test_review_includes_final_frame_of_actual_trimmed_interval(self):
+        import subprocess
+        from PIL import Image
+        from worker.ae_highlight_worker import _ffmpeg_executable
+        class Reviewer:
+            def _stage(self,_job,_stage,payload,_instruction):
+                self.payload=payload
+                return dict(passed=True,anatomy_passed=True,action_passed=True,identity_passed=True,notes=[])
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory);clip=directory/'actual.mp4';source=directory/'source.png'
+            subprocess.run([_ffmpeg_executable(),'-v','error','-y','-f','lavfi','-i','color=c=blue:s=640x360:d=1.6:r=30','-c:v','libx264',str(clip)],check=True)
+            Image.new('RGB',(640,360),'blue').save(source)
+            reviewer=Reviewer()
+            video.review_video(reviewer,'job',{'duration':5,'source':{'sha256':'a'*64},'instructions':'hold'},'5-second source',source,clip,directory,'b'*64)
+            self.assertAlmostEqual(reviewer.payload['actual_clip_duration_seconds'],1.6,delta=.05)
+            self.assertGreater(reviewer.payload['detail_times_seconds'][-1],1.5)
+            self.assertTrue((directory/'review-detail-2.png').is_file())
+
 
 if __name__=='__main__':unittest.main()

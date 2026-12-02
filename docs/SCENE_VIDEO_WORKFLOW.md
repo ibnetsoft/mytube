@@ -37,4 +37,16 @@ manual UI requirements become visible errors. An intent receipt is persisted bef
 GUI submission; an interrupted/ambiguous request is never automatically submitted
 again. Inspect its Gemini conversation before recovery.
 
+If Gemini desktop reports a download without a saved file, recover the same
+completed conversation in signed-in Chrome. Inspect Chrome's native Save As
+dialog even if the browser download event times out; save to the job's absolute
+target path and verify the recent-download completion. Do not generate again to
+recover a download. Preserve the original attention receipt and record the actual
+file hash before resuming the existing job.
+
+Output review probes the trimmed file's actual duration and includes its final
+decoded frame at full resolution. A five-second generation prompt can legitimately
+produce a 4.61-second scene clip; the missing source tail is not a failed review.
+Anatomy, identity and action checks still apply to the entire delivered interval.
+
 This is a web feature and local production helper, not a Windows installer release.
