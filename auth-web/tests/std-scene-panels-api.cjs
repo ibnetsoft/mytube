@@ -13,7 +13,7 @@ function fixture(){
         assert.equal(name,'std_save_scene_panels'); state.saves.push(args)
         return {data:state.sqlError?{error:state.sqlError}:{success:true,revision,updated_at:project.updated_at}}
     },from(table){
-        const chain={select(){return chain},eq(){return chain},in(){return chain},order(){return chain},maybeSingle(){return Promise.resolve({data:scene})},
+        const chain={select(){return chain},eq(){return chain},in(){return chain},or(){return chain},order(){return chain},maybeSingle(){return Promise.resolve({data:scene})},
             then(resolve){return resolve({data:table==='std_project_assets'?images:[]})}}
         return chain
     }}
