@@ -71,6 +71,7 @@ test('prompt request is authenticated, owner scoped and idempotent without chang
 test('rejects unsupported source, stale scene, invalid controls, spoofed image and bad bytes', async () => {
     for (const change of [f => { f.state.expected = false }, f => { f.state.revisionOnSecondRead = true },
         f => { f.body.camera = 'invented' }, f => { f.body.image_url = 'https://attacker.invalid/source.png' },
+        f => { f.body.image_url = `https://attacker.invalid/api/std/projects/${projectId}/assets/file?assetId=${sourceId}` },
         f => { f.state.image.metadata.sha256 = '0'.repeat(64) }]) {
         const f = fixture(); change(f)
         assert((await f.request('POST')).status >= 400)

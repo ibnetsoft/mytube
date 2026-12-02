@@ -54,12 +54,12 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
     } catch { return reply({ error: '작성 요청 상태를 불러오지 못했습니다. 다시 확인해 주세요.' }, 503) }
 }
 
-function matchesDisplay(raw: unknown, image: any, ref: any) {
+function matchesDisplay(raw: unknown, image: any, ref: any, projectId: string, origin: string) {
     if (typeof raw !== 'string' || raw.length > 4000) return false
     try {
-        const url = new URL(raw, 'https://air.invalid')
-        if (url.pathname.endsWith('/assets/file')) return url.searchParams.get('assetId') === image.id
-        if (url.pathname === '/api/std/assets/gcs-file') return url.searchParams.get('bucket') === ref.gcsBucket && url.searchParams.get('path') === ref.gcsPath
+        const url = new URL(raw, origin)
+        if (url.origin === origin && url.pathname === `/api/std/projects/${projectId}/assets/file`) return url.searchParams.get('assetId') === image.id
+        if (url.origin === origin && url.pathname === '/api/std/assets/gcs-file') return url.searchParams.get('bucket') === ref.gcsBucket && url.searchParams.get('path') === ref.gcsPath
         return url.protocol === 'https:' && url.hostname === 'storage.googleapis.com'
             && decodeURIComponent(url.pathname) === `/${ref.gcsBucket}/${ref.gcsPath}`
     } catch { return false }
@@ -83,7 +83,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         if (project.error || assets.error) throw Error('원화 조회 실패')
         const source = project.data && scenePanelSource(project.data, ctx.scene, assets.data || [])
         const ref = source && storageSourceForAsset(source.image)
-        if (!source || !ref || !matchesDisplay(body.image_url, source.image, ref)) return reply({ error: '표시 중인 원화와 현재 씬 원본을 확인한 뒤 다시 요청하세요.' }, 409)
+        if (!source || !ref || !matchesDisplay(body.image_url, source.image, ref, params.projectId, new URL(req.url).origin)) return reply({ error: '표시 중인 원화와 현재 씬 원본을 확인한 뒤 다시 요청하세요.' }, 409)
         const object = await getGcsObjectMetadata({ bucket: ref.gcsBucket, objectPath: ref.gcsPath })
         if (!object.size || object.size > 12 * 1024 * 1024 || !object.contentType.startsWith('image/')) return reply({ error: '12MB 이하의 원화를 준비하세요.' }, 422)
         const file = await downloadGcsObjectViaSignedUrl({ bucket: ref.gcsBucket, objectPath: ref.gcsPath })
