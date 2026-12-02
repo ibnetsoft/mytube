@@ -20,6 +20,7 @@ import { faceMotionLabels, faceMotionSetting, type FaceMotionCue, type FaceMotio
 import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
 import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+import StdSceneVideoGenerationDialog from './StdSceneVideoGenerationDialog'
 import { sceneDirectionsChanged, sceneWorkOptions, type SceneWork, type SoundWorkState } from '@/lib/stdSceneWorkState'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; whip_zoom_end?: number; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
@@ -195,9 +196,9 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion }: {
     panelRevision?:string|null
-    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
+    scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; videoPrompt?: string; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
     whipZoom: number; cameraSaving: boolean; saveFace: (scene: number, value: FaceExpression[]) => Promise<void>
     saveFaceMotion: (scene: number, mode: FaceMotionId, value: FaceMotionCue[]) => Promise<void>
 }) {
@@ -221,6 +222,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         ? activity.effects : activity?.effects.map(effect => sceneEffectActivity(editor.locale,effect)) ?? []
     const [expanded, setExpanded] = useState(false)
     const [faceOpen, setFaceOpen] = useState(false)
+    const [videoOpen, setVideoOpen] = useState(false)
     const [motionOpen, setMotionOpen] = useState<FaceMotionId | null>(null)
     const motionCues = motionOpen ? effectDirections.find(direction => direction.id === motionOpen)?.face_motion || [] : []
     const face = effectDirections.find(direction => direction.id === FACE_EXPRESSION_DIRECTION)
@@ -237,6 +239,12 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         finally { setBusy(false) }
     }
     return <>
+    <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 영상 생성', {scene})}
+        className="my-1 mr-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
+        disabled={!imageUrl} onClick={event => { event.stopPropagation(); setVideoOpen(true) }}>{ui('영상 생성')}</button>
+    {videoOpen && <StdSceneVideoGenerationDialog key={editor.projectId + ':' + scene} projectId={editor.projectId} scene={scene}
+        imageUrl={imageUrl} prompt={videoPrompt} sceneSeconds={sceneSeconds} aspect={aspect} headers={editor.headers} locale={editor.locale}
+        onClose={() => setVideoOpen(false)} />}
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 얼굴 표정', {scene})}
         className="my-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
         disabled={!editor.loaded || editor.saving || !sceneSeconds || !imageUrl} onClick={event => { event.stopPropagation(); setFaceOpen(true) }}>

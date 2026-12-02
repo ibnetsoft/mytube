@@ -10571,6 +10571,7 @@ export default function StdPortalPage() {
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
+                                                                videoPrompt={sceneRecord?.video_prompt || sourceScene?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
@@ -10712,6 +10713,7 @@ export default function StdPortalPage() {
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
                                                             {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
+                                                                videoPrompt={sceneRecord?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
