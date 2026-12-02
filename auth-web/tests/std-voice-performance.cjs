@@ -17,6 +17,11 @@ const two = [{scene_number:1,text:'조용히 말해요.'},{scene_number:1,text:'
 const carry = h.mapVoicePerformance(two,{...plan,scenes:[{scene_number:1,source_text:'조용히 말해요. 계속 속삭여요.',cues:[{offset:0,tag:'whispers'}]}]});
 assert.equal(carry[1].cues[0].tag,'whispers','Independent recordings carry the scene delivery');
 assert.deepEqual(h.mapVoicePerformance(rows,undefined),[undefined,undefined],'Old scripts have no generated tags');
+const angryText='🌙 그만해!\n바람이 멎었다.';
+const angryRows=[{scene_number:1,text:'🌙 그만해!'},{scene_number:1,text:'바람이 멎었다.'}];
+const angryMapped=h.mapVoicePerformance(angryRows,{...plan,scenes:[{scene_number:1,source_text:angryText,cues:[{offset:0,tag:'angry'},{offset:7,tag:'calm voice'}]}]});
+assert.equal(h.performanceTextForChunk(angryRows[0].text,angryRows[0].text,0,angryMapped[0]),'[angry] 🌙 그만해!');
+assert.equal(h.performanceTextForChunk(angryRows[1].text,angryRows[1].text,0,angryMapped[1]),'[calm voice] 바람이 멎었다.');
 assert.deepEqual(h.elevenLabsVoiceSettings('eleven_v4',{stability:0.5,similarityBoost:0.75,speed:1.2,style:0.45}),{stability:0.5,similarity_boost:0.75});
 assert.equal(h.elevenLabsVoiceSettings('eleven_multilingual_v2',{speed:1.2,style:0.45}).speed,1.2);
 console.log('PASS: Unicode/mid-line tags, separate subtitles, stale-plan safety, delivery continuity, v4-only settings');

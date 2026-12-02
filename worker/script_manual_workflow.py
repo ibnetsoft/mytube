@@ -5,6 +5,7 @@ import copy, hashlib, json, os, re, time
 from pathlib import Path
 from worker.script_worker_store import StoreUnavailable
 from worker.wuxia_script_style import DIRECTIVE as WUXIA_STYLE_DIRECTIVE
+from worker.elevenlabs_performance import TAGS, validate_manual_tags, manual_performance
 
 CONTRACT = 'script_manual_workflow/v1'
 LABELS = ['대본', '이미지 프롬프트', '영상 씬·프롬프트', 'AE 지침', '효과음 프롬프트']
@@ -42,6 +43,7 @@ def validate(index, value, workflow=None):
             for b in r['spoken_blocks']:
                 if not isinstance(b,dict) or b.get('kind') not in ('narration','dialogue') or not text(b.get('text')) or (b['kind']=='dialogue' and not text(b.get('speaker'),100)):
                     raise ValueError('발화 종류, 대사 화자와 내용을 확인하세요.')
+        validate_manual_tags(rows, required=value.get('audio_tags_contract') == 'elevenlabs_audio_tags/v1')
     elif index == 1:
         scenes = {r['scene_id'] for r in workflow['stages'][0]['output']['scenes']}
         if {r.get('scene_id') for r in rows} != scenes or any(not text(r.get('image_prompt')) for r in rows):
@@ -81,6 +83,9 @@ def package(workflow, request, applied=None):
         spoken='\n'.join(b['text'] for b in r['spoken_blocks'])
         scenes.append({**r,'scene_number':n,'scene_order':n,'scene_text':spoken,'narration':spoken})
     structure={'scenes':scenes,'manual_workflow_contract':CONTRACT}
+    performance = manual_performance(first['scenes'], required=first.get('audio_tags_contract') == 'elevenlabs_audio_tags/v1')
+    if performance is not None:
+        structure['audio_performance'] = performance
     from worker.script_transition_export import transition_display_plan
     transition_display=transition_display_plan(workflow)
     if transition_display:structure['cut_transition_plan']=transition_display
@@ -98,7 +103,7 @@ def package(workflow, request, applied=None):
             'completion_scope':'manual_script_and_direction_plans_only'}
 
 TASKS = [
- '''Write the requested script only. Return {scenes:[{scene_id,title,visual_action,spoken_blocks:[{kind:narration|dialogue,speaker,text}]}],quality_notes:[]}. Use stable ASCII scene IDs in story order. Optional sfx:[string] and screen_text:[string] are nonspoken. visual_action is a concrete, unspoken account of what the audience sees. Spoken blocks contain only words to be voiced; dialogue needs a named speaker. Silent scenes use an empty spoken_blocks list. Follow confirmed language, genre, era and continuity. Improve story causality, character choices and episode payoff; avoid repetitive injuries, waiting and visible-action narration. Do not generate image prompts, video prompts, AE directions, music, metadata or footage. Do not claim assets exist. There is no downstream automatic step.''',
+ '''Write the requested script only. Return {scenes:[{scene_id,title,visual_action,spoken_blocks:[{kind:narration|dialogue,speaker,text}]}],quality_notes:[]}. Use stable ASCII scene IDs in story order. Optional sfx:[string] and screen_text:[string] are nonspoken. visual_action is a concrete, unspoken account of what the audience sees. Spoken blocks contain only words to be voiced; dialogue needs a named speaker. Silent scenes use an empty spoken_blocks list. Follow confirmed language, genre, era and continuity. Improve story causality, character choices and episode payoff; avoid repetitive injuries, waiting and visible-action narration. Do not generate image prompts, video prompts, AE directions, music, publishing metadata or footage. Do not claim assets exist. There is no downstream automatic step.''',
  '''Use the user-approved script unchanged. Return {cuts:[{cut_id,scene_id,image_prompt,references:[string]}],quality_notes:[]}. Cover every approved scene, in story order, with stable unique ASCII cut IDs. Reuse source-current scene_image_prompt_drafts and their selected reference IDs/paths faithfully; do not replace user-edited prompts. Stale drafts require re-planning against the changed source. Divide into motivated individual full-frame cuts; describe framing, action/contact, characters, anatomy, costume, props and their current states, environment continuity, final 2D style when applicable. references must name required approved asset IDs or explicitly say that an asset is not yet available; do not invent approved assets or claim attachments. Preserve visible identity/prop geometry; no baked text. Follow production guidance and user revisions. No video/AE prompts, actual images, audio, or publication.''',
  '''Use unchanged approved script and image-cut plan. Return {selections:[{cut_id,selected:boolean,reason,video_prompt:string}],quality_notes:[]}, exactly ONE entry for EVERY image cut in the SAME ORDER. Select only narratively motivated motion; all false is valid and no quota applies. A selected video_prompt specifies start/end states, a short 2-3s action, direction/speed/contact timing, continuity, fixed camera or brief motivated move, and unchanged face/costume/props/background plus no dialogue/no narration/no subtitles/no captions/no music/no sound effects/no audio. Unselected prompts may be empty. Do not generate video or AE directions. User can change selection before approval.''',
  '''Use the approved script, image cuts and user-selected video plan unchanged. Return {directions:[{cut_id,ae_instruction,timing_note}],quality_notes:[]}, exactly ONE entry for EVERY image cut in SAME ORDER. Choose only scene-motivated existing effects, or explicitly no effect. Include timing/holds, face/hand/blade/lettering protection, speech/visual anchors, transition, effects strength and duration. No slow/gentle whole-scene zoom. For visible sword/body aura animate only energy throughout visible state, keeping people/blades/text fixed; actual masks require actual artwork review. For impact use motion -> reviewed contact -> optional flash/outward debris/shake. Video-selected cuts preserve their motion and avoid duplicate camera/effects. Final timing requires actual saved voice; do not invent measured timestamps, source reviews or render success. Return PLANS ONLY, not rendering or publishing.'''
@@ -106,6 +111,14 @@ TASKS = [
 
 from worker.script_sfx_plan import TASK as SFX_TASK
 TASKS.append(SFX_TASK)
+TASKS[0] += ''' Every spoken block MUST also contain audio_tag and audio_tag_reason.
+Choose audio_tag from allowed_audio_tags for the actual character intent and delivery.
+Use angry for anger, not shouts unless the character actually raises their voice.
+Use calm voice for neutral narration; reset delivery for each new speaker or narration block.
+audio_tag_reason explains the choice from this line and story context.
+Keep tag values unbracketed and separate from text. Never put tags in spoken text,
+screen_text, visual_action or character names. Silent scenes keep spoken_blocks empty.
+These are vocal directions within script preparation, not audio generation.'''
 
 def generate(index, request, workflow, identity, notify, runner=None):
     if runner is None:
@@ -117,16 +130,24 @@ def generate(index, request, workflow, identity, notify, runner=None):
     context={'execution_policy':policy_snapshot,'confirmed_settings':request,'production_guidance':load_production_guidance(),'wuxia_audiovisual_style':WUXIA_STYLE_DIRECTIVE,
              'approved_previous_steps':[s['output'] for s in workflow['stages'][:index]],
              'approved_guidance':workflow.get('approved_guidance',''),'current_revision':workflow['revision'],'user_notes':workflow.get('feedback',''),'scene_image_prompt_drafts':workflow.get('scene_image_prompts',{}),'recorded_quality_findings':workflow.get('quality_control',{})}
+    if index == 0:
+        context['allowed_audio_tags'] = list(TAGS)
     notify(f'{index+1}/5 {LABELS[index]} 생성 중')
     from worker.generation_validation import validated_stage
+    def validate_generated(value):
+        validate(index, value, workflow)
+        if index == 0:
+            validate_manual_tags(value['scenes'], required=True)
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
-        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index],lambda v:validate(index,v,workflow))
+        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index],validate_generated)
+    if index == 0:
+        value['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
     notify(f'{index+1}/5 {LABELS[index]} 결과 검토 중')
     def review_valid(r):
         if type(r.get('passed')) is not bool or not isinstance(r.get('issues'),list) or not isinstance(r.get('evidence'),str) or not r['evidence'].strip() or (r['passed'] and r['issues']):raise ValueError('단계 검토 근거가 필요합니다.')
     review=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
         f'manual_{index+1}_{workflow["revision"]}_review',{**context,'result':value},
-        'Independently review THIS step only against the approved inputs and requested scope. Return {passed:boolean,issues:[string],evidence:string}. Check continuity, no invented facts/approved assets, script visual/speech separation and pacing in step 1, including the wuxia_audiovisual_style contract: compare every narration with its same cut and inspect character voice, nonspoken SFX and screen text, full cut coverage and consistent geometry/state in step 2, sparse motivated user-controllable silent video directions in step 3, selective source-safe time-bound AE plans in step 4. Never claim actual artwork, audio or rendered output was reviewed. Record uncertainty truthfully. For step 5 inspect sound prompts against approved source cuts, materials, no human speech/music, cut-relative timing and safe levels; zero cues is valid. Do not generate any later step.',review_valid)
+        'In step 1, check every spoken block has an allowed audio_tag with an intent-grounded audio_tag_reason; keep tags out of text and silent scenes. Independently review THIS step only against the approved inputs and requested scope. Return {passed:boolean,issues:[string],evidence:string}. Check continuity, no invented facts/approved assets, script visual/speech separation and pacing in step 1, including the wuxia_audiovisual_style contract: compare every narration with its same cut and inspect character voice, nonspoken SFX and screen text, full cut coverage and consistent geometry/state in step 2, sparse motivated user-controllable silent video directions in step 3, selective source-safe time-bound AE plans in step 4. Never claim actual artwork, audio or rendered output was reviewed. Record uncertainty truthfully. For step 5 inspect sound prompts against approved source cuts, materials, no human speech/music, cut-relative timing and safe levels; zero cues is valid. Do not generate any later step.',review_valid)
     from worker.wuxia_generation_gate import policy
     value['guidance_applied']={'policy_sha256':policy_snapshot['sha256'],'scope':'planned_content_only'}
     value['review']=review
@@ -203,6 +224,9 @@ def register(app, jobs, token=""):
                 if body.action in ('save','approve') and step['status'] not in ('review','approved'):raise ValueError('생성된 최신 결과를 먼저 확인하세요.')
                 if body.action=='save':
                     validate(index,body.output,workflow)
+                    if index == 0 and step['output'].get('audio_tags_contract') == 'elevenlabs_audio_tags/v1':
+                        validate_manual_tags(body.output['scenes'], required=True)
+                        body.output['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
                     changed=step.get('output')!=body.output
                     if not changed:return {'status':job['status'],'candidate_hash':digest(candidate)}
                     write(jobs.root/identity/'manual-history'/f'{workflow["revision"]}-step-{index+1}.json',step)
