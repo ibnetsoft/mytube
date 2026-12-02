@@ -6,6 +6,7 @@ import { buildStdGcsObjectPath, createGcsSignedUploadUrl, getGcsObjectMetadata }
 import { assetContentIdentity } from '@/lib/stdContentIdentity'
 import { canEditWuxiaClip, validWuxiaClip, wuxiaClipStates, WUXIA_CLIP } from '@/lib/stdWuxiaClips'
 import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
+import { withSceneVideoSourceReviews } from '@/lib/stdSceneVideoSource'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -26,9 +27,15 @@ async function context(req: Request, projectId: string) {
     }
     if (!canEditWuxiaClip(project.status,completedDelivery))
         return { response: NextResponse.json({ error: '편집 가능한 상태로 프로젝트를 다시 연 뒤 영상을 연결해 주세요.' }, { status: 409 }) }
-    if (!wuxiaClipStates(project).length)
+    const { data: reviews, error: reviewError } = await supabaseAdmin.from('std_project_assets')
+        .select('id,project_id,scene_number,status,metadata').eq('project_id', project.id)
+        .eq('mime_type', 'application/vnd.air.scene-video-source-review+json')
+        .in('status', ['uploaded', 'assigned']).order('created_at', { ascending: false }).limit(100)
+    if (reviewError) return { response: NextResponse.json({ error: '원화 검토 기록을 불러오지 못했습니다. 잠시 후 다시 적용해 주세요.' }, { status: 503 }) }
+    const reviewedProject = withSceneVideoSourceReviews(project, reviews || [])
+    if (!wuxiaClipStates(reviewedProject).length)
         return { response: NextResponse.json({ error: '무협 상태 원화가 없습니다.' }, { status: 422 }) }
-    return { project }
+    return { project: reviewedProject }
 }
 async function touch(projectId: string) {
     const { error } = await supabaseAdmin.from('std_projects').update({ updated_at: new Date().toISOString() }).eq('id', projectId)
