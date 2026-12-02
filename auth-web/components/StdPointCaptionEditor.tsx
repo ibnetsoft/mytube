@@ -3,11 +3,12 @@
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi, sceneEffectNotice } from '@/lib/stdSceneEffectUi'
 
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { effectTextDesign, effectTextPose, type EffectText } from '@/lib/stdEffectText'
 import { POINT_CAPTION_ANIMATIONS, pointCaptionFrame } from '@/lib/stdPointCaption'
 import TypographyMarks from './StdTypographyMarks'
-import { useTypographyFont } from './stdTypographyFont'
+import { usePointCaptionFonts } from './usePointCaptionFonts'
+import { DEFAULT_POINT_CAPTION_STYLE } from '@/lib/stdPointCaptionStyle'
 
 const field = 'mt-1 block w-full min-w-0 rounded border border-white/15 bg-[#171d26] px-2 py-1.5 text-white disabled:opacity-50'
 const button = 'rounded border border-white/15 px-2 py-1.5 text-cyan-100 hover:border-cyan-400 disabled:opacity-40'
@@ -27,9 +28,9 @@ function Seconds({ label, value, min, max, disabled, onChange }: {
 }
 
 export default function StdPointCaptionEditor({ locale, items, index, aspect = '16:9', fps, sceneSeconds, imageUrl, sourceFit = 'cover',
-    disabled, onChange, onRemove, children }: {
+    disabled, onChange, onRemove }: {
     locale?: SupportedLocale; items: EffectText[]; index: number; aspect?: string; fps?: number; sceneSeconds?: number; imageUrl?: string | null
-    sourceFit?: 'cover' | 'contain'; disabled: boolean; onChange: (change: Partial<EffectText>) => void; onRemove: () => void; children: ReactNode
+    sourceFit?: 'cover' | 'contain'; disabled: boolean; onChange: (change: Partial<EffectText>) => void; onRemove: () => void
 }) {
     const ui = createSceneEffectUi(locale)
     const selected = items[index]
@@ -38,21 +39,22 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
     const knownSeconds = sceneSeconds && sceneSeconds > 0 ? sceneSeconds : undefined
     const captions = useMemo(() => items.flatMap((item, order) => item.kind === 'point_caption' ? [{ item, order }] : []), [items])
     const total = knownSeconds ?? Math.max(1.8, ...captions.map(({ item }) => item.start + item.duration))
-    const font = useTypographyFont('ink', captions.some(({ item }) => !!item.text.trim()))
+    const fonts = usePointCaptionFonts(items)
     const prepared = useMemo(() => captions.map(({ item, order }) => {
         const duration = Math.min(item.duration, total - item.start)
         if (!item.text.trim()) return { order, error: '포인트 자막 문구를 입력해 주세요.' }
         if (item.start < 0 || item.duration < .13 || item.duration > 12 || duration < 3 / rate - 1e-7) {
             return { order, error: '표시 시간은 0.13~12초이며 씬 안에서 최소 3프레임이 필요합니다.' }
         }
-        if (!font.source) return { order }
+        const source = fonts.sources[item.captionStyle?.fontFamily || DEFAULT_POINT_CAPTION_STYLE.fontFamily]
+        if (!source) return { order }
         try {
-            const layout = font.source.glyphs.pointCaptionOutline(font.source.font, item.text, aspect, item.size)
+            const layout = source.glyphs.pointCaptionOutline(source.font, item.text, aspect, item.size, item.captionStyle)
             return { order, design: effectTextDesign({ ...item, duration }, undefined, layout) }
         } catch (error) {
             return { order, error: error instanceof Error ? error.message : '자막 문구의 글꼴을 확인해 주세요.' }
         }
-    }), [captions, total, rate, aspect, font.source])
+    }), [captions, total, rate, aspect, fonts.sources])
     const current = prepared.find(caption => caption.order === index)
     const [playFrom, setPlayFrom] = useState<number | null>(null)
     const [scrubTime, setScrubTime] = useState<number | null>(null)
@@ -93,9 +95,6 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
             </select></label>
             <Seconds label={ui('시작 시간(초)')} value={selected.start} min={0} max={knownSeconds ?? 3600} disabled={disabled} onChange={start => update({ start })} />
             <Seconds label={ui('표시 시간(초)')} value={selected.duration} min={.13} max={12} disabled={disabled} onChange={duration => update({ duration })} />
-            <label>{ui('자막 크기')} · {(selected.size * 100).toFixed(1)}%<input type="range" aria-label={ui('자막 크기')} className="block h-7 w-full"
-                min={4} max={18} step={.1} value={Number((selected.size * 100).toFixed(1))} disabled={disabled}
-                onChange={event => update({ size: Number(event.currentTarget.value) / 100 })} /></label>
             <label>{ui('가로 위치')} · {Math.round(selected.x * 100)}%<input type="range" aria-label={ui('자막 가로 위치')} className="block h-7 w-full"
                 min={0} max={100} step={1} value={Math.round(selected.x * 100)} disabled={disabled}
                 onChange={event => update({ x: Number(event.currentTarget.value) / 100 })} /></label>
@@ -103,7 +102,6 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
                 min={0} max={100} step={1} value={Math.round(selected.y * 100)} disabled={disabled}
                 onChange={event => update({ y: Number(event.currentTarget.value) / 100 })} /></label>
         </div>
-        {children}
         <div className="rounded border border-white/10 bg-[#111722] p-1.5">
             <button type="button" aria-label={ui('씬 화면에서 포인트 자막 위치 지정')} disabled={disabled}
                 className="relative mx-auto block overflow-hidden rounded bg-black enabled:cursor-crosshair"
@@ -149,8 +147,8 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
         {current?.design && (Math.abs(current.design.x - selected.x) > .005 || Math.abs(current.design.y - selected.y) > .005) &&
             <p className="text-slate-300">{ui('문구가 화면 안에 들어오도록 중심을 가로 {x}%, 세로 {y}%에 맞췄습니다.', {x:Math.round(current.design.x * 100), y:Math.round(current.design.y * 100)})}</p>}
         {current?.error ? <p role="status" className="text-amber-200">{sceneEffectNotice(locale,current.error)}</p>
-            : font.failed ? <p role="status" className="text-amber-200">{ui('자막 글꼴을 불러오지 못했습니다.')}</p>
-            : !font.source ? <p role="status" className="text-slate-300">{ui('자막 글꼴을 불러오는 중입니다.')}</p>
+            : fonts.failed ? <p role="status" className="text-amber-200">{ui('자막 글꼴을 불러오지 못했습니다.')}</p>
+            : !fonts.sources[selected.captionStyle?.fontFamily || DEFAULT_POINT_CAPTION_STYLE.fontFamily] ? <p role="status" className="text-slate-300">{ui('자막 글꼴을 불러오는 중입니다.')}</p>
             : timingText && <p className="text-slate-300">{timingText}</p>}
         <button type="button" className={button} disabled={disabled} onClick={onRemove}>{ui('이 포인트 자막 제거')}</button>
     </section>

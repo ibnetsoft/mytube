@@ -37,6 +37,7 @@ const nextConfig = {
             '/api/std/projects/*/scene-ae': [
                 './public/fonts/effect-brush/NanumBrushScript-Regular.ttf',
                 './public/fonts/BlackHanSans-Regular.ttf',
+                './public/fonts/*.ttf', './public/fonts/*.otf', './public/fonts/*.woff',
             ],
             '/api/std/projects/*/scene-panels': ['./public/fonts/BlackHanSans-Regular.ttf'],
             '/api/std/projects/*/speaker-coordinates': ['./node_modules/ffmpeg-static/ffmpeg'],

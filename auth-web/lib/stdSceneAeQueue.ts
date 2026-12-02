@@ -177,7 +177,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const ink = texts.some(needsInkOutline) ? await loadServerInkOutline().catch(() => {
             throw Error('먹 글자 글꼴을 불러오지 못했습니다. 잠시 후 다시 저장해 주세요.')
         }) : undefined
-        const captionOutline = texts.some(item => item.kind === 'point_caption') ? await loadServerPointCaptionOutline().catch(() => {
+        const captionOutline = texts.some(item => item.kind === 'point_caption') ? await loadServerPointCaptionOutline(texts).catch(() => {
             throw Error('포인트 자막 글꼴을 불러오지 못했습니다. 잠시 후 다시 저장해 주세요.')
         }) : undefined
         const typography = freezeEffectTexts(texts, scene.number, scene.end - scene.start, frozen.motion.fps, outline, ink, captionOutline, frozen.motion.aspect)

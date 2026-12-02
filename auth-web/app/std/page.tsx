@@ -1,5 +1,7 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import { NEW_POINT_CAPTION } from '@/lib/stdEffectText'
+import { pointCaptionToolbarValues, pointCaptionToolbarPatch } from '@/lib/stdPointCaptionStyle'
 import StdSceneVideoTasks from '@/components/StdSceneVideoTasks'
 import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
 import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
@@ -5499,12 +5501,33 @@ export default function StdPortalPage() {
         }
     }
 
+    const normalSubtitleToolbar = { subFontFamily, subFontWeight: '400', subFontSize, subTextColor, subStrokeColor, subStrokeWidth,
+        subLineSpacing, subMaxChars, subPosY, subBgStrip, subBgColor, subBgOpacity, subBgVOffset }
+    const subtitleToolbar = sceneAe.captionItem ? pointCaptionToolbarValues(sceneAe.captionItem) : normalSubtitleToolbar
+    const newPointCaptionStyle = pointCaptionToolbarPatch(NEW_POINT_CAPTION, normalSubtitleToolbar)
+    const applySubtitleToolbarStyle = (values: Record<string, any>) => {
+        if (sceneAe.captionItem) { sceneAe.editCaption(pointCaptionToolbarPatch(sceneAe.captionItem, values)); return }
+        const setters: Record<string, (value: any) => void> = { subFontFamily: setSubFontFamily, subFontSize: setSubFontSize,
+            subTextColor: setSubTextColor, subStrokeColor: setSubStrokeColor, subStrokeWidth: setSubStrokeWidth,
+            subLineSpacing: setSubLineSpacing, subMaxChars: setSubMaxChars, subPosY: setSubPosY, subBgStrip: setSubBgStrip,
+            subBgColor: setSubBgColor, subBgOpacity: setSubBgOpacity, subBgVOffset: setSubBgVOffset }
+        Object.entries(values).forEach(([key, value]) => setters[key]?.(value))
+        persistSubtitleRenderSettings(values)
+    }
+
     const handleApplySubtitlePreset = (presetName: string) => {
         if (!presetName) return
         setSelectedSubPreset(presetName)
         const target = subPresetList.find(p => p.name === presetName)
         if (target && target.settings) {
             const s = target.settings
+            if (sceneAe.captionItem) {
+                const names: Record<string, string> = { fontFamily: 'subFontFamily', fontSize: 'subFontSize', fontWeight: 'subFontWeight',
+                    textColor: 'subTextColor', strokeColor: 'subStrokeColor', strokeWidth: 'subStrokeWidth', lineSpacing: 'subLineSpacing',
+                    subtitleMaxChars: 'subMaxChars', posY: 'subPosY', bgStrip: 'subBgStrip', bgColor: 'subBgColor', bgOpacity: 'subBgOpacity', bgVOffset: 'subBgVOffset' }
+                applySubtitleToolbarStyle(Object.fromEntries(Object.entries(s).filter(([key]) => names[key]).map(([key,value]) => [names[key],value])))
+                return
+            }
             if (s.fontFamily) setSubFontFamily(s.fontFamily)
             if (s.fontSize) setSubFontSize(String(s.fontSize))
             if (s.textColor) setSubTextColor(s.textColor)
@@ -5530,18 +5553,18 @@ export default function StdPortalPage() {
         const newPreset = {
             name,
             settings: {
-                fontFamily: subFontFamily,
-                fontSize: subFontSize,
-                textColor: subTextColor,
-                strokeColor: subStrokeColor,
-                strokeWidth: subStrokeWidth,
-                lineSpacing: subLineSpacing,
-                subtitleMaxChars: subMaxChars,
-                posY: subPosY,
-                bgStrip: subBgStrip,
-                bgColor: subBgColor,
-                bgOpacity: subBgOpacity,
-                bgVOffset: subBgVOffset,
+                fontFamily: subtitleToolbar.subFontFamily,
+                fontSize: subtitleToolbar.subFontSize,
+                textColor: subtitleToolbar.subTextColor,
+                strokeColor: subtitleToolbar.subStrokeColor,
+                strokeWidth: subtitleToolbar.subStrokeWidth,
+                lineSpacing: subtitleToolbar.subLineSpacing,
+                subtitleMaxChars: subtitleToolbar.subMaxChars,
+                posY: subtitleToolbar.subPosY,
+                bgStrip: subtitleToolbar.subBgStrip,
+                bgColor: subtitleToolbar.subBgColor,
+                bgOpacity: subtitleToolbar.subBgOpacity,
+                bgVOffset: subtitleToolbar.subBgVOffset,
             }
         }
         const updated = [...subPresetList.filter(p => p.name !== name), newPreset]
@@ -9807,6 +9830,10 @@ export default function StdPortalPage() {
                         return (
                         <div className="space-y-3 w-full flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden">
                             <section aria-label={ui('자막·성우 스타일')} className="std-subtitle-controls relative z-30 flex flex-col gap-2 shrink-0 overflow-visible rounded-lg border border-white/10 bg-[#1c2027] p-2 shadow-md sm:rounded-xl sm:p-2.5">
+                                {sceneAe.captionItem && <div role="status" className="flex items-center gap-2 text-xs text-violet-200">
+                                    <span>{sceneAe.captionTarget?.scene}씬 포인트 자막 스타일 편집</span>
+                                    <button type="button" className="rounded border border-violet-300/40 px-2 py-1" onClick={() => sceneAe.selectCaption(0,null)}>일반 자막으로 돌아가기</button>
+                                </div>}
                                 {/* 모바일 전용 상단 패널 숨김/펼침 토글 바 (기본값: 숨김 ▲) */}
                                 <div className="flex md:hidden items-center justify-between gap-2 border-b border-white/5 pb-1.5">
                                     <div className="flex items-center gap-1.5 min-w-0">
@@ -9946,11 +9973,10 @@ export default function StdPortalPage() {
                                             <div className="flex items-center gap-1 bg-[#14181f] px-1.5 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="color"
-                                                    value={subTextColor}
+                                                    value={subtitleToolbar.subTextColor}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubTextColor(value)
-                                                        persistSubtitleRenderSettings({ subTextColor: value })
+                                                        applySubtitleToolbarStyle({ subTextColor: value })
                                                     }}
                                                     className="w-5 h-5 p-0 bg-transparent border-0 rounded cursor-pointer"
                                                     title={ui("글자색")}
@@ -9960,11 +9986,10 @@ export default function StdPortalPage() {
                                             <div className="flex items-center gap-1 bg-[#14181f] px-1.5 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="color"
-                                                    value={subStrokeColor}
+                                                    value={subtitleToolbar.subStrokeColor}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubStrokeColor(value)
-                                                        persistSubtitleRenderSettings({ subStrokeColor: value })
+                                                        applySubtitleToolbarStyle({ subStrokeColor: value })
                                                     }}
                                                     className="w-5 h-5 p-0 bg-transparent border-0 rounded cursor-pointer"
                                                     title={ui("테두리색")}
@@ -9974,11 +9999,10 @@ export default function StdPortalPage() {
                                             <div className="flex items-center gap-0.5 bg-[#14181f] px-1.5 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="number"
-                                                    value={subStrokeWidth}
+                                                    value={subtitleToolbar.subStrokeWidth}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubStrokeWidth(value)
-                                                        persistSubtitleRenderSettings({ subStrokeWidth: value })
+                                                        applySubtitleToolbarStyle({ subStrokeWidth: value })
                                                     }}
                                                     className="w-9 text-center text-[11px] bg-transparent text-white focus:outline-none"
                                                     aria-label="Subtitle outline width"
@@ -9996,32 +10020,35 @@ export default function StdPortalPage() {
                                     <div className="flex items-center gap-x-2 gap-y-1.5 flex-wrap border-t border-white/5 pt-2">
                                         {/* 폰트 & 크기 & 자간 & 최대글자수 */}
                                         <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                                            <select
-                                                value={subFontFamily}
+                                            <select aria-label={ui('자막 글꼴')}
+                                                value={subtitleToolbar.subFontFamily}
                                                 onChange={e => {
                                                     const value = e.target.value
-                                                    setSubFontFamily(value)
-                                                    persistSubtitleRenderSettings({ subFontFamily: value })
+                                                    applySubtitleToolbarStyle({ subFontFamily: value })
                                                 }}
                                                 className="text-[11px] bg-[#1c2027]/50 border border-gray-600 rounded-md py-1 px-1.5 text-white font-bold focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer w-28 sm:w-32"
                                             >
-                                                {!SUBTITLE_FONTS.includes(subFontFamily) && (
-                                                    <option value={subFontFamily}>{subFontFamily} (Windows)</option>
+                                                {!SUBTITLE_FONTS.includes(subtitleToolbar.subFontFamily) && (
+                                                    <option value={subtitleToolbar.subFontFamily}>{subFontFamily} (Windows)</option>
                                                 )}
-                                                {SUBTITLE_FONTS.map(font => (
+                                                {SUBTITLE_FONTS.filter(font => !sceneAe.captionItem || font !== 'Malgun Gothic').map(font => (
                                                     <option key={font} value={font} style={{ fontFamily: font }} className="bg-[#1c2027] text-white">
                                                         {subtitleFontLabel(font, currentLocale)}
                                                     </option>
                                                 ))}
                                             </select>
+                                            {sceneAe.captionItem && <select aria-label="글자 굵기" value={subtitleToolbar.subFontWeight}
+                                                onChange={event => applySubtitleToolbarStyle({ subFontWeight: event.target.value })}
+                                                className="rounded border border-gray-600 bg-[#1c2027] px-1.5 py-1 text-[11px] text-white">
+                                                <option value="400">보통</option><option value="700">굵게</option>
+                                            </select>}
                                             <div className="flex items-center gap-0.5 bg-[#14181f] px-1.5 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="number"
-                                                    value={subFontSize}
+                                                    value={subtitleToolbar.subFontSize}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubFontSize(value)
-                                                        persistSubtitleRenderSettings({ subFontSize: value })
+                                                        applySubtitleToolbarStyle({ subFontSize: value })
                                                     }}
                                                     className="w-10 text-center text-[11px] bg-transparent text-white focus:outline-none"
                                                     step="0.1"
@@ -10035,11 +10062,10 @@ export default function StdPortalPage() {
                                             <div className="flex items-center gap-0.5 bg-[#14181f] px-1.5 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="number"
-                                                    value={subLineSpacing}
+                                                    value={subtitleToolbar.subLineSpacing}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubLineSpacing(value)
-                                                        persistSubtitleRenderSettings({ subLineSpacing: value })
+                                                        applySubtitleToolbarStyle({ subLineSpacing: value })
                                                     }}
                                                     className="w-10 text-center text-[11px] bg-transparent text-white focus:outline-none"
                                                     step="0.05"
@@ -10052,11 +10078,10 @@ export default function StdPortalPage() {
                                             <div className="flex items-center gap-0.5 bg-[#14181f] px-1.5 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="number"
-                                                    value={subMaxChars}
+                                                    value={subtitleToolbar.subMaxChars}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubMaxChars(value)
-                                                        persistSubtitleRenderSettings({ subMaxChars: value })
+                                                        applySubtitleToolbarStyle({ subMaxChars: value })
                                                     }}
                                                     className="w-8 text-center text-[11px] bg-transparent text-white focus:outline-none"
                                                     min="20"
@@ -10076,9 +10101,8 @@ export default function StdPortalPage() {
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        const value = Math.max(0, subPosY + 1)
-                                                        setSubPosY(value)
-                                                        persistSubtitleRenderSettings({ subPosY: value })
+                                                        const value = Math.max(0, subtitleToolbar.subPosY + 1)
+                                                        applySubtitleToolbarStyle({ subPosY: value })
                                                     }}
                                                     className="w-4 h-4 flex items-center justify-center rounded-sm bg-gray-700 hover:bg-gray-600 text-white text-[9px] leading-none"
                                                     title={ui("위로 (Y위치 증가)")}
@@ -10086,14 +10110,13 @@ export default function StdPortalPage() {
                                                     ▲
                                                 </button>
                                                 <span className="text-[9px] font-mono text-gray-300 w-4 text-center leading-none">
-                                                    {subPosY}
+                                                    {subtitleToolbar.subPosY}
                                                 </span>
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        const value = Math.max(0, subPosY - 1)
-                                                        setSubPosY(value)
-                                                        persistSubtitleRenderSettings({ subPosY: value })
+                                                        const value = Math.max(0, subtitleToolbar.subPosY - 1)
+                                                        applySubtitleToolbarStyle({ subPosY: value })
                                                     }}
                                                     className="w-4 h-4 flex items-center justify-center rounded-sm bg-gray-700 hover:bg-gray-600 text-white text-[9px] leading-none"
                                                     title={ui("아래로 (Y위치 감소)")}
@@ -10111,11 +10134,10 @@ export default function StdPortalPage() {
                                                 <label className="relative inline-flex h-4 items-center cursor-pointer">
                                                     <input
                                                         type="checkbox"
-                                                        checked={subBgStrip}
+                                                        aria-label={ui('배경 바')} checked={subtitleToolbar.subBgStrip}
                                                         onChange={e => {
                                                             const value = e.target.checked
-                                                            setSubBgStrip(value)
-                                                            persistSubtitleRenderSettings({ subBgStrip: value })
+                                                            applySubtitleToolbarStyle({ subBgStrip: value })
                                                         }}
                                                         className="sr-only peer"
                                                     />
@@ -10125,11 +10147,10 @@ export default function StdPortalPage() {
                                             </div>
                                             <input
                                                 type="color"
-                                                value={subBgColor}
+                                                value={subtitleToolbar.subBgColor}
                                                 onChange={e => {
                                                     const value = e.target.value
-                                                    setSubBgColor(value)
-                                                    persistSubtitleRenderSettings({ subBgColor: value })
+                                                    applySubtitleToolbarStyle({ subBgColor: value })
                                                 }}
                                                 className="w-5 h-5 p-0 bg-transparent border-0 rounded cursor-pointer"
                                                 title={ui("배경색")}
@@ -10137,11 +10158,10 @@ export default function StdPortalPage() {
                                             <div className="flex items-center gap-0.5 bg-[#14181f] px-1 py-0.5 rounded border border-gray-600/50">
                                                 <input
                                                     type="number"
-                                                    value={subBgOpacity}
+                                                    value={subtitleToolbar.subBgOpacity}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubBgOpacity(value)
-                                                        persistSubtitleRenderSettings({ subBgOpacity: value })
+                                                        applySubtitleToolbarStyle({ subBgOpacity: value })
                                                     }}
                                                     step="0.1"
                                                     min="0"
@@ -10152,11 +10172,10 @@ export default function StdPortalPage() {
                                                 <span className="text-[10px] text-gray-500">:</span>
                                                 <input
                                                     type="number"
-                                                    value={subBgVOffset}
+                                                    value={subtitleToolbar.subBgVOffset}
                                                     onChange={e => {
                                                         const value = e.target.value
-                                                        setSubBgVOffset(value)
-                                                        persistSubtitleRenderSettings({ subBgVOffset: value })
+                                                        applySubtitleToolbarStyle({ subBgVOffset: value })
                                                     }}
                                                     step="1"
                                                     className="w-7 text-center text-[10px] bg-transparent text-white focus:outline-none"
@@ -10487,7 +10506,7 @@ export default function StdPortalPage() {
                                                             <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">{ui('씬 {scene}',{scene:sNum})}</span>{ui(sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음')} <span className="ml-2 text-cyan-300">{ui('미리보기 {seconds}초',{seconds:duration.toFixed(1)})}</span>
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 videoPrompt={sceneRecord?.video_prompt || sourceScene?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
@@ -10629,7 +10648,7 @@ export default function StdPortalPage() {
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
                                                                 videoPrompt={sceneRecord?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}

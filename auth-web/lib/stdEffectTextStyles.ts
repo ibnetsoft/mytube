@@ -21,7 +21,7 @@ export type EffectPaint = {
     /** Omitted paths draw the primary glyph outlines. */
     paths?: EffectBrushPaths
     fill?: string; stroke?: string; width?: number; opacity?: number; blur?: number; offset?: Point
-    role?: 'glyph-fill' | 'glyph-outline'
+    role?: 'glyph-fill' | 'glyph-outline' | 'caption-background'
     gradient?: { endColor: string; start: Point; end: Point }
 }
 

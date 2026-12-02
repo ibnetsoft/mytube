@@ -20,6 +20,13 @@ def test_point_captions_require_frozen_rows_and_the_correct_playback_canvas():
     item = dict(kind='point_caption',animation='fade',vector=True,paths=[[[0,0],[0,3],[3,0]]],
                 paint=[fill],caption=caption,start=0,duration=1,x=.5,y=.5)
     validate_editor_paint([item],{'width':1080,'height':1920})
+    background = {'role':'caption-background','fill':'#112233','opacity':.35,
+                  'paths':[[[-50,-25],[50,-25],[50,25],[-50,25]]]}
+    styled = {**item, 'captionStyle':{'fontFamily':'GmarketSansBold'}, 'paint':[background,fill]}
+    validate_editor_paint([styled],{'width':1080,'height':1920})
+    with pytest.raises(ValueError,match='배경 바'):
+        validate_editor_paint([{**styled,'paint':[{**background,'opacity':2},fill]}])
+
     with pytest.raises(ValueError,match='캔버스'):
         validate_editor_paint([item],{'width':1920,'height':1080})
     with pytest.raises(ValueError,match='문구'):

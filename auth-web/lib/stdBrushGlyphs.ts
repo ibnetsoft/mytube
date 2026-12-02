@@ -1,3 +1,4 @@
+import type { PointCaptionStyle } from './stdPointCaptionStyle'
 import { parse } from 'opentype.js'
 import type { EffectBrushPaths } from './stdEffectText'
 import { normalizePointCaption, pointCaptionFrame, type PointCaptionLayout, type PointCaptionLine } from './stdPointCaption'
@@ -70,14 +71,14 @@ export function inkOutline(font: Font, value: string): EffectBrushPaths {
 }
 
 /** Keep the font's horizontal advances, shared baseline and counters for each line. */
-export function pointCaptionOutline(font: Font, value: string, aspect = '16:9', size = .082): PointCaptionLayout {
+export function pointCaptionOutline(font: Font, value: string, aspect = '16:9', size = .082, style?: PointCaptionStyle): PointCaptionLayout {
     const text = normalizePointCaption(value), frame = pointCaptionFrame(aspect)
     if (Array.from(text).some(c => c !== '\n' && !font.charToGlyphIndex(c))) throw Error('포인트 자막 글꼴이 지원하지 않는 문자가 있습니다.')
     const em = Math.min(frame.width, frame.height) * size
     // Reserve space for the widest selectable stroke and the pop overshoot.
     const maxWidth = frame.width * .90 / 1.07 - 40
     let rows = text.split('\n')
-    if (rows.length === 1 && font.getAdvanceWidth(text, em) > maxWidth) {
+    if (rows.length === 1 && (font.getAdvanceWidth(text, em) > maxWidth || (style && Array.from(text).length > style.maxChars))) {
         const letters = Array.from(text)
         const candidates = letters.slice(1).map((_, i) => {
             const left = letters.slice(0, i + 1).join('').trimEnd(), right = letters.slice(i + 1).join('').trimStart()
@@ -89,7 +90,7 @@ export function pointCaptionOutline(font: Font, value: string, aspect = '16:9', 
         const best = (words.length ? words : candidates).sort((a,b) => a.width - b.width)[0]
         if (best) rows = best.rows
     }
-    const shapes = rows.map((row, i) => font.getPath(row, 0, i * em * 1.24, em))
+    const shapes = rows.map((row, i) => font.getPath(row, 0, i * em * (style ? 1 + style.lineSpacing : 1.24), em))
     const boxes = shapes.map(path => path.getBoundingBox())
     const top = Math.min(...boxes.map(b=>b.y1)), bottom = Math.max(...boxes.map(b=>b.y2))
     const width = Math.max(...boxes.map(b=>b.x2-b.x1))

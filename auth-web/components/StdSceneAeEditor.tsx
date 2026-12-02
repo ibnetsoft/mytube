@@ -34,6 +34,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
     const [status, setStatus] = useState<Record<number, Status>>({})
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
+    const [captionTarget, setCaptionTarget] = useState<{ scene: number; index: number } | null>(null)
+    const selectCaption = useCallback((scene: number, index: number | null) => setCaptionTarget(index === null ? null : { scene, index }), [])
     const [storedDrafts, setStoredDrafts] = useState<Record<number, StoredDraft>>({})
     const [saving, setSaving] = useState(false)
     const [workResults, setWorkResults] = useState<Record<number, { message: string; version: number }>>({})
@@ -55,7 +57,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         workPosting.current.clear()
         aeWorkTail.current = Promise.resolve()
         setRequesting(new Set()); setSoundWork({})
-        setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
+        setCaptionTarget(null); setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
 
     const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -191,13 +193,20 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         delete next[scene]
         return next
     })
-    return { projectId, headers, status, drafts, storedDrafts, saving, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    const captionItems = captionTarget ? drafts[captionTarget.scene]?.effect_texts ?? storedDrafts[captionTarget.scene]?.effect_texts
+        ?? status[captionTarget.scene]?.effect_texts ?? [] : []
+    const captionItem = captionTarget && captionItems[captionTarget.index]?.kind === 'point_caption' ? captionItems[captionTarget.index] : null
+    const editCaption = (change: Partial<EffectText>) => {
+        if (captionTarget && captionItem) editEffectTexts(captionTarget.scene, captionItems.map((item, index) => index === captionTarget.index ? { ...item, ...change } : item))
+    }
+    return { projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion, captionDefaults }: {
     panelRevision?:string|null
+    captionDefaults?: Partial<EffectText>
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; videoPrompt?: string; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
     whipZoom: number; cameraSaving: boolean; saveFace: (scene: number, value: FaceExpression[]) => Promise<void>
     saveFaceMotion: (scene: number, mode: FaceMotionId, value: FaceMotionCue[]) => Promise<void>
@@ -206,6 +215,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const job = editor.status[scene]
     const counts = job?.revision_counts
     const stored = editor.storedDrafts[scene]
+    const typographyItems = editor.drafts[scene]?.effect_texts ?? stored?.effect_texts ?? job?.effect_texts ?? []
     const saved = stored?.direction ?? job?.direction ?? baseline
     const draft = editor.drafts[scene]
     const conflicting = draft && (draft.base !== (job?.id ?? null) || draft.draft_revision !== (stored?.revision ?? null))
@@ -270,7 +280,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         onSave={value => JSON.stringify(value) === JSON.stringify(cues) ? Promise.resolve() : saveFace(scene, value)}
         onClose={() => setFaceOpen(false)} />}
     <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
-        onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
+        onClick={event => event.stopPropagation()} onToggle={event => { setExpanded(event.currentTarget.open); if (event.currentTarget.open && typographyItems[0]?.kind === 'point_caption') editor.selectCaption(scene,0); else if (!event.currentTarget.open && editor.captionTarget?.scene === scene) editor.selectCaption(scene,null) }}>
         <summary className="cursor-pointer text-cyan-200">
             {ui('AE 연출 지침')}<StdSceneAeRevisionDots count={counts?.total} locale={editor.locale} />
             {draft ? ' · ' + ui('저장 전') : stored || selectedChanged || zoomChanged ? ' · ' + ui('작업 요청 전') : ''}
@@ -298,8 +308,9 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
             onChange={choices => editor.editBubbles(scene, choices)} />}
         {expanded && <StdSceneTypographyEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit} revisionCounts={counts}
-            items={draft?.effect_texts ?? stored?.effect_texts ?? job?.effect_texts ?? []} disabled={!editor.loaded || editor.saving}
-            onChange={items => editor.editEffectTexts(scene,items)} />}
+            items={typographyItems} disabled={!editor.loaded || editor.saving}
+            onChange={items => editor.editEffectTexts(scene,items)} captionDefaults={captionDefaults}
+            onCaptionSelect={index => editor.selectCaption(scene,index)} />}
         <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
                 disabled={!draft || conflicting || !editor.loaded || editor.offline || editor.saving || editor.requesting.has(scene) || cameraSaving} onClick={() => void editor.saveScene(scene)}>{ui('작업저장')}</button>

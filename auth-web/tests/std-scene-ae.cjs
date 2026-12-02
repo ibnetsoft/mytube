@@ -568,3 +568,23 @@ test('delivered cut audio requires the master, recording, unchanged source chain
     master.metadata.scene_revision.scene_updates=[{scene_number:1}];assert.equal(bind(),null)
     master.metadata.scene_revision.scene_updates=[];versions.clear();assert.equal(bind(),null)
 })
+
+
+test('toolbar caption styles survive the real draft parser and freeze the selected font and background', async () => {
+    const { NEW_POINT_CAPTION } = effectText(), h = harness()
+    const style = require('./load-ts-module.cjs')('lib/stdPointCaptionStyle.ts')
+    const caption = { ...NEW_POINT_CAPTION, text:'상단에서 편집한 문구', ...style.pointCaptionToolbarPatch(NEW_POINT_CAPTION, {
+        subFontFamily:'BinggraeMelona-Bold', subFontWeight:'700', subFontSize:'6.2', subBgStrip:true,
+        subBgColor:'#112233', subBgOpacity:'.35', subTextColor:'#00ffaa', subStrokeWidth:'9' }) }
+    const saved = await (await h.put([{scene:12,base:null,effect_texts:[caption]}])).json()
+    assert.equal(saved.drafts[12].effect_texts[0].captionStyle.fontFamily,'BinggraeMelona-Bold')
+    const result = await h.post([{scene:12,base:null,draft_revision:saved.drafts[12].revision,request_render:true}])
+    assert.equal(result.status,200)
+    const frozen=h.jobs[0].metadata.input.editor_typography.items[0]
+    assert.equal(frozen.captionStyle.fontFamily,'BinggraeMelona-Bold')
+    assert.equal(frozen.paint[0].role,'caption-background')
+    assert.equal(frozen.paint[0].opacity,.35)
+    assert(frozen.paths.length > 0)
+    assert.equal(frozen.paint.find(p=>p.role==='glyph-outline').width,9)
+    assert.deepEqual(h.jobs[0].metadata.input.subtitles.map(row=>row.text),['뭐지?','뭐지?'])
+})

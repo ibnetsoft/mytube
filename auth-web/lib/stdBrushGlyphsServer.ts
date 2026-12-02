@@ -1,3 +1,5 @@
+import { DEFAULT_POINT_CAPTION_STYLE, pointCaptionFontUrl, type PointCaptionStyle } from './stdPointCaptionStyle'
+import type { EffectText } from './stdEffectText'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brushOutline, inkOutline, parseBrushFont, pointCaptionOutline } from './stdBrushGlyphs'
@@ -30,7 +32,19 @@ export async function assertPanelCaptionGlyphs(text: string) {
     if(Array.from(text).some(ch=>!font.charToGlyphIndex(ch)))throw Error('패널 자막 글꼴로 표시할 수 없는 문자가 있습니다.')
 }
 
-export async function loadServerPointCaptionOutline() {
-    const ready = await loadInkFont()
-    return (text: string, aspect: string, size: number) => pointCaptionOutline(ready, text, aspect, size)
+const captionFonts = new Map<string, Promise<ReturnType<typeof parseBrushFont>>>()
+export async function loadServerPointCaptionOutline(items: EffectText[] = []) {
+    const families = new Set([DEFAULT_POINT_CAPTION_STYLE.fontFamily, ...items.filter(item => item.kind === 'point_caption')
+        .map(item => item.captionStyle?.fontFamily || DEFAULT_POINT_CAPTION_STYLE.fontFamily)])
+    const loaded = new Map(await Promise.all([...families].map(async family => {
+        if (!captionFonts.has(family)) captionFonts.set(family, readFile(join(process.cwd(), 'public', pointCaptionFontUrl(family)))
+            .then(bytes => parseBrushFont(Uint8Array.from(bytes).buffer))
+            .catch(error => { captionFonts.delete(family); throw error }))
+        return [family, await captionFonts.get(family)!] as const
+    })))
+    return (text: string, aspect: string, size: number, style?: PointCaptionStyle) => {
+        const font = loaded.get(style?.fontFamily || DEFAULT_POINT_CAPTION_STYLE.fontFamily)
+        if (!font) throw Error('포인트 자막 글꼴을 불러오지 못했습니다.')
+        return pointCaptionOutline(font, text, aspect, size, style)
+    }
 }

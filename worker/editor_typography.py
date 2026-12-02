@@ -20,6 +20,14 @@ def validate_point_caption(item, output=None):
             raise ValueError('포인트 자막의 줄별 글자 영역을 확인해 주세요.')
     if not caption.get('lines'):
         raise ValueError('포인트 자막에 표시할 문구가 필요합니다.')
+    backgrounds = [paint for paint in item.get('paint', []) if paint.get('role') == 'caption-background']
+    for background in backgrounds:
+        paths = background.get('paths')
+        if (len(backgrounds) > 1 or not re.fullmatch(r'#[a-fA-F0-9]{6}', str(background.get('fill')))
+                or not finite(background.get('opacity')) or not 0 <= background['opacity'] <= 1
+                or not isinstance(paths, list) or len(paths) != 1 or len(paths[0]) != 4
+                or any(not isinstance(p, list) or len(p) != 2 or not all(finite(v) for v in p) for p in paths[0])):
+            raise ValueError('포인트 자막 배경 바의 모양과 투명도를 확인해 주세요.')
     keys = caption.get('keys') or []
     duration = item.get('duration')
     if (not finite(duration) or duration <= 0 or not finite(item.get('start')) or item['start']<0
@@ -193,10 +201,25 @@ function renderEditorTypography(comp) {
     return glyphCompLayer(local,origin);
   }
   function pointCaption(item,index) {
-    var name="editor_point_caption_"+index, group=paintGroup(item,name), paint=inkPaint(item);
+    var name="editor_point_caption_"+index, group=paintGroup(item,name);
     var caption=item.caption, lines=caption.lines;
-    for(var n=0;n<lines.length;n++){
-      addInkRow(group.comp,group.origin,"caption_line_"+(n+1),lines[n].text,lines[n].bounds,120,paint);
+    if(item.captionStyle){
+      // Use the selected font's frozen contours, including its weight and background.
+      // This stays identical to the browser even when a worker lacks that font.
+      for(var n=0;n<item.paint.length;n++){
+        var p=item.paint[n];
+        var shape=p.gradient?gradientGlyph(p.paths||item.paths,p,name+"_"+n,group.comp):
+          shapeLayer(p.paths||item.paths,p.fill?rgb(p.fill):null,p.stroke?rgb(p.stroke):null,p.width,p.offset,group.comp);
+        shape.name=name+"_"+(p.role||n);
+        var transform=shape.property("ADBE Transform Group");
+        transform.property("ADBE Position").setValue(group.origin);
+        transform.property("ADBE Opacity").setValue((p.opacity===undefined?1:p.opacity)*100);
+      }
+    }else{
+      var paint=inkPaint(item);
+      for(var n=0;n<lines.length;n++){
+        addInkRow(group.comp,group.origin,"caption_line_"+(n+1),lines[n].text,lines[n].bounds,120,paint);
+      }
     }
     var layer=glyphCompLayer(group.comp,group.origin);layer.name=name;
     var tr=layer.property("ADBE Transform Group"), position=tr.property("ADBE Position");
