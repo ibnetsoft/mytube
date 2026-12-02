@@ -1,4 +1,5 @@
 import reviewedPrompts from './wuxiaStateClipPrompts.json'
+import {withSceneVideoSourceReviews} from './stdSceneVideoSource'
 /** Source-bound, optional footage inside an existing still-state window. */
 export const WUXIA_CLIP = 'wuxia_state_clip/v1'
 export function canEditWuxiaClip(status: string, completedDelivery: boolean) {
@@ -100,6 +101,7 @@ export function validWuxiaClip(clip: any): boolean {
         && finite(clip.start_offset_seconds) && clip.start_offset_seconds >= 0
 }
 export function withWuxiaStateClips(project: any, assets: any[]) {
+    project=withSceneVideoSourceReviews(project,assets)
     const states = new Map(wuxiaClipStates(project).map(s => [s.asset_id, s]))
     const clips: Record<string, any> = {}, issues: string[] = [], restoreIds: Record<string,string> = {}, seen = new Set<string>()
     for (const asset of [...assets].filter(a => a.metadata?.kind === 'wuxia_state_clip' && a.metadata?.ready === true)

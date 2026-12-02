@@ -6,6 +6,7 @@ import {storageSourceForAsset} from '@/lib/stdSceneMedia'
 import {downloadGcsObjectViaSignedUrl,getGcsObjectMetadata} from '@/lib/gcsStorage'
 import {validWuxiaClip,WUXIA_CLIP,canEditWuxiaClip} from '@/lib/stdWuxiaClips'
 import {generationMime} from '@/lib/stdSceneVideoRequests'
+import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
 export const dynamic='force-dynamic'
 export const maxDuration=60
 const reply=(data:unknown,status=200)=>NextResponse.json(data,{status})
@@ -26,7 +27,7 @@ export async function POST(req:Request){
         ])
         if(project.error||scene.error||images.error)throw Error('현재 원화를 읽지 못했습니다.')
         if(!project.data||!canEditWuxiaClip(project.data.status,false)||scene.data?.updated_at!==input.scene_revision)return reply({error:'작업 중 씬 또는 프로젝트가 변경되었습니다.'},409)
-        const source=scenePanelSource(project.data,scene.data,images.data||[]),ref=source&&storageSourceForAsset(source.image)
+        const source=scenePanelSource(sceneVideoSourceProject(project.data,scene.data),scene.data,images.data||[]),ref=source&&storageSourceForAsset(source.image)
         if(!source||!ref||ref.gcsBucket!==input.source.bucket||ref.gcsPath!==input.source.path)return reply({error:'작업 중 원화가 변경되었습니다.'},409)
         const original=await downloadGcsObjectViaSignedUrl({bucket:ref.gcsBucket,objectPath:ref.gcsPath})
         if(createHash('sha256').update(original.buffer).digest('hex')!==input.source.sha256)return reply({error:'원화 파일이 변경되었습니다.'},409)

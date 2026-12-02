@@ -25,7 +25,7 @@ async function main(){
   if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"/><link rel="stylesheet" href="/style.css"/></head><body style="background:#111827;color:white"><div id="root"></div><script src="/app.js"></script></body></html>'})
   if(u.pathname==='/app.js')return route.fulfill({contentType:'application/javascript',body:bundle.outputFiles[0].text})
   if(u.pathname==='/style.css')return route.fulfill({contentType:'text/css',body:css.css})
-  if(u.pathname.endsWith('/scene-panels'))return route.fulfill({json:{image_url:'/api/std/projects/project-a/assets/file?assetId=source'}})
+  if(u.pathname.endsWith('/video-source'))return route.fulfill({json:{image_url:'/api/std/projects/project-a/assets/file?assetId=source'}})
   if(u.pathname.endsWith('/assets/file')){assert.equal(r.headers().authorization,'Bearer fixture-only');return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#715"/></svg>'})}
   if(u.pathname.endsWith('/scene-video')){
    if(r.method()==='POST'){posts++;mutations.push(u.pathname);submitted=r.postDataJSON();job={id:'fixture-job',scene_number:2,state:'queued',created_at:new Date().toISOString()};return route.fulfill({status:202,json:{job}})}
@@ -49,7 +49,9 @@ async function main(){
  assert.equal(posts,1);assert.equal(submitted.instructions,'팔짱을 끼고 눈을 깜빡인다.');assert.equal(submitted.scene_seconds,4.99)
  assert.equal(submitted.image_url,'/api/std/projects/project-a/assets/file?assetId=source')
  await expect(page.getByText('씬 2 영상 작업 접수',{exact:true})).toBeVisible()
- job={...job,state:'ready',clip_id:'real-fixture-clip',result:{prompt:'fixture generated prompt'}}
+ job={...job,state:'failed',error:'fixture runtime interruption'}
+ await expect(page.getByText('씬 2 영상 작업 확인 필요',{exact:true})).toBeVisible({timeout:15000})
+ job={...job,state:'ready',error:'',clip_id:'real-fixture-clip',result:{prompt:'fixture generated prompt'}}
  await expect(page.getByText('씬 2 영상 생성 완료',{exact:true})).toBeVisible({timeout:15000})
  await page.getByRole('button',{name:'이 씬 새로고침',exact:true}).click()
  await expect(page.getByText('scene-refreshed:2',{exact:true})).toBeVisible()

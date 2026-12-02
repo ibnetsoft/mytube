@@ -8,6 +8,7 @@ import { downloadGcsObjectViaSignedUrl, getGcsObjectMetadata } from '@/lib/gcsSt
 import { assetContentIdentity } from '@/lib/stdContentIdentity'
 import { canEditWuxiaClip, wuxiaClipStates } from '@/lib/stdWuxiaClips'
 import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
+import { sceneVideoSourceProject } from '@/lib/stdSceneVideoSource'
 
 const kind = 'scene_video_prompt'
 const mime = 'application/vnd.air.scene-video-prompt+json'
@@ -88,6 +89,7 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             .eq('project_id', params.projectId).eq('scene_number', number).eq('asset_type', 'image').in('status', ['uploaded', 'assigned'])
             .order('created_at', { ascending: false }).limit(100)
         if (project.error || assets.error) throw Error('원화 조회 실패')
+        project.data=sceneVideoSourceProject(project.data,ctx.scene)
         if (generate && !canEditWuxiaClip(project.data.status, false)) return reply({error:'편집 가능한 프로젝트에서 영상을 요청하세요.'},409)
         const source = project.data && scenePanelSource(project.data, ctx.scene, assets.data || [])
         const ref = source && storageSourceForAsset(source.image)

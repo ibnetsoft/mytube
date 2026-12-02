@@ -37,6 +37,7 @@ function fixture() {
         }
     }
     const modules = {
+        '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p},
         'next/server': { NextResponse: Response },
         '@/lib/stdWeb': { requireStdUser: async () => state.auth ? { ok: true, requester: { email: state.email, user: { id: 'owner' } } } : { ok: false, response: Response.json({ error: 'auth' }, { status: 401 }) } },
         '@/lib/supabaseAdmin': { supabaseAdmin: { from: query, rpc: async (_name, args) => { assert.equal(args.p_owner, project.employee_email); assert.deepEqual(args.p_numbers, [7]); return { data: project } } } },

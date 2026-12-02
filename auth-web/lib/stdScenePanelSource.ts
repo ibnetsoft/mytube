@@ -6,9 +6,11 @@ import { timedBoundarySource } from './stdWuxiaNative'
 import { isWuxiaMovingtoon } from './stdWuxiaPresentation'
 import { legacyClipState } from './stdWuxiaClips'
 import { parseStdPanelComposition } from './stdPanelComposition'
+import {sceneVideoSourceProject,withSceneVideoSourceReviews} from './stdSceneVideoSource'
 
 /** The edit dialog and the frozen render must resolve the same still, even when a clip exists. */
 export function scenePanelSource(project: any, scene: any, assets: any[]) {
+    project=sceneVideoSourceProject(withSceneVideoSourceReviews(project,assets),scene)
     const number = Number(scene.scene_number)
     const images = assets.filter(a => a.asset_type === 'image' && Number(a.scene_number) === number
         && ['uploaded','assigned'].includes(a.status) && storageSourceForAsset(a) && assetMatchesContentRevision(project,a))

@@ -3,6 +3,7 @@ import {requireStdUser} from '@/lib/stdWeb'
 import {supabaseAdmin as db} from '@/lib/supabaseAdmin'
 import {scenePanelSource} from '@/lib/stdScenePanelSource'
 import {withWuxiaStateClips,wuxiaClipStates} from '@/lib/stdWuxiaClips'
+import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
 export const dynamic='force-dynamic'
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}})
 export async function GET(req:Request,{params}:{params:{projectId:string}}){
@@ -22,6 +23,7 @@ export async function GET(req:Request,{params}:{params:{projectId:string}}){
         ])
         if(scene.error||visuals.error||clips.error||requests.error)throw Error('씬 미디어를 읽지 못했습니다.')
         if(!scene.data)return reply({error:'씬을 찾을 수 없습니다.'},404)
+        project.data=sceneVideoSourceProject(project.data,scene.data)
         const assets=[...(visuals.data||[]),...(clips.data||[])]
         const bound=withWuxiaStateClips(project.data,assets)
         const stateIds=wuxiaClipStates(project.data,number).map(s=>s.asset_id)
@@ -32,6 +34,7 @@ export async function GET(req:Request,{params}:{params:{projectId:string}}){
         const generated=requests.data?.[0]?.metadata
         const currentPrompt=generated?.input?.scene_revision===scene.data.updated_at?generated?.result?.prompt:null
         return reply({scene:{...scene.data,video_prompt:currentPrompt||scene.data.video_prompt},assets,state_ids:stateIds,state_clips:stateClips,
+            reviewed_source_scene:project.data.project_payload?.structure?.scenes?.find((s:any)=>Number(s.scene_number)===number),
             image_url:source?.url||'',video_url:clip?.media_url||(video?`/api/std/projects/${params.projectId}/assets/file?assetId=${encodeURIComponent(video.id)}`:''),
             project_updated_at:project.data.updated_at})
     }catch{return reply({error:'이 씬을 새로고침하지 못했습니다. 다시 눌러 주세요.'},503)}

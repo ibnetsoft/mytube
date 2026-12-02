@@ -41,10 +41,11 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
     const [storageUnavailable, setStorageUnavailable] = useState(false)
     const [source, setSource] = useState('')
     const [sourceError, setSourceError] = useState(false)
+    const [sourceMessage,setSourceMessage]=useState('')
     const [submitting, setSubmitting] = useState(false)
     const [submitError, setSubmitError] = useState('')
     const [canonicalSource, setCanonicalSource] = useState('')
-    const cachedSource = Boolean(props.imageUrl?.startsWith('blob:'))
+    const cachedSource = true
     const requestImageUrl = cachedSource ? canonicalSource : props.imageUrl || ''
     const storageKey = `air:scene-video-draft:v1:${props.projectId}:${props.scene}`
     const headerKey = JSON.stringify(props.headers)
@@ -90,13 +91,14 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
         const controller = new AbortController()
         // Playback uses temporary blob URLs. Re-resolve and show the reviewed
         // original before submitting; a blob is neither a durable asset nor evidence.
-        void fetch(`/api/std/projects/${encodeURIComponent(props.projectId)}/scene-panels?scene=${props.scene}`,
+        setSourceMessage('')
+        void fetch(`/api/std/projects/${encodeURIComponent(props.projectId)}/video-source?scene=${props.scene}`,
             { headers: JSON.parse(headerKey), signal: controller.signal, cache: 'no-store' })
             .then(async response => {
                 const data = await response.json()
-                if (!response.ok || !data.image_url) throw Error('source')
+                if (!response.ok || !data.image_url) throw Error(data.error||'원화를 불러오지 못했습니다.')
                 if (!controller.signal.aborted) setCanonicalSource(data.image_url)
-            }).catch(() => { if (!controller.signal.aborted) setSourceError(true) })
+            }).catch(error => { if (!controller.signal.aborted) {setSourceError(true);setSourceMessage(error instanceof Error?error.message:'원화를 불러오지 못했습니다.')} })
         return () => controller.abort()
     }, [cachedSource, props.imageUrl, props.projectId, props.scene, headerKey])
 
@@ -177,7 +179,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                     <h3 id={`${id}-source`} className="mb-3 flex items-center gap-2 text-sm font-medium"><ImageIcon size={16} className="text-violet-300" />{ui('영상으로 만들 원화')}</h3>
                     <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#090d14]">
                         {source && !sourceError && <img src={source} alt={ui('씬 {scene} 영상 생성 기준 원화', { scene: props.scene })} onError={() => setSourceError(true)} className="h-full w-full object-contain" />}
-                        {(!source || sourceError) && <p className="px-5 text-center text-sm text-slate-400">{ui(sourceError ? '원화를 불러오지 못했습니다.' : props.imageUrl ? '원화 불러오는 중…' : '이 씬의 원화를 먼저 준비하세요.')}</p>}
+                        {(!source || sourceError) && <p className="px-5 text-center text-sm text-slate-400">{ui(sourceError ? sourceMessage||'원화를 불러오지 못했습니다.' : '원화 불러오는 중…')}</p>}
                         <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-xs text-slate-200">{ui('현재 씬 원화')}</span>
                     </div>
                     <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-slate-400">
