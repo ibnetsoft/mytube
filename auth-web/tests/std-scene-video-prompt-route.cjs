@@ -43,13 +43,18 @@ function fixture() {
         '@/lib/stdScenePanelSource': { scenePanelSource: () => state.expected ? { image, fingerprint: 'fixture-source' } : null },
         '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'fixture', gcsPath: 'source.png' }) },
         '@/lib/gcsStorage': { getGcsObjectMetadata: async () => ({ size: bytes.length, contentType: 'image/png' }), downloadGcsObjectViaSignedUrl: async () => ({ buffer: bytes }) },
+        '@/lib/stdContentIdentity': {assetContentIdentity:()=>({project_id:projectId,script_sha256:'fixture'})},
+        '@/lib/stdWuxiaClips': {canEditWuxiaClip:status=>status==='in_progress',wuxiaClipStates:()=>[]},
+        '@/lib/stdWuxiaPresentation': {isWuxiaMovingtoon:()=>false},
     }
     const route = {}
-    const source = fs.readFileSync('app/api/std/projects/[projectId]/video-prompt/route.ts', 'utf8')
+    const source = fs.readFileSync('lib/stdSceneVideoRequests.ts', 'utf8')
     new Function('exports', 'require', ts.transpile(source, { module: 1, target: 9 }))(route, name => modules[name] || require(name))
+    route.GET=route.readPromptRequest;route.POST=route.submitPromptRequest
     const body = { scene_number: 7, image_url: `/api/std/projects/${projectId}/assets/file?assetId=${sourceId}`, instructions: 'Cross arms and blink', existing_prompt: 'preserve user draft', duration: 5, aspect: '16:9', camera: 'fixed' }
     const request = (method, data = body) => route[method](new Request(`https://fixture/api/std/projects/${projectId}/video-prompt?scene=7`, { method, ...(method === 'GET' ? {} : { body: JSON.stringify(data) }) }), { params: { projectId } })
-    return { state, body, request }
+    const generate=()=>route.submitPromptRequest(new Request(`https://fixture/api/std/projects/${projectId}/scene-video`,{method:'POST',body:JSON.stringify(body)}),{params:{projectId}},true)
+    return { state, body, request,generate }
 }
 
 test('prompt request is authenticated, owner scoped and idempotent without changing script/media', async () => {
@@ -99,4 +104,18 @@ test('source limitations reach the UI only for the current failed request', asyn
     assert.equal((await (await request('GET')).json()).job.result,null)
     state.scene.updated_at='changed'
     assert.equal((await (await request('GET')).json()).job.validation,null)
+})
+
+test('one generation request freezes prompt instructions and source without publishing a mock clip',async()=>{
+    const {state,generate}=fixture()
+    assert.equal((await generate()).status,202)
+    const meta=state.jobs[0].metadata
+    assert.equal(meta.kind,'scene_video_generation')
+    assert.equal(state.jobs[0].mime_type,'application/vnd.air.scene-video-generation+json')
+    assert.equal(meta.input.source.sha256,sha)
+    assert.equal(meta.input.instructions,'Cross arms and blink')
+    assert.equal(meta.clip_id,undefined)
+    assert.equal((await generate()).status,200)
+    assert.equal(state.jobs.length,1)
+    assert.equal(state.scene.video_prompt,'untouched prompt')
 })

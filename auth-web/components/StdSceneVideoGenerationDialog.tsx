@@ -1,10 +1,9 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { Check, ChevronDown, Clapperboard, Clock3, Film, ImageIcon, LockKeyhole, Save, ShieldCheck, X } from 'lucide-react'
+import { Check, ChevronDown, Clapperboard, Clock3, Film, ImageIcon, Loader2, Save, ShieldCheck, X } from 'lucide-react'
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
-import StdSceneVideoPromptRequest from './StdSceneVideoPromptRequest'
 
 type Draft = { version: 1; source: string; prompt: string; duration: number; aspect: string; camera: string; instructions?: string }
 type Props = {
@@ -42,6 +41,8 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
     const [storageUnavailable, setStorageUnavailable] = useState(false)
     const [source, setSource] = useState('')
     const [sourceError, setSourceError] = useState(false)
+    const [submitting, setSubmitting] = useState(false)
+    const [submitError, setSubmitError] = useState('')
     const [canonicalSource, setCanonicalSource] = useState('')
     const cachedSource = Boolean(props.imageUrl?.startsWith('blob:'))
     const requestImageUrl = cachedSource ? canonicalSource : props.imageUrl || ''
@@ -135,8 +136,27 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
     }
 
     function close() {
+        if (submitting) return
         if ((prompt.trim() || instructions.trim()) && dirty && !save()) return
         props.onClose()
+    }
+
+    async function generate() {
+        if (submitting || !source || sourceError || !requestImageUrl || (!instructions.trim() && !prompt.trim())) return
+        setSubmitting(true); setSubmitError('')
+        try {
+            const response = await fetch(`/api/std/projects/${encodeURIComponent(props.projectId)}/scene-video`, {
+                method:'POST',headers:{...props.headers,'Content-Type':'application/json'},
+                body:JSON.stringify({scene_number:props.scene,scene_seconds:props.sceneSeconds,image_url:requestImageUrl,instructions,existing_prompt:prompt,duration,aspect,camera}),
+            })
+            const data = await response.json()
+            if(!response.ok)throw Error(data.error || '영상 작업을 접수하지 못했습니다.')
+            if(['failed','stale','needs_attention'].includes(data.job?.state))throw Error(data.job.error||'영상 작업 상태를 확인해 주세요.')
+            try{localStorage.setItem(storageKey,snapshot)}catch{/* The durable request is already stored on the server. */}
+            window.dispatchEvent(new CustomEvent('air:scene-video-requested',{detail:{projectId:props.projectId,job:data.job}}))
+            props.onClose()
+        }catch(error){setSubmitError(error instanceof Error?error.message:'영상 작업을 접수하지 못했습니다.')}
+        finally{setSubmitting(false)}
     }
 
     return <dialog ref={dialog} aria-labelledby={`${id}-title`} onClick={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); close() }}
@@ -146,7 +166,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                 <span className="rounded-xl border border-violet-400/20 bg-violet-400/10 p-2.5 text-violet-300"><Clapperboard size={20} aria-hidden="true" /></span>
                 <div><p className="mb-0.5 text-xs text-violet-300">{ui('씬 {scene}', { scene: props.scene })} · Gemini</p>
                     <h2 id={`${id}-title`} className="text-lg font-semibold">{ui('영상 생성')}</h2></div>
-                <span className="hidden rounded-full border border-white/10 px-2.5 py-1 text-xs text-slate-400 sm:inline">{ui('프롬프트 작성 가능')}</span>
+                <span className="hidden rounded-full border border-white/10 px-2.5 py-1 text-xs text-slate-400 sm:inline">{ui('프롬프트 + 영상클립')}</span>
             </div>
             <button type="button" aria-label={ui('영상 생성 창 닫기')} onClick={close} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"><X size={20} /></button>
         </header>
@@ -178,10 +198,17 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
             </div>
 
             <div className="order-2 min-w-0 space-y-5 lg:order-none">
-                <StdSceneVideoPromptRequest projectId={props.projectId} scene={props.scene} imageUrl={source && !sourceError ? requestImageUrl : ''}
-                    headers={props.headers} locale={props.locale} duration={duration} aspect={aspect} camera={camera}
-                    prompt={prompt} instructions={instructions} onInstructions={setInstructions} onUse={value => { setPrompt(value); setNotice('작성된 초안을 입력란에 반영했습니다. 필요하면 수정하고 임시 저장하세요.') }} />
-                <section>
+                <section className="rounded-xl border border-violet-400/20 bg-violet-400/[0.06] p-4">
+                    <h3 className="text-sm font-medium text-violet-100">{ui('어떤 영상으로 만들까요?')}</h3>
+                    <label className="mt-3 block text-sm text-slate-300">{ui('원하는 동작 · 추가 요청')}
+                        <textarea aria-label={ui('원하는 동작 · 추가 요청')} value={instructions} maxLength={1200} rows={4}
+                            onChange={event=>setInstructions(event.target.value)} className={`${field} resize-y leading-6`}
+                            placeholder={ui('예: 팔짱을 끼고 눈을 깜빡이게. 얼굴과 의상은 그대로 유지해 주세요.')} />
+                    </label>
+                    <p className="mt-3 text-xs leading-5 text-slate-400">{ui('한 번 실행하면 프롬프트 작성부터 영상클립 생성과 씬 연결까지 이어집니다.')}</p>
+                </section>
+                <details>
+                    <summary className="cursor-pointer text-sm text-slate-300">{ui('영상 프롬프트 직접 입력 · 선택')}</summary>
                     <div className="flex items-center justify-between gap-3">
                         <label htmlFor={`${id}-prompt`} className="text-sm font-medium">{ui('영상 프롬프트')}</label>
                         <span className="text-xs text-slate-500">{prompt.length.toLocaleString()} / 6,000</span>
@@ -190,7 +217,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                     <textarea id={`${id}-prompt`} aria-describedby={`${id}-hint`} value={prompt} maxLength={6000} onChange={event => { setPrompt(event.target.value); setNotice('') }} rows={7}
                         placeholder={ui('예: 양팔을 천천히 들어 가슴 앞에서 팔짱을 낀 뒤, 그 자세를 유지하며 자연스럽게 눈을 깜빡인다. 얼굴과 복장, 흰 배경은 유지한다.')}
                         className={`${field} min-h-44 resize-y leading-7 placeholder:text-slate-600`} />
-                </section>
+                </details>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <label className="text-sm text-slate-300">{ui('생성 길이')}<div className="relative"><select aria-label={ui('생성 길이')} value={duration} onChange={event => setDuration(Number(event.target.value))} className={`${field} appearance-none pr-8`}>
                         {[5, 8, 10].map(seconds => <option key={seconds} value={seconds}>{ui('{seconds}초', { seconds })}</option>)}
@@ -207,10 +234,11 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                 </div>
                 <section className="rounded-xl border border-violet-400/20 bg-violet-400/[0.06] p-4" aria-labelledby={`${id}-status`}>
                     <div className="flex items-center justify-between gap-2"><h3 id={`${id}-status`} className="text-sm font-medium">{ui('영상 작업 상태')}</h3>
-                        <span className="rounded-full bg-violet-400/10 px-2.5 py-1 text-xs text-violet-200">{ui(saved && !dirty ? '프롬프트 임시 저장됨' : '프롬프트 작성 중')}</span></div>
-                    <div className="mt-4 flex gap-2.5 text-sm leading-6 text-slate-400"><LockKeyhole size={16} className="mt-1 shrink-0 text-violet-300" aria-hidden="true" /><p>{ui('영상 생성은 준비 중입니다. 프롬프트를 먼저 저장해 두세요. 실행 가능한 상태가 되면 이 씬에서 생성과 결과 확인을 이어갈 수 있습니다.')}</p></div>
-                    <p className="mt-3 text-xs leading-5 text-slate-500">{ui('현재 저장은 이 브라우저의 임시 보관이며, 영상 생성 요청이나 씬 변경을 실행하지 않습니다.')}</p>
+                        <span className="rounded-full bg-violet-400/10 px-2.5 py-1 text-xs text-violet-200">{ui(submitting?'요청 접수 중…':'실행 준비')}</span></div>
+                    <p className="mt-3 text-sm leading-6 text-slate-400">{ui('접수되면 이 창이 닫힙니다. 작업 완료 시 화면 오른쪽 아래에 알림이 표시됩니다.')}</p>
+                    <p className="mt-2 text-xs leading-5 text-slate-500">{ui('패널 구성 오른쪽의 새로고침을 누르면 이 씬의 영상클립만 다시 불러옵니다.')}</p>
                 </section>
+                {submitError&&<p role="alert" className="text-sm text-amber-200">{ui(submitError)}</p>}
                 {notice && <p role="status" aria-live="polite" className="text-sm leading-6 text-violet-200">{ui(notice)}</p>}
                 {storageUnavailable && <button type="button" onClick={props.onClose} className="text-sm text-slate-300 underline underline-offset-4">{ui('저장 없이 닫기')}</button>}
             </div>
@@ -220,7 +248,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
             <p className="hidden text-xs leading-5 text-slate-500 sm:block">{ui('기존 원화와 확정 음성은 유지됩니다.')}</p>
             <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto">
                 <button type="button" aria-label={ui('프롬프트 임시 저장')} onClick={save} disabled={(!prompt.trim() && !instructions.trim()) || !dirty} className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 px-3 py-2.5 text-sm text-slate-200 hover:bg-white/5 disabled:opacity-40"><Save size={15} className="shrink-0" aria-hidden="true" />{ui('임시 저장')}</button>
-                <button type="button" disabled aria-describedby={`${id}-status`} className="inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-violet-400/20 bg-violet-500/20 px-3 py-2.5 text-sm font-semibold text-violet-200 opacity-60"><Clapperboard size={15} className="shrink-0" aria-hidden="true" />{ui('영상 생성 실행')}</button>
+                <button type="button" onClick={()=>void generate()} disabled={submitting||!source||sourceError||!requestImageUrl||(!instructions.trim()&&!prompt.trim())} aria-describedby={`${id}-status`} className="inline-flex items-center justify-center gap-2 rounded-lg border border-violet-400/30 bg-violet-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-40">{submitting?<Loader2 size={15} className="animate-spin"/>:<Clapperboard size={15} className="shrink-0" aria-hidden="true"/>}{ui(submitting?'요청 접수 중…':'영상 생성 실행')}</button>
             </div>
         </footer>
     </dialog>

@@ -24,6 +24,7 @@ from worker.script_worker_store import ScriptStore
 
 KIND = 'scene_video_prompt'
 MIME = 'application/vnd.air.scene-video-prompt+json'
+GENERATION_MIME = 'application/vnd.air.scene-video-generation+json'
 TABLE = 'std_project_assets'
 log = logging.getLogger(__name__)
 
@@ -117,11 +118,14 @@ def download_source(spec, directory):
     return path
 
 
-def process_one(store, runner=None, downloader=None):
+def process_one(store, runner=None, downloader=None, generation=False):
+    from worker.scene_video_generation import VideoNeedsAttention
+    mime = GENERATION_MIME if generation else MIME
+    kind = 'scene_video_generation' if generation else KIND
     stale = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
     # Discover IDs using only small scalar columns. Expand JSON only for these
     # bounded IDs, never scan/decompress unrelated multi-megabyte AE payloads.
-    pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': 'eq.' + MIME,
+    pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': 'eq.' + mime,
         'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20})
     if not pending:
         return False
@@ -129,10 +133,10 @@ def process_one(store, runner=None, downloader=None):
     if any(not re.fullmatch(r'[a-f0-9-]{36}', identity) for identity in ids):
         raise ValueError('Invalid queued prompt identity')
     rows, _ = store.request('GET', TABLE, params={'select': 'id,project_id,scene_number,metadata,updated_at',
-        'id': 'in.(' + ','.join(ids) + ')', 'mime_type': 'eq.' + MIME, 'status': 'eq.uploaded',
+        'id': 'in.(' + ','.join(ids) + ')', 'mime_type': 'eq.' + mime, 'status': 'eq.uploaded',
         'or': f'(metadata->>state.eq.queued,and(metadata->>state.eq.processing,updated_at.lt.{stale}))',
         'order': 'created_at.asc', 'limit': 20})
-    row = next((row for row in rows if row.get('metadata', {}).get('kind') == KIND
+    row = next((row for row in rows if row.get('metadata', {}).get('kind') == kind
                 and float(row['metadata'].get('next_attempt_at') or 0) <= time.time()), None)
     if not row:
         return False
@@ -185,11 +189,19 @@ def process_one(store, runner=None, downloader=None):
             runner = CodexStagedContentRunner()
         from worker_config import PROJECT_ROOT
         path = (downloader or download_source)(meta['input'], Path(PROJECT_ROOT) / 'output/codex-local-console/scene-video-prompts' / row['id'])
+        if generation:
+            from worker.scene_video_generation import generate_and_register
+            generate_and_register(store,runner,row,meta,path,save,current)
+            return True
         result = write_prompt(runner, row['id'], meta['input'], path)
         if not current():
             save(state='stale', error='씬 내용이 변경되었습니다. 현재 씬에서 다시 요청하세요.')
         else:
             save(state='ready', result=result, error='', completed_at=now())
+    except VideoNeedsAttention as issue:
+        if not lost.is_set():
+            save(state='failed', error=str(issue)[:900], phase='needs_attention')
+        log.warning('Scene video needs attention: %s', row['id'])
     except PromptCannotWrite as issue:
         if not lost.is_set():
             save(state='failed', error='현재 원화로 요청한 동작을 작성하기 어렵습니다. 아래 사유를 확인하고 동작이나 원화를 조정하세요.',
@@ -216,7 +228,9 @@ def start_prompt_loop(jobs):
         while not stop.is_set():
             try:
                 if not jobs.inflight:
-                    jobs.pool.submit(process_one, jobs.store).result()
+                    def consume():
+                        if not process_one(jobs.store,generation=True):process_one(jobs.store)
+                    jobs.pool.submit(consume).result()
             except Exception:
                 log.warning('Video prompt queue unavailable')
             stop.wait(5)
@@ -242,7 +256,7 @@ def main():
                 active, _ = store.request('GET', 'script_worker_jobs', params={'select': 'id', 'worker_id': 'eq.' + worker_id, 'status': 'eq.running', 'limit': 1})
                 if not active:
                     heartbeat.update(status='checking_queue', last_error=None)
-                    process_one(store)
+                    if not process_one(store,generation=True):process_one(store)
                     heartbeat.update(status='idle', last_success_at=now())
                 else:
                     heartbeat.update(status='waiting_for_script')

@@ -1,0 +1,59 @@
+import {createHash,timingSafeEqual} from 'node:crypto'
+import {NextResponse} from 'next/server'
+import {supabaseAdmin as db} from '@/lib/supabaseAdmin'
+import {scenePanelSource} from '@/lib/stdScenePanelSource'
+import {storageSourceForAsset} from '@/lib/stdSceneMedia'
+import {downloadGcsObjectViaSignedUrl,getGcsObjectMetadata} from '@/lib/gcsStorage'
+import {validWuxiaClip,WUXIA_CLIP,canEditWuxiaClip} from '@/lib/stdWuxiaClips'
+import {generationMime} from '@/lib/stdSceneVideoRequests'
+export const dynamic='force-dynamic'
+export const maxDuration=60
+const reply=(data:unknown,status=200)=>NextResponse.json(data,{status})
+export async function POST(req:Request){
+    const expected=process.env.SUPABASE_SERVICE_ROLE_KEY||'',token=(req.headers.get('authorization')||'').replace(/^Bearer /,'')
+    if(!expected||Buffer.byteLength(token)!==Buffer.byteLength(expected)||!timingSafeEqual(Buffer.from(token),Buffer.from(expected)))return reply({error:'Unauthorized'},401)
+    try{
+        const body=await req.json()
+        if(!/^[a-f0-9-]{36}$/i.test(body.job_id||''))return reply({error:'Invalid job'},400)
+        const job=await db.from('std_project_assets').select('id,project_id,scene_number,metadata').eq('id',body.job_id).eq('mime_type',generationMime).maybeSingle()
+        const m=job.data?.metadata
+        if(job.error||!job.data||!m||m.state!=='processing'||m.worker_token!==body.worker_token)return reply({error:'영상 작업 임대를 확인하세요.'},409)
+        const input=m.input,number=job.data.scene_number,projectId=job.data.project_id
+        const project=await db.rpc('std_scene_ae_project',{p_project_id:projectId,p_owner:m.owner_email,p_numbers:[number]})
+        const [scene,images]=await Promise.all([
+            db.from('std_project_scenes').select('id,scene_number,updated_at,metadata').eq('project_id',projectId).eq('scene_number',number).maybeSingle(),
+            db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',projectId).eq('scene_number',number).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
+        ])
+        if(project.error||scene.error||images.error)throw Error('현재 원화를 읽지 못했습니다.')
+        if(!project.data||!canEditWuxiaClip(project.data.status,false)||scene.data?.updated_at!==input.scene_revision)return reply({error:'작업 중 씬 또는 프로젝트가 변경되었습니다.'},409)
+        const source=scenePanelSource(project.data,scene.data,images.data||[]),ref=source&&storageSourceForAsset(source.image)
+        if(!source||!ref||ref.gcsBucket!==input.source.bucket||ref.gcsPath!==input.source.path)return reply({error:'작업 중 원화가 변경되었습니다.'},409)
+        const original=await downloadGcsObjectViaSignedUrl({bucket:ref.gcsBucket,objectPath:ref.gcsPath})
+        if(createHash('sha256').update(original.buffer).digest('hex')!==input.source.sha256)return reply({error:'원화 파일이 변경되었습니다.'},409)
+        const video=body.video,review=body.review
+        if(!video||video.path!==`std-scene-video/${job.data.id}/clip.mp4`||!Number.isInteger(video.size)||video.size<=0||video.size>250*1024*1024
+            ||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<360||video.height<360||video.width*video.height>16e6
+            ||Math.abs(video.width/video.height-Number(input.aspect.split(':')[0])/Number(input.aspect.split(':')[1]))>.01
+            ||typeof video.duration!=='number'||video.duration<=0||video.duration>30||!Number.isFinite(video.duration)
+            ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true)||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
+            return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
+        const stored=await getGcsObjectMetadata({bucket:video.bucket,objectPath:video.path})
+        if(stored.size!==video.size||stored.contentType!=='video/mp4')return reply({error:'영상 업로드를 확인하세요.'},422)
+        const id=createHash('sha256').update(job.data.id+':clip').digest('hex')
+        const assetId=`${id.slice(0,8)}-${id.slice(8,12)}-5${id.slice(13,16)}-a${id.slice(17,20)}-${id.slice(20,32)}`
+        const clip={contract:WUXIA_CLIP,asset_id:assetId,state_asset_id:input.state_asset_id,source_state_sha256:input.source.sha256,sha256:video.sha256,
+            gcs_bucket:video.bucket,gcs_path:video.path,width:video.width,height:video.height,duration_seconds:video.duration,
+            source_in_seconds:0,start_offset_seconds:0,play_seconds:Math.min(video.duration,input.scene_duration||video.duration)}
+        if(input.state_asset_id&&!validWuxiaClip(clip))return reply({error:'씬 상태 영상의 규격과 사용 길이를 확인하세요.'},422)
+        const asset={id:assetId,project_id:projectId,scene_number:number,asset_type:input.state_asset_id?'other':'video',status:'assigned',
+            mime_type:'video/mp4',file_name:`scene-${number}-generated.mp4`,file_size:video.size,
+            metadata:{kind:input.state_asset_id?'wuxia_state_clip':'scene_generated_video',ready:true,enabled:true,
+                ...(input.state_asset_id?{clip}:{}),storage_provider:'gcs',gcs_bucket:video.bucket,gcs_path:video.path,sha256:video.sha256,
+                source_sha256:input.source.sha256,generation_job_id:job.data.id,output_review:review,content_identity:input.content_identity}}
+        const inserted=await db.from('std_project_assets').upsert(asset,{onConflict:'id',ignoreDuplicates:true})
+        if(inserted.error)throw Error('씬 영상 연결 저장 실패')
+        const touch=await db.from('std_projects').update({updated_at:new Date().toISOString()}).eq('id',projectId).eq('employee_email',m.owner_email)
+        if(touch.error)throw Error('프로젝트 갱신 실패')
+        return reply({clip_id:assetId})
+    }catch(error){return reply({error:error instanceof Error?error.message:'씬 영상 등록 실패'},503)}
+}

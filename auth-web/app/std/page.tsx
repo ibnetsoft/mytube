@@ -1,5 +1,8 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import StdSceneVideoTasks from '@/components/StdSceneVideoTasks'
+import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
+import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
 import { sceneAeEditingEnabled } from '@/lib/stdSceneAeEditing'
@@ -732,6 +735,7 @@ export default function StdPortalPage() {
     const [projectsTab, setProjectsTab] = useState<'incomplete' | 'complete'>('incomplete')
     const [message, setMessageRaw] = useState('')
     const [imageDownloadStatus, setImageDownloadStatus] = useState('')
+    const [refreshingScenes,setRefreshingScenes]=useState<ReadonlySet<number>>(new Set())
     const setMessage = (msg: string | ((prev: string) => string)) => {
         if (typeof msg === 'string') {
             if (legacyStorageErrorPattern.test(msg)) {
@@ -6144,6 +6148,34 @@ export default function StdPortalPage() {
         </button>
     }
 
+    const refreshSceneMedia = async (number:number) => {
+        const projectId=selectedProject?.project?.id
+        if(!projectId||refreshingScenes.has(number))return
+        const scope={...mediaScopeRef.current}
+        const current=()=>isCurrentMediaScope(scope,mediaScopeRef.current)
+        setRefreshingScenes(previous=>new Set(previous).add(number))
+        try{
+            const response=await fetch(`/api/std/projects/${encodeURIComponent(projectId)}/scene-refresh?scene=${number}`,{headers:authedUploadHeaders,cache:'no-store'})
+            const data=await response.json()
+            if(!response.ok)throw Error(data.error||'씬을 새로고침하지 못했습니다.')
+            const media=await Promise.all([data.image_url,data.video_url].map(async(url:string)=>{
+                if(!url)return ''
+                const file=await fetch(url,{headers:authedUploadHeaders,cache:'no-store'})
+                if(!file.ok)throw Error('씬 미디어를 불러오지 못했습니다.')
+                const blob=await file.blob()
+                if(!blob.size)throw Error('씬 미디어 파일이 비어 있습니다.')
+                return URL.createObjectURL(blob)
+            }))
+            if(!current()){media.forEach(url=>{if(url)URL.revokeObjectURL(url)});return}
+            media.forEach((url,index)=>{if(url)projectMediaObjectUrlsRef.current[`scene-refresh:${projectId}:${number}:${Date.now()}:${index}`]=url})
+            setSelectedProject(previous=>mergeSceneRefresh(previous,projectId,number,data,media[0],media[1]))
+            setMessage(ui('씬 {scene}을 새로고침했습니다.',{scene:number}))
+            return true
+        }catch(error){if(current())setMessage(error instanceof Error?error.message:'씬을 새로고침하지 못했습니다.');return false}
+        finally{setRefreshingScenes(previous=>{const next=new Set(previous);next.delete(number);return next})}
+    }
+    const sceneRefreshControl=(number:number)=><StdSceneRefreshButton scene={number} busy={refreshingScenes.has(number)} onRefresh={()=>void refreshSceneMedia(number)} locale={currentLocale}/>
+
     const panelControl = (scene:any, number:number, seconds:number|undefined, select:()=>void) => {
         if(!selectedProject || !sceneAeEnabled || !scene)return null
         const count=scene.metadata?.scene_panel_composition?.panels?.length
@@ -9047,6 +9079,7 @@ export default function StdPortalPage() {
             }} />
             {currentNav === 'subtitle_vrew' && (hasSubtitleTranslationFailure || Boolean(subtitleTranslationError)) && !translationFailureNoticeDismissed && <div role="status" className="fixed bottom-4 right-4 z-[81] w-[min(420px,calc(100vw-32px))] rounded-xl border border-amber-400/60 bg-[#17212d] p-4 text-sm text-white shadow-2xl">일부 자막을 번역하지 못했습니다. 해당 줄의 ↻ 번역 버튼으로 다시 번역할 수 있습니다.<button type="button" className="mt-3 w-full rounded-lg bg-white/10 px-3 py-2" onClick={() => setTranslationFailureNoticeDismissed(true)}>확인</button></div>}
             <StdSubmissionNotice notice={renderSubmissionNotice} locale={currentLocale} onDismiss={() => setRenderSubmissionNotice(null)} />
+            {token&&selectedProject&&<StdSceneVideoTasks key={selectedProject.project.id+':'+user?.id} projectId={selectedProject.project.id} headers={authedUploadHeaders} locale={currentLocale} onRefresh={refreshSceneMedia}/>}
             {topicProjectOpen && (
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2 sm:p-6"
@@ -10433,7 +10466,7 @@ export default function StdPortalPage() {
                                                         <div className="w-6 shrink-0 text-center" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={ui('씬 {scene} 선택',{scene:sNum})} checked={checked} onChange={() => setSelectedSubtitleSceneNumbers(previous => checked ? previous.filter(number => number !== sNum) : [...previous, sNum])} className="h-4 w-4 accent-[#0b1f3a]" /><span className="block text-xs font-bold text-white">{sNum}</span></div>
                                                         <div className="w-28 shrink-0 sm:w-40">
                                                             <div className="aspect-video overflow-hidden rounded-lg border border-white/10"><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
-                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}</div>
+                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}{sceneRefreshControl(sNum)}</div>
                                                             {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
                                                         {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition locale={currentLocale} project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
@@ -10559,7 +10592,7 @@ export default function StdPortalPage() {
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, Number(sNum))}{sceneClipUploadControl(sceneRecord,Number(sNum),()=>selectSubtitlePreview(group.firstIndex))}{panelControl(sceneRecord,Number(sNum),sceneSeconds,()=>selectSubtitlePreview(group.firstIndex))}</div>
+                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, Number(sNum))}{sceneClipUploadControl(sceneRecord,Number(sNum),()=>selectSubtitlePreview(group.firstIndex))}{panelControl(sceneRecord,Number(sNum),sceneSeconds,()=>selectSubtitlePreview(group.firstIndex))}{sceneRefreshControl(Number(sNum))}</div>
                                                             {thumbnailMedia.isMouthPreview && (
                                                                 <div className="mt-1 text-[9px] leading-tight text-cyan-300" role="note">
                                                                     {ui(thumbnailMedia.label)}

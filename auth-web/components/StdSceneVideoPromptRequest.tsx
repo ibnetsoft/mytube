@@ -70,7 +70,7 @@ export default function StdSceneVideoPromptRequest(props: Props) {
     }
     return <section aria-label={ui('영상 프롬프트 작성 요청')} className="mb-4 rounded-xl border border-violet-400/20 bg-violet-400/[0.06] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-medium text-violet-100"><WandSparkles size={16} aria-hidden="true" />{ui('프롬프트도 작성해 드릴까요?')}</h3>
-            <span className="text-xs text-slate-400">{ui('로컬 Codex 대본 워커')}</span></div>
+        </div>
         <label className="mt-3 block text-sm text-slate-300">{ui('원하는 동작 · 추가 요청')}
             <textarea aria-label={ui('원하는 동작 · 추가 요청')} value={props.instructions} maxLength={1200} rows={2}
                 onChange={event => { touched.current = true; props.onInstructions(event.target.value); setUsed('') }}

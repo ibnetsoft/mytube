@@ -1,0 +1,55 @@
+'use client'
+import {useCallback,useEffect,useRef,useState} from 'react'
+import {CheckCircle2,Clapperboard,RefreshCw,X} from 'lucide-react'
+import {startVisiblePolling} from '@/lib/stdVisiblePolling'
+import {createSceneEffectUi} from '@/lib/stdSceneEffectUi'
+import type {SupportedLocale} from '@/lib/i18n'
+export type SceneVideoTask={id:string;scene_number:number;state:string;phase:string;clip_id?:string;error?:string;created_at:string;completed_at?:string;result?:{prompt:string}}
+export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:{projectId:string;headers:Record<string,string>;locale:SupportedLocale;onRefresh:(scene:number)=>Promise<unknown>}){
+    const ui=createSceneEffectUi(locale)
+    const [notices,setNotices]=useState<SceneVideoTask[]>([])
+    const [refreshing,setRefreshing]=useState('')
+    const seen=useRef(new Set<string>()),refresh=useRef(onRefresh)
+    refresh.current=onRefresh
+    const headerKey=JSON.stringify(headers)
+    const key=`air:scene-video-seen:v1:${projectId}`
+    useEffect(()=>{seen.current=new Set();setNotices([]);try{seen.current=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}},[key])
+    const accept=useCallback((jobs:SceneVideoTask[])=>{
+        const fresh=jobs.filter(job=>['ready','failed','stale','needs_attention'].includes(job.state)&&!seen.current.has(job.id)
+            &&Date.parse(job.created_at)>Date.now()-7*86400000)
+        if(!fresh.length)return
+        for(const job of fresh)seen.current.add(job.id)
+        try{localStorage.setItem(key,JSON.stringify([...seen.current].slice(-200)))}catch{}
+        setNotices(previous=>[...fresh,...previous.filter(job=>!fresh.some(item=>item.id===job.id))].slice(0,5))
+    },[key])
+    useEffect(()=>{
+        if(!projectId)return
+        return startVisiblePolling(async signal=>{
+            const response=await fetch(`/api/std/projects/${encodeURIComponent(projectId)}/scene-video`,{headers:JSON.parse(headerKey),signal,cache:'no-store'})
+            if(!response.ok)return 15000
+            const data=await response.json()
+            if(!signal.aborted)accept(data.jobs||[])
+            return(data.jobs||[]).some((job:SceneVideoTask)=>['queued','processing'].includes(job.state))?3000:10000
+        },3000)
+    },[projectId,headerKey,accept])
+    useEffect(()=>{
+        const listener=(event:Event)=>{const data=(event as CustomEvent).detail;if(data?.projectId===projectId){
+            if(data.job?.state==='ready')accept([data.job])
+            else setNotices(previous=>[{...data.job,state:'accepted'},...previous.filter(job=>job.id!==data.job?.id)].slice(0,5))
+        }}
+        window.addEventListener('air:scene-video-requested',listener)
+        return()=>window.removeEventListener('air:scene-video-requested',listener)
+    },[projectId,accept])
+    if(!notices.length)return null
+    return <aside aria-label={ui('영상 작업 알림')} className="fixed bottom-5 right-5 z-[80] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3">
+        {notices.map(job=><section key={job.id} role="status" className="rounded-xl border border-violet-300/25 bg-[#171e2b] p-4 text-sm text-slate-100 shadow-2xl">
+            <div className="flex items-start gap-2">{job.state==='ready'?<CheckCircle2 size={18} className="text-emerald-300"/>:<Clapperboard size={18} className="text-violet-300"/>}
+                <div className="min-w-0 flex-1"><p className="font-semibold">{ui(job.state==='ready'?'씬 {scene} 영상 생성 완료':job.state==='accepted'?'씬 {scene} 영상 작업 접수':'씬 {scene} 영상 작업 확인 필요',{scene:job.scene_number})}</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-400">{job.state==='ready'?ui('프롬프트와 영상클립이 준비됐습니다. 씬 새로고침으로 확인하세요.'):job.state==='accepted'?ui('창을 닫아도 작업은 계속됩니다. 완료되면 알려 드립니다.'):ui(job.error||'영상 작업 상태를 확인하세요.')}</p></div>
+                <button aria-label={ui('알림 닫기')} onClick={()=>setNotices(previous=>previous.filter(item=>item.id!==job.id))} className="p-1 text-slate-400"><X size={15}/></button>
+            </div>
+            {job.state==='ready'&&job.result?.prompt&&<details className="mt-3 text-xs text-slate-300"><summary className="cursor-pointer">{ui('작성된 영상 프롬프트')}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap font-sans leading-5">{job.result.prompt}</pre></details>}
+            {job.state==='ready'&&<button disabled={refreshing===job.id} onClick={async()=>{setRefreshing(job.id);try{if(await refresh.current(job.scene_number)!==false)setNotices(previous=>previous.filter(item=>item.id!==job.id))}catch{/* Keep the completed result visible if its media refresh fails. */}finally{setRefreshing('')}}} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-violet-700 px-3 py-2 text-xs disabled:opacity-40"><RefreshCw size={13} className={refreshing===job.id?'animate-spin':''}/>{ui('이 씬 새로고침')}</button>}
+        </section>)}
+    </aside>
+}
