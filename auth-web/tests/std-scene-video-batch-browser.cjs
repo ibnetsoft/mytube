@@ -5,7 +5,7 @@ const fixture=`import React,{useState}from'react';import{createRoot}from'react-d
 const headers={Authorization:'Bearer fixture-only'};
 function App(){const[selected,setSelected]=useState([]),[refreshed,setRefreshed]=useState(0),[locale,setLocale]=useState('ko');window.locale=setLocale;
 return <><input aria-label="unsaved subtitle" defaultValue="keep original speech"/>{[2,25,28].map(n=><label key={n}><input type="checkbox" aria-label={'씬 '+n+' 선택'} checked={selected.includes(n)} onChange={e=>setSelected(e.target.checked?[...selected,n]:selected.filter(s=>s!==n))}/>{n}<StdSceneVideoStatus projectId="fixture" scene={n} locale={locale}/></label>)}
-<Control projectId="fixture" selected={selected.map(n=>({scene_number:n,scene_seconds:n===25?4.61:5}))} headers={headers} locale={locale}/><p>refreshed:{refreshed}</p><Tasks projectId="fixture" headers={headers} locale={locale} onRefresh={async n=>{await fetch('/api/std/projects/fixture/scene-refresh?scene='+n,{headers});setRefreshed(n)}}/></>}
+<div style={{whiteSpace:"nowrap"}}><Control projectId="fixture" selected={selected.map(n=>({scene_number:n,scene_seconds:n===25?4.61:5}))} headers={headers} locale={locale}/></div><p>refreshed:{refreshed}</p><Tasks projectId="fixture" headers={headers} locale={locale} onRefresh={async n=>{await fetch('/api/std/projects/fixture/scene-refresh?scene='+n,{headers});setRefreshed(n)}}/></>}
 createRoot(document.getElementById('root')).render(<App/>);`
 async function main(){
  const bundle=await esbuild.build({absWorkingDir:web,stdin:{contents:fixture,loader:'tsx',resolveDir:web},jsx:'automatic',bundle:true,write:false,logLevel:'silent'})
@@ -43,7 +43,7 @@ async function main(){
   await page.getByRole('textbox',{name:'unsaved subtitle'}).fill('preserve unsaved speech')
   for(const n of [2,25,28])await page.getByRole('checkbox',{name:'씬 '+n+' 선택',exact:true}).check()
   await page.getByRole('button',{name:'선택한 3개 씬 영상 생성',exact:true}).click()
-  const dialog=page.getByRole('dialog');await expect(dialog.getByRole('img')).toHaveCount(2)
+  const dialog=page.getByRole('dialog');await expect(dialog.getByRole('img')).toHaveCount(2);assert(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'Dialog must not inherit toolbar overflow')
   await expect(dialog.getByText('요청 제외',{exact:true})).toBeVisible()
   await expect(dialog.getByRole('button',{name:'0개 씬 영상 생성 요청',exact:true})).toBeDisabled()
   await dialog.getByRole('textbox',{name:'공통 영상 요청',exact:true}).fill('Fixed camera; preserve artwork.')

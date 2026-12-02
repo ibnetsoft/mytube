@@ -1,5 +1,6 @@
 'use client'
 import {useEffect,useId,useRef,useState} from 'react'
+import {createPortal} from 'react-dom'
 import {Clapperboard,Loader2,RefreshCw,X} from 'lucide-react'
 import type {SupportedLocale} from '@/lib/i18n'
 import {videoBatchUi} from '@/lib/stdSceneVideoBatchCopy'
@@ -60,7 +61,7 @@ export function StdSceneVideoBatchDialog({targets,initial,onClose,...props}:Omit
         finally{busy.current=false;setSubmitting(false)}
     }
     const field='w-full rounded-lg border border-white/15 bg-[#10151e] p-3 text-sm text-slate-100 outline-none focus:border-violet-400'
-    return <dialog ref={dialog} aria-labelledby={`${id}-title`} onClick={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(!submitting)onClose()}} className="m-auto max-h-[92dvh] w-[min(96vw,60rem)] overflow-y-auto rounded-2xl border border-white/15 bg-[#121822] p-0 text-slate-100 backdrop:bg-black/75">
+    return <dialog ref={dialog} aria-labelledby={`${id}-title`} onClick={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(!submitting)onClose()}} className="m-auto max-h-[92dvh] w-[min(96vw,60rem)] overflow-y-auto whitespace-normal rounded-2xl border border-white/15 bg-[#121822] p-0 text-slate-100 backdrop:bg-black/75">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#121822] p-5"><h2 id={`${id}-title`} className="flex items-center gap-2 text-lg font-semibold"><Clapperboard size={20}/>{t('title')}</h2><button disabled={submitting} onClick={onClose} aria-label={t('close')} className="rounded-lg p-2 disabled:opacity-40"><X size={20}/></button></header>
         <div className="space-y-5 p-5"><p className="text-sm leading-6 text-slate-400">{t('hint')}</p>
             <label className="block space-y-2 text-sm">{t('common')}<textarea aria-label={t('common')} maxLength={600} rows={3} className={field} value={common} onChange={e=>setCommon(e.target.value)} disabled={submitting} placeholder={t('placeholder')}/></label>
@@ -87,5 +88,5 @@ export default function StdSceneVideoBatchControl(props:Props){
         window.addEventListener('air:scene-video-retry',retry);return()=>window.removeEventListener('air:scene-video-retry',retry)
     },[props.projectId])
     return <><button type="button" aria-haspopup="dialog" disabled={props.disabled||!props.selected.length} onClick={()=>setDialog({targets:props.selected.map(s=>({...s})).sort((a,b)=>a.scene_number-b.scene_number)})} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-violet-400/30 bg-violet-500/15 px-3 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-35"><Clapperboard size={14}/>{t('open',{count:props.selected.length})}</button>
-        {dialog&&<StdSceneVideoBatchDialog key={props.projectId+':'+dialog.targets.map(t=>t.scene_number).join(',')} {...props} targets={dialog.targets} initial={dialog.initial} onClose={()=>setDialog(null)}/>}</>
+        {dialog&&createPortal(<StdSceneVideoBatchDialog key={props.projectId+':'+dialog.targets.map(t=>t.scene_number).join(',')} {...props} targets={dialog.targets} initial={dialog.initial} onClose={()=>setDialog(null)}/>,document.body)}</>
 }
