@@ -1899,7 +1899,7 @@ export default function StdPortalPage() {
 
     const wuxiaProject = isWuxiaMovingtoon(selectedProject?.project)
     const sceneAeEnabled = sceneAeEditingEnabled(selectedProject?.project)
-    const subtitleNavLabel = sceneAeEnabled ? ui('자막·음성·연출') : t('nav_subtitles')
+    const subtitleNavLabel = t('nav_direction')
     const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
     const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale)
     const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
@@ -9106,7 +9106,7 @@ export default function StdPortalPage() {
         { id: 'topics', label: ui("기획"), isDone: status.isPlanningDone },
         { id: 'script_gen', label: ui("대본"), isDone: status.isScriptDone },
         { id: 'image_gen', label: t('nav_image'), isDone: status.isVideoStepDone ?? status.isImageDone, notRequired: status.videoNotRequired },
-        { id: 'subtitle_vrew', label: sceneAeEnabled ? subtitleNavLabel : ui("자막"), isDone: status.isSubtitlesDone },
+        { id: 'subtitle_vrew', label: subtitleNavLabel, isDone: status.isSubtitlesDone },
         { id: 'thumbnail', label: ui("썸네일"), isDone: status.isThumbnailDone },
         ]
         return (
