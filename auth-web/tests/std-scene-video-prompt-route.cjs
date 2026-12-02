@@ -90,3 +90,13 @@ test('results stay candidates and changed scene versions hide stale text', async
     assert.equal(state.scene.video_prompt, 'untouched prompt')
     assert.equal(state.scene.scene_text, 'untouched speech')
 })
+
+test('source limitations reach the UI only for the current failed request', async () => {
+    const {state,request}=fixture()
+    await request('POST')
+    Object.assign(state.jobs[0].metadata,{state:'failed',validation:{source_observation:'Source pixels',limitations:['Visible arm needs review']}})
+    assert.deepEqual((await (await request('GET')).json()).job.validation.limitations,['Visible arm needs review'])
+    assert.equal((await (await request('GET')).json()).job.result,null)
+    state.scene.updated_at='changed'
+    assert.equal((await (await request('GET')).json()).job.validation,null)
+})

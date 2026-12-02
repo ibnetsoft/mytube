@@ -39,6 +39,7 @@ function visible(job: any, scene: any) {
         instructions: meta.input.instructions, source_url: meta.input.display_source_url,
         duration: meta.input.duration, aspect: meta.input.aspect, camera: meta.input.camera,
         result: !stale && meta.state === 'ready' ? meta.result : null,
+        validation: !stale && meta.state === 'failed' ? meta.validation || null : null,
         error: stale ? '씬 내용이 변경되었습니다. 현재 씬에서 다시 요청하세요.' : meta.error || '',
         heartbeat_at: meta.heartbeat_at || null }
 }

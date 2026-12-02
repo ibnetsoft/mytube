@@ -90,6 +90,15 @@ async function main() {
         assert.equal(submitted.aspect, '9:16')
         assert.equal(submitted.camera, 'follow')
         assert.equal(submitted.image_url, '/api/std/projects/project-a/assets/file?assetId=a')
+        const refused = promptJobs.get('/api/std/projects/project-a/video-prompt:7')
+        refused.state = 'failed'
+        refused.error = '현재 원화로 요청한 동작을 작성하기 어렵습니다. 아래 사유를 확인하고 동작이나 원화를 조정하세요.'
+        refused.validation = {source_observation:'Fixture observation',limitations:['Visible arm connection needs review.']}
+        await expect(dialog.getByText('Visible arm connection needs review.',{exact:true})).toBeVisible({timeout:15000})
+        await expect(dialog.getByRole('button',{name:'이 프롬프트 사용',exact:true})).toHaveCount(0)
+        await request.click()
+        assert.equal(submitted.retry_of, refused.id)
+        await expect(dialog.getByRole('button', { name: '프롬프트 작성 대기', exact: true })).toBeDisabled()
         const edited = '작성 요청 중 사용자가 직접 수정한 프롬프트'
         await prompt.fill(edited)
         const job = promptJobs.get('/api/std/projects/project-a/video-prompt:7')
@@ -149,7 +158,7 @@ async function main() {
         await dialog.getByRole('button', { name: '저장 없이 닫기', exact: true }).click()
         await expect(dialog).toHaveCount(0)
         assert(authorized.length > 0 && authorized.every(value => value === 'Bearer fixture-only'))
-        assert.deepEqual(mutations, ['/api/std/projects/project-a/video-prompt'])
+        assert.deepEqual(mutations, ['/api/std/projects/project-a/video-prompt', '/api/std/projects/project-a/video-prompt'])
         assert.deepEqual(errors, [])
         console.log('PASS: real UI entry, prompt request payload/status/candidate adoption, protected user edits, local drafts, scope isolation, Thai, mobile and no video/project writes. All request results were fixtures. Screenshots: ' + output)
     } finally { await browser.close() }

@@ -109,6 +109,19 @@ class VideoPromptWorkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker.validate_result({**candidate(), 'prompt': 'arbitrary filler ' * 10}, spec())
 
+    def test_source_refusal_preserves_actual_reasons_without_publishing_a_prompt(self):
+        raw = {'can_write': False, 'prompt': '', 'source_observation': 'Visible elbow has an ambiguous connection.',
+               'limitations': ['The visible arm connection needs source review.']}
+        with self.assertRaises(worker.PromptCannotWrite) as issue:
+            worker.validate_result(raw, spec())
+        store = Store()
+        with patch.object(worker, 'write_prompt', side_effect=issue.exception):
+            worker.process_one(store, runner=object(), downloader=lambda *_: Path('fixture.png'))
+        self.assertEqual(store.row['metadata']['state'], 'failed')
+        self.assertEqual(store.row['metadata']['validation']['limitations'], raw['limitations'])
+        self.assertEqual(store.row['metadata']['validation']['source_observation'], raw['source_observation'])
+        self.assertNotIn('result', store.row['metadata'])
+
     def test_downloaded_pixels_must_match_the_frozen_source_hash(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as directory:

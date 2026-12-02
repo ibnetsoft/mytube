@@ -7,6 +7,7 @@ import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
 
 type Job = { id: string; state: string; instructions: string; source_url: string; duration: number; aspect: string; camera: string; error: string;
+    validation?: { source_observation: string; limitations: string[] } | null;
     result: { prompt: string; source_observation: string; limitations: string[] } | null }
 type Props = { projectId: string; scene: number; imageUrl?: string | null; duration: number; aspect: string; camera: string; prompt: string;
     instructions: string; onInstructions: (text: string) => void; onUse: (prompt: string) => void; headers: Record<string, string>; locale?: SupportedLocale }
@@ -86,6 +87,11 @@ export default function StdSceneVideoPromptRequest(props: Props) {
         <p className="mt-2 text-xs leading-5 text-slate-400">{ui('현재 원화와 선택한 영상 설정으로 프롬프트 초안을 작성합니다. 작성된 초안을 확인한 뒤 아래 입력란에 반영하세요.')}</p>
         {active && <p role="status" className="mt-3 text-sm text-violet-200">{ui('대본 워커에서 순서대로 작성합니다. 창을 닫아도 요청은 유지됩니다.')}</p>}
         {job?.error && <p role="status" className="mt-3 text-sm text-amber-200">{ui(job.error)}</p>}
+        {job?.state === 'failed' && job.validation && <div className="mt-2 rounded-lg border border-amber-300/15 p-3 text-xs leading-5 text-amber-100">
+            <p className="font-medium">{ui('작성할 수 없는 이유')}</p>
+            {job.validation.limitations.map((note, i) => <p key={i} className="mt-2">{note}</p>)}
+            {job.validation.source_observation && <details className="mt-2 text-slate-400"><summary className="cursor-pointer">{ui('원화에서 확인한 내용')}</summary><p className="mt-2">{job.validation.source_observation}</p></details>}
+        </div>}
         {error && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-amber-200"><p role="alert">{ui(error)}</p>
             <button type="button" disabled={busy} onClick={() => void refresh().catch(() => setError('작성 요청 상태를 불러오지 못했습니다.'))} className="inline-flex items-center gap-1 underline"><RefreshCw size={13} />{ui('상태 다시 확인')}</button></div>}
         {job?.state === 'ready' && job.result && <div className="mt-4 border-t border-violet-400/15 pt-4">

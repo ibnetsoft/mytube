@@ -32,9 +32,24 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+class PromptCannotWrite(ValueError):
+    """A source-grounded refusal, distinct from malformed model output."""
+    def __init__(self, raw):
+        super().__init__('Actual artwork does not support the requested prompt')
+        self.review = {
+            'source_observation': str(raw.get('source_observation') or '')[:1600],
+            'limitations': [item[:500] for item in (raw.get('limitations') or [])[:10]
+                            if isinstance(item, str) and item.strip()],
+        }
+
+
 def validate_result(raw, spec):
-    if not isinstance(raw, dict) or raw.get('can_write') is not True:
-        raise ValueError('Actual artwork does not support a reliable prompt')
+    if not isinstance(raw, dict) or not isinstance(raw.get('limitations', []), list):
+        raise ValueError('Invalid prompt result')
+    if raw.get('can_write') is False:
+        raise PromptCannotWrite(raw)
+    if raw.get('can_write') is not True:
+        raise ValueError('Invalid can_write flag')
     prompt = raw.get('prompt')
     observation = raw.get('source_observation')
     limitations = raw.get('limitations', [])
@@ -67,8 +82,15 @@ def write_prompt(runner, job_id, spec, path):
         'to the requested end pose, then a short hold. Preserve exact identity, outfit, props and 2D art style; do not add offscreen characters '
         'or use another scene as an end frame. Respect duration and aspect. For camera=fixed use the literal phrase "fixed camera" '
         'and no camera motion. Include the exact requested aspect ratio and the literal guards "no dialogue, no music, no subtitles". '
-        'If anatomy or the requested action cannot be determined reliably, return can_write=false with a specific limitation; never invent '
-        'hidden joints or approve the source. Source observation must describe actual pixels, separately from the future motion. '
+        'Prompt planning is not anatomy approval or generated-output validation. A coherent cropped figure with hands outside the frame '
+        'is not by itself a reason to refuse prompt writing. Describe only the visible motion and, when suitable, forearms/hands entering '
+        'the frame to fold across the visible chest. Never assert an observed hidden hand position, unseen joint configuration or exact '
+        'offscreen trajectory. Keep the requested action, specify the visible start/end and holds, and record cropped-limb/trajectory '
+        'uncertainty in limitations for later generated-pixel review. Do not promise that generation will pass anatomy checks. '
+        'If visible anatomy is actually defective or ambiguous, the subject cannot be identified, or no honest visible rendition of '
+        'the requested action is possible, return can_write=false with specific limitations; never approve that source or invent a repair. '
+        'Source observation must describe actual pixels, separately from the future motion. Write source_observation and limitations '
+        'in the language of the user instructions; the video prompt itself must be English. '
         'Return {can_write:boolean,prompt:string,source_observation:string,limitations:string[]}.')
     return {**validate_result(raw, spec), 'guidance_sha256': context['guidance_sha256']}
 
@@ -168,10 +190,15 @@ def process_one(store, runner=None, downloader=None):
             save(state='stale', error='씬 내용이 변경되었습니다. 현재 씬에서 다시 요청하세요.')
         else:
             save(state='ready', result=result, error='', completed_at=now())
-    except ValueError:
+    except PromptCannotWrite as issue:
+        if not lost.is_set():
+            save(state='failed', error='현재 원화로 요청한 동작을 작성하기 어렵습니다. 아래 사유를 확인하고 동작이나 원화를 조정하세요.',
+                 validation=issue.review)
+        log.warning('Video prompt action unsupported: %s', row['id'])
+    except ValueError as issue:
         if not lost.is_set():
             save(state='failed', error='원화 또는 작성 결과를 검증하지 못했습니다. 요청 내용을 확인하고 다시 요청하세요.')
-        log.warning('Video prompt validation failed: %s', row['id'])
+        log.warning('Video prompt validation failed: %s: %s', row['id'], str(issue)[:200])
     except Exception:
         if not lost.is_set():
             retry = int(meta.get('attempts') or 1) < 3
