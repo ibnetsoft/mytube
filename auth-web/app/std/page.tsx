@@ -10185,6 +10185,45 @@ export default function StdPortalPage() {
                                                 <span aria-hidden="true" className="relative h-3.5 w-7 rounded-full bg-gray-700 after:absolute after:left-0.5 after:top-px after:size-3 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-blue-600 peer-checked:after:translate-x-3 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-300" />
                                                 {ui('일반 자막 표시')}
                                             </label>}
+                                            <div className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5">
+                                                {isVrewSubtitleMode && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            disabled={selectedSubtitleBlockIndexes.length < 2}
+                                                            title={ui("첫 자막 클릭 → Shift를 누른 채 마지막 자막 클릭 → 합치기")}
+                                                            onClick={() => void mergeSelectedSubtitleBlocks()}
+                                                            className="ml-0.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 px-2 sm:px-2.5 text-[10px] font-bold text-cyan-200 transition hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-35"
+                                                        >
+                                                            <Combine size={13} /> {t('sub_merge_action')}
+                                                            {selectedSubtitleBlockIndexes.length > 1 && <span className="tabular-nums">({selectedSubtitleBlockIndexes.length})</span>}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={selectedSubtitleBlockIndexes.length !== 1}
+                                                            onClick={() => void splitSelectedSubtitleBlock()}
+                                                            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 sm:px-2.5 text-[10px] font-bold text-gray-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
+                                                        >
+                                                            <Scissors size={13} /> {t('sub_split_action')}
+                                                        </button>
+                                                    </>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const sceneNumbers = selectedSubtitleSceneNumbers.length ? selectedSubtitleSceneNumbers : selectedSubtitleBlockIndexes.map(index => Number(localSubtitles[index]?.scene_number)).filter(Number.isFinite)
+                                                        if (!sceneNumbers.length || !confirm(`${[...new Set(sceneNumbers)].join(', ')}번 씬의 자막 섹션을 삭제하시겠습니까?`)) return
+                                                        const removed = new Set(sceneNumbers)
+                                                        const remaining = localSubtitles.filter(row => !removed.has(Number(row.scene_number)))
+                                                        if (await persistVrewVoiceSubtitles(remaining, { deletedScenes: [...removed] })) { setSelectedSubtitleBlockIndexes([]); setSelectedSubtitleSceneNumbers([]) }
+                                                    }}
+                                                    className="h-7 w-7 inline-flex items-center justify-center bg-[#202632] hover:bg-[#28303e] border border-white/10 text-white/80 hover:text-white rounded transition shrink-0"
+                                                    title={t('sub_delete_selected')}
+                                                    aria-label={t('sub_delete_selected')}
+                                                >
+                                                    <Trash2 size={13} />
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -10260,43 +10299,6 @@ export default function StdPortalPage() {
                                                         const scene=selectedProject.scenes.find((s:any)=>Number(s.scene_number)===number)
                                                         return {scene_number:number,scene_seconds:sceneEditorSeconds(scene,number,Math.max(0,Number(group?.end_num||0)-Number(group?.start_num||0)))}
                                                     })}/>
-                                                {isVrewSubtitleMode && (
-                                                    <>
-                                                        <button
-                                                            type="button"
-                                                            disabled={selectedSubtitleBlockIndexes.length < 2}
-                                                            title={ui("첫 자막 클릭 → Shift를 누른 채 마지막 자막 클릭 → 합치기")}
-                                                            onClick={() => void mergeSelectedSubtitleBlocks()}
-                                                            className="ml-0.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 px-2 sm:px-2.5 text-[10px] font-bold text-cyan-200 transition hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-35"
-                                                        >
-                                                            <Combine size={13} /> {t('sub_merge_action')}
-                                                            {selectedSubtitleBlockIndexes.length > 1 && <span className="tabular-nums">({selectedSubtitleBlockIndexes.length})</span>}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            disabled={selectedSubtitleBlockIndexes.length !== 1}
-                                                            onClick={() => void splitSelectedSubtitleBlock()}
-                                                            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 sm:px-2.5 text-[10px] font-bold text-gray-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
-                                                        >
-                                                            <Scissors size={13} /> {t('sub_split_action')}
-                                                        </button>
-                                                    </>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    onClick={async () => {
-                                                        const sceneNumbers = selectedSubtitleSceneNumbers.length ? selectedSubtitleSceneNumbers : selectedSubtitleBlockIndexes.map(index => Number(localSubtitles[index]?.scene_number)).filter(Number.isFinite)
-                                                        if (!sceneNumbers.length || !confirm(`${[...new Set(sceneNumbers)].join(', ')}번 씬의 자막 섹션을 삭제하시겠습니까?`)) return
-                                                        const removed = new Set(sceneNumbers)
-                                                        const remaining = localSubtitles.filter(row => !removed.has(Number(row.scene_number)))
-                                                        if (await persistVrewVoiceSubtitles(remaining, { deletedScenes: [...removed] })) { setSelectedSubtitleBlockIndexes([]); setSelectedSubtitleSceneNumbers([]) }
-                                                    }}
-                                                    className="h-7 w-7 inline-flex items-center justify-center bg-[#202632] hover:bg-[#28303e] border border-white/10 text-white/80 hover:text-white rounded transition shrink-0"
-                                                    title={t('sub_delete_selected')}
-                                                    aria-label={t('sub_delete_selected')}
-                                                >
-                                                    <Trash2 size={13} />
-                                                </button>
                                                 {selectedSubtitleBlockIndexes.length >= 2 && (
                                                     renderVoicePicker(
                                                         'selected-blocks-bulk',
