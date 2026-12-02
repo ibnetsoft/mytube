@@ -34,11 +34,11 @@ async function access(req: Request, id: string, number: number) {
 const jobs = (project: string, scene: number, type = mime) => db.from('std_project_assets').select(fields).eq('project_id', project).eq('scene_number', scene)
     .eq('mime_type', type).in('status', ['uploaded', 'assigned'])
 
-function visible(job: any, scene: any) {
+export function visibleVideoRequest(job: any, scene: any) {
     if (!job) return null
     const meta = job.metadata
     const stale = meta.input.scene_revision !== scene.updated_at
-    return { id: job.id, scene_number: job.scene_number, state: stale ? 'stale' : meta.state, phase: meta.phase || '', created_at: job.created_at,
+    return { id: job.id, batch_id: meta.batch_id || null, scene_number: job.scene_number, state: meta.state === 'cancelled' ? 'cancelled' : stale ? 'stale' : meta.state, phase: meta.phase || '', created_at: job.created_at,
         instructions: meta.input.instructions, source_url: meta.input.display_source_url,
         duration: meta.input.duration, aspect: meta.input.aspect, camera: meta.input.camera,
         result: !stale && meta.state === 'ready' ? meta.result : null,
@@ -47,6 +47,7 @@ function visible(job: any, scene: any) {
         heartbeat_at: meta.heartbeat_at || null, clip_id: !stale && meta.state === 'ready' ? meta.clip_id || null : null,
         completed_at: meta.completed_at || null }
 }
+const visible = visibleVideoRequest
 
 export async function readPromptRequest(req: Request, { params }: { params: { projectId: string } }) {
     try {
@@ -70,12 +71,13 @@ function matchesDisplay(raw: unknown, image: any, ref: any, projectId: string, o
     } catch { return false }
 }
 
-export async function submitPromptRequest(req: Request, { params }: { params: { projectId: string } }, generate = false) {
+export async function submitPromptRequest(req: Request, { params }: { params: { projectId: string } }, generate = false,
+    prepared?: { context: any; project: any; assets: any[]; batchId: string }) {
     const kind = generate ? 'scene_video_generation' : 'scene_video_prompt'
     const mime = generate ? generationMime : 'application/vnd.air.scene-video-prompt+json'
     try {
         const body = await req.json(), number = Number(body.scene_number)
-        const ctx = await access(req, params.projectId, number)
+        const ctx = prepared?.context || await access(req, params.projectId, number)
         if (ctx.response) return ctx.response
         const existing = typeof body.existing_prompt === 'string' ? body.existing_prompt.trim() : ''
         const instructions = (typeof body.instructions === 'string' ? body.instructions.trim() : '')
@@ -84,8 +86,8 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             || !['16:9', '9:16', '1:1'].includes(body.aspect) || !['fixed', 'follow'].includes(body.camera)
             || (body.retry_of != null && !uuid.test(body.retry_of))) return reply({ error: '원하는 동작과 영상 설정을 확인하세요.' }, 400)
         // Resolve just this known project/cut once; never expand its payload per subtitle.
-        const project = await db.rpc('std_scene_ae_project', { p_project_id: params.projectId, p_owner: ctx.owner, p_numbers: [number] })
-        const assets = await db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata')
+        const project = prepared ? { data: prepared.project, error: null } : await db.rpc('std_scene_ae_project', { p_project_id: params.projectId, p_owner: ctx.owner, p_numbers: [number] })
+        const assets = prepared ? { data: prepared.assets, error: null } : await db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata')
             .eq('project_id', params.projectId).eq('scene_number', number).eq('asset_type', 'image').in('status', ['uploaded', 'assigned'])
             .order('created_at', { ascending: false }).limit(100)
         if (project.error || assets.error) throw Error('원화 조회 실패')
@@ -96,11 +98,19 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
         if (!source || !ref || !matchesDisplay(body.image_url, source.image, ref, params.projectId, new URL(req.url).origin)) return reply({ error: '표시 중인 원화와 현재 씬 원본을 확인한 뒤 다시 요청하세요.' }, 409)
         const object = await getGcsObjectMetadata({ bucket: ref.gcsBucket, objectPath: ref.gcsPath })
         if (!object.size || object.size > 12 * 1024 * 1024 || !object.contentType.startsWith('image/')) return reply({ error: '12MB 이하의 원화를 준비하세요.' }, 422)
-        const file = await downloadGcsObjectViaSignedUrl({ bucket: ref.gcsBucket, objectPath: ref.gcsPath })
-        if (file.buffer.length > 12 * 1024 * 1024) return reply({ error: '원화 크기를 확인하세요.' }, 422)
-        const sha256 = createHash('sha256').update(file.buffer).digest('hex')
         const expected = source.image.metadata?.sha256 || source.image.metadata?.reviewed_source_sha256
-        if (expected && expected !== sha256) return reply({ error: '현재 원화 파일의 해시가 달라 요청을 접수하지 않았습니다.' }, 409)
+        let sha256:string
+        if(prepared&&/^[a-f0-9]{64}$/.test(expected||'')){
+            // Freeze the reviewed source hash without downloading every selected
+            // image into this HTTP request. The worker verifies actual bytes
+            // against it before prompt writing; registration checks again.
+            sha256=expected
+        }else{
+            const file = await downloadGcsObjectViaSignedUrl({ bucket: ref.gcsBucket, objectPath: ref.gcsPath })
+            if (file.buffer.length > 12 * 1024 * 1024) return reply({ error: '원화 크기를 확인하세요.' }, 422)
+            sha256 = createHash('sha256').update(file.buffer).digest('hex')
+            if (expected && expected !== sha256) return reply({ error: '현재 원화 파일의 해시가 달라 요청을 접수하지 않았습니다.' }, 409)
+        }
         const state = generate && wuxiaClipStates(project.data, number).find(s => s.sha256 === sha256)
         if (generate && isWuxiaMovingtoon(project.data) && !state) return reply({error:'현재 원화에 연결할 상태 컷을 확인하세요.'},409)
         if (state && body.aspect!=='16:9') return reply({error:'현재 무협 상태 컷의 영상은 16:9로 생성해 주세요.'},422)
@@ -130,7 +140,8 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
         if (fresh.scene.updated_at !== ctx.scene.updated_at) return reply({ error: '씬 내용이 변경되었습니다. 현재 씬에서 다시 요청하세요.' }, 409)
         const added = await db.from('std_project_assets').insert({ id, project_id: params.projectId, scene_number: number, asset_type: 'other',
             status: 'uploaded', mime_type: mime, file_name: `scene-video-prompt-${number}-${fingerprint.slice(0, 12)}.json`,
-            metadata: { kind, state: 'queued', input, fingerprint, requested_by: ctx.userId, owner_email: ctx.owner } }).select(fields).single()
+            metadata: { kind, state: 'queued', input, fingerprint, requested_by: ctx.userId, owner_email: ctx.owner,
+                ...(prepared ? {batch_id:prepared.batchId} : {}) } }).select(fields).single()
         if (added.error) {
             if (added.error.code !== '23505') throw added.error
             const recovered = await jobs(params.projectId, number, mime).eq('id', id).maybeSingle()
@@ -148,12 +159,41 @@ export async function readGenerationRequests(req: Request, projectId: string) {
     const project = await db.from('std_projects').select('id').eq('id',projectId).eq('employee_email',auth.requester.email).maybeSingle()
     if (project.error) return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     if (!project.data) return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
-    const [requests,scenes] = await Promise.all([
+    const [requests,scenes,batches] = await Promise.all([
         db.from('std_project_assets').select(fields).eq('project_id',projectId).eq('mime_type',generationMime)
             .in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
         db.from('std_project_scenes').select('scene_number,updated_at').eq('project_id',projectId).limit(2000),
+        db.from('std_project_assets').select('id,created_at,metadata').eq('project_id',projectId)
+            .eq('mime_type','application/vnd.air.scene-video-batch+json').order('created_at',{ascending:false}).limit(5),
     ])
-    if(requests.error||scenes.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
+    if(requests.error||scenes.error||batches.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
+    const batchJobs=[...new Set<string>((batches.data||[]).flatMap((b:any)=>(b.metadata.results||[]).map((r:any)=>r.job_id).filter(Boolean)))]
+    const linked=batchJobs.length ? await db.from('std_project_assets').select(fields).eq('project_id',projectId).eq('mime_type',generationMime).in('id',batchJobs).limit(250) : {data:[],error:null}
+    if(linked.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     const revisions=new Map((scenes.data||[]).map((s:any)=>[s.scene_number,s]))
-    return reply({jobs:(requests.data||[]).map((job:any)=>visible(job,revisions.get(job.scene_number)||{}))})
+    const all=new Map([...(requests.data||[]),...(linked.data||[])].map((job:any)=>[job.id,job]))
+    return reply({jobs:[...all.values()].map((job:any)=>visible(job,revisions.get(job.scene_number)||{})),
+        batches:(batches.data||[]).filter((b:any)=>b.metadata?.kind==='scene_video_batch').map((b:any)=>({id:b.id,created_at:b.created_at,...b.metadata.public}))})
+}
+
+export async function cancelGenerationRequest(req:Request,projectId:string){
+    try{
+        const body=await req.json()
+        if(!uuid.test(body.job_id||''))return reply({error:'영상 작업을 확인하세요.'},400)
+        const auth=await requireStdUser(req);if(!auth.ok)return auth.response
+        const project=await db.from('std_projects').select('id').eq('id',projectId).eq('employee_email',auth.requester.email).maybeSingle()
+        if(project.error)throw project.error
+        if(!project.data)return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
+        const found=await db.from('std_project_assets').select('id,metadata,updated_at').eq('project_id',projectId).eq('id',body.job_id).eq('mime_type',generationMime).maybeSingle()
+        if(found.error)throw found.error
+        const job=found.data
+        if(!job)return reply({error:'영상 작업을 찾을 수 없습니다.'},404)
+        if(job.metadata.state==='cancelled')return reply({success:true})
+        if(!['queued','processing'].includes(job.metadata.state))return reply({error:'이미 끝난 영상 작업입니다.'},409)
+        const saved=await db.from('std_project_assets').update({status:'assigned',updated_at:new Date().toISOString(),metadata:{...job.metadata,state:'cancelled',phase:'cancelled',worker_token:null,cancelled_at:new Date().toISOString()}})
+            .eq('id',job.id).eq('project_id',projectId).eq('updated_at',job.updated_at).select('id')
+        if(saved.error)throw saved.error
+        if(!saved.data?.length)return reply({error:'작업 상태가 변경됐습니다. 다시 확인해 주세요.'},409)
+        return reply({success:true})
+    }catch{return reply({error:'취소 상태를 저장하지 못했습니다. 다시 확인해 주세요.'},503)}
 }

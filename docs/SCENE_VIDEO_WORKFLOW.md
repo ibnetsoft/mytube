@@ -50,3 +50,34 @@ produce a 4.61-second scene clip; the missing source tail is not a failed review
 Anatomy, identity and action checks still apply to the entire delivered interval.
 
 This is a web feature and local production helper, not a Windows installer release.
+
+## Multiple-scene requests
+
+The subtitle/direction toolbar uses its existing scene checkboxes to open the batch
+dialog (up to 50 distinct scenes). `GET scene-video-batch?scenes=...` is read-only:
+it materializes the selected project projection once and resolves each reviewed
+source. Shared direction (600 characters), per-scene direction (500), generation
+length, aspect and camera are combined only after the user presses Request.
+Missing or unavailable sources are excluded visibly, with individual errors.
+
+`POST scene-video-batch` persists an owner-scoped `scene_video_batch` receipt
+(`application/vnd.air.scene-video-batch+json`, status `assigned`) with a client UUID,
+input fingerprint and per-scene results. It creates normal source/revision-bound
+generation jobs, reusing existing identical/active requests. Each successful job
+is independent; a failed scene does not invalidate accepted neighbors. Reviewed
+source hashes are frozen directly for batches; the existing worker verifies the
+actual image bytes before prompt writing, and registration rechecks the source.
+The worker continues to consume generation jobs serially; batch receipts are not
+executable generation jobs. No generation is triggered by opening this dialog.
+
+The existing scene-video polling endpoint returns five recent batches and their
+linked jobs even when they fall outside the latest 100 standalone jobs. Bottom-right
+progress shows per-scene outcomes, failed-only retry, cancellation and one-scene
+refresh. The batch UI recovers after reload. An interrupted acceptance remains
+distinct from successful generation and becomes check-required after six minutes;
+manual retry preserves accepted jobs and rechecks current sources.
+
+Cancellation clears the worker lease using a revision-conditional update. Queued
+work cannot be claimed; already running external generation can finish, while its
+subsequent registration is rejected. Existing clips and artwork are preserved.
+UI/API tests use isolated fixtures and do not submit production generation jobs.

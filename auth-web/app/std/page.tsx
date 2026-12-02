@@ -1,6 +1,8 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
 import StdSceneVideoTasks from '@/components/StdSceneVideoTasks'
+import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
+import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
 import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
 import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
@@ -10251,6 +10253,13 @@ export default function StdPortalPage() {
                                                     { description: voiceCopy.sceneScope, speakerContext: { name: '', gender: '', count: localSubtitles.filter(isSubtitleNarration).length, narration: true } }
                                                 )}
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
+                                                <StdSceneVideoBatchControl key={selectedProject.project.id} projectId={selectedProject.project.id} locale={currentLocale} headers={authedUploadHeaders}
+                                                    disabled={!canEditWuxiaClip(selectedProject.project.status,Boolean(selectedProject.final_scene_delivery))}
+                                                    selected={selectedSubtitleSceneNumbers.map(number=>{
+                                                        const group=displayedSubtitleSceneGroups.find(group=>Number(group.scene_number)===number)
+                                                        const scene=selectedProject.scenes.find((s:any)=>Number(s.scene_number)===number)
+                                                        return {scene_number:number,scene_seconds:sceneEditorSeconds(scene,number,Math.max(0,Number(group?.end_num||0)-Number(group?.start_num||0)))}
+                                                    })}/>
                                                 {isVrewSubtitleMode && (
                                                     <>
                                                         <button
@@ -10468,7 +10477,7 @@ export default function StdPortalPage() {
                                                         <div className="w-6 shrink-0 text-center" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={ui('씬 {scene} 선택',{scene:sNum})} checked={checked} onChange={() => setSelectedSubtitleSceneNumbers(previous => checked ? previous.filter(number => number !== sNum) : [...previous, sNum])} className="h-4 w-4 accent-[#0b1f3a]" /><span className="block text-xs font-bold text-white">{sNum}</span></div>
                                                         <div className="w-28 shrink-0 sm:w-40">
                                                             <div className="aspect-video overflow-hidden rounded-lg border border-white/10"><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
-                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}{sceneRefreshControl(sNum)}</div>
+                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}{sceneRefreshControl(sNum)}<StdSceneVideoStatus projectId={selectedProject.project.id} scene={sNum} locale={currentLocale}/></div>
                                                             {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
                                                         {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition locale={currentLocale} project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
@@ -10594,7 +10603,7 @@ export default function StdPortalPage() {
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, Number(sNum))}{sceneClipUploadControl(sceneRecord,Number(sNum),()=>selectSubtitlePreview(group.firstIndex))}{panelControl(sceneRecord,Number(sNum),sceneSeconds,()=>selectSubtitlePreview(group.firstIndex))}{sceneRefreshControl(Number(sNum))}</div>
+                                                            <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, Number(sNum))}{sceneClipUploadControl(sceneRecord,Number(sNum),()=>selectSubtitlePreview(group.firstIndex))}{panelControl(sceneRecord,Number(sNum),sceneSeconds,()=>selectSubtitlePreview(group.firstIndex))}{sceneRefreshControl(Number(sNum))}<StdSceneVideoStatus projectId={selectedProject.project.id} scene={Number(sNum)} locale={currentLocale}/></div>
                                                             {thumbnailMedia.isMouthPreview && (
                                                                 <div className="mt-1 text-[9px] leading-tight text-cyan-300" role="note">
                                                                     {ui(thumbnailMedia.label)}

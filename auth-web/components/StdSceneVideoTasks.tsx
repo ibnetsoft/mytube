@@ -4,18 +4,21 @@ import {CheckCircle2,Clapperboard,RefreshCw,X} from 'lucide-react'
 import {startVisiblePolling} from '@/lib/stdVisiblePolling'
 import {createSceneEffectUi} from '@/lib/stdSceneEffectUi'
 import type {SupportedLocale} from '@/lib/i18n'
-export type SceneVideoTask={id:string;scene_number:number;state:string;phase:string;clip_id?:string;error?:string;created_at:string;completed_at?:string;result?:{prompt:string}}
+import StdSceneVideoBatchProgress from './StdSceneVideoBatchProgress'
+import type {VideoBatch,VideoJob} from '@/lib/stdSceneVideoBatchState'
+export type SceneVideoTask=VideoJob
 export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:{projectId:string;headers:Record<string,string>;locale:SupportedLocale;onRefresh:(scene:number)=>Promise<unknown>}){
     const ui=createSceneEffectUi(locale)
     const [notices,setNotices]=useState<SceneVideoTask[]>([])
     const [refreshing,setRefreshing]=useState('')
+    const [jobs,setJobs]=useState<VideoJob[]>([]),[batches,setBatches]=useState<VideoBatch[]>([])
     const seen=useRef(new Set<string>()),refresh=useRef(onRefresh)
     refresh.current=onRefresh
     const headerKey=JSON.stringify(headers)
     const key=`air:scene-video-seen:v1:${projectId}`
-    useEffect(()=>{seen.current=new Set();setNotices([]);try{seen.current=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}},[key])
-    const accept=useCallback((jobs:SceneVideoTask[])=>{
-        const fresh=jobs.filter(job=>['ready','failed','stale','needs_attention'].includes(job.state)&&!seen.current.has(job.id+':'+job.state)
+    useEffect(()=>{seen.current=new Set();setNotices([]);setJobs([]);setBatches([]);try{seen.current=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}},[key])
+    const accept=useCallback((jobs:SceneVideoTask[],grouped=new Set<string>())=>{
+        const fresh=jobs.filter(job=>!grouped.has(job.id)&&['ready','failed','stale','needs_attention'].includes(job.state)&&!seen.current.has(job.id+':'+job.state)
             &&Date.parse(job.created_at)>Date.now()-7*86400000)
         if(!fresh.length)return
         for(const job of fresh)seen.current.add(job.id+':'+job.state)
@@ -28,7 +31,12 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
             const response=await fetch(`/api/std/projects/${encodeURIComponent(projectId)}/scene-video`,{headers:JSON.parse(headerKey),signal,cache:'no-store'})
             if(!response.ok)return 15000
             const data=await response.json()
-            if(!signal.aborted)accept(data.jobs||[])
+            if(!signal.aborted){
+                setJobs(data.jobs||[]);setBatches(data.batches||[])
+                const grouped=new Set<string>((data.batches||[]).flatMap((b:VideoBatch)=>b.results.map(r=>r.job_id).filter(Boolean)))
+                accept(data.jobs||[],grouped)
+                window.dispatchEvent(new CustomEvent('air:scene-video-status',{detail:{projectId,jobs:data.jobs||[]}}))
+            }
             return(data.jobs||[]).some((job:SceneVideoTask)=>['queued','processing'].includes(job.state))?3000:10000
         },3000)
     },[projectId,headerKey,accept])
@@ -40,8 +48,13 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
         window.addEventListener('air:scene-video-requested',listener)
         return()=>window.removeEventListener('air:scene-video-requested',listener)
     },[projectId,accept])
-    if(!notices.length)return null
-    return <aside aria-label={ui('영상 작업 알림')} className="fixed bottom-5 right-5 z-[80] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3">
+    useEffect(()=>{
+        const listener=(event:Event)=>{const d=(event as CustomEvent).detail;if(d?.projectId===projectId&&d.batch)setBatches(prev=>[d.batch,...prev.filter(b=>b.id!==d.batch.id)].slice(0,5))}
+        window.addEventListener('air:scene-video-batch-requested',listener);return()=>window.removeEventListener('air:scene-video-batch-requested',listener)
+    },[projectId])
+    if(!notices.length&&!batches.length)return null
+    return <aside aria-label={ui('영상 작업 알림')} className="fixed bottom-5 right-5 z-[80] flex max-h-[75dvh] w-[min(26rem,calc(100vw-2.5rem))] flex-col gap-3 overflow-y-auto">
+        <StdSceneVideoBatchProgress projectId={projectId} batches={batches} jobs={jobs} headers={headers} locale={locale} onRefresh={n=>refresh.current(n)} onCancelled={id=>setJobs(prev=>prev.map(j=>j.id===id?{...j,state:'cancelled'}:j))}/>
         {notices.map(job=><section key={job.id} role="status" className="rounded-xl border border-violet-300/25 bg-[#171e2b] p-4 text-sm text-slate-100 shadow-2xl">
             <div className="flex items-start gap-2">{job.state==='ready'?<CheckCircle2 size={18} className="text-emerald-300"/>:<Clapperboard size={18} className="text-violet-300"/>}
                 <div className="min-w-0 flex-1"><p className="font-semibold">{ui(job.state==='ready'?'씬 {scene} 영상 생성 완료':job.state==='accepted'?'씬 {scene} 영상 작업 접수':'씬 {scene} 영상 작업 확인 필요',{scene:job.scene_number})}</p>
