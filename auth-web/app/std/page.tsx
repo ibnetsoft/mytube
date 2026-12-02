@@ -10,7 +10,6 @@ import { SubtitleWorkerTransition, SubtitleWorkerTransitionList } from '@/compon
 import { StdFinalSceneEffects, StdFinalScenePlayer } from '@/components/StdFinalSceneEffects'
 import StdAeRenderProgress from '@/components/StdAeRenderProgress'
 import type { FinalSceneDelivery, FinalScenePlayback } from '@/lib/stdFinalSceneDelivery'
-import StdWuxiaMotionControls from '@/components/StdWuxiaMotionControls'
 import { WUXIA_MOTIONS, wuxiaMotionValue, wuxiaMotionSpeed, splitWuxiaMotion } from '@/lib/stdWuxiaMotion'
 import { SCENE_TRANSITION_EFFECTS } from '@/lib/stdSceneTransitions'
 import { WUXIA_TRANSITIONS } from '@/lib/stdWuxiaTransition'
@@ -1176,7 +1175,6 @@ export default function StdPortalPage() {
     const [isSubtitleTextEditing, setIsSubtitleTextEditing] = useState(false)
     const [isTransitionPickerOpen, setIsTransitionPickerOpen] = useState(false)
     const [editingSceneDirection, setEditingSceneDirection] = useState<{ number: number; direction: StdSceneEffectDirection } | null>(null)
-    const [isMotionPickerOpen, setIsMotionPickerOpen] = useState(false)
     const [subFontFamily, setSubFontFamily] = useState('GmarketSansBold')
     const [subFontSize, setSubFontSize] = useState('5.4')
     const [subLineSpacing, setSubLineSpacing] = useState('0.1')
@@ -1324,7 +1322,6 @@ export default function StdPortalPage() {
         setHoveredSubtitleSceneNumber(null)
         setIsTransitionPickerOpen(false)
         setEditingSceneDirection(null)
-        setIsMotionPickerOpen(false)
     }, [selectedProject?.project?.id])
 
     useEffect(() => {
@@ -2979,7 +2976,6 @@ export default function StdPortalPage() {
         }
 
         setIsTransitionPickerOpen(false)
-        setIsMotionPickerOpen(false)
         setMessage('씬 효과 저장 중...')
 
         try {
@@ -3583,7 +3579,7 @@ export default function StdPortalPage() {
                 title={ui(disabled ? '씬을 선택하면 효과를 적용할 수 있습니다.' : '선택한 씬의 연출 효과')}
                 onClick={event => {
                     event.stopPropagation()
-                    setOpenVoicePickerKey(''); setIsMotionPickerOpen(false); setEditingSceneDirection(null)
+                    setOpenVoicePickerKey(''); setEditingSceneDirection(null)
                     setIsTransitionPickerOpen(true)
                 }}
                 className="h-7 rounded-md border border-violet-400/40 bg-violet-500/10 px-2 text-[10px] font-bold text-violet-200 hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-45 inline-flex items-center gap-1">
@@ -3600,128 +3596,6 @@ export default function StdPortalPage() {
                 onApply={choice => saveSceneEffectChoice(choice, targets)}
             />, document.body)}
         </div>
-    }
-
-    const renderSelectedSceneMotionPicker = (disabled = false) => {
-        const selectedSceneSet = new Set(selectedSubtitleSceneNumbers.map(Number))
-        const selectedMotions = (selectedProject?.scenes || [])
-            .filter((scene: any, index: number) => selectedSceneSet.has(Number(scene?.scene_number || index + 1)))
-            .map((scene: any) => isWuxiaMovingtoon(selectedProject?.project) ? wuxiaMotionValue(scene) : sceneMotion(scene, cameraFallback))
-        const activeMotion = selectedMotions.length > 0 && selectedMotions.every(motion => motion === selectedMotions[0])
-            ? selectedMotions[0]
-            : ''
-        const motionSymbol = (motionId: string) => {
-            if (motionId === 'zoom_in') return '＋'
-            if (motionId === 'zoom_out') return '−'
-            if (motionId === 'pan_left') return '←'
-            if (motionId === 'pan_right') return '→'
-            if (motionId === 'pan_up') return '↑'
-            if (motionId === 'pan_down') return '↓'
-            return 'Ⅱ'
-        }
-
-        return (
-            <div className="inline-flex">
-                <button
-                    type="button"
-                    disabled={disabled}
-                    title={ui(disabled ? '자막 섹션을 선택하면 이미지 모션을 적용할 수 있습니다.' : '선택한 씬 이미지 모션')}
-                    onClick={(event) => {
-                        event.stopPropagation()
-                        if (disabled) return
-                        setOpenVoicePickerKey('')
-                        setIsTransitionPickerOpen(false)
-                        setIsMotionPickerOpen(prev => !prev)
-                    }}
-                    className={`h-7 px-2 rounded-md border flex items-center gap-1 text-[10px] font-bold transition ${
-                        disabled
-                            ? 'cursor-not-allowed border-white/5 bg-[#10141b] text-gray-600 opacity-45'
-                            : 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
-                    }`}
-                >
-                    <ImageIcon size={12} />
-                    {ui("이미지 모션")}
-                </button>
-                {!disabled && isMotionPickerOpen && typeof document !== 'undefined' && createPortal(
-                    <div
-                        className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm"
-                        onMouseDown={(event) => {
-                            if (event.target === event.currentTarget && !isSceneEffectSaving) setIsMotionPickerOpen(false)
-                        }}
-                    >
-                        <div
-                            role="dialog"
-                            aria-modal="true"
-                            aria-label={ui('이미지 모션 선택')}
-                            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#11151b] shadow-2xl"
-                            onMouseDown={(event) => event.stopPropagation()}
-                        >
-                            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-                                <div className="flex items-center gap-2">
-                                    <h3 className="text-base font-black text-white">{ui("이미지 모션")}</h3>
-                                    <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-black text-cyan-200">BETA</span>
-                                </div>
-                                <button
-                                    type="button"
-                                    disabled={isSceneEffectSaving}
-                                    onClick={() => setIsMotionPickerOpen(false)}
-                                    className="flex h-8 w-8 items-center justify-center rounded-full text-xl text-gray-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-                                    aria-label={ui('닫기')}
-                                >
-                                    ×
-                                </button>
-                            </div>
-                            <div className="flex items-center justify-between gap-3 border-b border-white/5 bg-black/15 px-4 py-2.5">
-                                <div>
-                                    <div className="text-[10px] font-bold text-gray-500">{ui('적용 범위')}</div>
-                                    <div className="mt-0.5 text-xs font-black text-cyan-200">{ui('선택한 씬 {count}개', {count:selectedSubtitleSceneNumbers.length})}</div>
-                                </div>
-                                {isSceneEffectSaving && (
-                                    <span className="text-xs font-bold text-cyan-200">{ui('모션 저장 중...')}</span>
-                                )}
-                            </div>
-                            <div className="overflow-y-auto p-4">
-                                <div className="flex flex-wrap justify-center gap-x-4 gap-y-4">
-                                    {isWuxiaMovingtoon(selectedProject?.project) ? <StdWuxiaMotionControls locale={currentLocale} key={activeMotion} value={activeMotion || "none"} busy={isSceneEffectSaving} onSave={value=>void applySelectedSceneTransition(value, "image_effect")}/> : <>
-
-                                    {SCENE_MOTIONS.map(motion => {
-                                        const selected = activeMotion === motion.id
-                                        return (
-                                            <button
-                                                key={motion.id}
-                                                type="button"
-                                                disabled={isSceneEffectSaving}
-                                                onClick={() => void applySelectedSceneTransition(motion.id, 'image_effect')}
-                                                className="group w-16 shrink-0 text-left disabled:cursor-wait disabled:opacity-55"
-                                            >
-                                                <div className={`relative flex aspect-[1.55] items-center justify-center overflow-hidden rounded-lg border-2 bg-gradient-to-br from-slate-200 via-slate-400 to-slate-600 transition ${
-                                                    selected
-                                                        ? 'border-cyan-400 ring-2 ring-cyan-400/20'
-                                                        : 'border-transparent group-hover:border-cyan-400/70'
-                                                }`}>
-                                                    <div className={`flex h-6 w-9 items-center justify-center rounded border border-white/60 bg-white/20 text-lg font-black text-white shadow ${motion.id.startsWith('zoom_') ? 'scale-110' : ''}`}>
-                                                        {motionSymbol(motion.id)}
-                                                    </div>
-                                                    {selected && (
-                                                        <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-cyan-500 text-white shadow">
-                                                            <Check size={10} strokeWidth={3} />
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className={`mt-1 truncate text-center text-[9px] font-bold ${selected ? 'text-cyan-200' : 'text-gray-200'}`} title={ui(motion.label)}>
-                                                    {ui(motion.label)}
-                                                </div>
-                                            </button>
-                                        )
-                                    })}</>}
-                                </div>
-                            </div>
-                        </div>
-                    </div>,
-                    document.body
-                )}
-            </div>
-        )
     }
 
     const markVrewSegmentStale = (subtitle: any, index: number) => {
@@ -10283,8 +10157,8 @@ export default function StdPortalPage() {
                             <div className="std-subtitle-body grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_430px] xl:grid-cols-[minmax(0,1fr)_450px] gap-3 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
                                 {/* 좌측 자막 레이어 목록 (Col 7~8) */}
                                 <div className="order-2 bg-[#181d26] border border-white/10 rounded-lg sm:rounded-xl flex flex-col overflow-hidden shadow min-w-0 min-h-[360px] lg:order-none lg:min-h-0">
-                                    <div className="flex min-w-0 shrink-0 flex-wrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
-                                        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
+                                    <div className="std-scene-toolbar flex min-w-0 shrink-0 flex-nowrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto whitespace-nowrap p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
+                                        <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
                                             <StdSceneAeSwitch locale={currentLocale} key={selectedProject.project.id} projectId={selectedProject.project.id}
                                                 enabled={sceneAeEnabled} disabled={wuxiaMode || sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
                                                 headers={authedJsonHeaders} onSaved={enabled => {
@@ -10326,7 +10200,7 @@ export default function StdPortalPage() {
                                                     <span>{t('sub_all')}</span>
                                                 )}
                                             </label>
-                                            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
+                                            <div className="flex shrink-0 flex-nowrap items-center gap-1 sm:gap-1.5">
                                                 {renderVoicePicker(
                                                     'selected-scenes-bulk',
                                                     selectedSubtitleSceneVoiceId,
@@ -10342,9 +10216,6 @@ export default function StdPortalPage() {
                                                     { description: voiceCopy.sceneScope, speakerContext: { name: '', gender: '', count: localSubtitles.filter(isSubtitleNarration).length, narration: true } }
                                                 )}
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
-                                                <div className="ml-0.5">
-                                                    {renderSelectedSceneMotionPicker(!hasSelectedSubtitleSections)}
-                                                </div>
                                                 {isVrewSubtitleMode && (
                                                     <>
                                                         <button
@@ -10398,7 +10269,7 @@ export default function StdPortalPage() {
                                         </div>
 
                                         {/* 자막 동기화 및 저장 버튼 */}
-                                        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 sm:gap-1.5 ml-auto">
+                                        <div className="flex shrink-0 flex-nowrap items-center justify-end gap-1 sm:gap-1.5 ml-auto">
                                             <button
                                                 type="button"
                                                 onClick={() => {
