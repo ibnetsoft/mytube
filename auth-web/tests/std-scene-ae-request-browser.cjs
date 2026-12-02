@@ -246,7 +246,7 @@ const project = { id: projectId, title: 'AE 요청 테스트', status: 'in_progr
         ordinary = true
         drafts = {}; jobs = {}
         await page.reload({ waitUntil: 'domcontentloaded' })
-        const toggle = page.getByRole('switch', { name: '씬별 AE 편집 사용' })
+        const toggle = page.getByRole('switch', { name: '씬별 AE 편집', exact: true })
         await toggle.waitFor()
         assert(!await toggle.isChecked())
         assert.equal(await ae.count(), 0)
