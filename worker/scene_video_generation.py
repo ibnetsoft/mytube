@@ -31,7 +31,10 @@ def gemini_video(job_id, spec, prompt, source, directory):
             raise VideoNeedsAttention('Gemini 요청의 접수 여부 확인이 필요합니다. 중복 생성을 막기 위해 다시 전송하지 않았습니다.')
         started=time.time()
         intent.write_text(json.dumps({'job_id':job_id,'source_sha256':spec['source']['sha256'],'started_at':started}),encoding='utf-8')
-        command=[config.executable,'exec','--ephemeral','--sandbox','read-only','--color','never','-C',str(PROJECT_ROOT),
+        # Native Gemini is on the interactive host desktop. The read-only
+        # sandbox tries to provision an isolated Windows app runtime instead.
+        # Only this GUI stage uses the host; its shell and other MCP tools stay disabled.
+        command=[config.executable,'exec','--ephemeral','--sandbox','danger-full-access','--color','never','-C',str(PROJECT_ROOT),
                  '--enable','computer_use','--enable','apps','--enable','plugins','--disable','shell_tool',
                  '--disable','image_generation','--disable','multi_agent','--output-last-message',str(receipt)]
         try:

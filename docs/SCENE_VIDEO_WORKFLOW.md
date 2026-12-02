@@ -30,7 +30,8 @@ worker consumes these jobs serially, using:
 Start/restart this computer's worker using `scripts/start_scene_video_prompt_worker.ps1`.
 It is also started by the local console. Existing single-instance locking and
 script-job priority apply. The GUI stage must have `computer_use`, apps and plugins
-available; it disables shell tools and configured MCP transports. It does not use
+available; its native GUI stage targets the interactive host desktop, while the
+prompt/review stages remain read-only. It disables shell tools and configured MCP transports. It does not use
 Gemini private endpoints, export cookies, or purchase credits. Sign-in, quota and
 manual UI requirements become visible errors. An intent receipt is persisted before
 GUI submission; an interrupted/ambiguous request is never automatically submitted

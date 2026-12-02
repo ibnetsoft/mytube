@@ -15,10 +15,10 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
     const key=`air:scene-video-seen:v1:${projectId}`
     useEffect(()=>{seen.current=new Set();setNotices([]);try{seen.current=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}},[key])
     const accept=useCallback((jobs:SceneVideoTask[])=>{
-        const fresh=jobs.filter(job=>['ready','failed','stale','needs_attention'].includes(job.state)&&!seen.current.has(job.id)
+        const fresh=jobs.filter(job=>['ready','failed','stale','needs_attention'].includes(job.state)&&!seen.current.has(job.id+':'+job.state)
             &&Date.parse(job.created_at)>Date.now()-7*86400000)
         if(!fresh.length)return
-        for(const job of fresh)seen.current.add(job.id)
+        for(const job of fresh)seen.current.add(job.id+':'+job.state)
         try{localStorage.setItem(key,JSON.stringify([...seen.current].slice(-200)))}catch{}
         setNotices(previous=>[...fresh,...previous.filter(job=>!fresh.some(item=>item.id===job.id))].slice(0,5))
     },[key])
