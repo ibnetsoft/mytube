@@ -2598,10 +2598,12 @@ class CodexStagedContentRunner:
         # Changed instructions, rewritten text and QA feedback must never hit an old response.
         cache_key = [SENIOR_PROFILE, "astra-dialogue-v1", model, context, task]
         inline_visual = (name.startswith(('03_ae_mouth', 'motion_final_review_', 'bubble_layout_'))
-                         or name in {'04_automatic_ae_review', 'motion_actual_output_review', 'scene_ae_editor'})
+                         or name in {'04_automatic_ae_review', 'motion_actual_output_review', 'scene_ae_editor', '02_scene_video_prompt'})
         inline_translation = name.startswith('02_subtitle_translation')
         if inline_visual or inline_translation:
             cache_key.append("inline-utf8-visual-v1")
+        if name == '02_scene_video_prompt':
+            cache_key.append('attached-artwork-no-tools/v1')
         if reasoning:
             cache_key.append({'reasoning_effort': reasoning})
         fingerprint = hashlib.sha256(json.dumps(cache_key, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
@@ -2646,9 +2648,15 @@ class CodexStagedContentRunner:
                        "Apply legacy_stage_directives and legacy_quality_contract when actually supplied in the context; absent legacy fields impose no additional requirements. "
                        + reference_rule + task + retry + " Return JSON only. Do not create or save media files or modify repository files.")
             command = [self.config.executable, "exec", "--ephemeral", "--sandbox", "read-only", "--color", "never", "-C", str(PROJECT_ROOT), "--output-last-message", str(response_path)]
+            if name == '02_scene_video_prompt':
+                # Remote creative notes must not become local file, browser or
+                # computer actions. The source pixels are explicit --image inputs.
+                for feature in ('shell_tool', 'view_image', 'computer_use', 'browser_use', 'browser_use_external', 'in_app_browser', 'image_generation', 'multi_agent'):
+                    command.extend(['--disable', feature])
+                command.extend(['-c', 'web_search="disabled"'])
             if name == '00_documentary_research':
                 command[1:1] = ['--search']
-            if inline_translation or name=='scene_ae_editor' or name.startswith('bubble_layout_'):
+            if inline_translation or name in {'scene_ae_editor', '02_scene_video_prompt'} or name.startswith('bubble_layout_'):
                 # These stages use the prompt and their explicit attachments. Do not start
                 # unrelated cloud connectors or plugin processes for this task.
                 command.extend(['--disable', 'apps', '--disable', 'plugins'])

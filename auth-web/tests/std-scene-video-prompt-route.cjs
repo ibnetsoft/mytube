@@ -1,0 +1,91 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const ts = require('typescript')
+const crypto = require('node:crypto')
+const projectId = '00000000-0000-4000-8000-000000000101'
+const sourceId = '00000000-0000-4000-8000-000000000102'
+const bytes = Buffer.from('fixture-image-bytes'), sha = crypto.createHash('sha256').update(bytes).digest('hex')
+
+function fixture() {
+    const project = { id: projectId, employee_email: 'owner@example.invalid', status: 'in_progress' }
+    const scene = { id: 'scene', project_id: projectId, scene_number: 7, scene_title: 'fixture', scene_text: 'untouched speech', video_prompt: 'untouched prompt', updated_at: '2026-12-02T01:00:00Z', metadata: {} }
+    const image = { id: sourceId, project_id: projectId, scene_number: 7, asset_type: 'image', status: 'assigned', metadata: { sha256: sha } }
+    const state = { project, scene, image, jobs: [], auth: true, email: project.employee_email, expected: true, revisionOnSecondRead: false, reads: 0 }
+    function query(table) {
+        let filters = [], mode = '', insert
+        const result = () => {
+            let rows = table === 'std_projects' ? [project] : table === 'std_project_scenes' ? [scene] : [image, ...state.jobs]
+            rows = rows.filter(row => filters.every(([key, value, op]) => {
+                const actual = key === 'metadata->>kind' ? row.metadata?.kind : row[key]
+                return op === 'in' ? value.includes(actual) : actual === value
+            }))
+            if (table === 'std_project_scenes' && state.revisionOnSecondRead && ++state.reads >= 2) rows = rows.map(row => ({ ...row, updated_at: 'changed' }))
+            if (mode === 'insert') {
+                if (state.jobs.some(row => row.id === insert.id)) return { error: { code: '23505' }, data: null }
+                const added = { ...insert, created_at: '2026-12-02T01:01:00Z', updated_at: '2026-12-02T01:01:00Z' }
+                state.jobs.unshift(added)
+                return { data: added }
+            }
+            return { data: rows }
+        }
+        return {
+            select() { return this }, eq(key, value) { filters.push([key, value]); return this }, in(key, value) { filters.push([key, value, 'in']); return this },
+            order() { return this }, limit() { return this }, insert(value) { mode = 'insert'; insert = value; return this },
+            maybeSingle: async () => { const r = result(); return r.error ? r : { data: r.data[0] || null } }, single: async () => result(),
+            then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) },
+        }
+    }
+    const modules = {
+        'next/server': { NextResponse: Response },
+        '@/lib/stdWeb': { requireStdUser: async () => state.auth ? { ok: true, requester: { email: state.email, user: { id: 'owner' } } } : { ok: false, response: Response.json({ error: 'auth' }, { status: 401 }) } },
+        '@/lib/supabaseAdmin': { supabaseAdmin: { from: query, rpc: async (_name, args) => { assert.equal(args.p_owner, project.employee_email); assert.deepEqual(args.p_numbers, [7]); return { data: project } } } },
+        '@/lib/stdScenePanelSource': { scenePanelSource: () => state.expected ? { image, fingerprint: 'fixture-source' } : null },
+        '@/lib/stdSceneMedia': { storageSourceForAsset: () => ({ gcsBucket: 'fixture', gcsPath: 'source.png' }) },
+        '@/lib/gcsStorage': { getGcsObjectMetadata: async () => ({ size: bytes.length, contentType: 'image/png' }), downloadGcsObjectViaSignedUrl: async () => ({ buffer: bytes }) },
+    }
+    const route = {}
+    const source = fs.readFileSync('app/api/std/projects/[projectId]/video-prompt/route.ts', 'utf8')
+    new Function('exports', 'require', ts.transpile(source, { module: 1, target: 9 }))(route, name => modules[name] || require(name))
+    const body = { scene_number: 7, image_url: `/api/std/projects/${projectId}/assets/file?assetId=${sourceId}`, instructions: 'Cross arms and blink', existing_prompt: 'preserve user draft', duration: 5, aspect: '16:9', camera: 'fixed' }
+    const request = (method, data = body) => route[method](new Request(`https://fixture/api/std/projects/${projectId}/video-prompt?scene=7`, { method, ...(method === 'GET' ? {} : { body: JSON.stringify(data) }) }), { params: { projectId } })
+    return { state, body, request }
+}
+
+test('prompt request is authenticated, owner scoped and idempotent without changing script/media', async () => {
+    const { state, request } = fixture()
+    const before = JSON.stringify(state.scene)
+    state.auth = false
+    assert.equal((await request('POST')).status, 401)
+    state.auth = true; state.email = 'other@example.invalid'
+    assert.equal((await request('POST')).status, 404)
+    state.email = state.project.employee_email
+    assert.equal((await request('POST')).status, 202)
+    assert.equal((await request('POST')).status, 200)
+    assert.equal(state.jobs.length, 1)
+    assert.equal(state.jobs[0].metadata.input.source.sha256, sha)
+    assert.equal(state.jobs[0].metadata.kind, 'scene_video_prompt')
+    assert.equal(JSON.stringify(state.scene), before)
+    assert.equal((await (await request('GET')).json()).job.state, 'queued')
+})
+test('rejects unsupported source, stale scene, invalid controls, spoofed image and bad bytes', async () => {
+    for (const change of [f => { f.state.expected = false }, f => { f.state.revisionOnSecondRead = true },
+        f => { f.body.camera = 'invented' }, f => { f.body.image_url = 'https://attacker.invalid/source.png' },
+        f => { f.state.image.metadata.sha256 = '0'.repeat(64) }]) {
+        const f = fixture(); change(f)
+        assert((await f.request('POST')).status >= 400)
+        assert.equal(f.state.jobs.length, 0)
+    }
+})
+test('results stay candidates and changed scene versions hide stale text', async () => {
+    const { state, request } = fixture()
+    await request('POST')
+    Object.assign(state.jobs[0].metadata, { state: 'ready', result: { prompt: 'candidate only' } })
+    assert.equal((await (await request('GET')).json()).job.result.prompt, 'candidate only')
+    state.scene.updated_at = 'changed'
+    const result = (await (await request('GET')).json()).job
+    assert.equal(result.state, 'stale')
+    assert.equal(result.result, null)
+    assert.equal(state.scene.video_prompt, 'untouched prompt')
+    assert.equal(state.scene.scene_text, 'untouched speech')
+})

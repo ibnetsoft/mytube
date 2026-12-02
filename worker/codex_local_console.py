@@ -682,6 +682,8 @@ def start_subtitle_translations():
     app.state.web_bridge_stop = start_web_bridge(store, jobs.worker_id, ORIGIN, TOKEN)
     from worker.wuxia_scene_review_queue import start_review_loop
     app.state.scene_image_review_stop = start_review_loop(jobs)
+    from worker.scene_video_prompt_worker import start_prompt_loop
+    app.state.scene_video_prompt_stop = start_prompt_loop(jobs)
 
 
 @app.on_event('shutdown')
@@ -692,6 +694,7 @@ def stop_subtitle_translations():
     app.state.preparation_stop.set()
     app.state.web_bridge_stop.set()
     app.state.scene_image_review_stop.set()
+    app.state.scene_video_prompt_stop.set()
 
 
 @app.middleware('http')

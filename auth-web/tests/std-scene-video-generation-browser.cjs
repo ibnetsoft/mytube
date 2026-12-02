@@ -1,4 +1,4 @@
-// UI-only boundary: no fixture action may submit generation or change a project.
+// Prompt-writing requests are fixtures. No action may generate video or change a project.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -39,11 +39,23 @@ async function main() {
     try {
         const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
         const errors = [], mutations = [], authorized = []
+        const promptJobs = new Map()
+        let submitted
         page.on('pageerror', error => errors.push(error.message))
         await page.route('**/*', async route => {
             const req = route.request(), url = new URL(req.url())
-            if (!['GET', 'HEAD'].includes(req.method())) { mutations.push(url.pathname); return route.abort() }
             if (url.origin !== origin) return route.abort()
+            if (url.pathname.endsWith('/video-prompt')) {
+                const key = url.pathname + ':' + url.searchParams.get('scene')
+                if (req.method() === 'POST') {
+                    mutations.push(url.pathname)
+                    submitted = req.postDataJSON()
+                    promptJobs.set(key, { id: '00000000-0000-4000-8000-000000000007', state: 'queued', instructions: submitted.instructions,
+                        source_url: submitted.image_url, duration: submitted.duration, aspect: submitted.aspect, camera: submitted.camera, error: '', result: null })
+                }
+                return route.fulfill({ json: { job: promptJobs.get(key) || null } })
+            }
+            if (!['GET', 'HEAD'].includes(req.method())) { mutations.push(url.pathname); return route.abort() }
             if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="/style.css"/></head><body style="background:#0c111a"><div id="root"></div><script src="/app.js"></script></body></html>' })
             if (url.pathname === '/app.js') return route.fulfill({ contentType: 'application/javascript', body: bundle.outputFiles[0].text })
             if (url.pathname === '/style.css') return route.fulfill({ contentType: 'text/css', body: css.css })
@@ -64,13 +76,32 @@ async function main() {
         await dialog.getByRole('combobox', { name: '생성 길이', exact: true }).selectOption('8')
         await dialog.getByRole('combobox', { name: '화면 비율', exact: true }).selectOption('9:16')
         await dialog.getByRole('combobox', { name: '영상 카메라', exact: true }).selectOption('follow')
+        const notes = dialog.getByRole('textbox', { name: '원하는 동작 · 추가 요청', exact: true })
+        const request = dialog.getByRole('button', { name: '프롬프트 작성 요청', exact: true })
+        await expect(request).toBeDisabled()
+        await notes.fill('팔짱을 끼고 두 번 깜빡이는 자연스러운 동작으로 작성해 주세요.')
+        await request.click()
+        await expect(dialog.getByRole('button', { name: '프롬프트 작성 대기', exact: true })).toBeDisabled()
+        assert.equal(submitted.duration, 8)
+        assert.equal(submitted.aspect, '9:16')
+        assert.equal(submitted.camera, 'follow')
+        const edited = '작성 요청 중 사용자가 직접 수정한 프롬프트'
+        await prompt.fill(edited)
+        const job = promptJobs.get('/api/std/projects/project-a/video-prompt:7')
+        job.state = 'ready'
+        job.result = { prompt: 'Generated fixture prompt: preserve the original identity, slowly cross both arms and blink twice. 9:16. No dialogue, no music, no subtitles.', source_observation: 'Fixture artwork has a single abstract figure.', limitations: [] }
+        await expect(dialog.getByText('프롬프트 초안 도착', { exact: true })).toBeVisible({ timeout: 10000 })
+        await expect(prompt).toHaveValue(edited)
+        await dialog.getByRole('button', { name: '이 프롬프트 사용', exact: true }).click()
+        await expect(prompt).toHaveValue(job.result.prompt)
+        await expect(dialog.getByRole('button', { name: '영상 생성 실행', exact: true })).toBeDisabled()
         await dialog.getByRole('button', { name: '프롬프트 임시 저장', exact: true }).click()
         await expect(dialog.getByText('프롬프트 임시 저장됨', { exact: true })).toBeVisible()
         await page.screenshot({ path: path.join(output, 'desktop.png') })
         await page.keyboard.press('Escape')
         await expect(dialog).toHaveCount(0)
         await open()
-        await expect(prompt).toHaveValue(/팔짱/)
+        await expect(prompt).toHaveValue(job.result.prompt)
         await expect(dialog.getByRole('combobox', { name: '생성 길이', exact: true })).toHaveValue('8')
         await expect(dialog.getByRole('combobox', { name: '화면 비율', exact: true })).toHaveValue('9:16')
         await prompt.fill('닫을 때 보존할 새 프롬프트')
@@ -94,7 +125,7 @@ async function main() {
         await page.evaluate(() => choose(7, 'project-a', 'th'))
         await open('สร้างวิดีโอสำหรับฉาก 7')
         assert.doesNotMatch(await dialog.innerText(), /[가-힣]/)
-        await expect(dialog.getByRole('textbox')).toHaveValue('닫을 때 보존할 새 프롬프트')
+        await expect(dialog.getByRole('textbox', { name: 'พรอมป์ต์วิดีโอ', exact: true })).toHaveValue('닫을 때 보존할 새 프롬프트')
         await expect(dialog.getByRole('button', { name: 'เริ่มสร้างวิดีโอ', exact: true })).toBeDisabled()
         await page.keyboard.press('Escape')
         await page.evaluate(() => choose(7))
@@ -113,9 +144,9 @@ async function main() {
         await dialog.getByRole('button', { name: '저장 없이 닫기', exact: true }).click()
         await expect(dialog).toHaveCount(0)
         assert(authorized.length > 0 && authorized.every(value => value === 'Bearer fixture-only'))
-        assert.deepEqual(mutations, [])
+        assert.deepEqual(mutations, ['/api/std/projects/project-a/video-prompt'])
         assert.deepEqual(errors, [])
-        console.log('PASS: scene editor entry, authenticated artwork, editable prompt/settings, local draft restore/isolation, changed-source notice, Escape preservation, Thai, mobile and zero production mutations. Screenshots: ' + output)
+        console.log('PASS: real UI entry, prompt request payload/status/candidate adoption, protected user edits, local drafts, scope isolation, Thai, mobile and no video/project writes. All request results were fixtures. Screenshots: ' + output)
     } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
