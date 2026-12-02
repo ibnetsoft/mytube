@@ -31,13 +31,13 @@ function fixture() {
         }
         return {
             select() { return this }, eq(key, value) { filters.push([key, value]); return this }, in(key, value) { filters.push([key, value, 'in']); return this },
-            order() { return this }, limit() { return this }, insert(value) { mode = 'insert'; insert = value; return this },
+            or() { return this }, order() { return this }, limit() { return this }, insert(value) { mode = 'insert'; insert = value; return this },
             maybeSingle: async () => { const r = result(); return r.error ? r : { data: r.data[0] || null } }, single: async () => result(),
             then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) },
         }
     }
     const modules = {
-        '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p},
+        '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p,withSceneVideoSourceReviews:p=>p},
         'next/server': { NextResponse: Response },
         '@/lib/stdWeb': { requireStdUser: async () => state.auth ? { ok: true, requester: { email: state.email, user: { id: 'owner' } } } : { ok: false, response: Response.json({ error: 'auth' }, { status: 401 }) } },
         '@/lib/supabaseAdmin': { supabaseAdmin: { from: query, rpc: async (_name, args) => { assert.equal(args.p_owner, project.employee_email); assert.deepEqual(args.p_numbers, [7]); return { data: project } } } },

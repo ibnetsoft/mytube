@@ -4,11 +4,11 @@ function fixture(){
  const job={id:jobId,project_id:'project',scene_number:2,metadata:{state:'processing',worker_token:'lease',owner_email:'owner',input:{scene_revision:'revision',source:{bucket:'source-bucket',path:'source.png',sha256:sha},aspect:'16:9'}}}
  const scene={id:'scene',scene_number:2,updated_at:'revision'},state={inserts:[],job,scene,source:true,size:100,auth:'worker-test-secret'}
  const query=table=>{const result=()=>({data:table==='std_projects'?{id:'project'}:table==='std_project_scenes'?scene:job});return{
-  select(){return this},eq(){return this},in(){return this},order(){return this},limit(){return this},maybeSingle:async()=>result(),
+  select(){return this},eq(){return this},in(){return this},or(){return this},order(){return this},limit(){return this},maybeSingle:async()=>result(),
   upsert(asset){state.inserts.push(asset);return Promise.resolve({})},update(){return this},then(resolve,reject){return Promise.resolve(table==='std_project_assets'?{data:[]}:{}).then(resolve,reject)}
  }}
  const modules={
-        '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p},
+        '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p,withSceneVideoSourceReviews:p=>p},
   'next/server':{NextResponse:Response},'@/lib/supabaseAdmin':{supabaseAdmin:{from:query,rpc:async(_name,args)=>{assert.equal(args.p_owner,'owner');return{data:{id:'project',status:'in_progress'}}}}},
   '@/lib/stdScenePanelSource':{scenePanelSource:()=>state.source?{image:{}}:null},'@/lib/stdSceneMedia':{storageSourceForAsset:()=>({gcsBucket:'source-bucket',gcsPath:'source.png'})},
   '@/lib/gcsStorage':{downloadGcsObjectViaSignedUrl:async()=>({buffer:bytes}),getGcsObjectMetadata:async()=>({size:state.size,contentType:'video/mp4'})},

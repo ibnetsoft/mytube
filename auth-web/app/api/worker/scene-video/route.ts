@@ -23,7 +23,7 @@ export async function POST(req:Request){
         const project=await db.rpc('std_scene_ae_project',{p_project_id:projectId,p_owner:m.owner_email,p_numbers:[number]})
         const [scene,images]=await Promise.all([
             db.from('std_project_scenes').select('id,scene_number,updated_at,metadata').eq('project_id',projectId).eq('scene_number',number).maybeSingle(),
-            db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',projectId).eq('scene_number',number).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
+            db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',projectId).eq('scene_number',number).or('asset_type.eq.image,mime_type.eq.application/vnd.air.scene-video-source-review+json').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
         ])
         if(project.error||scene.error||images.error)throw Error('현재 원화를 읽지 못했습니다.')
         if(!project.data||!canEditWuxiaClip(project.data.status,false)||scene.data?.updated_at!==input.scene_revision)return reply({error:'작업 중 씬 또는 프로젝트가 변경되었습니다.'},409)

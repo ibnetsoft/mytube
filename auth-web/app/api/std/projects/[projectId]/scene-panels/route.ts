@@ -27,7 +27,7 @@ async function load(id: string, owner: string, n: number, resolveImage: boolean)
     let source: ReturnType<typeof scenePanelSource> = null
     if (resolveImage) {
         const assets = await db.from('std_project_assets').select('id,project_id,scene_id,scene_number,asset_type,status,metadata,created_at')
-            .eq('project_id',id).eq('scene_number',n).eq('asset_type','image').in('status',['uploaded','assigned'])
+            .eq('project_id',id).eq('scene_number',n).or('asset_type.eq.image,mime_type.eq.application/vnd.air.scene-video-source-review+json').in('status',['uploaded','assigned'])
             .order('created_at',{ascending:false}).order('id',{ascending:false})
         if (assets.error) throw new PanelError('원화를 읽지 못했습니다.',503)
         // A formerly selected state can become excluded. Expose the saved revision so the

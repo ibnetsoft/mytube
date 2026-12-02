@@ -60,6 +60,13 @@ source. Shared direction (600 characters), per-scene direction (500), generation
 length, aspect and camera are combined only after the user presses Request.
 Missing or unavailable sources are excluded visibly, with individual errors.
 
+Legacy stills require an actual-pixel, SHA-bound `scene_video_source_review`
+receipt (or the equivalent scene review). Source preview, batch preparation,
+request submission, panel editing, scene refresh and worker registration read
+these receipt assets together with image assets. A generic historical `reviewed`
+label is not approval; missing reviews must be completed against the actual source
+pixels. Changed hashes and explicit exclusions remain blocked.
+
 `POST scene-video-batch` persists an owner-scoped `scene_video_batch` receipt
 (`application/vnd.air.scene-video-batch+json`, status `assigned`) with a client UUID,
 input fingerprint and per-scene results. It creates normal source/revision-bound

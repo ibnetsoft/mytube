@@ -15,7 +15,7 @@ export async function GET(req:Request,{params}:{params:{projectId:string}}){
         if(!project.data)return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
         const [scene,assets]=await Promise.all([
             db.from('std_project_scenes').select('id,scene_number,metadata,updated_at').eq('project_id',params.projectId).eq('scene_number',number).maybeSingle(),
-            db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',params.projectId).eq('scene_number',number).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
+            db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',params.projectId).eq('scene_number',number).or('asset_type.eq.image,mime_type.eq.application/vnd.air.scene-video-source-review+json').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
         ])
         if(scene.error||assets.error)throw Error('read')
         if(!scene.data)return reply({error:'씬을 찾을 수 없습니다.'},404)

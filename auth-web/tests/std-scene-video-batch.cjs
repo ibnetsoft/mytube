@@ -23,13 +23,13 @@ function fixture(){
    if(mode==='update'){for(const r of found)Object.assign(r,value);state.writes++;return{data:found,error:null}}
    return{data:found,error:null}
   }
-  const q={select:()=>q,eq:(k,v)=>{filters.push([k,v]);return q},in:(k,v)=>{filters.push([k,v,'in']);return q},order:()=>q,limit:n=>{limit=n;return q},insert:v=>{mode='insert';value=v;return q},update:v=>{mode='update';value=v;return q},maybeSingle:async()=>{const r=execute();return{...r,data:Array.isArray(r.data)?r.data[0]||null:r.data}},single:async()=>execute(),then:(a,b)=>Promise.resolve(execute()).then(a,b)};return q
+  const q={select:()=>q,eq:(k,v)=>{filters.push([k,v]);return q},in:(k,v)=>{filters.push([k,v,'in']);return q},or:()=>q,order:()=>q,limit:n=>{limit=n;return q},insert:v=>{mode='insert';value=v;return q},update:v=>{mode='update';value=v;return q},maybeSingle:async()=>{const r=execute();return{...r,data:Array.isArray(r.data)?r.data[0]||null:r.data}},single:async()=>execute(),then:(a,b)=>Promise.resolve(execute()).then(a,b)};return q
  }
  const modules={
   'next/server':{NextResponse:{json:(v,o)=>Response.json(v,o)}},
   '@/lib/stdWeb':{requireStdUser:async()=>state.auth?{ok:true,requester:{email:state.email,user:{id:'owner'}}}:{ok:false,response:Response.json({}, {status:401})}},
   '@/lib/supabaseAdmin':{supabaseAdmin:{from,rpc:async(name,args)=>{state.rpcReads++;assert.equal(name,'std_scene_ae_project');return{data:args.p_owner===project.employee_email?project:null,error:null}}}},
-  '@/lib/stdSceneVideoSource':{sceneVideoSourceProject:p=>p},
+  '@/lib/stdSceneVideoSource':{sceneVideoSourceProject:p=>p,withSceneVideoSourceReviews:p=>p},
   '@/lib/stdScenePanelSource':{scenePanelSource:(_p,scene,assets)=>assets[0]?{image:assets[0],url:`/api/std/assets/gcs-file?bucket=fixture&path=${scene.scene_number}.png`}:null},
   '@/lib/stdSceneMedia':{storageSourceForAsset:image=>({gcsBucket:'fixture',gcsPath:image.scene_number+'.png'})},
   '@/lib/gcsStorage':{getGcsObjectMetadata:async()=>({size:20,contentType:'image/png'}),downloadGcsObjectViaSignedUrl:async({objectPath})=>({buffer:bytes(Number(objectPath.split('.')[0]))})},

@@ -8,7 +8,7 @@ import { downloadGcsObjectViaSignedUrl, getGcsObjectMetadata } from '@/lib/gcsSt
 import { assetContentIdentity } from '@/lib/stdContentIdentity'
 import { canEditWuxiaClip, wuxiaClipStates } from '@/lib/stdWuxiaClips'
 import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
-import { sceneVideoSourceProject } from '@/lib/stdSceneVideoSource'
+import { sceneVideoSourceProject, withSceneVideoSourceReviews } from '@/lib/stdSceneVideoSource'
 
 const kind = 'scene_video_prompt'
 const mime = 'application/vnd.air.scene-video-prompt+json'
@@ -88,10 +88,10 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
         // Resolve just this known project/cut once; never expand its payload per subtitle.
         const project = prepared ? { data: prepared.project, error: null } : await db.rpc('std_scene_ae_project', { p_project_id: params.projectId, p_owner: ctx.owner, p_numbers: [number] })
         const assets = prepared ? { data: prepared.assets, error: null } : await db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata')
-            .eq('project_id', params.projectId).eq('scene_number', number).eq('asset_type', 'image').in('status', ['uploaded', 'assigned'])
+            .eq('project_id', params.projectId).eq('scene_number', number).or('asset_type.eq.image,mime_type.eq.application/vnd.air.scene-video-source-review+json').in('status', ['uploaded', 'assigned'])
             .order('created_at', { ascending: false }).limit(100)
         if (project.error || assets.error) throw Error('원화 조회 실패')
-        project.data=sceneVideoSourceProject(project.data,ctx.scene)
+        project.data=sceneVideoSourceProject(withSceneVideoSourceReviews(project.data,assets.data || []),ctx.scene)
         if (generate && !canEditWuxiaClip(project.data.status, false)) return reply({error:'편집 가능한 프로젝트에서 영상을 요청하세요.'},409)
         const source = project.data && scenePanelSource(project.data, ctx.scene, assets.data || [])
         const ref = source && storageSourceForAsset(source.image)

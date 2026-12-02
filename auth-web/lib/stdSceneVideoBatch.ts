@@ -3,7 +3,7 @@ import {NextResponse} from 'next/server'
 import {requireStdUser} from '@/lib/stdWeb'
 import {supabaseAdmin as db} from '@/lib/supabaseAdmin'
 import {scenePanelSource} from '@/lib/stdScenePanelSource'
-import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
+import {sceneVideoSourceProject,withSceneVideoSourceReviews} from '@/lib/stdSceneVideoSource'
 import {canEditWuxiaClip} from '@/lib/stdWuxiaClips'
 import {submitPromptRequest} from '@/lib/stdSceneVideoRequests'
 
@@ -24,13 +24,13 @@ async function prepare(req:Request,id:string,selected:number[]){
     const [scenes,assets]=await Promise.all([
         db.from('std_project_scenes').select('id,scene_number,scene_title,scene_text,video_prompt,metadata,updated_at').eq('project_id',id).in('scene_number',selected).limit(50),
         db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',id).in('scene_number',selected)
-            .eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(5000),
+            .or('asset_type.eq.image,mime_type.eq.application/vnd.air.scene-video-source-review+json').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(5000),
     ])
     if(scenes.error||assets.error)throw Error('read')
     const rows=selected.map(number=>{
         const scene=(scenes.data||[]).find((s:any)=>s.scene_number===number)
         const images=(assets.data||[]).filter((a:any)=>a.scene_number===number).slice(0,100)
-        const adapted=scene?sceneVideoSourceProject(project.data,scene):project.data
+        const adapted=scene?sceneVideoSourceProject(withSceneVideoSourceReviews(project.data,images),scene):project.data
         const source=scene&&scenePanelSource(adapted,scene,images)
         return {scene_number:number,scene,images,project:adapted,source,
             error:!scene?'씬을 찾을 수 없습니다.':!source?'이 원화의 사용 검토 기록을 확인해야 합니다.':''}
