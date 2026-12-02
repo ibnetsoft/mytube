@@ -27,7 +27,7 @@ const stages = [
     { icon: Film, title: '씬에 연결', detail: '유저웹 저장 및 재생 확인' },
 ] as const
 
-// This screen prepares a draft only. It never queues a job or simulates production progress.
+// Prompt writing is queued separately; video generation stays disabled.
 export default function StdSceneVideoGenerationDialog(props: Props) {
     const ui = createSceneEffectUi(props.locale)
     const id = useId()
@@ -42,9 +42,12 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
     const [storageUnavailable, setStorageUnavailable] = useState(false)
     const [source, setSource] = useState('')
     const [sourceError, setSourceError] = useState(false)
+    const [canonicalSource, setCanonicalSource] = useState('')
+    const cachedSource = Boolean(props.imageUrl?.startsWith('blob:'))
+    const requestImageUrl = cachedSource ? canonicalSource : props.imageUrl || ''
     const storageKey = `air:scene-video-draft:v1:${props.projectId}:${props.scene}`
     const headerKey = JSON.stringify(props.headers)
-    const draft: Draft = { version: 1, source: props.imageUrl || '', prompt, duration, aspect, camera, instructions }
+    const draft: Draft = { version: 1, source: requestImageUrl, prompt, duration, aspect, camera, instructions }
     const snapshot = JSON.stringify(draft)
     const dirty = snapshot !== saved
 
@@ -55,6 +58,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
     }, [])
 
     useEffect(() => {
+        if (cachedSource && !requestImageUrl) return
         try {
             const raw = localStorage.getItem(storageKey)
             if (!raw) return
@@ -62,7 +66,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
             if (value.version !== 1 || typeof value.prompt !== 'string' || value.prompt.length > 6000
                 || ![5, 8, 10].includes(value.duration || 0) || !['16:9', '9:16', '1:1'].includes(value.aspect || '')
                 || !['fixed', 'follow'].includes(value.camera || '')) return
-            if (value.source !== (props.imageUrl || '')) {
+            if (value.source !== requestImageUrl) {
                 // Keep the wording available, but never treat it as saved against a changed source.
                 setPrompt(value.prompt)
                 if (typeof value.instructions === 'string') setInstructions(value.instructions.slice(0, 1200))
@@ -77,19 +81,35 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
             setSaved(JSON.stringify(value))
             setNotice('이 브라우저에 임시 저장한 프롬프트를 불러왔습니다.')
         } catch { setStorageUnavailable(true); setNotice('임시 저장을 사용할 수 없습니다. 프롬프트를 복사해 보관하세요.') }
-    }, [storageKey, props.imageUrl])
+    }, [storageKey, requestImageUrl, cachedSource])
+
+    useEffect(() => {
+        setCanonicalSource('')
+        if (!cachedSource) return
+        const controller = new AbortController()
+        // Playback uses temporary blob URLs. Re-resolve and show the reviewed
+        // original before submitting; a blob is neither a durable asset nor evidence.
+        void fetch(`/api/std/projects/${encodeURIComponent(props.projectId)}/scene-panels?scene=${props.scene}`,
+            { headers: JSON.parse(headerKey), signal: controller.signal, cache: 'no-store' })
+            .then(async response => {
+                const data = await response.json()
+                if (!response.ok || !data.image_url) throw Error('source')
+                if (!controller.signal.aborted) setCanonicalSource(data.image_url)
+            }).catch(() => { if (!controller.signal.aborted) setSourceError(true) })
+        return () => controller.abort()
+    }, [cachedSource, props.imageUrl, props.projectId, props.scene, headerKey])
 
     useEffect(() => {
         setSource(''); setSourceError(false)
-        if (!props.imageUrl) return
+        if (!requestImageUrl) return
         const controller = new AbortController()
         let objectUrl = ''
         let url: URL
-        try { url = new URL(props.imageUrl, window.location.href) }
+        try { url = new URL(requestImageUrl, window.location.href) }
         catch { setSourceError(true); return }
         // Authentication stays on our own origin, never on third-party artwork URLs.
         if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) {
-            setSource(props.imageUrl)
+            setSource(requestImageUrl)
             return
         }
         void fetch(url.href, { headers: JSON.parse(headerKey), signal: controller.signal, redirect: 'error' })
@@ -101,7 +121,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                 setSource(objectUrl)
             }).catch(() => { if (!controller.signal.aborted) setSourceError(true) })
         return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-    }, [props.imageUrl, headerKey])
+    }, [requestImageUrl, headerKey])
 
     function save() {
         if (!prompt.trim() && !instructions.trim()) { setNotice('영상으로 만들 동작을 입력하세요.'); return false }
@@ -158,7 +178,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
             </div>
 
             <div className="order-2 min-w-0 space-y-5 lg:order-none">
-                <StdSceneVideoPromptRequest projectId={props.projectId} scene={props.scene} imageUrl={props.imageUrl}
+                <StdSceneVideoPromptRequest projectId={props.projectId} scene={props.scene} imageUrl={source && !sourceError ? requestImageUrl : ''}
                     headers={props.headers} locale={props.locale} duration={duration} aspect={aspect} camera={camera}
                     prompt={prompt} instructions={instructions} onInstructions={setInstructions} onUse={value => { setPrompt(value); setNotice('작성된 초안을 입력란에 반영했습니다. 필요하면 수정하고 임시 저장하세요.') }} />
                 <section>

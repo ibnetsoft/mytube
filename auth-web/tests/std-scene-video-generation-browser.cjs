@@ -16,14 +16,14 @@ import {StdSceneAeEditor, useStdSceneAe} from './components/StdSceneAeEditor'
 const headers = {'Authorization':'Bearer fixture-only'}
 function App() {
  const [scene,setScene] = useState(7),[project,setProject] = useState('project-a'),[locale,setLocale] = useState('ko'),[source,setSource] = useState('a')
- window.choose = (s,p='project-a',l='ko',a='a') => {setScene(s);setProject(p);setLocale(l);setSource(a)}
+ window.choose = (s,p='project-a',l='ko',a='a') => {document.body.dataset.source=a;setScene(s);setProject(p);setLocale(l);setSource(a)}
  const editor = useStdSceneAe(project,headers,false,locale)
  return <div style={{padding:24,fontFamily:'Arial,sans-serif',color:'#cbd5e1'}}>
   <h1 style={{fontSize:20,marginBottom:12}}>AIR STUDIO · 씬 연출</h1>
   <div style={{border:'1px solid #334155',borderRadius:12,padding:20}}>
    <p style={{marginBottom:12}}>씬 {scene} · 동작 연출</p>
    <StdSceneAeEditor key={project+':'+scene+':'+source+':'+locale} scene={scene} baseline="기존 AE 지침" editor={editor}
-    imageUrl={'/api/std/projects/'+project+'/assets/file?assetId='+source} videoPrompt="기존 영상 프롬프트" sceneSeconds={4.5} aspect="16:9"
+    imageUrl={'blob:'+location.origin+'/'+project+'-'+source} videoPrompt="기존 영상 프롬프트" sceneSeconds={4.5} aspect="16:9"
     whipZoom={1} cameraSaving={false} saveFace={async()=>{}} saveFaceMotion={async()=>{}}/>
   </div>
  </div>
@@ -45,6 +45,10 @@ async function main() {
         await page.route('**/*', async route => {
             const req = route.request(), url = new URL(req.url())
             if (url.origin !== origin) return route.abort()
+            if (url.pathname.endsWith('/scene-panels')) {
+                const project = url.pathname.split('/')[4]
+                return route.fulfill({json:{image_url:'/api/std/projects/'+project+'/assets/file?assetId='+await page.evaluate(()=>document.body.dataset.source || 'a')}})
+            }
             if (url.pathname.endsWith('/video-prompt')) {
                 const key = url.pathname + ':' + url.searchParams.get('scene')
                 if (req.method() === 'POST') {
@@ -85,6 +89,7 @@ async function main() {
         assert.equal(submitted.duration, 8)
         assert.equal(submitted.aspect, '9:16')
         assert.equal(submitted.camera, 'follow')
+        assert.equal(submitted.image_url, '/api/std/projects/project-a/assets/file?assetId=a')
         const edited = '작성 요청 중 사용자가 직접 수정한 프롬프트'
         await prompt.fill(edited)
         const job = promptJobs.get('/api/std/projects/project-a/video-prompt:7')
