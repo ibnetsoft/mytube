@@ -7,6 +7,7 @@ from worker import script_manual_workflow as m
 from worker import codex_local_console as console
 
 SCRIPT={'scenes':[{'scene_id':'S1','title':'탈출','visual_action':'두 사람이 열린 통로를 확인한다.','spoken_blocks':[{'kind':'dialogue','speaker':'서진','text':'같이 나가자.'}]}],'quality_notes':[]}
+SCRIPT['scenes'][0]['spoken_blocks'][0].update(audio_tag='excited',audio_tag_reason='함께 탈출할 결심을 전한다.')
 OUTPUTS=[SCRIPT,{'cuts':[{'cut_id':'C1','scene_id':'S1','image_prompt':'같은 복장과 부상 상태, 열린 통로를 보는 두 사람의 2D 중경.','references':['기존 서진 참조 · 확인 필요']}],'quality_notes':[]},{'selections':[{'cut_id':'C1','selected':False,'reason':'정지 반응 컷으로 충분하다.','video_prompt':''}],'quality_notes':[]},{'directions':[{'cut_id':'C1','ae_instruction':'고정 화면. 전환은 하드 컷. 얼굴과 문자는 보호한다.','timing_note':'실제 음성 저장 후 대사 앵커에 연결한다.'}],'quality_notes':[]},{'cues':[{'id':'hit','cut_id':'C1','prompt':'Dry stone impact, no human speech or music','duration_seconds':1,'offset_seconds':0,'volume_db':-18,'reason':'단발 접촉'}],'quality_notes':[]}]
 class Runner:
  def __init__(self):self.calls=[]
@@ -34,6 +35,33 @@ def test_script_only_runs_script_and_its_review():
  assert [s['status'] for s in p['manual_workflow']['stages']]==['review','pending','pending','pending','pending']
  assert '화면 설명' in p['script'] and '대사 · 서진' in p['script']
  assert console.digest(p)==m.digest(p)
+ assert p['structure']['audio_performance']['scenes'][0]['cues'][0]['tag']=='excited'
+ assert '[excited]' not in p['script']
+ assert p['structure']['scenes'][0]['scene_text']=='같이 나가자.'
+
+
+def test_new_generation_repairs_missing_audio_tags():
+ class MissingTagsOnce(Runner):
+  def _stage(self,identity,name,context,task):
+   value=super()._stage(identity,name,context,task)
+   if len(self.calls)==1:
+    value['scenes'][0]['spoken_blocks'][0].pop('audio_tag')
+   return value
+ runner=MissingTagsOnce()
+ result=m.initial('repair-tags',{'mode':'new'},lambda _:None,runner=runner)
+ assert runner.calls.count('manual_1_1')==2
+ assert result['structure']['audio_performance']['scenes'][0]['cues'][0]['tag']=='excited'
+
+
+def test_tagged_script_save_cannot_remove_tags(tmp_path):
+ j,i,c=seed(tmp_path)
+ edited=copy.deepcopy(SCRIPT)
+ edited['scenes'][0]['spoken_blocks'][0].pop('audio_tag')
+ response=call(j,i,c,1,'save',output=edited)
+ assert response.status_code==409
+ assert '오디오 태그' in response.json()['detail']
+ assert j.bundle(i)['candidate']['structure']['audio_performance']['scenes'][0]['cues'][0]['tag']=='excited'
+ j.pool.shutdown()
 
 def test_explicit_steps_edits_invalidation_and_stale_requests(tmp_path,monkeypatch):
  j,i,c=seed(tmp_path);calls=[]

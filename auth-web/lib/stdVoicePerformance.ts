@@ -1,4 +1,4 @@
-export const V4_VOCAL_TAGS = ['whispers', 'shouts', 'curious', 'excited', 'crying', 'sighs', 'laughs', 'sarcastic', 'soft voice', 'calm voice'] as const
+export const V4_VOCAL_TAGS = ['angry', 'sad', 'happy', 'whispers', 'shouts', 'curious', 'excited', 'crying', 'sighs', 'laughs', 'sarcastic', 'soft voice', 'calm voice'] as const
 type Cue = { offset: number; tag: string }
 export type VoicePerformance = { version: 1; text: string; cues: Cue[] }
 

@@ -19,6 +19,9 @@ const generate=new Function(...Object.keys(context),code)(...Object.values(conte
     assert.equal(calls[0].model_id,'eleven_v4');assert.deepEqual(calls[0].voice_settings,{stability:0.5});
     await generate({...input,performance:undefined,voiceSegments:[{text,voiceId:'Laura',performance}]});
     assert.equal(calls[1].text,calls[0].text,'Subtitle-segment generation passes the same validated tags');
+    const angry=helpers.normalizeVoicePerformance({version:1,text,cues:[{offset:0,tag:'angry'}]},text);
+    await generate({...input,performance:angry});
+    assert.equal(calls.pop().text,'[angry] '+text,'Anger reaches the actual provider request');
     await generate({...input,modelId:'eleven_multilingual_v2'});
     assert.equal(calls[2].text,text,'Older models receive only plain speech');
     assert.equal(calls[2].voice_settings.style,0.45);
