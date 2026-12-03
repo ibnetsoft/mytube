@@ -1302,6 +1302,7 @@ export default function StdPortalPage() {
     const subtitleSaveRevisionRef = useRef(0)
     const subtitleTextSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const pendingSubtitleDeletedScenesRef = useRef(new Map<string, Set<number>>())
+    const pendingSubtitleDeletedRowKeysRef = useRef(new Map<string, Set<string>>())
     const subtitleActiveProjectRef = useRef(selectedProject?.project?.id)
     subtitleActiveProjectRef.current = selectedProject?.project?.id
     const saveSubtitleProject = useMemo(() => createSubtitleSaveQueue(), [])
@@ -3238,6 +3239,7 @@ export default function StdPortalPage() {
         setMessage('')
 
         const anchorIndex = subtitleBlockSelectionAnchorRef.current
+        setSelectedSubtitleSceneNumbers([])
         if (shiftKey && anchorIndex !== null && localSubtitles[anchorIndex]) {
             const anchorScene = Number(localSubtitles[anchorIndex]?.scene_number)
             const targetScene = Number(localSubtitles[targetIndex]?.scene_number)
@@ -3271,7 +3273,7 @@ export default function StdPortalPage() {
         setSubtitleSaveState('dirty')
     }
 
-    const persistVrewVoiceSubtitles = async (updatedSubtitles: any[], options?: { signal?: AbortSignal; strict?: boolean; renderSettings?: Record<string, any>; deletedScenes?: number[]; subtitleTtsCompleted?: boolean }) => {
+    const persistVrewVoiceSubtitles = async (updatedSubtitles: any[], options?: { signal?: AbortSignal; strict?: boolean; renderSettings?: Record<string, any>; deletedScenes?: number[]; deletedRowKeys?: string[]; subtitleTtsCompleted?: boolean }) => {
         const projectId = selectedProject?.project?.id
         if (!projectId) {
             const error = new Error('저장할 프로젝트를 먼저 선택해 주세요.')
@@ -3286,6 +3288,10 @@ export default function StdPortalPage() {
         options?.deletedScenes?.forEach(number => pendingDeletedScenes.add(number))
         pendingSubtitleDeletedScenesRef.current.set(projectId, pendingDeletedScenes)
         const deletedScenes = [...pendingDeletedScenes]
+        const pendingDeletedRowKeys = pendingSubtitleDeletedRowKeysRef.current.get(projectId) || new Set<string>()
+        options?.deletedRowKeys?.forEach(key => pendingDeletedRowKeys.add(key))
+        pendingSubtitleDeletedRowKeysRef.current.set(projectId, pendingDeletedRowKeys)
+        const deletedRowKeys = [...pendingDeletedRowKeys]
         const isCurrentProject = () => subtitleActiveProjectRef.current === projectId
         if (isCurrentProject()) {
             updateSubtitleDraft(updatedSubtitles)
@@ -3297,6 +3303,7 @@ export default function StdPortalPage() {
                 render_settings_scope: 'subtitle',
                 subtitle_voice_base: subtitleVoiceBaseline(selectedProject?.project?.project_payload?.subtitles || []),
                 ...(deletedScenes.length ? { deleted_subtitle_scene_numbers: deletedScenes } : {}),
+                ...(deletedRowKeys.length ? { deleted_subtitle_row_keys: deletedRowKeys } : {}),
                 progress_payload: {
                     subtitles_saved: true,
                     ...(options?.subtitleTtsCompleted === true ? {
@@ -3310,6 +3317,7 @@ export default function StdPortalPage() {
                 },
             }, authedJsonHeaders, options?.signal)
             deletedScenes.forEach(number => pendingDeletedScenes.delete(number))
+            deletedRowKeys.forEach(key => pendingDeletedRowKeys.delete(key))
             setSelectedProject(prev => {
                 if (!prev || prev.project.id !== projectId) return prev
                 const updatedProject = project.__subtitle_partial ? {
@@ -10251,11 +10259,9 @@ export default function StdPortalPage() {
                                                 <button
                                                     type="button"
                                                     onClick={async () => {
-                                                        const deletion = planSubtitleDeletion(localSubtitles, selectedSubtitleBlockIndexes, selectedSubtitleSceneNumbers)
+                                                        const deletion = planSubtitleDeletion(localSubtitles, selectedSubtitleBlockIndexes)
                                                         if (!deletion.removed.length && !deletion.deletedScenes.length) return
-                                                        const prompt = deletion.scope === 'blocks'
-                                                            ? `선택한 대사·자막 ${deletion.removed.length}개만 삭제하시겠습니까?\n${deletion.removed.map(row => `씬 ${row.scene_number}: ${row.text}`).join('\n')}`
-                                                            : `${deletion.deletedScenes.join(', ')}번 씬의 자막 섹션을 삭제하시겠습니까?`
+                                                        const prompt = `선택한 대사·자막 ${deletion.removed.length}개만 삭제하시겠습니까?\n${deletion.removed.map(row => `씬 ${row.scene_number}: ${row.text}`).join('\n')}`
                                                         if (!confirm(prompt)) return
                                                         stopVrewPlayback()
                                                         setSelectedSubtitleBlockIndexes([])
@@ -10264,11 +10270,11 @@ export default function StdPortalPage() {
                                                         const nextIndex = Math.max(0, Math.min(selectedSubIndex, deletion.remaining.length - 1))
                                                         setSelectedSubIndex(nextIndex)
                                                         setPlaybackTime(Number(deletion.remaining[nextIndex]?.start_num ?? deletion.remaining[nextIndex]?.start_time) || 0)
-                                                        await persistVrewVoiceSubtitles(deletion.remaining, { deletedScenes: deletion.deletedScenes })
+                                                        await persistVrewVoiceSubtitles(deletion.remaining, { deletedScenes: deletion.deletedScenes, deletedRowKeys: deletion.deletedRowKeys })
                                                     }}
-                                                    disabled={!selectedSubtitleBlockIndexes.length && !selectedSubtitleSceneNumbers.length}
+                                                    disabled={!selectedSubtitleBlockIndexes.length}
                                                     className="h-7 w-7 inline-flex items-center justify-center bg-[#202632] hover:bg-[#28303e] border border-white/10 text-white/80 hover:text-white rounded transition shrink-0"
-                                                    title={t('sub_delete_selected')}
+                                                    title={selectedSubtitleBlockIndexes.length ? `선택한 대사 ${selectedSubtitleBlockIndexes.length}개 삭제` : '삭제할 대사의 오른쪽 줄 번호를 선택하세요'}
                                                     aria-label={t('sub_delete_selected')}
                                                 >
                                                     <Trash2 size={13} />

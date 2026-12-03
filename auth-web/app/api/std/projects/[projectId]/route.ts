@@ -12,6 +12,7 @@ import { normalizeSubtitleFragments } from '@/lib/stdSubtitleFragments'
 import { readSubtitleSaveContext, saveSubtitlePatchWithVerification } from '@/lib/stdSubtitleSaveContext'
 import { preserveSubtitleScenes } from '@/lib/stdSubtitleSceneIntegrity'
 import { mergeSubtitleVoices } from '@/lib/stdSubtitleVoiceMerge'
+import { subtitleDeletionError } from '@/lib/stdSubtitleDeletion'
 import { normalizeComicSettings, isComicProject } from '@/lib/stdComic'
 import { normalizeMotionDraft } from '@/lib/stdMotionStudio'
 import { canEditStdProject } from '@/lib/stdProjectEditPolicy'
@@ -485,7 +486,7 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
         && Array.isArray(body?.project_payload?.subtitles)
         && Object.keys(body.project_payload).every(key => ['subtitles', 'subtitles_saved', 'render_settings'].includes(key))
         && Object.keys(body.progress_payload || {}).every(key => ['subtitles_saved', 'subtitles_completed', 'subtitle_tts_completed', 'subtitle_tts_completed_at'].includes(key))
-        && Object.keys(body).every(key => ['render_settings_scope', 'project_payload', 'progress_payload', 'deleted_subtitle_scene_numbers', 'subtitle_voice_base'].includes(key))
+        && Object.keys(body).every(key => ['render_settings_scope', 'project_payload', 'progress_payload', 'deleted_subtitle_scene_numbers', 'deleted_subtitle_row_keys', 'subtitle_voice_base'].includes(key))
     let { data: project, error: projectError } = compactSubtitleSave
         ? await readSubtitleSaveContext(() => supabaseAdmin.rpc('std_subtitle_save_context', { p_project_id: params.projectId }))
         : await supabaseAdmin
@@ -523,6 +524,9 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
     ].map(Number).filter((number: number) => Number.isInteger(number) && number > 0))]
     let sceneManifest = currentSubtitlePayload.structure?.scenes || currentSubtitlePayload.scenes || []
     if (Array.isArray(incomingProjectPayload.subtitles)) {
+        const deletionError = subtitleDeletionError(currentSubtitlePayload.subtitles || [], incomingProjectPayload.subtitles,
+            Array.isArray(body.deleted_subtitle_scene_numbers) ? body.deleted_subtitle_scene_numbers : [], body.deleted_subtitle_row_keys)
+        if (deletionError) return NextResponse.json({ success: false, error: deletionError }, { status: 409 })
         const { data: canonicalScenes, error: canonicalScenesError } = await supabaseAdmin.from('std_project_scenes')
             .select('scene_number,scene_text').eq('project_id', project.id)
         if (canonicalScenesError) return NextResponse.json({ success: false, error: canonicalScenesError.message }, { status: 503 })

@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const load = require('./load-ts.cjs')
-const { planSubtitleDeletion } = load(path.resolve(__dirname, '../lib/stdSubtitleDeletion.ts'))
+const { planSubtitleDeletion, subtitleDeletionRowKey, subtitleDeletionError } = load(path.resolve(__dirname, '../lib/stdSubtitleDeletion.ts'))
 const { preserveSubtitleScenes } = load(path.resolve(__dirname, '../lib/stdSubtitleSceneIntegrity.ts'))
 const { restoreSavedSubtitleSnapshot } = load(path.resolve(__dirname, '../lib/stdSubtitleSnapshot.ts'))
 const { mergeSubtitleVoices, subtitleVoiceBaseline } = load(path.resolve(__dirname, '../lib/stdSubtitleVoiceMerge.ts'))
@@ -18,8 +18,7 @@ function saveAndReload(deletion) {
 }
 
 test('scene 10 line 3 alone is removed, even when a scene checkbox was also selected', () => {
-  const result = planSubtitleDeletion(rows, [3], [10])
-  assert.equal(result.scope, 'blocks')
+  const result = planSubtitleDeletion(rows, [3])
   assert.deepEqual(result.removed, [rows[3]])
   assert.deepEqual(result.deletedScenes, [])
   assert.deepEqual(saveAndReload(result), rows.filter((_, index) => index !== 3))
@@ -38,9 +37,34 @@ test('deleting the final line stays deleted after server recovery and reload', (
   assert.deepEqual(saveAndReload(result), [rows[0], rows[6]])
 })
 
-test('scene checkboxes retain explicit whole-section deletion, including silent scenes', () => {
-  assert.deepEqual(saveAndReload(planSubtitleDeletion(rows, [], [10])), [rows[0], rows[6]])
-  assert.deepEqual(planSubtitleDeletion(rows, [], [12]).deletedScenes, [12])
+test('scene selection or deselecting the line can never delete any dialogue', () => {
+  assert.deepEqual(planSubtitleDeletion(rows, [], [10]).remaining, rows)
+  assert.deepEqual(planSubtitleDeletion(rows, [], [10]).deletedScenes, [])
+})
+
+test('server accepts one explicit row deletion and the selected final line', () => {
+  for (const indexes of [[3], [0], [1,2,3,4,5]]) {
+    const plan = planSubtitleDeletion(rows, indexes)
+    assert.equal(subtitleDeletionError(rows, plan.remaining, plan.deletedScenes, plan.deletedRowKeys), null)
+  }
+})
+
+test('server blocks old browser scene deletion requests without explicit row keys', () => {
+  assert.match(subtitleDeletionError(rows, [rows[0], rows[6]], [10]), /이전 편집 화면/)
+  assert.equal(subtitleDeletionError(rows, rows, []), null)
+})
+
+test('one selected key cannot authorize removing other lines or a whole scene', () => {
+  const key = subtitleDeletionRowKey(rows[3])
+  assert.match(subtitleDeletionError(rows, [rows[0], rows[6]], [10], [key]), /선택하지 않은 대사/)
+  assert.match(subtitleDeletionError(rows, [rows[0], rows[6]], [], [key]), /선택하지 않은 대사/)
+  assert.match(subtitleDeletionError(rows, rows.filter((_,i)=>i!==3), [10], [key]), /선택하지 않은 대사/)
+})
+
+test('server rejects malformed, ambiguous or still-present selected keys', () => {
+  assert.match(subtitleDeletionError(rows, rows, [], 'bad'), /올바르지/)
+  assert.match(subtitleDeletionError(rows, rows, [], [subtitleDeletionRowKey(rows[3])]), /변경되었거나 중복/)
+  assert.match(subtitleDeletionError([rows[3], rows[3]], [], [10], [subtitleDeletionRowKey(rows[3])]), /변경되었거나 중복/)
 })
 
 test('invalid row selections never fall back to deleting an entire checked scene', () => {

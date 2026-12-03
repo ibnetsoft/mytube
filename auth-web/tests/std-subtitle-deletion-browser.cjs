@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const load = require('./load-ts.cjs')
 const { preserveSubtitleScenes } = load(path.resolve(__dirname, '../lib/stdSubtitleSceneIntegrity.ts'))
+const { subtitleDeletionError } = load(path.resolve(__dirname, '../lib/stdSubtitleDeletion.ts'))
 const base = process.env.STD_TEST_BASE || 'http://127.0.0.1:3037'
 const id = 'e9233112-f0d7-4b35-91bf-2f892844eb30'
 const scenes = [9, 10, 11].map(scene_number => ({ scene_number, scene_text: '원본 대본', image_url: `/fixture/${scene_number}.svg`, duration_seconds: 5 }))
@@ -39,6 +40,8 @@ const patches = []
         const patch = request.postDataJSON()
         patches.push(patch)
         if (failSave) return route.fulfill({ status: 503, json: { success: false, error: 'fixture save failure' } })
+        const deletionError = subtitleDeletionError(project.project_payload.subtitles, patch.project_payload.subtitles, patch.deleted_subtitle_scene_numbers || [], patch.deleted_subtitle_row_keys)
+        if (deletionError) return route.fulfill({ status: 409, json: { success: false, error: deletionError } })
         const deleted = [...new Set([...(project.project_payload.deleted_subtitle_scene_numbers || []), ...(patch.deleted_subtitle_scene_numbers || [])])]
         project.project_payload.subtitles = preserveSubtitleScenes(patch.project_payload.subtitles, project.project_payload.subtitles, scenes, deleted).subtitles
         project.project_payload.deleted_subtitle_scene_numbers = deleted
@@ -68,6 +71,14 @@ const patches = []
   try {
     await reload()
     assert(await trash().isDisabled())
+    // Reproduce the dangerous sequence: scene checked, line selected, line toggled off.
+    await page.getByLabel('씬 10 선택', { exact: true }).check()
+    assert(await trash().isDisabled())
+    await row(3).getByRole('button', { name: '3', exact: true }).click()
+    assert.equal(await page.getByLabel('씬 10 선택', { exact: true }).isChecked(), false)
+    await row(3).getByRole('button', { name: '3', exact: true }).click()
+    assert(await trash().isDisabled())
+    assert.equal(patches.length, 0)
     await row(3).getByRole('button', { name: '3', exact: true }).click()
     assert.match(await confirmDeletion(false), /선택한 대사·자막 1개만.*\n씬 10: 물었다/s)
     assert.equal(patches.length, 0)
@@ -100,13 +111,12 @@ const patches = []
     assert.equal(await page.locator('[data-subtitle-index]').count(), 5)
 
     await page.getByLabel('씬 10 선택', { exact: true }).check()
-    assert.match(await confirmDeletion(true), /10번 씬의 자막 섹션/)
-    await page.waitForTimeout(300)
+    assert(await trash().isDisabled())
     await reload()
-    assert.deepEqual(project.project_payload.subtitles.map(row => Object.fromEntries(Object.keys(initialRows[6]).map(key => [key, row[key]]))), [initialRows[6]])
-    assert.equal(await page.locator('[data-subtitle-index]').count(), 1)
+    assert.deepEqual(project.project_payload.subtitles.map(row => row.id), ['row-1','row-2','row-4','row-5','row-6'])
+    assert.equal(await page.locator('[data-subtitle-index]').count(), 5)
     assert.equal(scenes.length, 3)
     assert.deepEqual(errors, [])
-    console.log('PASS: cancel, single-line deletion, save/reload, final-line failed-save retry, explicit scene-section deletion; source scenes and surviving voice/timing retained')
+    console.log('PASS: scene checkbox cannot authorize deletion; row select/deselect reproduction, cancel, single-line deletion, save/reload, final-line failed-save retry; all unselected lines retained')
   } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })
