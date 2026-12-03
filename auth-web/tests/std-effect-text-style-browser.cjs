@@ -62,9 +62,9 @@ async function run() {
             return route.fulfill({ status: 404, body: 'unhandled fixture resource' })
         })
         await page.goto(origin)
-        const open = () => page.locator('summary').filter({ hasText: 'AE 연출 지침' }).click()
+        const open = async () => { const saved = page.getByLabel('저장된 글자·자막 편집'); if (await saved.count()) await saved.selectOption('0') }
         const region = page.getByRole('region', { name: '효과 글자', exact: true })
-        const add = region.getByRole('button', { name: '효과 글자 추가' })
+        const add = page.getByRole('button', { name: '효과 글자 추가', exact: true })
         const art = region.getByRole('button', { name: '원화 위 효과 글자 위치 지정' })
         const cards = region.getByRole('group', { name: '효과 글자 스타일' }).getByRole('button')
         const label = name => region.getByLabel(name, { exact: true })
@@ -171,10 +171,10 @@ async function run() {
 async function checkPointCaptions(page, saves) {
     await page.setViewportSize({ width: 1124, height: 850 })
     await page.goto(origin + '/?aspect=9:16')
-    const open = () => page.locator('summary').filter({ hasText: 'AE 연출 지침' }).click()
+    const open = async () => { const saved = page.getByLabel('저장된 글자·자막 편집'); if (await saved.count()) await saved.selectOption('0') }
     await open()
     const region = page.getByRole('region', { name: '효과 글자', exact: true })
-    const add = region.getByRole('button', { name: '포인트 자막 추가' })
+    const add = page.getByRole('button', { name: '포인트 자막 추가', exact: true })
     const form = region.getByRole('region', { name: '포인트 자막 편집' })
     const label = name => form.getByLabel(name, { exact: true })
     const choice = region.getByLabel('편집할 글자 또는 자막')

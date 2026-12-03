@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
 import StdSceneWhipEditor from './StdSceneWhipEditor'
 import type { SceneWhip } from '@/lib/stdSceneWhip'
-import StdSceneTypographyEditor from './StdSceneTypographyEditor'
+import StdSceneTypographyEditor, { newSceneTypographyItem } from './StdSceneTypographyEditor'
 import type { EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
@@ -232,6 +232,26 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const activityEffects = activity?.action === 'AE 지침에서 효과와 위치 지정'
         ? activity.effects : activity?.effects.map(effect => sceneEffectActivity(editor.locale,effect)) ?? []
     const [expanded, setExpanded] = useState(false)
+    const [panel, setPanel] = useState<'whip' | 'bubble' | 'typography' | null>(null)
+    const [typographySelection, setTypographySelection] = useState(0)
+    const fieldsDisabled = !editor.loaded || editor.saving
+    const panelId = 'scene-ae-' + scene + '-'
+    const toolButton = 'rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 aria-expanded:border-cyan-300 aria-expanded:bg-cyan-950 disabled:opacity-40'
+    const showPanel = (next: typeof panel) => {
+        setPanel(next)
+        if (next !== 'typography' && editor.captionTarget?.scene === scene) editor.selectCaption(scene, null)
+    }
+    const selectTypography = (index: number) => {
+        setTypographySelection(index)
+        showPanel('typography')
+        editor.selectCaption(scene, typographyItems[index]?.kind === 'point_caption' ? index : null)
+    }
+    const addTypography = (kind: 'effect' | 'point_caption') => {
+        setTypographySelection(typographyItems.length)
+        showPanel('typography')
+        editor.selectCaption(scene, kind === 'point_caption' ? typographyItems.length : null)
+        editor.editEffectTexts(scene, [...typographyItems, newSceneTypographyItem(typographyItems, kind, fps, sceneSeconds, captionDefaults)])
+    }
     const [faceOpen, setFaceOpen] = useState(false)
     const [videoOpen, setVideoOpen] = useState(false)
     const [motionOpen, setMotionOpen] = useState<FaceMotionId | null>(null)
@@ -250,6 +270,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         finally { setBusy(false) }
     }
     return <StdSceneEditorPreviewScope scene={scene}>
+    <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 영상 생성', {scene})}
         className="my-1 mr-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
         disabled={!imageUrl} onClick={event => { event.stopPropagation(); setVideoOpen(true) }}>{ui('영상 생성')}</button>
@@ -271,6 +292,25 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             <StdSceneAeRevisionDots count={counts?.presets[mode]} locale={editor.locale} />
         </button>
     })}
+    <button type="button" className={toolButton} disabled={fieldsDisabled || typographyItems.length >= 12}
+        aria-controls={panelId + 'typography'} onClick={() => addTypography('effect')}>
+        {ui('효과 글자 추가')}<StdSceneAeRevisionDots count={counts?.effectText} locale={editor.locale} /></button>
+    <button type="button" className={toolButton} disabled={fieldsDisabled || typographyItems.length >= 12 || (sceneSeconds != null && sceneSeconds < 3 / (fps === 30 ? 30 : 24) - 1e-7)}
+        aria-controls={panelId + 'typography'} onClick={() => addTypography('point_caption')}>
+        {ui('포인트 자막 추가')}<StdSceneAeRevisionDots count={counts?.pointCaption} locale={editor.locale} /></button>
+    <button type="button" className={toolButton} aria-expanded={panel === 'whip'} aria-controls={panelId + 'whip'}
+        disabled={fieldsDisabled || !imageUrl} onClick={() => showPanel(panel === 'whip' ? null : 'whip')}>
+        {ui('빠른 화면 이동')}<StdSceneAeRevisionDots count={counts?.whip} locale={editor.locale} /></button>
+    <button type="button" className={toolButton} aria-expanded={panel === 'bubble'} aria-controls={panelId + 'bubble'}
+        disabled={fieldsDisabled || !lines.length} onClick={() => showPanel(panel === 'bubble' ? null : 'bubble')}>
+        {ui('말풍선 · 대사 선택')}<StdSceneAeRevisionDots count={counts?.bubble} locale={editor.locale} /></button>
+    {typographyItems.length > 0 && panel !== 'typography' && <select aria-label={ui('저장된 글자·자막 편집')}
+        className="max-w-48 rounded border border-white/15 bg-[#171d26] px-1 py-1 text-xs text-white" value="" disabled={fieldsDisabled}
+        onChange={event => selectTypography(Number(event.currentTarget.value))}>
+        <option value="">{ui('글자·자막 {count}개', {count:typographyItems.length})}</option>
+        {typographyItems.map((item,index) => <option key={index} value={index}>{ui(item.kind === 'point_caption' ? '포인트 자막' : '효과 글자')} · {item.text || ui('새 자막')}</option>)}
+    </select>}
+    </div>
     {motionOpen && sceneSeconds && <StdFaceMotionDialog key={motionOpen} mode={motionOpen} project={editor.projectId} headers={editor.headers} scene={scene}
         seconds={sceneSeconds} locale={editor.locale} lines={lines} value={motionCues}
         onSave={value => faceMotionSetting(value) === faceMotionSetting(motionCues) ? Promise.resolve() : saveFaceMotion(scene, motionOpen, value)}
@@ -281,7 +321,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         onSave={value => JSON.stringify(value) === JSON.stringify(cues) ? Promise.resolve() : saveFace(scene, value)}
         onClose={() => setFaceOpen(false)} />}
     <details className="my-1 rounded-md border border-cyan-500/30 bg-[#111923] px-2 py-1.5 text-xs text-slate-200"
-        onClick={event => event.stopPropagation()} onToggle={event => { setExpanded(event.currentTarget.open); if (event.currentTarget.open && typographyItems[0]?.kind === 'point_caption') editor.selectCaption(scene,0); else if (!event.currentTarget.open && editor.captionTarget?.scene === scene) editor.selectCaption(scene,null) }}>
+        onClick={event => event.stopPropagation()} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer text-cyan-200">
             {ui('AE 연출 지침')}<StdSceneAeRevisionDots count={counts?.total} locale={editor.locale} />
             {draft ? ' · ' + ui('저장 전') : stored || selectedChanged || zoomChanged ? ' · ' + ui('작업 요청 전') : ''}
@@ -289,12 +329,6 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 job?.state === 'processing' ? ' · ' + ui('워커 응답 대기') : job?.state === 'failed' ? ' · ' + ui('작업 오류') : job?.state === 'ready' && !pendingChanges ? ' · ' + ui('재생 가능') : ''}
             {running && activity && ' · ' + (activityEffects[0] || activityAction)}
         </summary>
-        {running && activity && <p role="status" className="my-1 text-cyan-100">
-            {ui('씬 {scene}', {scene})} · {activityAction}{activityEffects.length > 0 && ' · ' + activityEffects.join(' · ')}
-            <span aria-hidden="true" className="ml-1 inline-flex gap-1">{[0, 1, 2].map(i => <span key={i} className="size-1 rounded-full bg-cyan-300 motion-safe:animate-bounce" style={{ animationDelay: (i * 150) + 'ms' }} />)}</span>
-        </p>}
-        {editor.offline && <p role="status" className="mt-1 text-amber-200">{ui('작업 상태 연결을 다시 시도하고 있습니다.')}</p>}
-        {conflicting && <p role="alert" className="mt-1 text-amber-200">{ui('다른 편집에서 이 씬을 변경했습니다.')} <button type="button" className="underline" onClick={() => editor.discardLocalDraft(scene)}>{ui('이 씬의 입력을 취소하고 최신 지침 열기')}</button></p>}
         <label className="mt-2 block text-slate-300">{ui('씬 {scene} AE 지침', {scene})}
             <StdSceneAeRevisionDots count={counts?.direction} locale={editor.locale} />
             <textarea className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"
@@ -302,27 +336,37 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 placeholder={ui('효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요.')}
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
-        {expanded && <StdSceneWhipEditor key={whipZoom} locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}
+    </details>
+    <div className="text-xs text-slate-200" onClick={event => event.stopPropagation()}>
+        {panel === 'whip' && <div id={panelId + 'whip'}><StdSceneWhipEditor key={whipZoom} locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}
             value={whip} zoomEnd={whipZoom}
-            disabled={!editor.loaded || editor.saving} onChange={value => editor.editWhipPan(scene,value)} />}
-        {expanded && lines.length > 0 && <StdSceneBubblePicker locale={editor.locale} lines={lines} imageUrl={imageUrl} revisionCount={counts?.bubble}
+            disabled={fieldsDisabled} onChange={value => editor.editWhipPan(scene,value)} /></div>}
+        {panel === 'bubble' && lines.length > 0 && <div id={panelId + 'bubble'}><StdSceneBubblePicker locale={editor.locale} lines={lines} imageUrl={imageUrl} revisionCount={counts?.bubble}
             choices={draft?.bubble_choices ?? stored?.bubble_choices ?? job?.bubble_choices ?? []} disabled={!editor.loaded || editor.saving}
-            onChange={choices => editor.editBubbles(scene, choices)} />}
-        {expanded && <StdSceneTypographyEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit} revisionCounts={counts}
+            onChange={choices => editor.editBubbles(scene, choices)} /></div>}
+        {panel === 'typography' && <div id={panelId + 'typography'}><StdSceneTypographyEditor locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} sceneSeconds={sceneSeconds} sourceFit={sourceFit} revisionCounts={counts}
             items={typographyItems} disabled={!editor.loaded || editor.saving}
+            hideActions selectedIndex={typographySelection} onSelectionChange={setTypographySelection}
             onChange={items => editor.editEffectTexts(scene,items)} captionDefaults={captionDefaults}
-            onCaptionSelect={index => editor.selectCaption(scene,index)} />}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+            onCaptionSelect={index => editor.selectCaption(scene,index)} /></div>}
+        {running && activity && <p role="status" className="my-1 text-cyan-100">
+            {ui('씬 {scene}', {scene})} · {activityAction}{activityEffects.length > 0 && ' · ' + activityEffects.join(' · ')}
+            <span aria-hidden="true" className="ml-1 inline-flex gap-1">{[0, 1, 2].map(i => <span key={i} className="size-1 rounded-full bg-cyan-300 motion-safe:animate-bounce" style={{ animationDelay: (i * 150) + 'ms' }} />)}</span>
+        </p>}
+        {editor.offline && <p role="status" className="mt-1 text-amber-200">{ui('작업 상태 연결을 다시 시도하고 있습니다.')}</p>}
+        {conflicting && <p role="alert" className="mt-1 text-amber-200">{ui('다른 편집에서 이 씬을 변경했습니다.')} <button type="button" className="underline" onClick={() => editor.discardLocalDraft(scene)}>{ui('이 씬의 입력을 취소하고 최신 지침 열기')}</button></p>}
+        {(expanded || panel || pendingChanges || job) && <div className="mt-2 flex flex-wrap items-center gap-2">
+            {panel && <button type="button" className="rounded border border-white/15 px-2 py-1" onClick={() => showPanel(null)}>{ui('편집 영역 닫기')}</button>}
             <button type="button" className="rounded bg-cyan-800 px-2 py-1 text-white disabled:opacity-40"
                 disabled={!draft || conflicting || !editor.loaded || editor.offline || editor.saving || editor.requesting.has(scene) || cameraSaving} onClick={() => void editor.saveScene(scene)}>{ui('작업저장')}</button>
             {job?.clip && <button type="button" className="rounded bg-slate-700 px-2 py-1" disabled={busy}
                 onClick={() => void open()}>{ui(player?.clip === job.clip ? '클립 닫기' : job.clip === job.id && !pendingChanges ? 'AE 결과 재생' : '이전 결과 재생')}</button>}
-        </div>
+        </div>}
         {job?.error && <p className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,job.error)}</p>}
         {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.map(effect => sceneEffectActivity(editor.locale,effect)).join(' · ')}</p>}
         {job?.state === 'ready' && job.notes.map(note => <p key={note} className="mt-1 text-amber-200">{note === '이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.' ? ui(note) : note}</p>)}
         {error && <p role="alert" className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,error)}</p>}
         {player && player.clip === job?.clip && <video key={player.clip} className="mt-2 aspect-video w-full max-w-xl rounded bg-black"
             controls autoPlay playsInline src={player.url} aria-label={ui('{scene}씬 AE 결과 영상', {scene})} />}
-    </details></StdSceneEditorPreviewScope>
+    </div></StdSceneEditorPreviewScope>
 }

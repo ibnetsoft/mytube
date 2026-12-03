@@ -87,14 +87,28 @@ function TypographyColors({ locale, item, disabled, onChange }: {
     </div>
 }
 
-export default function StdSceneTypographyEditor({ locale, items, imageUrl, onChange, disabled, sceneSeconds, aspect, fps, sourceFit, revisionCounts, onCaptionSelect, captionDefaults }: {
+export function newSceneTypographyItem(items: EffectText[], kind: 'effect' | 'point_caption', fps?: number, sceneSeconds?: number, defaults?: Partial<EffectText>): EffectText {
+    if (kind === 'effect') return { ...NEW_EFFECT_TEXT }
+    const minVisibleSeconds = 3 / (fps === 30 ? 30 : 24)
+    const previousEnd = items.reduce((last, item) => item.kind === 'point_caption' ? Math.max(last, item.start + item.duration) : last, 0)
+    const nextStart = Math.ceil(previousEnd * 100 - 1e-7) / 100
+    const start = !sceneSeconds || sceneSeconds - nextStart >= minVisibleSeconds - 1e-7 ? nextStart : 0
+    const duration = sceneSeconds ? Math.min(NEW_POINT_CAPTION.duration,
+        Math.max(.13, Math.floor((sceneSeconds - start) * 100 + 1e-7) / 100)) : NEW_POINT_CAPTION.duration
+    return { ...NEW_POINT_CAPTION, ...defaults, start, duration }
+}
+
+export default function StdSceneTypographyEditor({ locale, items, imageUrl, onChange, disabled, sceneSeconds, aspect, fps, sourceFit, revisionCounts, onCaptionSelect, captionDefaults, hideActions = false, selectedIndex, onSelectionChange }: {
     locale?: SupportedLocale; items: EffectText[]; imageUrl?: string | null; onChange: (items: EffectText[]) => void; disabled: boolean; sceneSeconds?: number; aspect?: string; fps?: number; sourceFit?: 'cover' | 'contain'
     revisionCounts?: Pick<SceneAeRevisionCounts, 'effectText' | 'pointCaption'>
     onCaptionSelect?: (index: number | null) => void; captionDefaults?: Partial<EffectText>
+    hideActions?: boolean; selectedIndex?: number; onSelectionChange?: (index: number) => void
 }) {
     const ui = createSceneEffectUi(locale)
     const preview = useStdSceneEditorPreview('효과 글자 위치 편집')
-    const [selection, setSelection] = useState(0)
+    const [localSelection, setLocalSelection] = useState(0)
+    const selection = selectedIndex ?? localSelection
+    const setSelection = (index: number) => { setLocalSelection(index); onSelectionChange?.(index) }
     const [play, setPlay] = useState(0)
     const [elapsed, setElapsed] = useState<number | null>(null)
     const index = Math.min(selection,items.length-1)
@@ -152,29 +166,25 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
         setPlay(0)
         setSelection(items.length)
         onCaptionSelect?.(null)
-        onChange([...items,{ ...NEW_EFFECT_TEXT }])
+        onChange([...items, newSceneTypographyItem(items, 'effect')])
     }
     const minVisibleSeconds = 3 / (fps === 30 ? 30 : 24)
     const addCaption = () => {
         setPlay(0)
         setSelection(items.length)
-        const previousEnd = items.reduce((last, item) => item.kind === 'point_caption'
-            ? Math.max(last, item.start + item.duration) : last, 0)
-        const nextStart = Math.ceil(previousEnd * 100 - 1e-7) / 100
-        const start = !sceneSeconds || sceneSeconds - nextStart >= minVisibleSeconds - 1e-7 ? nextStart : 0
-        const duration = sceneSeconds ? Math.min(NEW_POINT_CAPTION.duration,
-            Math.max(.13, Math.floor((sceneSeconds - start) * 100 + 1e-7) / 100)) : NEW_POINT_CAPTION.duration
         onCaptionSelect?.(items.length)
-        onChange([...items, { ...NEW_POINT_CAPTION, ...captionDefaults, start, duration }])
+        onChange([...items, newSceneTypographyItem(items, 'point_caption', fps, sceneSeconds, captionDefaults)])
     }
     const hasCaptions = items.some(item => item.kind === 'point_caption')
     const field = 'block w-full rounded border border-white/15 bg-[#171d26] p-1.5 text-white disabled:opacity-50'
     const button = 'rounded border border-white/15 px-2 py-1 text-cyan-100 hover:border-cyan-400 disabled:opacity-40'
     return <section onPointerDownCapture={() => { onCaptionSelect?.(isCaption ? index : null); if (!isCaption) preview.activate() }} onFocusCapture={() => { onCaptionSelect?.(isCaption ? index : null); if (!isCaption) preview.activate() }} aria-label={ui('효과 글자')} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
         <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={button} disabled={disabled || items.length >= 12} onClick={add}>{ui('효과 글자 추가')}<StdSceneAeRevisionDots count={revisionCounts?.effectText} locale={locale} /></button>
-            <button type="button" className={button} disabled={disabled || items.length >= 12 || (sceneSeconds != null && sceneSeconds < minVisibleSeconds - 1e-7)}
-                onClick={addCaption}>{ui('포인트 자막 추가')}<StdSceneAeRevisionDots count={revisionCounts?.pointCaption} locale={locale} /></button>
+            {!hideActions && <>
+                <button type="button" className={button} disabled={disabled || items.length >= 12} onClick={add}>{ui('효과 글자 추가')}<StdSceneAeRevisionDots count={revisionCounts?.effectText} locale={locale} /></button>
+                <button type="button" className={button} disabled={disabled || items.length >= 12 || (sceneSeconds != null && sceneSeconds < minVisibleSeconds - 1e-7)}
+                    onClick={addCaption}>{ui('포인트 자막 추가')}<StdSceneAeRevisionDots count={revisionCounts?.pointCaption} locale={locale} /></button>
+            </>}
             {items.length > 1 && <select aria-label={ui(hasCaptions ? '편집할 글자 또는 자막' : '편집할 효과 글자')} className="min-w-0 max-w-full rounded bg-[#171d26] p-1.5 text-white"
                 value={index} onChange={event=>{setSelection(Number(event.currentTarget.value));onCaptionSelect?.(items[Number(event.currentTarget.value)]?.kind === 'point_caption' ? Number(event.currentTarget.value) : null);setPlay(0)}}>
                 {items.map((item,i)=><option key={i} value={i}>{hasCaptions && (ui(item.kind === 'point_caption' ? '포인트 자막' : '효과 글자')+' · ')}{item.text.replace(/\n/g,' ') || ui(item.kind === 'point_caption' ? '새 자막' : '효과 글자')} · {item.start}{ui('초')}</option>)}
