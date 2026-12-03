@@ -7,7 +7,9 @@ export function narrationForSceneClock(project: any, assets: any[], matchesRevis
     const ids = [progress.tts_asset_id, urlId && decodeURIComponent(urlId)].filter(Boolean).map(String)
     if (new Set(ids).size > 1) return { error: '확정 음성 ID와 음성 URL이 서로 다릅니다.' }
     const asset = ids.length ? active.find(a => String(a.id) === ids[0]) : active.length === 1 ? active[0] : null
-    if (!asset) return { error: '확정 음성을 하나로 지정해야 합니다. 여러 음성 중 첫 파일을 자동 선택하지 않습니다.' }
+    if (!asset) return { error: active.length > 1
+        ? '전체 확정 음성이 여러 개입니다. 사용할 음성을 하나로 지정해 주세요.'
+        : ids.length ? '선택된 전체 확정 음성 파일을 찾을 수 없습니다.' : '전체 확정 음성이 저장되지 않았습니다.' }
     return { asset }
 }
 

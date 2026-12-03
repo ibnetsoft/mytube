@@ -18,6 +18,21 @@ test('changed artwork and footage longer than state window fail explicitly',()=>
  assert.equal(api.validWuxiaClip({...clip,play_seconds:5}),false)
  assert.equal(api.validWuxiaClip({...clip,width:720,height:1280}),false)
 })
+
+test('scene recording tail retains the saved visual clock rather than shortening it to the last spoken word',()=>{
+ const {freezeWuxiaScene}=load(path.resolve(__dirname,'../lib/stdWuxiaNative.ts'))
+ const p=JSON.parse(JSON.stringify(project()))
+ p.project_payload.structure.image_style='wuxia_webtoon'
+ const scene=p.project_payload.structure.wuxia_ae_package.scenes[0]
+ scene.preview_duration_seconds=10;scene.graphics=[]
+ scene.states[0].media_url='/api/std/assets/gcs-file?bucket=private&path=original.png'
+ const rows=[{scene_number:1,text:'짧은 대사',start:0,end:1}]
+ assert.throws(()=>freezeWuxiaScene(p,1,rows,0,10,24,{metadata:{}}),/상태 컷 구간/)
+ const frozen=freezeWuxiaScene(p,1,rows,0,10,24,{metadata:{}},true)
+ assert.equal(frozen.samples.length,240)
+ assert.equal(frozen.samples.filter(s=>s.video).length,48)
+ assert.equal(p.project_payload.structure.wuxia_ae_package.scenes[0].preview_duration_seconds,10)
+})
 test('latest attachment wins; restoring still never resurrects an older clip; original untouched',()=>{
  const original=project();const asset=(id,date,enabled=true,ready=true)=>({id,created_at:date,status:'uploaded',metadata:{kind:'wuxia_state_clip',ready,enabled,clip:{...clip,asset_id:id}}})
  const assets=[asset('old','2026-11-01'),asset('new','2026-11-02',false)]

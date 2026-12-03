@@ -55,6 +55,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
         return q
     } }
     const stub = {
+        './stdSceneRecording': { needsSceneRecording: () => false },
         './stdFaceExpression': faceExpression(),
         '@/lib/stdFaceExpression': faceExpression(),
         './stdScenePanelSource': { scenePanelSource: () => faceArt },

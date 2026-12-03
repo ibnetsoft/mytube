@@ -34,6 +34,7 @@ import { selectedVideoModel } from './stdVideoModelStore'
 import { assertPreparationFinished } from './stdWorkflowBoundary'
 import { bindSceneDirection, directedScene, firstPendingRecordedSceneDirection } from './stdSceneExecution'
 import { horizontalWebtoon, webtoonInputs, readyWebtoonPlan } from './stdHorizontalWebtoon'
+import type { SceneRecording } from './stdSceneRecording'
 
 export function nativeVideoEligible(asset:any) { const m=asset?.metadata||{};return !['repaired_source_clip','motion_source_repair'].includes(m.kind)&&!m.source_repair&&(['original_speed_no_freeze_no_loop_v1','original_speed_no_freeze_no_loop/v1'].includes(String(m.video_tail_policy||m.tail_policy))||!/(hold|freeze|loop)/i.test(String(m.video_tail_policy||m.tail_policy||''))) }
 
@@ -46,11 +47,11 @@ export function registerMotionAutomation(project:any,scenes:any[],assets:any[],u
     return buildMotionAutomation(project,scenes,assets,userId,resubmission)
 }
 
-export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScope: ReadonlySet<number>) {
-    return buildMotionAutomation(project,scenes,assets,'',false,sceneScope)
+export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScope: ReadonlySet<number>, recording?: SceneRecording) {
+    return buildMotionAutomation(project,scenes,assets,'',false,sceneScope,recording)
 }
 
-async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>) {
+async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording) {
     const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
     if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
@@ -77,11 +78,13 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const workerTransitions=workerTransitionPlan(project)?.transitions||[]
     if((effectcraft||filmcraft)&&motion.web)throw new Error('브라우저 전용 타임라인·삽입 설정은 선택한 로컬 렌더러로 자동 변환하지 않습니다. 해당 설정은 브라우저 제작 방식에서 사용해 주세요.')
     if(!motion?.enabled || !motion.automation)throw new Error('자동 제작 모드를 선택해 주세요.')
-    lipSyncPlan(project,scenes,assets,Boolean(sceneScope)) // Exact finalized voice, script, cast and timing identity.
-    const audio=selectNarrationAsset(project,assets)
+    if(recording && (!sceneScope || project.project_payload?.lipsync?.enabled)) throw Error('이 씬의 확정 음성에 맞는 립싱크 연결을 먼저 확인해 주세요.')
+    if(!recording)lipSyncPlan(project,scenes,assets,Boolean(sceneScope)) // Full narration keeps its exact identity checks.
+    const audio=recording?.audio??selectNarrationAsset(project,assets)
     if(!storageSourceForAsset(audio))throw new Error('확정 음성을 저장한 뒤 제출해 주세요.')
-    const starts=lipSyncSceneStarts(project,scenes,audio,Boolean(sceneScope)),timeline=audio.metadata.subtitle_timeline
-    const total=recordedSceneClockEnd(audio,Boolean(sceneScope))
+    const starts=recording?scenes.map(s=>recording.clocks[Number(s.scene_number)]?.start):lipSyncSceneStarts(project,scenes,audio,Boolean(sceneScope))
+    const timeline=recording?.timeline??audio.metadata.subtitle_timeline
+    const total=recording?Number(audio.metadata.duration_seconds):recordedSceneClockEnd(audio,Boolean(sceneScope))
     const active=assets.filter(a=>['uploaded','assigned'].includes(a.status)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
@@ -93,7 +96,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const ordered=scenes.map((scene,index)=>({scene,index})).filter(({scene})=>!sceneScope||sceneScope.has(Number(scene.scene_number))).map(({scene,index})=>{
         const n=Number(scene.scene_number)
         if(panelNumbers.has(n)){
-            const start=index===0?0:starts[index],end=starts[index+1]??total
+            const clock=recording?.clocks[n]
+            const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
             if(!Number.isFinite(start+end)||end-start<1/motion.fps)throw Error(n+'번 씬의 확정 음성 구간을 확인해 주세요.')
             const m=scene.metadata,{asset,duration:_,...binding}=freezePanelSource(project,scene,assets,end-start)
             const directions:StdSceneEffectDirection[]=m.scene_effect_directions||[]
@@ -121,7 +125,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const source=plateSource||editorClip||(allParallax?psds.get(n):uploadedPostwork||webtoonInput?.asset||lipSync.get(n)||selected||((isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project))&&!horizontal&&!effectcraft&&!filmcraft&&choice==='auto'?wuxiaStateSource(project,n):null))
         if(filmcraft&&source?.asset_type==='original')throw new Error(`${n}번 씬: FilmCraft는 이미지·영상 소스를 사용합니다. PSD는 준비된 영상으로 저장한 뒤 선택해 주세요.`)
         if(!source||!storageSourceForAsset(source))throw new Error(`${n}번 씬의 이미지·영상 또는 원본 PSD가 필요합니다.`)
-        const start=index===0?0:starts[index],end=starts[index+1]??total
+        const clock=recording?.clocks[n]
+        const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
         if(!Number.isSafeInteger(n)||n<1||scenes.slice(0,index).some(s=>Number(s.scene_number)===n)||!Number.isFinite(start)||!Number.isFinite(end)||end-start<1/motion.fps)throw new Error(`${n}번 씬의 최종 음성 구간이 유효하지 않습니다.`)
         const preparation=source.asset_type==='original'&&!horizontal?prepared.get(n):null
         if(source.asset_type==='original'&&!horizontal&&!preparation)throw new Error(`${n}번 PSD의 레이어·AE 연출을 대본워커에서 준비한 뒤 제출하세요.`)
@@ -150,7 +155,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const creative=planned?.scene_direction_plan||planned?.ae_directorial_plan||null
         const purpose=parallaxFallback?null:creative?.purpose_policy
         const sourceKind=source.asset_type==='original'?(horizontal?'image':'psd'):source.asset_type
-        const recordedRows=project.project_payload.subtitles.map((row:any,i:number)=>({...row,start:timeline[i].start,end:timeline[i].end,voice_id:timeline[i].voice_id||row.voice_id||''})).filter((row:any)=>Number(row.scene_number)===n)
+        const recordedRows=project.project_payload.subtitles.flatMap((row:any,i:number)=>Number(row.scene_number)===n
+            ?[{...row,start:timeline[i].start,end:timeline[i].end,voice_id:timeline[i].voice_id||row.voice_id||''}]:[])
         const savedBubbles=project.project_payload?.structure?.preserved_selected_speech_bubbles
         const selectedBubbles=Array.isArray(savedBubbles)&&cutId?savedBubbles.filter((bubble:any)=>bubble?.selected===true&&String(bubble.cut_id||'')===cutId):[]
         const restoredBubblePlan=selectedBubbles.length?{contract:'speech_bubble_presets/v1',cues:selectedBubbles.map((bubble:any)=>{
@@ -172,7 +178,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
                 reason:'검수된 레이어 PSD가 없어 기존 원본으로 제작을 계속합니다.',source_kind:sourceKind}]}}
             :horizontal||postwork?null:bindSavedSceneExecution(planned,sourceKind,start,end,preparation)
         const explicit=project.project_payload?.render_settings?.motion?.scenes?.[String(n)]
-        const wuxiaTimeline=isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)?freezeWuxiaScene(project,n,recordedRows,start,end,motion.fps,source):null
+        const wuxiaTimeline=isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)?freezeWuxiaScene(project,n,recordedRows,start,end,motion.fps,source,Boolean(recording)):null
         const prior=scenes[index-1]
         if(wuxiaTimeline?.transition_source && prior?.metadata?.scene_panel_composition){
             const duration=start-(index===1?0:starts[index-1])

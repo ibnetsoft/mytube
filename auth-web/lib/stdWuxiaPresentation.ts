@@ -32,7 +32,7 @@ export function correctedWuxiaPackage(pkg: any, policy?: any) {
         }) }
     }) }
 }
-export function wuxiaSceneFrame(project: any, number: number, rows: any[], seconds: number, fps?: number) {
+export function wuxiaSceneFrame(project: any, number: number, rows: any[], seconds: number, fps?: number, recordedClock?: {start:number;end:number}) {
     const p = project?.project_payload || project || {}
     if (!isWuxiaMovingtoon(project)) return null
     const pkg = correctedWuxiaPackage(p.structure?.wuxia_ae_package || p.wuxia_ae_package, p.structure?.wuxia_mouth_policy)
@@ -41,8 +41,8 @@ export function wuxiaSceneFrame(project: any, number: number, rows: any[], secon
     const timing = rows.filter(r => Number(r.scene_number) === number)
     const voiced=timing.length>0
     const authoredStart=Number(scene.preview_start_seconds??pkg.scenes.slice(0,pkg.scenes.indexOf(scene)).reduce((sum:number,s:any)=>sum+Number(s.preview_duration_seconds||0),0))
-    const start = voiced?Math.min(...timing.map(r => Number(r.start_num ?? r.start_time))):authoredStart
-    const end = voiced?Math.max(...timing.map(r => Number(r.end_num ?? r.end_time))):start+Number(scene.preview_duration_seconds||0)
+    const start = recordedClock?.start ?? (voiced?Math.min(...timing.map(r => Number(r.start_num ?? r.start_time))):authoredStart)
+    const end = recordedClock?.end ?? (voiced?Math.max(...timing.map(r => Number(r.end_num ?? r.end_time))):start+Number(scene.preview_duration_seconds||0))
     const fraction = Number.isFinite(start) && end > start ? Math.max(0, Math.min(.999999, (seconds - start) / (end - start))) : 0
     const normalize = (value: any) => String(value || '').replace(/[\s\p{P}\p{S}]/gu, '')
     // Match a frozen sentence across any number of split voice rows.

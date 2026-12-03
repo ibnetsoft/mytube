@@ -35,8 +35,14 @@ const nextConfig = {
         serverComponentsExternalPackages: ['ffmpeg-static'],
         outputFileTracingIncludes: {
             '/api/std/projects/*/scene-ae': [
+                './node_modules/ffmpeg-static/ffmpeg',
                 './public/fonts/effect-brush/NanumBrushScript-Regular.ttf',
                 './public/fonts/BlackHanSans-Regular.ttf',
+                './public/fonts/*.ttf', './public/fonts/*.otf', './public/fonts/*.woff',
+            ],
+            '/api/std/projects/*/scene-work': [
+                './node_modules/ffmpeg-static/ffmpeg',
+                './public/fonts/effect-brush/NanumBrushScript-Regular.ttf',
                 './public/fonts/*.ttf', './public/fonts/*.otf', './public/fonts/*.woff',
             ],
             '/api/std/projects/*/scene-panels': ['./public/fonts/BlackHanSans-Regular.ttf'],

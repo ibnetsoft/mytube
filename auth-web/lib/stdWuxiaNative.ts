@@ -39,7 +39,7 @@ export function timedBoundarySource(project:any, number:number, fallback:any) {
  if(check?.excluded || ['failed','fail','uncertain','repair_required'].includes(check?.decision))return null
  return fallback
 }
-export function freezeWuxiaScene(project:any,number:number,rows:any[],start:number,end:number,fps:number,source:any) {
+export function freezeWuxiaScene(project:any,number:number,rows:any[],start:number,end:number,fps:number,source:any, recordedClock = false) {
  if(!isWuxiaMovingtoon(project))return null
  const payload=project.project_payload||project,structure=payload.structure||{}
  let rawPackage=structure.wuxia_ae_package||payload.wuxia_ae_package
@@ -63,7 +63,8 @@ export function freezeWuxiaScene(project:any,number:number,rows:any[],start:numb
  }
  // Final recording times override provisional editor row fields.
  const timedRows=rows.map(r=>({...r,start_num:r.start??r.start_num??r.start_time,end_num:r.end??r.end_num??r.end_time}))
- const first=wuxiaSceneFrame(project,number,timedRows,start)
+ const clock=recordedClock?{start,end}:undefined
+ const first=wuxiaSceneFrame(project,number,timedRows,start,fps,clock)
  if(!first)throw Error(`${number}번 씬의 무협 상태 원화 연출을 확인해 주세요.`)
  const p=project.project_payload||project,pkg=correctedWuxiaPackage(p.structure?.wuxia_ae_package||p.wuxia_ae_package,p.structure?.wuxia_mouth_policy)
  const scene=pkg.scenes.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===number)
@@ -100,7 +101,7 @@ export function freezeWuxiaScene(project:any,number:number,rows:any[],start:numb
   transitionSource={asset_id:s.asset_id,sha256:s.sha256,...(s.anatomy_approval?{anatomy_approval:s.anatomy_approval}:{}),gcs_path,gcs_bucket}
  }
  for(let i=0;i<Math.ceil((end-start)*fps);i++){
-  const local=i/fps,frame=wuxiaSceneFrame(project,number,timedRows,start+local,fps)!
+  const local=i/fps,frame=wuxiaSceneFrame(project,number,timedRows,start+local,fps,clock)!
   const visible:any[]=[]
   for(const g of frame.graphics){
    const id=String((scene.graphics||[]).findIndex((item:any)=>item.block_id===g.block_id&&item.state_asset_id===g.state_asset_id&&item.kind===g.kind&&item.text===g.text))

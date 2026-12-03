@@ -9,6 +9,26 @@ import { joinMp3Segments, mp3FrameDuration } from './stdJoinMp3'
 
 const run = promisify(execFile)
 
+export async function silenceNarrationMp3(seconds: number, roundUp = false) {
+    if (!ffmpeg || !Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) throw new Error('무음 씬 길이를 확인해 주세요.')
+    const directory = await mkdtemp(path.join(tmpdir(), 'air-scene-silence-'))
+    try {
+        const output = path.join(directory, 'silence.mp3')
+        await run(ffmpeg, ['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','anullsrc=r=44100:cl=mono',
+            '-t',String(seconds + .1),'-c:a','libmp3lame','-b:a','128k',output], {timeout:30000})
+        const frames = joinMp3Segments([await readFile(output)])
+        mp3FrameDuration(frames)
+        let offset = 0
+        const count = Math.max(1, roundUp ? Math.ceil(seconds * 44100 / 1152 - 1e-7) : Math.round(seconds * 44100 / 1152))
+        for (let i = 0; i < count; i++) {
+            if (offset + 4 > frames.length || frames[offset+2] >> 4 !== 9 || ((frames[offset+2] >> 2) & 3) !== 0)
+                throw new Error('무음 음성 프레임을 확인하지 못했습니다.')
+            offset += Math.floor(144 * 128000 / 44100) + ((frames[offset+2] >> 1) & 1)
+        }
+        return frames.subarray(0, offset)
+    } finally { await rm(directory, {recursive:true,force:true}) }
+}
+
 // MP3 frames with different sample rates/channel layouts cannot safely share a
 // media-element timeline. Keep compatible recordings encoded; normalize only
 // incompatible clips, then write one accurate seek/duration header for the join.
@@ -43,7 +63,7 @@ export async function finalizeNarrationMp3(clips: Buffer[]) {
         await writeFile(source, Buffer.concat(frames))
         await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', source,
             '-map', '0:a:0', '-c:a', 'copy', '-write_xing', '1', output], { timeout: 60000 })
-        return { audioBuffer: await readFile(output), durations: frames.map(mp3FrameDuration) }
+        return { audioBuffer: await readFile(output), durations: frames.map(mp3FrameDuration), clips: frames }
     } finally {
         await rm(directory, { recursive: true, force: true })
     }
