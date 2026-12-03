@@ -219,6 +219,7 @@ import { restoreSavedSubtitleSnapshot, splitSourceRecoveryPlaceholders } from '@
 import { applyRecordedSubtitleTiming } from '@/lib/stdRecordedSubtitleTiming'
 import { createSubtitleSaveQueue } from '@/lib/stdSubtitlePersistence'
 import { subtitleVoiceBaseline } from '@/lib/stdSubtitleVoiceMerge'
+import { planSubtitleDeletion } from '@/lib/stdSubtitleDeletion'
 import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { isStdImageFirstProject, isStdRequiredVideoScene as baseIsStdRequiredVideoScene, isStdRequiredClipScene as baseIsStdRequiredClipScene, isStdVideoPromptScene as baseIsStdVideoPromptScene, isStdMiddleVideoScene as baseIsStdMiddleVideoScene, stdRequiredVideoSceneCount } from '@/lib/stdPolicy'
 import {
@@ -1299,6 +1300,7 @@ export default function StdPortalPage() {
     const setSubtitleSaveState = (next: typeof subtitleSaveState) => { subtitleSaveStateRef.current = next; setSubtitleSaveStateRaw(next) }
     const subtitleSaveRevisionRef = useRef(0)
     const subtitleTextSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const pendingSubtitleDeletedScenesRef = useRef(new Map<string, Set<number>>())
     const subtitleActiveProjectRef = useRef(selectedProject?.project?.id)
     subtitleActiveProjectRef.current = selectedProject?.project?.id
     const saveSubtitleProject = useMemo(() => createSubtitleSaveQueue(), [])
@@ -3279,6 +3281,10 @@ export default function StdPortalPage() {
         if (subtitleTextSaveTimerRef.current) clearTimeout(subtitleTextSaveTimerRef.current)
         subtitleTextSaveTimerRef.current = null
         updatedSubtitles = restoreSavedSubtitleSnapshot(updatedSubtitles, () => [])
+        const pendingDeletedScenes = pendingSubtitleDeletedScenesRef.current.get(projectId) || new Set<number>()
+        options?.deletedScenes?.forEach(number => pendingDeletedScenes.add(number))
+        pendingSubtitleDeletedScenesRef.current.set(projectId, pendingDeletedScenes)
+        const deletedScenes = [...pendingDeletedScenes]
         const isCurrentProject = () => subtitleActiveProjectRef.current === projectId
         if (isCurrentProject()) {
             updateSubtitleDraft(updatedSubtitles)
@@ -3289,7 +3295,7 @@ export default function StdPortalPage() {
             const project = await saveSubtitleProject(projectId, {
                 render_settings_scope: 'subtitle',
                 subtitle_voice_base: subtitleVoiceBaseline(selectedProject?.project?.project_payload?.subtitles || []),
-                ...(options?.deletedScenes ? { deleted_subtitle_scene_numbers: options.deletedScenes } : {}),
+                ...(deletedScenes.length ? { deleted_subtitle_scene_numbers: deletedScenes } : {}),
                 progress_payload: {
                     subtitles_saved: true,
                     ...(options?.subtitleTtsCompleted === true ? {
@@ -3302,6 +3308,7 @@ export default function StdPortalPage() {
                     ...(options?.renderSettings ? { render_settings: options.renderSettings } : {}),
                 },
             }, authedJsonHeaders, options?.signal)
+            deletedScenes.forEach(number => pendingDeletedScenes.delete(number))
             setSelectedProject(prev => {
                 if (!prev || prev.project.id !== projectId) return prev
                 const updatedProject = project.__subtitle_partial ? {
@@ -10230,12 +10237,22 @@ export default function StdPortalPage() {
                                                 <button
                                                     type="button"
                                                     onClick={async () => {
-                                                        const sceneNumbers = selectedSubtitleSceneNumbers.length ? selectedSubtitleSceneNumbers : selectedSubtitleBlockIndexes.map(index => Number(localSubtitles[index]?.scene_number)).filter(Number.isFinite)
-                                                        if (!sceneNumbers.length || !confirm(`${[...new Set(sceneNumbers)].join(', ')}번 씬의 자막 섹션을 삭제하시겠습니까?`)) return
-                                                        const removed = new Set(sceneNumbers)
-                                                        const remaining = localSubtitles.filter(row => !removed.has(Number(row.scene_number)))
-                                                        if (await persistVrewVoiceSubtitles(remaining, { deletedScenes: [...removed] })) { setSelectedSubtitleBlockIndexes([]); setSelectedSubtitleSceneNumbers([]) }
+                                                        const deletion = planSubtitleDeletion(localSubtitles, selectedSubtitleBlockIndexes, selectedSubtitleSceneNumbers)
+                                                        if (!deletion.removed.length && !deletion.deletedScenes.length) return
+                                                        const prompt = deletion.scope === 'blocks'
+                                                            ? `선택한 대사·자막 ${deletion.removed.length}개만 삭제하시겠습니까?\n${deletion.removed.map(row => `씬 ${row.scene_number}: ${row.text}`).join('\n')}`
+                                                            : `${deletion.deletedScenes.join(', ')}번 씬의 자막 섹션을 삭제하시겠습니까?`
+                                                        if (!confirm(prompt)) return
+                                                        stopVrewPlayback()
+                                                        setSelectedSubtitleBlockIndexes([])
+                                                        setSelectedSubtitleSceneNumbers([])
+                                                        subtitleBlockSelectionAnchorRef.current = null
+                                                        const nextIndex = Math.max(0, Math.min(selectedSubIndex, deletion.remaining.length - 1))
+                                                        setSelectedSubIndex(nextIndex)
+                                                        setPlaybackTime(Number(deletion.remaining[nextIndex]?.start_num ?? deletion.remaining[nextIndex]?.start_time) || 0)
+                                                        await persistVrewVoiceSubtitles(deletion.remaining, { deletedScenes: deletion.deletedScenes })
                                                     }}
+                                                    disabled={!selectedSubtitleBlockIndexes.length && !selectedSubtitleSceneNumbers.length}
                                                     className="h-7 w-7 inline-flex items-center justify-center bg-[#202632] hover:bg-[#28303e] border border-white/10 text-white/80 hover:text-white rounded transition shrink-0"
                                                     title={t('sub_delete_selected')}
                                                     aria-label={t('sub_delete_selected')}
