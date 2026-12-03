@@ -3,12 +3,13 @@
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi, sceneEffectNotice } from '@/lib/stdSceneEffectUi'
 
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { effectTextDesign, effectTextPose, type EffectText } from '@/lib/stdEffectText'
 import { POINT_CAPTION_ANIMATIONS, pointCaptionFrame } from '@/lib/stdPointCaption'
 import TypographyMarks from './StdTypographyMarks'
 import { usePointCaptionFonts } from './usePointCaptionFonts'
 import { DEFAULT_POINT_CAPTION_STYLE } from '@/lib/stdPointCaptionStyle'
+import { useStdSceneEditorPreview } from './StdSceneEditorPreview'
 
 const field = 'mt-1 block w-full min-w-0 rounded border border-white/15 bg-[#171d26] px-2 py-1.5 text-white disabled:opacity-50'
 const button = 'rounded border border-white/15 px-2 py-1.5 text-cyan-100 hover:border-cyan-400 disabled:opacity-40'
@@ -34,6 +35,8 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
 }) {
     const ui = createSceneEffectUi(locale)
     const selected = items[index]
+    const preview = useStdSceneEditorPreview('포인트 자막 위치 편집')
+    useEffect(() => preview.activate(), [preview.activate, index])
     const frame = pointCaptionFrame(aspect)
     const rate = fps === 30 ? 30 : 24
     const knownSeconds = sceneSeconds && sceneSeconds > 0 ? sceneSeconds : undefined
@@ -83,7 +86,7 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
     }, [playFrom, total, rate])
     const timingText = selected.start + selected.duration > total && current?.design
         ? ui('씬 끝까지 {seconds}초 표시됩니다.', {seconds:Math.max(0,total-selected.start).toFixed(2)}) : ''
-    return <section aria-label={ui('포인트 자막 편집')} className="space-y-2">
+    return <section onPointerDownCapture={preview.activate} onFocusCapture={preview.activate} aria-label={ui('포인트 자막 편집')} className="space-y-2">
         <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
             <label className="col-span-2 sm:col-span-3">{ui('포인트 자막 문구')} <span className="text-slate-400">{ui('최대 두 줄 · 48자')}</span>
                 <textarea aria-label={ui('포인트 자막 문구')} rows={2} maxLength={48}
@@ -103,9 +106,9 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
                 onChange={event => update({ y: Number(event.currentTarget.value) / 100 })} /></label>
         </div>
         <div className="rounded border border-white/10 bg-[#111722] p-1.5">
-            <button type="button" aria-label={ui('씬 화면에서 포인트 자막 위치 지정')} disabled={disabled}
-                className="relative mx-auto block overflow-hidden rounded bg-black enabled:cursor-crosshair"
-                style={{ aspectRatio: frame.width + '/' + frame.height, width: 'min(100%, ' + (68 * frame.width / frame.height) + 'vh)' }}
+            {preview.render(<button type="button" aria-label={ui('씬 화면에서 포인트 자막 위치 지정')} disabled={disabled}
+                className="std-scene-editor-preview relative mx-auto block w-full overflow-hidden rounded bg-black enabled:cursor-crosshair"
+                style={{ aspectRatio: frame.width + '/' + frame.height, '--scene-editor-aspect': frame.width / frame.height } as CSSProperties}
                 onClick={event => {
                     if (!event.detail) return
                     const rect = event.currentTarget.getBoundingClientRect()
@@ -130,7 +133,7 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
                         </g>
                     })}
                 </svg>
-            </button>
+            </button>, disabled)}
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <button type="button" className={button} disabled={!prepared.some(caption => caption.design)}
                     onClick={() => {

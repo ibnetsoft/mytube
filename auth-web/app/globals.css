@@ -231,6 +231,25 @@ body {
 
 /* Keep the subtitle header, controls and list on one shared right edge.
    The preview owns the full-height right column on desktop. */
+.std-scene-editor-preview {
+  /* Match the canvas inside the right preview's one-pixel border. */
+  width: min(100%, calc(var(--subtitle-preview-width, 100vw) - 2px));
+}
+
+.std-scene-shared-canvas {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.std-scene-shared-canvas .std-scene-editor-preview {
+  width: min(100cqw, calc(100cqh * var(--scene-editor-aspect, 1.7777778)));
+  max-width: 100%;
+  max-height: 100%;
+}
+
 @media (min-width: 1024px) {
   .std-subtitle-workspace {
     --subtitle-preview-width: 430px;

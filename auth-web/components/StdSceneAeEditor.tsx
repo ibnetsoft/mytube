@@ -20,6 +20,7 @@ import { faceMotionLabels, faceMotionSetting, type FaceMotionCue, type FaceMotio
 import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExpression'
 import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+import { StdSceneEditorPreviewScope } from './StdSceneEditorPreview'
 import StdSceneVideoGenerationDialog from './StdSceneVideoGenerationDialog'
 import { sceneDirectionsChanged, sceneWorkOptions, type SceneWork, type SoundWorkState } from '@/lib/stdSceneWorkState'
 
@@ -248,7 +249,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         catch (issue) { setError((issue as Error).message) }
         finally { setBusy(false) }
     }
-    return <>
+    return <StdSceneEditorPreviewScope scene={scene}>
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 영상 생성', {scene})}
         className="my-1 mr-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
         disabled={!imageUrl} onClick={event => { event.stopPropagation(); setVideoOpen(true) }}>{ui('영상 생성')}</button>
@@ -323,5 +324,5 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {error && <p role="alert" className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,error)}</p>}
         {player && player.clip === job?.clip && <video key={player.clip} className="mt-2 aspect-video w-full max-w-xl rounded bg-black"
             controls autoPlay playsInline src={player.url} aria-label={ui('{scene}씬 AE 결과 영상', {scene})} />}
-    </details></>
+    </details></StdSceneEditorPreviewScope>
 }

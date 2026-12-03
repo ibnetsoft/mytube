@@ -2,6 +2,7 @@
 
 import type { SceneAeRevisionCounts } from '@/lib/stdSceneAeRevisions'
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+import { useStdSceneEditorPreview } from './StdSceneEditorPreview'
 
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
@@ -92,6 +93,7 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
     onCaptionSelect?: (index: number | null) => void; captionDefaults?: Partial<EffectText>
 }) {
     const ui = createSceneEffectUi(locale)
+    const preview = useStdSceneEditorPreview('효과 글자 위치 편집')
     const [selection, setSelection] = useState(0)
     const [play, setPlay] = useState(0)
     const [elapsed, setElapsed] = useState<number | null>(null)
@@ -99,6 +101,7 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
     const selected = items[index]
     const duration = selected?.duration
     const isCaption = selected?.kind === 'point_caption'
+    useEffect(() => { if (index < 0 || isCaption) preview.close() }, [index, isCaption, preview.close])
     const text = !isCaption && selected ? selected.text.trim() : ''
     const motion = selected?.motion || 'right'
     const requiresInkFont = !!selected && !isCaption && needsInkOutline({ ...selected, preset: 'ink' })
@@ -167,7 +170,7 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
     const hasCaptions = items.some(item => item.kind === 'point_caption')
     const field = 'block w-full rounded border border-white/15 bg-[#171d26] p-1.5 text-white disabled:opacity-50'
     const button = 'rounded border border-white/15 px-2 py-1 text-cyan-100 hover:border-cyan-400 disabled:opacity-40'
-    return <section onPointerDownCapture={() => onCaptionSelect?.(isCaption ? index : null)} onFocusCapture={() => onCaptionSelect?.(isCaption ? index : null)} aria-label={ui('효과 글자')} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
+    return <section onPointerDownCapture={() => { onCaptionSelect?.(isCaption ? index : null); if (!isCaption) preview.activate() }} onFocusCapture={() => { onCaptionSelect?.(isCaption ? index : null); if (!isCaption) preview.activate() }} aria-label={ui('효과 글자')} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2">
         <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={button} disabled={disabled || items.length >= 12} onClick={add}>{ui('효과 글자 추가')}<StdSceneAeRevisionDots count={revisionCounts?.effectText} locale={locale} /></button>
             <button type="button" className={button} disabled={disabled || items.length >= 12 || (sceneSeconds != null && sceneSeconds < minVisibleSeconds - 1e-7)}
@@ -210,8 +213,8 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
                     <span className="text-[10px] leading-3 text-slate-300">{ui(style.example)}</span>
                 </button>)}
             </div>
-            <button type="button" aria-label={ui('원화 위 효과 글자 위치 지정')}
-                disabled={disabled} className="relative block aspect-video w-full overflow-hidden rounded border border-white/10 bg-black enabled:cursor-crosshair"
+            {preview.render(<button type="button" aria-label={ui('원화 위 효과 글자 위치 지정')}
+                disabled={disabled} className="std-scene-editor-preview relative mx-auto block aspect-video w-full overflow-hidden rounded border border-white/10 bg-black enabled:cursor-crosshair"
                 onClick={event=>{
                     if (!event.detail) return
                     const rect = event.currentTarget.getBoundingClientRect()
@@ -227,7 +230,7 @@ export default function StdSceneTypographyEditor({ locale, items, imageUrl, onCh
                 {imageUrl && <img src={imageUrl} alt={ui('씬 원화')} className="absolute inset-0 h-full w-full object-contain" />}
                 {!waitingForPaths && <TypographyPreview effect={selected} paths={selectedPaths}
                     time={selected.start + (play ? elapsed ?? 0 : selected.duration * .45)} />}
-            </button>
+            </button>, disabled)}
             {waitingForPaths && <p role="status" className="text-cyan-100">
                 {ui(glyphError ? '이 글자의 모양을 불러오지 못했습니다.' : '효과 글자 모양을 불러오는 중입니다.')}
             </p>}

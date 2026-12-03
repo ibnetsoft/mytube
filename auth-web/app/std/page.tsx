@@ -1,5 +1,6 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import { StdSceneEditorPreviewProvider, StdSceneEditorPreviewHost, StdSceneEditorPreviewToolbar } from '@/components/StdSceneEditorPreview'
 import { NEW_POINT_CAPTION } from '@/lib/stdEffectText'
 import { pointCaptionToolbarValues, pointCaptionToolbarPatch } from '@/lib/stdPointCaptionStyle'
 import StdSceneVideoTasks from '@/components/StdSceneVideoTasks'
@@ -9097,7 +9098,20 @@ export default function StdPortalPage() {
     ) : null
 
     return (
-        <div className={`h-[100dvh] overflow-hidden bg-[#11141a] text-gray-200 flex flex-col font-sans text-xs select-none ${currentNav === 'subtitle_vrew' && selectedProject ? 'std-subtitle-workspace' : ''}`}>
+        <StdSceneEditorPreviewProvider projectKey={(selectedProject?.project?.id || '') + ':' + currentNav} sceneNumber={currentPreviewSceneNumber} locale={currentLocale}
+            playing={isPlayingPreview || silentScenePlaying} onActivate={(scene, row) => {
+                stopVrewPlayback()
+                setPreviewTransition(null)
+                setSilentScenePlaying(false)
+                const index = row !== undefined && Number(localSubtitles[row]?.scene_number) === scene
+                    ? row : localSubtitles.findIndex(item => Number(item.scene_number) === scene)
+                if (index >= 0) { setSilentScenePreview(null); setSelectedSubIndex(index) }
+                else {
+                    const record = selectedProject?.scenes?.find((item: any) => Number(item.scene_number) === scene)
+                    setSilentScenePreview({ sceneNumber: scene, start: recordedClocks.get(scene)?.start || 0,
+                        duration: sceneEditorSeconds(record, scene, 5) || 5, elapsed: 0 })
+                }
+            }} className={`h-[100dvh] overflow-hidden bg-[#11141a] text-gray-200 flex flex-col font-sans text-xs select-none ${currentNav === 'subtitle_vrew' && selectedProject ? 'std-subtitle-workspace' : ''}`}>
             {subtitleNavigationBusy && <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label={ui('변경사항 저장 중')} aria-busy="true" tabIndex={-1} ref={navigationBusyPanelRef} onKeyDown={event => { if (event.key === 'Tab') event.preventDefault() }}>
                 <div role="status" aria-live="polite" className="rounded-xl border border-white/20 bg-[#1c2027] p-6 text-sm text-white">{ui('변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.')}</div>
             </div>}
@@ -11114,6 +11128,7 @@ export default function StdPortalPage() {
                                                 savedImage={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_png_data_url}
                                                 savedLayers={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_layers} />}
                                             {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview locale={currentLocale} project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
+                                            <StdSceneEditorPreviewHost />
                                             {/* 실시간 폰트/스타일 자막 오버레이 (항상 1줄 고정) */}
                                             {(() => {
                                                 if (!showStandardSubtitles || silentScenePreview || !localSubtitles.length) return null
@@ -11151,6 +11166,7 @@ export default function StdPortalPage() {
                                             })()}
                                         </div>
 
+                                        <StdSceneEditorPreviewToolbar />
                                         {/* 커스텀 플레이어 바 */}
                                         {silentScenePreview ? <div className="flex items-center gap-3 border-t border-white/5 bg-[#13171e] p-2 text-xs text-gray-300">
                                             <button type="button" aria-label={ui(silentScenePlaying ? '씬 미리보기 일시정지' : '씬 미리보기 재생')} onClick={() => {
@@ -14680,6 +14696,6 @@ export default function StdPortalPage() {
 
             </main>
             </div>
-        </div>
+        </StdSceneEditorPreviewProvider>
     )
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+import { useStdSceneEditorPreview } from './StdSceneEditorPreview'
 
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
@@ -35,6 +36,7 @@ export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl,
     const [active, setActive] = useState<number | null>(null)
     const [positionTail, setPositionTail] = useState(false)
     const current = lines.find(line => line.row === active) || lines[0]
+    const preview = useStdSceneEditorPreview('말풍선 위치·꼬리 편집', current?.row)
     if (!current) return null
     const selected = choices.find(choice => choice.row === current.row && choice.text === current.text.trim())
     const preset = selected && bubblePreset(selected.style)
@@ -43,7 +45,7 @@ export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl,
     const position = (point: [number, number]) => {
         if (selected) setChoice(positionTail ? { ...selected, tail: point } : { ...selected, center: point })
     }
-    return <section className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2" aria-label={ui('대사별 말풍선')}>
+    return <section onPointerDownCapture={preview.activate} onFocusCapture={preview.activate} className="mt-3 space-y-2 rounded-md border border-white/10 bg-[#0f141b] p-2" aria-label={ui('대사별 말풍선')}>
         <label className="block font-semibold text-cyan-100">{ui('말풍선 · 대사 선택')}<StdSceneAeRevisionDots count={revisionCount} locale={locale} />
             <select value={current.row} onChange={event => { setActive(Number(event.target.value)); setPositionTail(false) }}
                 className="mt-1 block w-full rounded border border-white/15 bg-[#171d26] p-1.5 text-white">
@@ -62,8 +64,8 @@ export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl,
                 <span className="block min-h-[2rem] break-keep px-0.5 text-[10px] leading-tight">{ui(option.label)}</span>
             </button>)}
         </div>
-        {imageUrl && <button type="button" aria-label={ui(positionTail ? '원화 위 꼬리 방향 지정' : '원화 위 말풍선 위치 지정')}
-            disabled={disabled || !selected} className="relative block aspect-video w-full overflow-hidden rounded border border-white/10 bg-black enabled:cursor-crosshair"
+        {imageUrl && preview.render(<button type="button" aria-label={ui(positionTail ? '원화 위 꼬리 방향 지정' : '원화 위 말풍선 위치 지정')}
+            disabled={disabled || !selected} className="std-scene-editor-preview relative mx-auto block aspect-video w-full overflow-hidden rounded border border-white/10 bg-black enabled:cursor-crosshair"
             onClick={event => {
                 if (!event.detail) return
                 const rect = event.currentTarget.getBoundingClientRect()
@@ -80,7 +82,7 @@ export default function StdSceneBubblePicker({ locale, lines, choices, imageUrl,
             }}>
             <img src={imageUrl} alt={ui('씬 원화')} loading="lazy" className="absolute inset-0 h-full w-full object-contain" />
             {selected && <ArtworkBubble style={selected.style} text={current.text} center={selected.center} tail={selected.tail} />}
-        </button>}
+        </button>, disabled)}
         {selected && <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
             {imageUrl && <span>{ui(positionTail ? '원화에서 화자 방향을 선택하세요.' : '원화에서 눌러 위치를 옮기세요.')}</span>}
             {imageUrl && preset?.tail && <button type="button" aria-pressed={positionTail} className="rounded border border-white/15 px-2 py-1 aria-pressed:border-cyan-400"
