@@ -8,6 +8,7 @@ import {
     isSubtitleTranslationFailure,
     translationMapFromBlocks,
     remapSubtitleTranslations,
+    shouldTranslateSubtitleReview,
 } from '@/lib/stdSubtitleTranslation'
 import { requireStdUser } from '@/lib/stdWeb'
 
@@ -71,14 +72,14 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     const impersonating = Boolean(req.headers.get('x-impersonate-email') || url.searchParams.get('impersonate') || url.searchParams.get('email'))
     let { data: project, error } = await supabaseAdmin
         .from('std_projects')
-        .select('id,employee_email,project_payload')
+        .select('id,employee_email,language,project_payload')
         .eq('id', params.projectId)
         .eq('employee_email', auth.requester.email)
         .maybeSingle()
     if (!project && !error && impersonating) {
         const fallback = await supabaseAdmin
             .from('std_projects')
-            .select('id,employee_email,project_payload')
+            .select('id,employee_email,language,project_payload')
             .eq('id', params.projectId)
             .maybeSingle()
         project = fallback.data
@@ -86,6 +87,11 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     }
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     if (!project) return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 })
+    // Also protect against requests from older open editor tabs; never enqueue same-language work.
+    if (!shouldTranslateSubtitleReview(project, targetLanguage)) {
+        return NextResponse.json({ success: true, skipped: true, reason: 'same_language',
+            blocks: [], target_language: targetLanguage, translated_count: 0 })
+    }
 
     const requestedIndexes = body.translate_indexes === undefined ? null : body.translate_indexes
     if (requestedIndexes !== null && (!Array.isArray(requestedIndexes)

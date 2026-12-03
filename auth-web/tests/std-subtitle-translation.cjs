@@ -10,6 +10,16 @@ vm.runInNewContext(js, { module: moduleBox, exports: moduleBox.exports, require 
 
 const { buildSubtitleTranslationPrompt, isSubtitleTranslationLanguage, parseStrictTranslationResponse, translationMapFromBlocks } = moduleBox.exports
 const sourceBlocks = [{ id: 'b0', text: '그가 말했다. "가지 마."' }, { id: 'b1', text: '비가 내렸다.' }]
+const { shouldTranslateSubtitleReview } = moduleBox.exports
+for (const language of ['ko', 'ko-KR', 'ko_KR', 'Korean', 'kor', '한국어']) {
+    assert.equal(shouldTranslateSubtitleReview({ language }, 'ko'), false)
+}
+assert.equal(shouldTranslateSubtitleReview({ project_payload: { language: 'ko' } }, 'ko'), false)
+assert.equal(shouldTranslateSubtitleReview({ source_payload: { language: 'ko' } }, 'ko'), false)
+assert.equal(shouldTranslateSubtitleReview({ language: 'ja', project_payload: { language: 'ko' } }, 'ko'), true)
+assert.equal(shouldTranslateSubtitleReview({ language: 'ko' }, 'th'), true)
+assert.equal(shouldTranslateSubtitleReview({}, 'ko'), true, 'Unknown source retains existing review translation')
+assert.equal(shouldTranslateSubtitleReview(null, 'ko'), false)
 for (const [language, name] of [['ko', 'Korean'], ['en', 'English'], ['vi', 'Vietnamese'], ['th', 'Thai']]) {
     assert.equal(isSubtitleTranslationLanguage(language), true)
     const prompt = buildSubtitleTranslationPrompt(sourceBlocks, language)
@@ -106,6 +116,13 @@ async function verifyLocalQueueRoute() {
     assert.equal(queued.status, 202)
     assert.equal(queued.data.provider, 'local-codex')
     assert.equal(tables.std_subtitle_translation_jobs.length, 1)
+    tables.std_projects[0].language = 'ko'
+    const skipped = await routeModule.exports.POST(request({ ...input, job_id: 'job-test', force_indexes: [0], translate_indexes: [0] }), { params: { projectId: 'project-test' } })
+    assert.equal(skipped.status, 200)
+    assert.equal(skipped.data.reason, 'same_language')
+    assert.equal(skipped.data.translated_count, 0)
+    assert.equal(tables.std_subtitle_translation_jobs.length, 1, 'Same-language requests, including retries, never enqueue work')
+    tables.std_projects[0].language = 'ja'
     const pending = await routeModule.exports.POST(request({ ...input, job_id: 'job-test' }), { params: { projectId: 'project-test' } })
     assert.equal(pending.status, 202)
     tables.std_subtitle_translation_jobs[0].status = 'completed'

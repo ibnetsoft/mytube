@@ -112,6 +112,7 @@ import {
     translationMapFromBlocks,
     remapSubtitleTranslationMap,
     subtitleTranslationIndexes,
+    shouldTranslateSubtitleReview,
     isSubtitleTranslationFailure,
 } from '@/lib/stdSubtitleTranslation'
 
@@ -793,9 +794,6 @@ export default function StdPortalPage() {
     const topicUi = (text: string, values?: Record<string, string | number>) => topicUiText(currentLocale, text, values)
     const voiceCopy = voiceDialogCopy(currentLocale)
     const t = (key: string, fallback?: string) => getTranslation(currentLocale, key, fallback ? ui(fallback) : fallback)
-    const subtitleReviewLocale = isSubtitleTranslationLanguage(currentLocale)
-        && (subtitleTranslationScope === 'all' || currentLocale === 'th' || currentLocale === 'ko') ? currentLocale : null
-    const subtitleReviewCopy = subtitleReviewLocale ? SUBTITLE_REVIEW_COPY[subtitleReviewLocale] : null
     const tf = (key: string, values: Record<string, string | number>, fallback?: string) => (
         Object.entries(values).reduce(
             (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
@@ -849,6 +847,10 @@ export default function StdPortalPage() {
     const [projectsRefreshKey, setProjectsRefreshKey] = useState(0)
     const forceProjectListRefreshRef = useRef(false)
     const [selectedProject, setSelectedProject] = useState<SelectedProjectPayload | null>(null)
+    const subtitleReviewLocale = isSubtitleTranslationLanguage(currentLocale)
+        && (subtitleTranslationScope === 'all' || currentLocale === 'th' || currentLocale === 'ko')
+        && shouldTranslateSubtitleReview(selectedProject?.project, currentLocale) ? currentLocale : null
+    const subtitleReviewCopy = subtitleReviewLocale ? SUBTITLE_REVIEW_COPY[subtitleReviewLocale] : null
     const finalSceneDelivery = selectedProject?.final_scene_delivery
     const [sceneClipTarget,setSceneClipTarget]=useState<{projectId:string;number:number;silentDuration?:number}|null>(null)
     const [panelTarget,setPanelTarget]=useState<{projectId:string;number:number;duration:number}|null>(null)
@@ -2064,7 +2066,7 @@ export default function StdPortalPage() {
             ]),
         ))
         return () => subtitleTranslationControllerRef.current?.abort()
-    }, [selectedProject?.project?.id, persistedSubtitleTranslations])
+    }, [selectedProject?.project?.id, persistedSubtitleTranslations, subtitleReviewLocale])
 
     const translateSubtitleBlocks = useCallback(async (
         targetLanguage: SubtitleTranslationLanguage,
@@ -2073,6 +2075,7 @@ export default function StdPortalPage() {
         options?: { targetIndex?: number },
     ) => {
         const projectId = String(selectedProject?.project?.id || '')
+        if (!shouldTranslateSubtitleReview(selectedProject?.project, targetLanguage)) return
         const subtitlesForTranslation = Array.isArray(sourceSubtitles) ? sourceSubtitles : localSubtitles
         const blocks = subtitlesForTranslation.map((subtitle: any, index: number) => ({
             index,
@@ -2103,6 +2106,7 @@ export default function StdPortalPage() {
                 })
                 payload = await safeParseJson(response, `${languageName} 자막 번역에 실패했습니다.`)
                 if (!response.ok || !payload?.success) throw new Error(payload?.error || `${languageName} 자막 번역에 실패했습니다.`)
+                if (payload.skipped) return
                 if (payload.pending) {
                     jobId = payload.job_id
                     setMessage('자막 번역을 준비하거나 진행하고 있습니다.')
@@ -2154,7 +2158,8 @@ export default function StdPortalPage() {
                 setTranslatingSubtitleLanguage(null)
             }
         }
-    }, [selectedProject?.project?.id, localSubtitles, authedJsonHeaders, persistedSubtitleTranslations])
+    }, [selectedProject?.project?.id, selectedProject?.project?.language, selectedProject?.project?.project_payload?.language,
+        selectedProject?.project?.source_payload?.language, localSubtitles, authedJsonHeaders, persistedSubtitleTranslations])
 
     useEffect(() => {
         if (!subtitleReviewLocale || currentNav !== 'subtitle_vrew' || localSubtitles.length === 0) return

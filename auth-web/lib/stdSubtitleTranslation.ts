@@ -13,6 +13,15 @@ export const SUBTITLE_TRANSLATION_LANGUAGES = {
 
 export type SubtitleTranslationLanguage = keyof typeof SUBTITLE_TRANSLATION_LANGUAGES
 
+/** Use the topic language, not names or other fragments within its dialogue. */
+export function shouldTranslateSubtitleReview(project: any, targetLanguage: SubtitleTranslationLanguage): boolean {
+    if (!project) return false
+    const language = String(project.language || project.project_payload?.language || project.source_payload?.language || '')
+        .trim().toLowerCase().replace(/_/g, '-')
+    const source = ['한국어', 'korean', 'kor'].includes(language) ? 'ko' : language.split('-')[0]
+    return source !== targetLanguage
+}
+
 export function isSubtitleTranslationLanguage(value: unknown): value is SubtitleTranslationLanguage {
     return Object.prototype.hasOwnProperty.call(SUBTITLE_TRANSLATION_LANGUAGES, String(value || ''))
 }
