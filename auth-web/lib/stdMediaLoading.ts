@@ -59,10 +59,28 @@ export function selectFallbackAssetsForScenes(
     includeProjectAssets = false,
 ) {
     const wantedScenes = new Set(sceneNumbers.map(Number))
+    // Restoring every historical image lets a later batch overwrite the current
+    // scene with its predecessor. Pick one active image before filtering direct
+    // URLs, so a directly served replacement cannot revive an older blob either.
+    const newestImages = new Map<number, any>()
+    for (const asset of Array.isArray(assets) ? assets : []) {
+        if (!asset?.id || String(asset.asset_type || '').toLowerCase() !== 'image'
+            || !['uploaded', 'assigned'].includes(asset.status)) continue
+        const number = Number(asset.scene_number)
+        if (!wantedScenes.has(number)) continue
+        const previous = newestImages.get(number)
+        const created = Date.parse(asset.created_at || '') || 0
+        const previousCreated = Date.parse(previous?.created_at || '') || 0
+        if (!previous || created > previousCreated
+            || (created > 0 && created === previousCreated && String(asset.id) > String(previous.id))) {
+            newestImages.set(number, asset)
+        }
+    }
     return (Array.isArray(assets) ? assets : []).filter((asset: any) => {
         if (!['uploaded', 'assigned'].includes(String(asset?.status || ''))) return false
         const assetType = String(asset?.asset_type || '').toLowerCase()
         if (!['image', 'video', 'thumbnail', 'audio'].includes(assetType)) return false
+        if (assetType === 'image' && newestImages.get(Number(asset.scene_number)) !== asset) return false
         if (!asset?.id || directStorageUrl(asset)) return false
         if (['thumbnail', 'audio'].includes(assetType)) return includeProjectAssets
         return wantedScenes.has(Number(asset?.scene_number))
