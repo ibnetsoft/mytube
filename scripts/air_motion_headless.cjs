@@ -16,7 +16,8 @@ class FrameBridge {
   try{await this.write(body);this.next++;this.totalBytes+=body.length}finally{this.writeMs+=performance.now()-start;this.pending--}
  }
 }
-async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false,sampleFrames,overlap=1}){
+async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false,sampleFrames,overlap=1,signal}){
+ signal?.throwIfAborted()
  if(!['h264_nvenc','libx264'].includes(encoder)||nvencDevice!==undefined&&(!Number.isInteger(nvencDevice)||nvencDevice<0))throw Error('Invalid encoder')
  ffmpeg=resolveFfmpeg(ffmpeg)
  // Validate before launch using the same compiled module as the browser.
@@ -33,8 +34,10 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
  const stats={encoder,frameCount:plan.ledger.frameCount,canvasMs:0,readbackMs:0,bridgeMs:0,blockedRequests:[],frameHashes:{},cpuStart:process.cpuUsage(),nodeRssPeak:process.memoryUsage().rss,ffmpegProgress:{},failures:[],afterEffectsLaunches:0,paidApiCalls:0}
  let processError,browser,ff,server,origin,aborted=false,done=false,stderr='',bundle,activeRequest=false,monitor,monitorBusy=false
  const abort=e=>{if(!aborted){aborted=true;processError=e;if(ff&&!done)ff.kill()}}
+ const cancel=()=>{abort(signal.reason||Error('Render cancelled'));browser?.close().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true})
  const args=['-hide_banner','-nostdin','-loglevel','error','-f','rawvideo','-pixel_format','rgba','-video_size',`${plan.profile.width}x${plan.profile.height}`,'-framerate','24','-i','pipe:0','-f','f32le','-ar','48000','-ac','1','-i',path.resolve(pcmPath),'-map','0:v','-map','1:a','-vf','format=yuv420p','-c:v',encoder,...(encoder==='h264_nvenc'?['-preset','p4',...(nvencDevice===undefined?[]:['-gpu',String(nvencDevice)])]:['-preset','fast','-threads','4']),'-b:v','8M','-c:a','aac','-b:a','192k','-af',`apad=whole_len=${plan.ledger.outputSampleCount},atrim=end_sample=${plan.ledger.outputSampleCount}`,'-frames:v',String(plan.ledger.frameCount),'-video_track_timescale','24000','-movie_timescale','48000','-movflags','+faststart','-progress','pipe:3','-f','mp4',partial]
  try{
+  signal?.throwIfAborted()
   const compiled=await req('esbuild').build({stdin:{resolveDir:web,contents:`import {createMotionCanvasRenderer} from './lib/airMotionCanvas';import {exportWebMotion,imageArtwork,readWebPsd} from './lib/stdWebMotion';window.air={createMotionCanvasRenderer,exportWebMotion,imageArtwork,readWebPsd};`},bundle:true,platform:'browser',format:'iife',write:false,define:{'process.env.NODE_ENV':'"production"'}});bundle=compiled.outputFiles[0].contents
   ff=spawn(ffmpeg,args,{stdio:['pipe','ignore','pipe','pipe'],windowsHide:true});stats.ffmpegPid=ff.pid
   const ffDone=new Promise((resolve,reject)=>{ff.on('error',reject);ff.on('close',code=>{done=true;code===0?resolve():reject(Error(`FFmpeg ${code}: ${stderr}`))})});ffDone.catch(e=>abort(e))
@@ -64,7 +67,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   });server.requestTimeout=120000;server.headersTimeout=10000
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});origin=`http://127.0.0.1:${server.address().port}`
   if(channel!=='chrome')throw Error('Only the existing Chrome channel is supported')
-  browser=await launchOwnedChromium();const page=browser;await page.goto(origin+prefix+'/');await page.waitForCore()
+  browser=await launchOwnedChromium();signal?.throwIfAborted();const page=browser;await page.goto(origin+prefix+'/');await page.waitForCore()
   stats.resources=[]
   const sample=async()=>{if(monitorBusy)return;monitorBusy=true;try{const info=await browser.processInfo(),ids=[process.pid,ff.pid,...info.processInfo.map(p=>p.id)]
     const script=`Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue | Select-Object Id,CPU,WorkingSet64 | ConvertTo-Json -Compress`
@@ -87,7 +90,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
     const sent=performance.now(),upload=fetch(prefix+'/frame/'+i,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:rgba}).then(response=>{if(!response.ok)throw Error('Frame rejected '+response.status);bridgeMs+=performance.now()-sent})
     if(overlap===2){inFlight=upload;upload.catch(()=>{})}else await upload
    }if(inFlight)await inFlight}finally{renderer.dispose()}
-   return {canvasMs,readbackMs,bridgeMs,graphics,frameStates,producerPeak,overlap,frameLoopMs:performance.now()-start}
+   return {canvasMs,readbackMs,bridgeMs,graphics,frameStates,producerPeak,overlap,compositionStats:renderer.getStats?.(),frameLoopMs:performance.now()-start}
   },{prefix,sampleFrames,overlap})
   Object.assign(stats,result);if(bridge.next!==plan.ledger.frameCount)throw Error('Incomplete frame stream')
   ff.stdin.end();await ffDone;await fsp.rename(partial,output)
@@ -95,7 +98,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   stats.canvasFps=stats.frameCount/(stats.canvasMs/1000);stats.totalFps=stats.frameCount/(stats.totalMs/1000);stats.bridgeMBps=stats.bridgeBytes/1e6/(stats.bridgeMs/1000)
   return stats
  }catch(e){stats.stderr=stderr;stats.encoderFailure=processError?String(processError):null;stats.failures.push(String(e));e.renderStats=stats;throw e}
- finally{clearInterval(monitor);if(browser)await browser.close();if(ff&&!done)ff.kill();if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
+ finally{signal?.removeEventListener('abort',cancel);clearInterval(monitor);if(browser)await browser.close();if(ff&&!done)ff.kill();if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
 }
 module.exports={FrameBridge,runRender,resolveFfmpeg}
 if(require.main===module){const file=process.argv[2];if(!file)throw Error('Supply a local JSON job with explicit asset/PCM paths');runRender(JSON.parse(fs.readFileSync(file,'utf8'))).then(r=>console.log(JSON.stringify(r,null,2))).catch(e=>{console.error(e,e.renderStats);process.exitCode=1})}

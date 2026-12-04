@@ -10,7 +10,9 @@ async function launchOwnedChromium(){
  let ws,sequence=0,closed=false,log='',session,timeout,pending=new Map()
  const ready=new Promise((resolve,reject)=>{timeout=setTimeout(()=>reject(Error('Chrome startup timeout')),20000);child.on('error',reject);child.on('exit',code=>{if(!ws)reject(Error('Chrome startup failed '+code))});child.stderr.on('data',b=>{log=(log+b).slice(-16000);const match=/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[^\s]+)/.exec(log);if(match)resolve(match[1])})})
  const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++sequence,timer=setTimeout(()=>{pending.delete(id);reject(Error('Chrome command timeout: '+method))},10*60*1000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}))})
- async function close(){if(closed)return;closed=true;clearTimeout(timeout)
+ let closing
+ function close(){if(closing)return closing;closing=closeOnce();return closing}
+ async function closeOnce(){closed=true;clearTimeout(timeout)
   if(ws?.readyState===1){await send('Browser.close').catch(()=>{});ws.close()}
   if(child.exitCode===null)await new Promise(resolve=>{const t=setTimeout(()=>{child.kill();resolve()},5000);child.once('exit',()=>{clearTimeout(t);resolve()})})
   for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Chrome closed'))}pending.clear()

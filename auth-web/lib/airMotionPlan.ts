@@ -2,7 +2,7 @@ import { frameLedger, frameAt, rational, type Time, type FrameLedger } from './a
 import { interpolateMotion, normalizeMotionDraft, type MotionScene } from './stdMotionStudio'
 import { animationFrame, validateAnimation, type MotionAnimation } from './airMotionAnimation'
 
-export const MOTION_COMPILER = 'air-motion-core/0.2.0'
+export const MOTION_COMPILER = 'air-motion-core/0.3.0'
 export type MotionAsset = {id:string;sha256:string;kind:'image'|'psd'|'patch';width:number;height:number;parent?:{id:string;sha256:string}}
 export type MotionCut = {sceneId:string;cutId:string;start:Time;end:Time;assetId:string;motion:MotionScene;animation?:MotionAnimation}
 export type MotionSnapshot = {
@@ -12,7 +12,7 @@ export type MotionSnapshot = {
     audio:{assetId:string;sha256:string;contract:'scene_editor_recording/v1'|'final_narration';pcm:{sampleRate:number;sampleCount:number;sha256:string};codecDiagnostics?:{codedSamples?:number;skipSamples?:number;primingSamples?:number;paddingSamples?:number;presentationSeconds?:string}}
     sourceContracts:{contract:string;sha256:string}[];approvedVisualTail?:Time
 }
-export type MotionPlan = {schema:'air_motion_plan/v1';compiler:typeof MOTION_COMPILER|'air-motion-core/0.1.0';sourceSnapshotHash:string;planHash:string;projectId:string;scope:MotionSnapshot['scope'];assets:MotionAsset[];cuts:MotionCut[];audio:MotionSnapshot['audio'];sourceContracts:MotionSnapshot['sourceContracts'];approvedVisualTail?:Time;fps:{numerator:24;denominator:1};ledger:FrameLedger;coordinateSpace:'source_pixels';operations:{cutId:string;op:'composite'|'source-patch-animation';assetId:string}[];requiredFeatures:string[];profile:{id:'canvas-1080p24-pcm48/v1';width:number;height:number;sampleRate:48000}}
+export type MotionPlan = {schema:'air_motion_plan/v1';compiler:typeof MOTION_COMPILER|'air-motion-core/0.1.0'|'air-motion-core/0.2.0';sourceSnapshotHash:string;planHash:string;projectId:string;scope:MotionSnapshot['scope'];assets:MotionAsset[];cuts:MotionCut[];audio:MotionSnapshot['audio'];sourceContracts:MotionSnapshot['sourceContracts'];approvedVisualTail?:Time;fps:{numerator:24;denominator:1};ledger:FrameLedger;coordinateSpace:'source_pixels';operations:{cutId:string;op:'composite'|'source-patch-animation';assetId:string}[];requiredFeatures:string[];profile:{id:'canvas-1080p24-pcm48/v1';width:number;height:number;sampleRate:48000}}
 export const canonical=(value:any):string=>{
     if(value===null||typeof value==='string'||typeof value==='boolean')return JSON.stringify(value)
     if(typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value)
@@ -50,7 +50,7 @@ function validateSnapshot(s:MotionSnapshot) {
         for(const l of Object.values(c.motion.layers||{})){keys(l,['depth','keys']);for(const k of l.keys)keys(k,['t','x','y','scale','rotation','opacity'])}
         normalizeMotionDraft({version:1,enabled:true,aspect:s.aspect,fps:24,scenes:{'1':c.motion}})
         if(c.animation){
-            if(a.kind!=='image'||c.motion.layers&&Object.keys(c.motion.layers).length)throw Error('PSD parallax/face compatibility requires MOTION-005')
+            if(a.kind==='image'&&c.motion.layers&&Object.keys(c.motion.layers).length)throw Error('PSD parallax/face compatibility requires MOTION-005')
             const numeric=(t:Time)=>{const q=rational(t);return Number(q.n)/Number(q.d)}
             validateAnimation(c.animation,assets,ledger.sceneFrameCounts[cutIndex],s.audio.sha256,numeric(c.start),numeric(c.end))
             if(c.animation.states[0].assetId!==c.assetId)throw Error('Initial source state mismatch')
@@ -71,12 +71,13 @@ export async function compileMotionPlan(snapshot:MotionSnapshot):Promise<MotionP
     const s=JSON.parse(canonical(snapshot)) as MotionSnapshot
     const ledger=frameLedger([0,...s.cuts.map(c=>c.end)],s.audio.pcm,{numerator:24,denominator:1},s.approvedVisualTail)
     const {contract:_,aspect,...rest}=s
-    const unsigned={...rest,schema:'air_motion_plan/v1' as const,compiler:MOTION_COMPILER as typeof MOTION_COMPILER,sourceSnapshotHash:await sha256(canonical(s)),fps:{numerator:24 as const,denominator:1 as const},ledger,coordinateSpace:'source_pixels' as const,operations:s.cuts.map(c=>({cutId:c.cutId,op:c.animation?'source-patch-animation' as const:'composite' as const,assetId:c.assetId})),requiredFeatures:[...new Set(s.cuts.flatMap(c=>[c.motion.source==='psd'?'psd-raster-mask-camera-depth':'still-camera',...(c.animation?['source-state-schedule',...(c.animation.ambient.length?['prepared-ambient-png']:[]),...c.animation.faces.map(f=>'prepared-'+f.mode)]:[])]))].sort(),profile:{id:'canvas-1080p24-pcm48/v1' as const,width:aspect==='16:9'?1920:1080,height:aspect==='16:9'?1080:1920,sampleRate:48000 as const}}
+    const unsigned={...rest,schema:'air_motion_plan/v1' as const,compiler:MOTION_COMPILER as typeof MOTION_COMPILER,sourceSnapshotHash:await sha256(canonical(s)),fps:{numerator:24 as const,denominator:1 as const},ledger,coordinateSpace:'source_pixels' as const,operations:s.cuts.map(c=>({cutId:c.cutId,op:c.animation?'source-patch-animation' as const:'composite' as const,assetId:c.assetId})),requiredFeatures:[...new Set(s.cuts.flatMap(c=>[c.motion.source==='psd'?'psd-raster-mask-camera-depth':'still-camera',...(c.animation?['source-state-schedule',...(c.animation.ambient.length?['prepared-ambient-png']:[]),...c.animation.faces.map(f=>'prepared-'+f.mode),...(c.animation.bindings?.length?['psd-source-bound-layers']:[]),...(c.animation.regions?.length?['prepared-region-mesh']:[]),...([...(c.animation.bindings||[]),...(c.animation.regions||[])].some(p=>p.qualification==='technical_fixture')?['technical-fixture-only']:[])]:[])]))].sort(),profile:{id:'canvas-1080p24-pcm48/v1' as const,width:aspect==='16:9'?1920:1080,height:aspect==='16:9'?1080:1920,sampleRate:48000 as const}}
     return {...unsigned,planHash:await sha256(canonical(unsigned))}
 }
 export async function validateMotionPlan(plan:MotionPlan) {
     keys(plan,['schema','compiler','sourceSnapshotHash','planHash','projectId','scope','assets','cuts','audio','sourceContracts','approvedVisualTail','fps','ledger','coordinateSpace','operations','requiredFeatures','profile'])
     const expected=await compileMotionPlan({contract:'air_motion_snapshot/v1',projectId:plan.projectId,scope:plan.scope,aspect:plan.profile.width===1920?'16:9':'9:16',assets:plan.assets,cuts:plan.cuts,audio:plan.audio,sourceContracts:plan.sourceContracts,...(plan.approvedVisualTail===undefined?{}:{approvedVisualTail:plan.approvedVisualTail})})
+    if(plan.compiler==='air-motion-core/0.2.0'){if(plan.cuts.some(c=>c.animation?.bindings||c.animation?.regions))throw Error('New features require compiler 0.3.0');expected.compiler=plan.compiler;const {planHash:_,...unsigned}=expected;expected.planHash=await sha256(canonical(unsigned))}
     if(plan.compiler==='air-motion-core/0.1.0'&&!plan.cuts.some(c=>c.animation)){expected.compiler=plan.compiler;const {planHash:_,...unsigned}=expected;expected.planHash=await sha256(canonical(unsigned))}
     if(canonical(expected)!==canonical(plan))throw Error('Motion Plan integrity/derived ledger mismatch')
     return plan

@@ -5,9 +5,12 @@ import { subtitleDialogueSpeakerName } from './stdDialogueSceneIndex'
 import { canonical, sha256, type MotionAsset } from './airMotionPlan'
 import type { MotionAnimation, MotionFace } from './airMotionAnimation'
 import { assertWuxiaArtUsable } from './stdWuxiaArtQuality'
+import type { LayerBinding, RegionPackage } from './airMotionRegions'
+import { regionLayerKey } from './stdRegionMotion'
 
 export type PreparedAnimation = {
     assets:MotionAsset[]
+    bindings?:LayerBinding[];regions?:RegionPackage[]
     ambient?:{loop:AmbientLoop;gifSha256:string;frameAssetIds:string[]}[]
     motion?:{input:any;receipt:any;audioSha256:string;patches:{pose:string;assetId:string;keys:number[][]}[][]}
     expressions?:{input:any;receipt:any;patches:{assetId:string;boxes:number[][]}[]}
@@ -32,7 +35,7 @@ export async function preparedAnimation(scene:any,prepared:PreparedAnimation,ass
             for(const active of sample.ambient||[]){const loop=state.ambient_loops?.[active.loop];if(!loop||ambientFrameIndex(loop,frame/24*1000)!==active.frame)throw Error('Frozen ambient/global frame selection mismatch')}
         }
     }
-    const animation:MotionAnimation={version:1,states,ambient:[],faces:[]}
+    const animation:MotionAnimation={version:1,states,ambient:[],faces:[],...(prepared.bindings?{bindings:prepared.bindings}:{}),...(prepared.regions?{regions:prepared.regions}:{})}
     const loops=timeline?timeline.states.flatMap((s:any)=>(s.ambient_loops||[]).map((loop:any)=>({loop,sourceId:s.asset_id}))):(scene.ambient_loops||[]).map((loop:any)=>({loop,sourceId:scene.source.id}))
     for(const {loop,sourceId} of loops){
         if(!validAmbientLoop(loop)||loop.attack_sprite||loop.sword_aura||map.get(sourceId)?.sha256!==loop.source_sha256)throw Error('Unsupported/invalid frozen ambient source')
@@ -81,4 +84,15 @@ export async function preparedAnimation(scene:any,prepared:PreparedAnimation,ass
         }
     }
     return animation
+}
+
+/** Existing region package approval is consumed, never manufactured here. */
+export async function regionPackageFromReviewed(input:{source:MotionAsset;imageId:string;package:any;motions:RegionPackage['regions'];roleAssets:Record<string,MotionAsset>;protectedBoxes:number[][];backgroundAssetId?:string;layerId?:string}):Promise<RegionPackage>{
+    const metadata=input.package?.metadata||input.package,key=regionLayerKey(input.imageId,input.source.sha256,input.motions.map(r=>r.motion),input.backgroundAssetId||'')
+    if(metadata?.state!=='approved'||metadata.key!==key||!metadata.result?.files)throw Error('An approved source-bound region layer package is required')
+    for(const f of metadata.result.files){if(f.role==='composite')continue;const asset=input.roleAssets[f.role];if(!asset||asset.sha256!==f.sha256)throw Error('Reviewed region package bytes differ')}
+    const background=metadata.result.files.find((f:any)=>f.role==='background')
+    if(!background||!input.roleAssets.background||background.sha256!==input.roleAssets.background.sha256)throw Error('Reviewed clean plate is missing')
+    for(const r of input.motions){const role='region:'+r.motion.id,file=metadata.result.files.find((f:any)=>f.role===role);if(!file||input.roleAssets[role]?.id!==r.assetId||input.roleAssets[role].sha256!==file.sha256)throw Error('Motion region is not bound to the reviewed package layer')}
+    return {sourceId:input.source.id,...(input.layerId?{layerId:input.layerId}:{}),plateId:input.roleAssets.background.id,protectedBoxes:input.protectedBoxes,qualification:'reviewed_package',evidenceSha256:await sha256(canonical(metadata)),regions:input.motions}
 }

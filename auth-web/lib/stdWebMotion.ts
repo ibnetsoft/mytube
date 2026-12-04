@@ -5,7 +5,7 @@ import { interpolateMotion, motionKey, type MotionScene } from './stdMotionStudi
 import { applyPsdRasterMask } from './stdPsdMask'
 import {renderAdvancedLayer,drawNativePaths,applyNativeEffects} from './stdWebMotionAdvanced'
 
-export type WebLayer = { id:string; name:string; canvas:HTMLCanvasElement; left:number; top:number; opacity:number; blend:GlobalCompositeOperation }
+export type WebLayer = { id:string; name:string; canvas:HTMLCanvasElement; left:number; top:number; opacity:number; blend:GlobalCompositeOperation; unmasked?:HTMLCanvasElement; mask?:HTMLCanvasElement }
 export type WebArtwork = { width:number; height:number; layers:WebLayer[] }
 export type WebShot = {videoRange?:[number,number];motionRange?:[number,number]; number:number; start:number; end:number; artwork:WebArtwork; motion:MotionScene; video?:HTMLVideoElement; originStart?:number; originEnd?:number; load?:()=>Promise<{artwork:WebArtwork;video?:HTMLVideoElement}>; dispose?:()=>void }
 const outputFiles=new WeakMap<Blob,()=>Promise<void>>()
@@ -34,7 +34,9 @@ export async function readWebPsd(buffer:ArrayBuffer):Promise<WebArtwork> {
         const blend=blends[item.blendMode||'normal'];if(!blend)throw Error(`${item.name}: 지원하지 않는 혼합 방식입니다.`)
         const canvas=maskedCanvases.get(item)||applyPsdRasterMask(item.canvas,item.mask,item.left||0,item.top||0)
         maskedCanvases.set(item,canvas)
-        layers.push({id,name:item.name||id,canvas,left:item.left||0,top:item.top||0,opacity,blend})
+        let mask:HTMLCanvasElement|undefined
+        if(item.mask&&!item.mask.disabled){const white=document.createElement('canvas');white.width=item.canvas.width;white.height=item.canvas.height;const ctx=white.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,white.width,white.height);mask=applyPsdRasterMask(white,item.mask,item.left||0,item.top||0)}
+        layers.push({id,name:item.name||id,canvas,left:item.left||0,top:item.top||0,opacity,blend,unmasked:item.canvas,...(mask?{mask}:{})})
     })}
     visit(psd.children||[],true)
     if(!layers.length||layers.length>80)throw Error('표시되는 픽셀 레이어 1~80개가 필요합니다.')
