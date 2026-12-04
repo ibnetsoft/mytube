@@ -11,7 +11,7 @@ import { dialogueSceneIndex } from '@/lib/stdDialogueSceneIndex'
 import { normalizeSubtitleFragments } from '@/lib/stdSubtitleFragments'
 import { readSubtitleSaveContext, saveSubtitlePatchWithVerification } from '@/lib/stdSubtitleSaveContext'
 import { preserveSubtitleScenes } from '@/lib/stdSubtitleSceneIntegrity'
-import { mergeSubtitleVoices } from '@/lib/stdSubtitleVoiceMerge'
+import { mergeSubtitleVoices, mergeSubtitleTimings } from '@/lib/stdSubtitleVoiceMerge'
 import { subtitleDeletionError } from '@/lib/stdSubtitleDeletion'
 import { normalizeComicSettings, isComicProject } from '@/lib/stdComic'
 import { normalizeMotionDraft } from '@/lib/stdMotionStudio'
@@ -541,7 +541,9 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
             return NextResponse.json({ success: false, error: 'Invalid subtitle voice baseline' }, { status: 400 })
         }
         try {
-            incomingProjectPayload.subtitles = mergeSubtitleVoices(repaired.subtitles, currentEditorRows, body.subtitle_voice_base)
+            incomingProjectPayload.subtitles = mergeSubtitleTimings(
+                mergeSubtitleVoices(repaired.subtitles, currentEditorRows, body.subtitle_voice_base),
+                currentEditorRows, body.subtitle_voice_base)
         } catch (error: any) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }
