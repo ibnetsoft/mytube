@@ -9,7 +9,7 @@ function load(path, resolver) {
 }
 const effectText = () => require('./load-ts-module.cjs')('lib/stdEffectText.ts')
 const faceExpression = () => require('./load-ts-module.cjs')('lib/stdFaceExpression.ts')
-function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, faceArt, motionByScene = {}, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
+function harness({ owned = true, authorized = true, selected = [], assets = [], aspect = '16:9', wuxia = true, optedIn = false, entryEffect, faceArt, faceVideo = false, motionByScene = {}, dbJson = value=>JSON.parse(JSON.stringify(value)) } = {}) {
     const jobs = [], scopes = [], drafts = new Map()
     const scenes = [11, 12, 13, 14].map(scene_number => ({ scene_number, metadata: {
         ...(entryEffect && scene_number === 12 ? { transition_effect:entryEffect } : {}), ...motionByScene[scene_number],
@@ -85,7 +85,7 @@ function harness({ owned = true, authorized = true, selected = [], assets = [], 
             ? { wuxiaTextLines: text => [text] } : require('../lib/wuxiaBubblePresets.json')),
         '@/lib/stdMotionAutomation': { freezeMotionCuts: async (_project, all, _assets, scope) => {
             scopes.push([...scope])
-            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, editor_effect_directions: selected, source_kind: s.scene_number === 13 ? 'video' : 'image',source:{id:'asset-'+s.scene_number},prepared_direction:{fit:'contain'} })),
+            return { ordered: all.filter(s => scope.has(s.scene_number)).map(s => ({ number: s.scene_number, start: 1, end: 3, editor_effect_directions: selected, source_kind: faceVideo || s.scene_number === 13 ? 'video' : 'image',source:{id:'asset-'+s.scene_number},prepared_direction:{fit:'contain'} })),
                 audio: { id: 'saved-voice', metadata: { sha256: 'voice-hash' } }, motion: { aspect, fps:24 }, subtitles: [
                     { scene_number: 12, editor_row: 4, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '서진', start: 1.2, end: 1.5 },
                     { scene_number: 12, editor_row: 5, text: '뭐지?', dialogue_kind: 'dialogue', dialogue_speaker: '도겸', start: 2, end: 2.5 },
@@ -149,6 +149,17 @@ test('structured mouth and eye controls freeze separate frame ranges and require
     selected[0].face_motion[0].dialogue = [{ row: 5, text: '뭐지?' }]
     const stale = harness({ selected, faceArt })
     assert.match((await (await stale.post([request])).json()).error, /대사가 변경되었습니다/)
+})
+
+test('existing video and still-art mouth coordinates return HTTP 409 without registering a job', async () => {
+    const sha='a'.repeat(64), selected=[{kind:'direction',id:'editor_mouth_motion',label:'입모양 움직임',note:'',x:.5,y:.5,at:0,
+        face_motion:[{character:'서진',source_fingerprint:sha,mouth:[.45,.52,.55,.61],dialogue:[{row:4,text:'뭐지?'}]}]}]
+    for (const wuxia of [false,true]) {
+        const h=harness({selected,faceArt:{fingerprint:sha,image:{metadata:{sha256:sha}}},faceVideo:true,wuxia,optedIn:true})
+        const response=await h.post([{scene:12,base:null,request_render:true}])
+        assert.equal(response.status,409); assert.match((await response.json()).error,/기존 영상/)
+        assert.deepEqual(h.jobs,[])
+    }
 })
 
 test('opted-in fantasy scene queues only the requested cut with its actual incoming source', async () => {

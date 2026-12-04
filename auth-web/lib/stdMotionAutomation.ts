@@ -78,7 +78,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const workerTransitions=workerTransitionPlan(project)?.transitions||[]
     if((effectcraft||filmcraft)&&motion.web)throw new Error('브라우저 전용 타임라인·삽입 설정은 선택한 로컬 렌더러로 자동 변환하지 않습니다. 해당 설정은 브라우저 제작 방식에서 사용해 주세요.')
     if(!motion?.enabled || !motion.automation)throw new Error('자동 제작 모드를 선택해 주세요.')
-    if(recording && (!sceneScope || project.project_payload?.lipsync?.enabled)) throw Error('이 씬의 확정 음성에 맞는 립싱크 연결을 먼저 확인해 주세요.')
+    if(recording && !sceneScope) throw Error('씬 저장 음성은 씬 편집 범위에서만 사용할 수 있습니다.')
+    if(recording && sceneScope)lipSyncPlan(project,scenes,assets,true,{recording,scope:sceneScope})
     if(!recording)lipSyncPlan(project,scenes,assets,Boolean(sceneScope)) // Full narration keeps its exact identity checks.
     const audio=recording?.audio??selectNarrationAsset(project,assets)
     if(!storageSourceForAsset(audio))throw new Error('확정 음성을 저장한 뒤 제출해 주세요.')
@@ -90,8 +91,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
     if(sceneScope&&!ordinarySceneEdit&&!useAePlaybook)throw Error('씬별 AE 편집을 켜고 After Effects 제작 방식을 확인해 주세요.')
     const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,new Set([...postworkNumbers,...panelNumbers]))
-    const lipScope=panelNumbers.size ? new Set(scopedScenes.map(s=>Number(s.scene_number)).filter(n=>!panelNumbers.has(n))) : sceneScope
-    const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,lipScope)
+    const lipScope=!recording&&panelNumbers.size ? new Set(scopedScenes.map(s=>Number(s.scene_number)).filter(n=>!panelNumbers.has(n))) : sceneScope
+    const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,lipScope,recording,motion.fps)
     const verticalOriginal=(project.project_payload?.render_settings?.comic||project.project_payload?.structure?.comic_plan?.render_settings)?.mode==='webtoon_video'
     const ordered=scenes.map((scene,index)=>({scene,index})).filter(({scene})=>!sceneScope||sceneScope.has(Number(scene.scene_number))).map(({scene,index})=>{
         const n=Number(scene.scene_number)
@@ -155,7 +156,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const creative=planned?.scene_direction_plan||planned?.ae_directorial_plan||null
         const purpose=parallaxFallback?null:creative?.purpose_policy
         const sourceKind=source.asset_type==='original'?(horizontal?'image':'psd'):source.asset_type
-        const recordedRows=project.project_payload.subtitles.flatMap((row:any,i:number)=>Number(row.scene_number)===n
+        const recordedRows=project.project_payload.subtitles.flatMap((row:any,i:number)=>Number(row.scene_number)===n && (!recording || timeline[i])
             ?[{...row,start:timeline[i].start,end:timeline[i].end,voice_id:timeline[i].voice_id||row.voice_id||''}]:[])
         const savedBubbles=project.project_payload?.structure?.preserved_selected_speech_bubbles
         const selectedBubbles=Array.isArray(savedBubbles)&&cutId?savedBubbles.filter((bubble:any)=>bubble?.selected===true&&String(bubble.cut_id||'')===cutId):[]
@@ -247,7 +248,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     })
     if(sceneScope){
         const subtitles=project.project_payload.subtitles.flatMap((row:any,index:number)=>
-            sceneScope.has(Number(row.scene_number))?[{...row,editor_row:index,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}]:[])
+            sceneScope.has(Number(row.scene_number)) && (!recording || timeline[index])?[{...row,editor_row:index,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}]:[])
         return {ordered,audio,subtitles,motion:{aspect:motion.aspect,fps:motion.fps}}
     }
     const settings=await persistTemplateOverlay(project.id,{

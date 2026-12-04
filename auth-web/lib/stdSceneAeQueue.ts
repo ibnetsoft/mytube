@@ -230,7 +230,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             }))
             if (scene.source_kind !== 'image'
                 || (states ? !matching : !still || !active || still.gcsBucket !== active.gcsBucket || still.gcsPath !== active.gcsPath)) {
-                if (states?.some((state:any) => state.clip)) throw new SceneAeError(`${scene.number}씬에는 기존 영상이 연결되어 있어 원화에 지정한 입·눈 위치를 적용할 수 없습니다. 기존 영상을 유지할지 원화로 전환할지 선택해 주세요.`, 409)
+                if (scene.source_kind === 'video' || states?.some((state:any) => state.clip)) throw new SceneAeError(`${scene.number}씬에는 기존 영상이 연결되어 있어 원화에 지정한 입·눈 위치를 적용할 수 없습니다. 기존 영상을 유지할지 원화로 전환할지 선택해 주세요.`, 409)
                 throw Error(`${scene.number}번 씬의 입모양과 눈 깜빡임은 지정한 스틸 원화가 유지되는 구간에 적용할 수 있습니다.`)
             }
             faceMotion = { version: 1, fps: motion.fps, cues: motion.cues, state_id: state?.asset_id || null, source_sha256: sha }

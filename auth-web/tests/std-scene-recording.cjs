@@ -5,7 +5,7 @@ function fixture() {
     const buffers=new Map(),written=[],reads=[]
     const project={id:'scene-recording-test',topic_queue_id:1,project_payload:{subtitles:[
         {scene_number:1,text:'다른 씬',voice_id:'other'},
-        ...['첫 대사','두 번째','세 번째'].map((text,i)=>({scene_number:4,text,voice_id:'voice-'+i,start_num:15+i*1.5,end_num:15+(i+1)*1.5,dialogue_kind:'dialogue'})),
+        ...['첫 대사','두 번째','세 번째'].map((text,i)=>({scene_number:4,text,voice_id:'voice-'+i,start_num:15+i*1.5,end_num:15+(i+1)*1.5,dialogue_kind:'dialogue',dialogue_speaker:'서진'})),
     ]},progress_payload:{}}
     const assets=project.project_payload.subtitles.slice(1).map((r,i)=>{
         const buffer=execFileSync(require('ffmpeg-static'),['-hide_banner','-loglevel','error','-f','lavfi','-i',`sine=frequency=${440+i*220}:sample_rate=44100`,'-t','0.35','-ac','1','-b:a','128k','-f','mp3','pipe:1'])
@@ -55,7 +55,10 @@ test('real MP3 assembly retains row anchors, scene length and originals, verifie
     assert(Math.abs(load('lib/stdJoinMp3.ts').mp3FrameDuration(load('lib/stdJoinMp3.ts').joinMp3Segments([bytes]))-r.clocks[4].end)<1e-6)
     execFileSync(require('ffmpeg-static'),['-v','error','-i','pipe:0','-f','null','-'],{input:bytes})
     await f.prepareSceneRecording(f.db,f.project,f.scenes,[...f.assets,r.audio],f.scope)
-    assert.equal(f.reads.length,3);assert.equal(f.written.length,1)
+    assert.equal(f.reads.length,4);assert.equal(f.written.length,1)
+    f.buffers.set(r.audio.metadata.gcs_path,Buffer.from('corrupt cached recording'))
+    await assert.rejects(()=>f.prepareSceneRecording(f.db,f.project,f.scenes,[...f.assets,r.audio],f.scope),/해시가 다릅니다/)
+    f.buffers.set(r.audio.metadata.gcs_path,bytes)
     r.audio.metadata.row_timeline[1].voice_id='wrong';await assert.rejects(()=>f.prepareSceneRecording(f.db,f.project,f.scenes,[...f.assets,r.audio],f.scope),/저장 음성과 대사 시간/)
     f.assets[0].metadata.sha256='0'.repeat(64)
     await assert.rejects(()=>f.prepareSceneRecording(f.db,f.project,f.scenes,f.assets,f.scope),/해시가 다릅니다/)
