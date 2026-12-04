@@ -16,15 +16,17 @@ class FrameBridge {
   try{await this.write(body);this.next++;this.totalBytes+=body.length}finally{this.writeMs+=performance.now()-start;this.pending--}
  }
 }
-async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false}){
+async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false,sampleFrames,overlap=1}){
  if(!['h264_nvenc','libx264'].includes(encoder)||nvencDevice!==undefined&&(!Number.isInteger(nvencDevice)||nvencDevice<0))throw Error('Invalid encoder')
  ffmpeg=resolveFfmpeg(ffmpeg)
  // Validate before launch using the same compiled module as the browser.
  const load=req('./tests/load-ts-module.cjs'),core=load(path.join(web,'lib/airMotionPlan.ts'));await core.validateMotionPlan(plan)
+ sampleFrames=sampleFrames||[0,Math.floor(plan.ledger.frameCount/2),plan.ledger.frameCount-1]
+ if(![1,2].includes(overlap)||!Array.isArray(sampleFrames)||sampleFrames.length>32||sampleFrames.some(i=>!Number.isSafeInteger(i)||i<0||i>=plan.ledger.frameCount))throw Error('Invalid bounded frame sampling/overlap')
  output=path.resolve(output);await fsp.mkdir(path.dirname(output),{recursive:true})
  if(fs.existsSync(output)||fs.existsSync(output+'.partial.mp4'))throw Error('Output already exists')
  const allowed=new Map()
- for(const asset of plan.assets){if(asset.kind==='patch')continue;const filename=assets[asset.id];if(!filename)throw Error('Missing explicit asset path');const stat=await fsp.stat(filename);if(!stat.isFile()||stat.size>150*1024*1024)throw Error('Invalid asset file');const bytes=await fsp.readFile(filename);if(digest(bytes)!==asset.sha256)throw Error('Source hash mismatch');allowed.set(asset.id,{filename:path.resolve(filename),size:stat.size})}
+ for(const asset of plan.assets){const filename=assets[asset.id];if(!filename)throw Error('Missing explicit asset path');const stat=await fsp.stat(filename);if(!stat.isFile()||stat.size>150*1024*1024)throw Error('Invalid asset file');const bytes=await fsp.readFile(filename);if(digest(bytes)!==asset.sha256)throw Error('Source hash mismatch');allowed.set(asset.id,{filename:path.resolve(filename),size:stat.size})}
  if(!audioPath||digest(await fsp.readFile(audioPath))!==plan.audio.sha256)throw Error('Original recording SHA256 mismatch')
  const pcm=await fsp.readFile(pcmPath);if(pcm.length!==plan.audio.pcm.sampleCount*4||digest(pcm)!==plan.audio.pcm.sha256)throw Error('PCM bytes/sample count mismatch (mono f32le required)')
  const nonce=crypto.randomBytes(24).toString('hex'),prefix='/'+nonce,started=performance.now(),partial=output+'.partial.mp4'
@@ -55,7 +57,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
     const index=Number(url.split('/').pop());if(index!==bridge.next||Number(request.headers['content-length'])!==bridge.bytes){response.writeHead(409).end();request.resume();return}
     activeRequest=true;const body=Buffer.allocUnsafe(bridge.bytes);let offset=0
     try{for await(const chunk of request){if(offset+chunk.length>body.length)throw Error('Oversized frame');chunk.copy(body,offset);offset+=chunk.length}
-     if(offset!==body.length)throw Error('Truncated frame');if([0,Math.floor(plan.ledger.frameCount/2),plan.ledger.frameCount-1].includes(index))stats.frameHashes[index]=digest(body)
+     if(offset!==body.length)throw Error('Truncated frame');if(sampleFrames.includes(index))stats.frameHashes[index]=digest(body)
      await bridge.accept(index,body);response.writeHead(200).end('ok');stats.nodeRssPeak=Math.max(stats.nodeRssPeak,process.memoryUsage().rss)
     }finally{activeRequest=false}
    }catch(e){response.writeHead(400).end('Invalid frame');abort(e)}
@@ -74,17 +76,19 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
    const denied=await fetch(origin+prefix+'/frame/0',{method:'POST',headers:{Origin:'http://unauthorized.invalid'},body:Buffer.alloc(4)});stats.security.wrongOriginRejected=denied.status===403
   }
   stats.frameTransport='direct HTTP binary; CDP Network/Fetch domains never enabled'
-  const result=await page.evaluate(async({prefix})=>{
+  const result=await page.evaluate(async({prefix,sampleFrames,overlap})=>{
    const plan=await(await fetch(prefix+'/plan')).json(),renderer=await window.air.createMotionCanvasRenderer(plan,async a=>new Uint8Array(await(await fetch(prefix+'/asset/'+encodeURIComponent(a.id))).arrayBuffer()))
    const gl=document.createElement('canvas').getContext('webgl'),ext=gl?.getExtension('WEBGL_debug_renderer_info'),graphics=gl?{vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER)}:null
-   let canvasMs=0,readbackMs=0,bridgeMs=0;const frameStates={},start=performance.now()
+   let canvasMs=0,readbackMs=0,bridgeMs=0,inFlight=null,producerPeak=1;const frameStates={},start=performance.now()
    try{const ctx=renderer.canvas.getContext('2d',{willReadFrequently:true});for(let i=0;i<plan.ledger.frameCount;i++){
-    let t=performance.now();const state=await renderer.drawFrame(i);if([0,Math.floor(plan.ledger.frameCount/2),plan.ledger.frameCount-1].includes(i))frameStates[i]=state;canvasMs+=performance.now()-t
+    let t=performance.now();const state=await renderer.drawFrame(i);if(sampleFrames.includes(i))frameStates[i]=state;canvasMs+=performance.now()-t
     t=performance.now();const rgba=ctx.getImageData(0,0,renderer.canvas.width,renderer.canvas.height).data;readbackMs+=performance.now()-t
-    t=performance.now();const response=await fetch(prefix+'/frame/'+i,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:rgba});if(!response.ok)throw Error('Frame rejected '+response.status);bridgeMs+=performance.now()-t
-   }}finally{renderer.dispose()}
-   return {canvasMs,readbackMs,bridgeMs,graphics,frameStates,frameLoopMs:performance.now()-start}
-  },{prefix})
+    if(inFlight){producerPeak=2;await inFlight;inFlight=null}
+    const sent=performance.now(),upload=fetch(prefix+'/frame/'+i,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:rgba}).then(response=>{if(!response.ok)throw Error('Frame rejected '+response.status);bridgeMs+=performance.now()-sent})
+    if(overlap===2){inFlight=upload;upload.catch(()=>{})}else await upload
+   }if(inFlight)await inFlight}finally{renderer.dispose()}
+   return {canvasMs,readbackMs,bridgeMs,graphics,frameStates,producerPeak,overlap,frameLoopMs:performance.now()-start}
+  },{prefix,sampleFrames,overlap})
   Object.assign(stats,result);if(bridge.next!==plan.ledger.frameCount)throw Error('Incomplete frame stream')
   ff.stdin.end();await ffDone;await fsp.rename(partial,output)
   Object.assign(stats,{bridgeBytes:bridge.totalBytes,maxPendingFrames:bridge.maxPending,encoderBackpressureMs:bridge.writeMs,stderr,bytes:(await fsp.stat(output)).size,totalMs:performance.now()-started,nodeCpu:process.cpuUsage(stats.cpuStart)})

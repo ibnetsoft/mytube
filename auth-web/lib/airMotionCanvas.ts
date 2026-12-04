@@ -7,11 +7,35 @@ export async function createMotionCanvasRenderer(plan:MotionPlan,resolve:(asset:
     plan=structuredClone(plan)
     await validateMotionPlan(plan)
     const canvas=document.createElement('canvas');canvas.width=plan.profile.width;canvas.height=plan.profile.height
+    const composite=document.createElement('canvas'),patches=new Map<string,{canvas:HTMLCanvasElement;validated:Set<string>}>()
+    let patchBytes=0
+    const releasePatches=()=>{for(const p of patches.values())p.canvas.width=p.canvas.height=0;patches.clear();patchBytes=0}
+    async function patchFor(overlay:ReturnType<typeof evaluateMotionFrame>['overlays'][number]) {
+        const asset=plan.assets.find(a=>a.id===overlay.assetId)!
+        let patch=patches.get(asset.id)
+        if(!patch){const bytes=(await resolve(asset)).slice()
+            if(bytes.length<24||![137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)||asset.width*asset.height>16_000_000||await sha256(bytes)!==asset.sha256)throw Error('Prepared PNG hash/format/pixel limit mismatch')
+            const incoming=asset.width*asset.height*4
+            while(patches.size&&(patchBytes+incoming>128*1024*1024||patches.size>=32)){const id=patches.keys().next().value!,old=patches.get(id)!;patchBytes-=old.canvas.width*old.canvas.height*4;old.canvas.width=old.canvas.height=0;patches.delete(id)}
+            const loaded=await imageArtwork(new Blob([bytes.slice().buffer]))
+            if(loaded.width!==asset.width||loaded.height!==asset.height)throw Error('Prepared PNG dimensions mismatch')
+            patch={canvas:loaded.layers[0].canvas,validated:new Set()};patches.set(asset.id,patch);patchBytes+=asset.width*asset.height*4
+        }else{patches.delete(asset.id);patches.set(asset.id,patch)}
+        const key=JSON.stringify([overlay.boxes,overlay.ambient])
+        if(!patch.validated.has(key)){
+            const width=asset.width,height=asset.height,boxes=overlay.boxes.map(b=>overlay.ambient?[Math.ceil(b[0]*width),Math.ceil(b[1]*height),Math.floor(b[2]*width),Math.floor(b[3]*height)]:b.map((v,i)=>Math.round(v*(i%2?height:width))))
+            const pixels=patch.canvas.getContext('2d')!.getImageData(0,0,width,height).data
+            for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(pixels[(y*width+x)*4+3]&&!boxes.some(b=>x>=b[0]&&x<b[2]&&y>=b[1]&&y<b[3]))throw Error('Prepared PNG alpha escaped source ROI / face mask')
+            patch.validated.add(key)
+        }
+        while(patches.size>1&&(patchBytes>128*1024*1024||patches.size>32)){const id=patches.keys().next().value!,old=patches.get(id)!;patchBytes-=old.canvas.width*old.canvas.height*4;old.canvas.width=old.canvas.height=0;patches.delete(id)}
+        return patch.canvas
+    }
     let current:string|undefined,art:WebArtwork|undefined,disposed=false
     return {canvas,async drawFrame(index:number){
         if(disposed)throw Error('Renderer disposed')
         const frame=evaluateMotionFrame(plan,index),asset=plan.assets.find(a=>a.id===frame.assetId)!
-        if(current!==asset.id){art=undefined;current=undefined;const bytes=(await resolve(asset)).slice()
+        if(current!==asset.id){art=undefined;current=undefined;releasePatches();const bytes=(await resolve(asset)).slice()
             if(await sha256(bytes)!==asset.sha256)throw Error('Source bytes SHA256 mismatch')
             art=asset.kind==='psd'?await readWebPsd(bytes.slice().buffer):await imageArtwork(new Blob([bytes.slice().buffer]))
             if(art.width!==asset.width||art.height!==asset.height)throw Error('Source dimensions mismatch')
@@ -19,7 +43,15 @@ export async function createMotionCanvasRenderer(plan:MotionPlan,resolve:(asset:
         }
         const layerIds=new Set(art!.layers.map(l=>l.id))
         if(Object.keys(plan.cuts[frame.cutIndex].motion.layers||{}).some(id=>!layerIds.has(id)))throw Error('Missing PSD layer target')
-        const geometry=drawWebMotion(canvas,art!,plan.cuts[frame.cutIndex].motion,frame.phase)
+        let rendered=art!
+        if(frame.overlays.length){
+            if(art!.layers.length!==1||asset.kind!=='image')throw Error('Patch / separated PSD compatibility requires MOTION-005')
+            if(composite.width!==art!.width||composite.height!==art!.height){composite.width=art!.width;composite.height=art!.height}
+            const ctx=composite.getContext('2d')!;ctx.clearRect(0,0,composite.width,composite.height);ctx.drawImage(art!.layers[0].canvas,0,0)
+            for(const overlay of frame.overlays)ctx.drawImage(await patchFor(overlay),0,0)
+            rendered={...art!,layers:[{...art!.layers[0],canvas:composite}]}
+        }
+        const geometry=drawWebMotion(canvas,rendered,plan.cuts[frame.cutIndex].motion,frame.phase)
         return {...frame,geometry}
-    },dispose(){disposed=true;art=undefined;current=undefined;canvas.width=canvas.height=0}}
+    },dispose(){disposed=true;art=undefined;current=undefined;releasePatches();composite.width=composite.height=canvas.width=canvas.height=0}}
 }
