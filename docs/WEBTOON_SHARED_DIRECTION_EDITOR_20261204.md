@@ -24,3 +24,4 @@ User request: rename the Pacheon Muhon and Beyond the Boundary Zero category to 
 -25 existing AE save/request/source/effect/voice protection tests passed from `auth-web/`.
 - Targeted ESLint and `git diff --check` passed.
 - Deployment and authenticated browser review are recorded separately from local build and database evidence.
+- First production browser readback showed102 cut lists, each with its connected current clip, including silent scene16. Opening a list exposed a legacy `dialogue_kind`/`kind` field mismatch; the common cut-dialogue helper now accepts both saved formats.

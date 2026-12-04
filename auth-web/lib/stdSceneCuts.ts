@@ -70,7 +70,7 @@ export function sceneCutDialogue(cut: SceneCut, rows: any[], sceneStart: number,
     })
     const start = sceneStart + cut.start_frame / fps, end = sceneStart + cut.end_frame / fps
     return rows.filter(r => Number(r.start_num ?? r.start_time) < end - .000001
-        && Number(r.end_num ?? r.end_time) > start + .000001 && r.kind && String(r.text || '').trim())
+        && Number(r.end_num ?? r.end_time) > start + .000001 && (r.kind || r.dialogue_kind) && String(r.text || '').trim())
 }
 
 export function sceneCutSeek(cut: SceneCut, rows: any[], sceneStart: number, fps: number) {

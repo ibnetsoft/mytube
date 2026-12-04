@@ -15,4 +15,6 @@ test('ordinary scene cuts bind to current video, image and editor clock with rep
  assert.equal(h.sceneVideoCutSource(p,1,[...assets,{...assets[0],id:'new',created_at:'2026-12-04'}],4).asset_id,'new');
  assert.equal(h.sceneVideoCutSource(p,1,assets,4,'missing-ae-job'),null);
  assert.equal(h.sceneVideoCutSource({id:'other'},1,assets,4),null);
+ const rows=[{id:'spoken',dialogue_kind:'dialogue',text:'여긴 그대로군.',start_num:20,end_num:22},{id:'narration',dialogue_kind:'narration',text:'그가 돌아왔다.',start_num:22,end_num:24},{id:'next',dialogue_kind:'dialogue',text:'다음 씬',start_num:24,end_num:25}];
+ assert.deepEqual(h.sceneCutDialogue(p.project_payload.scene_cut_index.scenes[0].cuts[0],rows,20,24).map(r=>r.id),['spoken','narration']);
 });
