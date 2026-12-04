@@ -1,0 +1,20 @@
+const fs=require('fs'),path=require('path'),ts=require('typescript'),assert=require('assert/strict'),crypto=require('crypto');
+const file=path.join(__dirname,'../app/api/std/projects/[projectId]/bubble-layout/route.ts'),code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+const E=require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdEditableBubbles.ts')),hash=x=>crypto.createHash('sha256').update(x).digest('hex');
+const ID='775f0fb4-676b-494b-bf66-92bc8912ef33',rows=[{id:'r',scene_number:8,text:'말',speaker:'서진',voice_id:'v',start_num:10,end_num:12}],box={x:.4,y:.7,width:.3,height:.15};
+function fixture({authorized=true,changedClock=false,changedClip=false}={}){
+ const c={contract:E.EDITABLE_BUBBLES,scene:8,width:1672,height:942,fps:24,frames:48,state_asset_id:'state',source_state_sha256:'source-sha',source_clip_asset_id:'clip',source_clip_sha256:'clip-sha',clean_asset_id:'clean',clean_sha256:'clean-sha',clock_sha256:hash(JSON.stringify(E.bubbleClockRows(rows,8))),cues:[{id:'cue',row_id:'r',box,default_box:box,image_asset_id:'layer'}]};
+ const p={id:ID,status:'claimed',submitted_at:null,project_payload:{subtitles:changedClock?rows.map(r=>({...r,text:'changed'})):rows}},asset={id:'layout',updated_at:'version',metadata:{composition:c,revision:'rev'}};
+ const queue=[p,[asset],{id:'scene'},[{id:'clip'}],[{id:'clean',metadata:{gcs_bucket:'private',gcs_path:'clean'}},{id:'layer',metadata:{gcs_bucket:'private',gcs_path:'layer'}}]],calls=[];
+ const db={from(table){const b={};for(const method of ['select','eq','in','order','limit','maybeSingle','single','update'])b[method]=(...args)=>{calls.push([table,method,...args]);return b};b.abortSignal=async()=>({data:queue.shift(),error:null});return b}};
+ const out={},next=require('next/server');new Function('exports','require',code)(out,id=>id==='next/server'?next:id==='crypto'?require('crypto'):id.includes('supabaseAdmin')?{supabaseAdmin:db}:id.includes('stdWeb')?{requireStdUser:async()=>authorized?{ok:true,requester:{email:'owner@example.com'}}:{ok:false,response:next.NextResponse.json({error:'auth'},{status:401})}}:id.includes('gcsStorage')?{createGcsSignedReadUrl:async()=>'/signed-private-url'}:id.includes('stdEditableBubbles')?E:id.includes('stdEditableBubbleRender')?{bubbleSha:hash}:id.includes('stdWuxiaClips')?{canEditWuxiaClip:()=>true,withWuxiaStateClips:()=>({project_payload:{wuxia_state_clips:{state:{asset_id:changedClip?'different':'clip',sha256:'clip-sha'}}}}),wuxiaClipStates:()=>[{asset_id:'state',sha256:'source-sha'}]}:id.includes('stdSceneVideoSource')?{sceneVideoSourceProject:x=>x}:id.includes('stdContentIdentity')?{}:(()=>{throw Error(id)})());return{out,calls,queue};
+}
+const req=()=>new Request('https://example.com/api?scene=8');
+(async()=>{
+ let f=fixture({authorized:false});assert.equal((await f.out.GET(req(),{params:{projectId:ID}})).status,401);assert.equal(f.calls.length,0);
+ f=fixture();let r=await f.out.GET(req(),{params:{projectId:ID}});assert.equal(r.status,200);assert((await r.json()).urls.layer);assert(f.calls.some(c=>c[1]==='eq'&&c[2]==='employee_email'&&c[3]==='owner@example.com'));
+ for(const opts of [{changedClock:true},{changedClip:true}]){f=fixture(opts);assert.equal((await f.out.GET(req(),{params:{projectId:ID}})).status,409)}
+ f=fixture();r=await f.out.PUT(new Request('https://example.com/api?scene=8',{method:'PUT',body:JSON.stringify({revision:'old',cues:[]})}),{params:{projectId:ID}});assert.equal(r.status,409);assert(!f.calls.some(c=>c[1]==='update'));
+ f=fixture();r=await f.out.PUT(new Request('https://example.com/api?scene=8',{method:'PUT',body:JSON.stringify({revision:'rev',cues:[{id:'cue',box:{...box,x:3}}]})}),{params:{projectId:ID}});assert.equal(r.status,422);assert(!f.calls.some(c=>c[1]==='update'));
+ console.log('bubble API authentication, owner scope, source/voice clock guards, revision conflict and invalid geometry passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

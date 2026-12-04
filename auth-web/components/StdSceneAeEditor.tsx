@@ -11,6 +11,7 @@ import type { SceneWhip } from '@/lib/stdSceneWhip'
 import StdSceneTypographyEditor, { newSceneTypographyItem } from './StdSceneTypographyEditor'
 import type { EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
+import StdBubbleLayoutEditor from './StdBubbleLayoutEditor'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
@@ -254,6 +255,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         editor.editEffectTexts(scene, [...typographyItems, newSceneTypographyItem(typographyItems, kind, fps, sceneSeconds, captionDefaults)])
     }
     const [faceOpen, setFaceOpen] = useState(false)
+    const [bubbleLayoutOpen, setBubbleLayoutOpen] = useState(false)
     const [videoOpen, setVideoOpen] = useState(false)
     const [motionOpen, setMotionOpen] = useState<FaceMotionId | null>(null)
     const motionCues = motionOpen ? effectDirections.find(direction => direction.id === motionOpen)?.face_motion || [] : []
@@ -271,6 +273,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         finally { setBusy(false) }
     }
     return <StdSceneEditorPreviewScope scene={scene}>
+    {bubbleLayoutOpen && <StdBubbleLayoutEditor key={editor.projectId + ':' + scene} projectId={editor.projectId} scene={scene} headers={editor.headers} onClose={() => setBubbleLayoutOpen(false)} />}
     <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 영상 생성', {scene})}
         className="my-1 mr-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
@@ -305,6 +308,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     <button type="button" className={toolButton} aria-expanded={panel === 'bubble'} aria-controls={panelId + 'bubble'}
         disabled={fieldsDisabled || !lines.length} onClick={() => showPanel(panel === 'bubble' ? null : 'bubble')}>
         {ui('말풍선 · 대사 선택')}<StdSceneAeRevisionDots count={counts?.bubble} locale={editor.locale} /></button>
+    <button type="button" className={toolButton} aria-haspopup="dialog" disabled={fieldsDisabled || !lines.length} onClick={() => setBubbleLayoutOpen(true)}>{ui('말풍선 이동·크기')}</button>
     {typographyItems.length > 0 && panel !== 'typography' && <select aria-label={ui('저장된 글자·자막 편집')}
         className="max-w-48 rounded border border-white/15 bg-[#171d26] px-1 py-1 text-xs text-white" value="" disabled={fieldsDisabled}
         onChange={event => selectTypography(Number(event.currentTarget.value))}>

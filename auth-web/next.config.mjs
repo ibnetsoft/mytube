@@ -34,6 +34,7 @@ const nextConfig = {
     experimental: {
         serverComponentsExternalPackages: ['ffmpeg-static'],
         outputFileTracingIncludes: {
+            '/api/std/projects/*/bubble-layout': ['./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/projects/*/scene-ae': [
                 './node_modules/ffmpeg-static/ffmpeg',
                 './public/fonts/effect-brush/NanumBrushScript-Regular.ttf',

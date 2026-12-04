@@ -35,7 +35,7 @@ import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExp
 import { faceMotionLabels, isFaceMotionId, type FaceMotionCue, type FaceMotionId } from '@/lib/stdFaceMotion'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
-import { canEditWuxiaClip, hasAttachedWuxiaClip, legacyPickerPlate, wuxiaClipStates } from '@/lib/stdWuxiaClips'
+import { canEditWuxiaClip, hasAttachedWuxiaClip, legacyPickerPlate, wuxiaClipStates, withWuxiaStateClips } from '@/lib/stdWuxiaClips'
 import { correctedWuxiaPackage, isWuxiaMovingtoon, usesStandardSubtitles } from '@/lib/stdWuxiaPresentation'
 import { mapVoicePerformance, voicePerformanceKey, elevenLabsVoiceSettings } from '@/lib/stdVoicePerformance'
 import { scanDialogueQuoteState } from '@/lib/stdDialogueQuoteState'
@@ -849,6 +849,19 @@ export default function StdPortalPage() {
     const [projectsRefreshKey, setProjectsRefreshKey] = useState(0)
     const forceProjectListRefreshRef = useRef(false)
     const [selectedProject, setSelectedProject] = useState<SelectedProjectPayload | null>(null)
+    useEffect(() => {
+        const applied = (event: Event) => {
+            const detail = (event as CustomEvent).detail
+            if (!detail?.asset?.id || !detail.projectId) return
+            setSelectedProject(previous => {
+                if (!previous || previous.project.id !== detail.projectId) return previous
+                const assets = [detail.asset, ...(previous.assets || []).filter(asset => asset.id !== detail.asset.id)]
+                return { ...previous, assets, project: withWuxiaStateClips(previous.project, assets) }
+            })
+        }
+        window.addEventListener('std-bubble-layout-applied', applied)
+        return () => window.removeEventListener('std-bubble-layout-applied', applied)
+    }, [])
     const subtitleReviewLocale = isSubtitleTranslationLanguage(currentLocale)
         && (subtitleTranslationScope === 'all' || currentLocale === 'th' || currentLocale === 'ko')
         && shouldTranslateSubtitleReview(selectedProject?.project, currentLocale) ? currentLocale : null

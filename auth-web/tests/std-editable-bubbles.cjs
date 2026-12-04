@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),load=require('./load-ts-module.cjs');
+const {clampBubbleBox,validateBubbleEdits,bubbleClockRows,bubblePixelBox}=load(__dirname+'/../lib/stdEditableBubbles.ts');
+const box={x:.4,y:.75,width:.3,height:.14},c={cues:[{id:'a',text:'unchanged',row_id:'row',start_frame:0,end_frame:24,box}]};
+assert.deepEqual(clampBubbleBox({x:2,y:-3,width:.3,height:.14}),{x:.7,y:0,width:.3,height:.14});
+const edited=validateBubbleEdits(c,[{id:'a',box:{...box,x:.2}}]);assert.equal(edited[0].text,'unchanged');assert.equal(edited[0].end_frame,24);assert.equal(edited[0].box.x,.2);
+for(const bad of [[],[{id:'other',box}],[{id:'a',box:{...box,x:NaN}}],[{id:'a',box:{...box,x:1}}],[{id:'a',box:{...box,tail:2}}]])assert.throws(()=>validateBubbleEdits(c,bad));
+assert.deepEqual(bubblePixelBox(box,1920,1080),{x:768,y:810,width:576,height:151});
+const rows=[{id:'r',scene_number:8,text:'말',speaker:'서진',voice_id:'v',start_num:100,end_num:102}];
+assert.deepEqual(bubbleClockRows(rows,8),bubbleClockRows(rows.map(r=>({...r,start_num:r.start_num+10,end_num:r.end_num+10})),8));
+assert.notDeepEqual(bubbleClockRows(rows,8),bubbleClockRows(rows.map(r=>({...r,text:'다른 말'})),8));
+console.log('editable bubble bounds, exact cue identity, timing preservation and stale-clock checks passed');
