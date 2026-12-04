@@ -4,6 +4,31 @@ const web = path.resolve('auth-web')
 const style = load(path.join(web, 'lib/stdPointCaptionStyle.ts'))
 const fx = load(path.join(web, 'lib/stdEffectText.ts'))
 
+test('italic survives toolbar edits and freezes slanted glyphs with a level baseline', async () => {
+    const caption = { ...fx.NEW_POINT_CAPTION, text: '잡혀사는 도겸', captionStyle: { ...style.DEFAULT_POINT_CAPTION_STYLE, italic: true } }
+    const patch = style.pointCaptionToolbarPatch(caption, { subFontFamily: 'Black Han Sans', subFontSize: '7.5' })
+    const saved = fx.parseEffectTexts([{ ...caption, ...patch }])[0]
+    assert.equal(saved.captionStyle.italic, true)
+    assert.equal(saved.angle, 0)
+    assert.throws(() => style.parsePointCaptionStyle({ ...saved.captionStyle, italic: 'true' }))
+    assert(!Object.hasOwn(style.parsePointCaptionStyle(style.DEFAULT_POINT_CAPTION_STYLE), 'italic'))
+    const old = process.cwd()
+    process.chdir(web)
+    try {
+        const outline = await load(path.join(web, 'lib/stdBrushGlyphsServer.ts')).loadServerPointCaptionOutline([saved])
+        const straight = outline(saved.text, '16:9', saved.size, { ...saved.captionStyle, italic: false })
+        const slanted = outline(saved.text, '16:9', saved.size, saved.captionStyle)
+        assert.equal(straight.paths.length, slanted.paths.length)
+        const a = straight.paths.flat(), b = slanted.paths.flat()
+        assert.deepEqual(a.map(p => p[1]), b.map(p => p[1]), 'Italic leaves vertical positions and baseline unchanged')
+        for (let i = 0; i < a.length; i++) assert(Math.abs(b[i][0] - a[i][0] + a[i][1] * Math.tan(Math.PI / 15)) < .03)
+        const bounds = slanted.lines[0].bounds
+        assert(b.every(([x, y]) => x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3]))
+        const frozen = fx.freezeEffectTexts([saved], 6, 8.25, 24, undefined, undefined, outline)[0]
+        assert.deepEqual(frozen.paths, slanted.paths, 'AE receives the same slanted glyphs as preview')
+    } finally { process.chdir(old) }
+})
+
 test('shared toolbar changes become caption-local style without modifying speech or other effects', () => {
     const caption = { ...fx.NEW_POINT_CAPTION, text: '두 사람이 도착했다' }
     const patch = style.pointCaptionToolbarPatch(caption, { subFontFamily: 'BinggraeMelona-Bold', subFontWeight: '700',

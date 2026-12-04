@@ -93,7 +93,8 @@ export function pointCaptionOutline(font: Font, value: string, aspect = '16:9', 
     const shapes = rows.map((row, i) => font.getPath(row, 0, i * em * (style ? 1 + style.lineSpacing : 1.24), em))
     const boxes = shapes.map(path => path.getBoundingBox())
     const top = Math.min(...boxes.map(b=>b.y1)), bottom = Math.max(...boxes.map(b=>b.y2))
-    const width = Math.max(...boxes.map(b=>b.x2-b.x1))
+    const slant = style?.italic ? Math.tan(12 * Math.PI / 180) : 0
+    const width = Math.max(...boxes.map(b=>b.x2-b.x1 + slant * (b.y2-b.y1)))
     const fit = Math.min(1, maxWidth / Math.max(1, width))
     const paths: EffectBrushPaths = [], lines: PointCaptionLine[] = []
     const rounded = (v: number) => Math.round(v * 100) / 100
@@ -102,8 +103,13 @@ export function pointCaptionOutline(font: Font, value: string, aspect = '16:9', 
         const x = (n: number) => rounded((n - cx) * fit), y = (n: number) => rounded((n - cy) * fit)
         const contours = outlinePolygons(path)
         if (!contours.length) throw Error('화면에 표시할 수 있는 포인트 자막 문구를 입력해 주세요.')
-        paths.push(...contours.map(contour => contour.map(([px, py]): Point => [x(px), y(py)])))
-        lines.push({ text: rows[i], bounds: [x(box.x1), y(box.y1), x(box.x2), y(box.y2)] })
+        const linePaths = contours.map(contour => contour.map(([px, py]): Point =>
+            [x(px - slant * (py - (box.y1 + box.y2) / 2)), y(py)]))
+        paths.push(...linePaths)
+        const points = slant ? linePaths.flat() : []
+        lines.push({ text: rows[i], bounds: slant
+            ? [Math.min(...points.map(p=>p[0])), y(box.y1), Math.max(...points.map(p=>p[0])), y(box.y2)]
+            : [x(box.x1), y(box.y1), x(box.x2), y(box.y2)] })
     })
     return { ...frame, paths, lines }
 }

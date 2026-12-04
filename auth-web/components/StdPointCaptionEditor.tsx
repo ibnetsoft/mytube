@@ -92,6 +92,11 @@ export default function StdPointCaptionEditor({ locale, items, index, aspect = '
                 <textarea aria-label={ui('포인트 자막 문구')} rows={2} maxLength={48}
                     className={field} placeholder={ui('화면에서 강조할 문구를 입력하세요.')} value={selected.text} disabled={disabled}
                     onChange={event => update({ text: event.currentTarget.value })} /></label>
+            <label className="flex items-center gap-2"><input type="checkbox" disabled={disabled}
+                checked={selected.captionStyle?.italic === true}
+                onChange={event => update({ captionStyle: { ...(selected.captionStyle || DEFAULT_POINT_CAPTION_STYLE), italic: event.currentTarget.checked } })} />
+                {ui('기울임')}
+            </label>
             <label>{ui('등장 애니메이션')}<select className={field} disabled={disabled} value={selected.animation}
                 onChange={event => update({ animation: event.currentTarget.value as EffectText['animation'] })}>
                 {POINT_CAPTION_ANIMATIONS.map(([id, label]) => <option key={id} value={id}>{ui(label)}</option>)}
