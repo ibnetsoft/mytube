@@ -112,11 +112,19 @@ test('one generation request freezes prompt instructions and source without publ
     assert.equal((await generate()).status,202)
     const meta=state.jobs[0].metadata
     assert.equal(meta.kind,'scene_video_generation')
-    assert.equal(state.jobs[0].mime_type,'application/vnd.air.scene-video-generation+json')
+    assert.equal(state.jobs[0].mime_type,'application/vnd.air.scene-video-generation-flow+json')
+    assert.equal(meta.input.provider,'flow')
+    assert.equal(meta.input.quality_policy,'anatomy_identity_required_quality_notes_allowed/v1')
     assert.equal(meta.input.source.sha256,sha)
     assert.equal(meta.input.instructions,'Cross arms and blink')
     assert.equal(meta.clip_id,undefined)
     assert.equal((await generate()).status,200)
     assert.equal(state.jobs.length,1)
     assert.equal(state.scene.video_prompt,'untouched prompt')
+})
+
+test('Flow refuses unsupported length and unowned, duplicate, or excessive references before enqueue',async()=>{
+ for(const change of [b=>b.duration=10,b=>b.reference_asset_ids=['00000000-0000-4000-8000-000000000099'],b=>b.reference_asset_ids=['bad'],b=>b.reference_asset_ids=Array(3).fill('00000000-0000-4000-8000-000000000099')]){
+  const f=fixture();change(f.body);assert((await f.generate()).status>=400);assert.equal(f.state.jobs.length,0)
+ }
 })

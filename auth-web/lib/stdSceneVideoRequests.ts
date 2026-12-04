@@ -17,7 +17,9 @@ const noStore = { 'Cache-Control': 'private, no-store' }
 const reply = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: noStore })
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const fields = 'id,created_at,updated_at,scene_number,metadata'
-export const generationMime = 'application/vnd.air.scene-video-generation+json'
+export const legacyGenerationMime = 'application/vnd.air.scene-video-generation+json'
+// An old Gemini worker must never claim a new Flow request.
+export const generationMime = 'application/vnd.air.scene-video-generation-flow+json'
 
 async function access(req: Request, id: string, number: number) {
     const auth = await requireStdUser(req)
@@ -45,9 +47,21 @@ export function visibleVideoRequest(job: any, scene: any) {
         validation: !stale && meta.state === 'failed' ? meta.validation || null : null,
         error: stale ? '씬 내용이 변경되었습니다. 현재 씬에서 다시 요청하세요.' : meta.error || '',
         heartbeat_at: meta.heartbeat_at || null, clip_id: !stale && meta.state === 'ready' ? meta.clip_id || null : null,
+        provider:meta.input.provider || 'gemini', quality_notes:meta.output_review?.notes || [],
         completed_at: meta.completed_at || null }
 }
 const visible = visibleVideoRequest
+
+export async function readVideoReferenceAssets(req:Request,projectId:string){
+    try{
+        const ctx=await access(req,projectId,Number(new URL(req.url).searchParams.get('scene')))
+        if(ctx.response)return ctx.response
+        const result=await db.from('std_project_assets').select('id,file_name,scene_number,metadata').eq('project_id',projectId).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(250)
+        if(result.error)throw result.error
+        return reply({references:(result.data||[]).filter((a:any)=>storageSourceForAsset(a)&&/^[a-f0-9]{64}$/.test(a.metadata?.sha256||'')&&!a.metadata?.wuxia_anatomy_check?.excluded&&!a.metadata?.excluded)
+            .map((a:any)=>({id:a.id,label:String(a.file_name||`Scene ${a.scene_number}`).slice(0,160)}))})
+    }catch{return reply({error:'참고 이미지 목록을 읽지 못했습니다.'},503)}
+}
 
 export async function readPromptRequest(req: Request, { params }: { params: { projectId: string } }) {
     try {
@@ -85,6 +99,9 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
         if (!instructions || instructions.length > 1200 || existing.length > 6000 || ![5, 8, 10].includes(body.duration)
             || !['16:9', '9:16', '1:1'].includes(body.aspect) || !['fixed', 'follow'].includes(body.camera)
             || (body.retry_of != null && !uuid.test(body.retry_of))) return reply({ error: '원하는 동작과 영상 설정을 확인하세요.' }, 400)
+        if(generate && ![5,8].includes(body.duration))return reply({error:'Flow 영상은 5초 또는 8초로 요청해 주세요.'},422)
+        const referenceIds=body.reference_asset_ids ?? ctx.scene.metadata?.video_reference_asset_ids ?? []
+        if(!Array.isArray(referenceIds)||referenceIds.length>2||new Set(referenceIds).size!==referenceIds.length||referenceIds.some((id:unknown)=>typeof id!=='string'||!uuid.test(id)))return reply({error:'참고 이미지는 이 프로젝트의 이미지에서 최대2개를 선택하세요.'},400)
         // Resolve just this known project/cut once; never expand its payload per subtitle.
         const project = prepared ? { data: prepared.project, error: null } : await db.rpc('std_scene_ae_project', { p_project_id: params.projectId, p_owner: ctx.owner, p_numbers: [number] })
         const assets = prepared ? { data: prepared.assets, error: null } : await db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata')
@@ -114,11 +131,21 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
         const state = generate && wuxiaClipStates(project.data, number).find(s => s.sha256 === sha256)
         if (generate && isWuxiaMovingtoon(project.data) && !state) return reply({error:'현재 원화에 연결할 상태 컷을 확인하세요.'},409)
         if (state && body.aspect!=='16:9') return reply({error:'현재 무협 상태 컷의 영상은 16:9로 생성해 주세요.'},422)
+        const references:any[]=[]
+        if(generate && referenceIds.length){
+            const selected=await db.from('std_project_assets').select('id,project_id,asset_type,status,file_name,metadata').eq('project_id',params.projectId).in('id',referenceIds).eq('asset_type','image').in('status',['uploaded','assigned'])
+            if(selected.error || selected.data?.length!==referenceIds.length)return reply({error:'현재 프로젝트의 참고 이미지 파일을 확인하세요.'},409)
+            for(const id of referenceIds){const image=selected.data.find((a:any)=>a.id===id)
+                if(!image)return reply({error:'참고 이미지가 변경되었습니다.'},409)
+                const reference=storageSourceForAsset(image),sha=image.metadata?.sha256
+                if(!reference||!/^[a-f0-9]{64}$/.test(sha||'')||image.metadata?.wuxia_anatomy_check?.excluded||image.metadata?.excluded)return reply({error:'참고 이미지의 저장 위치와 해시를 확인하세요.'},422)
+                references.push({id,bucket:reference.gcsBucket,path:reference.gcsPath,sha256:sha,title:String(image.file_name||'Reference').slice(0,160)})}
+        }
         const input = { scene_revision: ctx.scene.updated_at, display_source_url: body.image_url, instructions, existing_prompt: existing,
             duration: body.duration, aspect: body.aspect, camera: body.camera, title: ctx.scene.scene_title || '',
             scene_text: String(ctx.scene.scene_text || '').slice(0, 8000),
             source: { id: source.image.id, bucket: ref.gcsBucket, path: ref.gcsPath, sha256 },
-            ...(generate ? { content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
+            ...(generate ? { provider:'flow',references,quality_policy:'anatomy_identity_required_quality_notes_allowed/v1',content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
                 state_asset_id: state?.asset_id || null, scene_duration: Number.isFinite(body.scene_seconds)&&body.scene_seconds>0&&body.scene_seconds<3600
                     ? body.scene_seconds*(state?Number(state.end??1)-Number(state.start||0):1) : state?.preview_duration_seconds || null } : {}) }
         const fingerprint = hash([params.projectId, number, input, body.retry_of || null])
@@ -160,7 +187,7 @@ export async function readGenerationRequests(req: Request, projectId: string) {
     if (project.error) return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     if (!project.data) return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
     const [requests,scenes,batches] = await Promise.all([
-        db.from('std_project_assets').select(fields).eq('project_id',projectId).eq('mime_type',generationMime)
+        db.from('std_project_assets').select(fields).eq('project_id',projectId).in('mime_type',[generationMime,legacyGenerationMime])
             .in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
         db.from('std_project_scenes').select('scene_number,updated_at').eq('project_id',projectId).limit(2000),
         db.from('std_project_assets').select('id,created_at,metadata').eq('project_id',projectId)
@@ -168,7 +195,7 @@ export async function readGenerationRequests(req: Request, projectId: string) {
     ])
     if(requests.error||scenes.error||batches.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     const batchJobs=[...new Set<string>((batches.data||[]).flatMap((b:any)=>(b.metadata.results||[]).map((r:any)=>r.job_id).filter(Boolean)))]
-    const linked=batchJobs.length ? await db.from('std_project_assets').select(fields).eq('project_id',projectId).eq('mime_type',generationMime).in('id',batchJobs).limit(250) : {data:[],error:null}
+    const linked=batchJobs.length ? await db.from('std_project_assets').select(fields).eq('project_id',projectId).in('mime_type',[generationMime,legacyGenerationMime]).in('id',batchJobs).limit(250) : {data:[],error:null}
     if(linked.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     const revisions=new Map((scenes.data||[]).map((s:any)=>[s.scene_number,s]))
     const all=new Map([...(requests.data||[]),...(linked.data||[])].map((job:any)=>[job.id,job]))
@@ -184,7 +211,7 @@ export async function cancelGenerationRequest(req:Request,projectId:string){
         const project=await db.from('std_projects').select('id').eq('id',projectId).eq('employee_email',auth.requester.email).maybeSingle()
         if(project.error)throw project.error
         if(!project.data)return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
-        const found=await db.from('std_project_assets').select('id,metadata,updated_at').eq('project_id',projectId).eq('id',body.job_id).eq('mime_type',generationMime).maybeSingle()
+        const found=await db.from('std_project_assets').select('id,metadata,updated_at').eq('project_id',projectId).eq('id',body.job_id).in('mime_type',[generationMime,legacyGenerationMime]).maybeSingle()
         if(found.error)throw found.error
         const job=found.data
         if(!job)return reply({error:'영상 작업을 찾을 수 없습니다.'},404)

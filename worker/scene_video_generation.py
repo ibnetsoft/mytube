@@ -1,4 +1,4 @@
-"""Gemini UI adapter, real file validation, and source-bound scene registration.
+"""Flow/Gemini UI adapters, real file validation and source-bound registration.
 
 No private Gemini endpoint, browser-cookie export, paid API, or simulated output.
 Only the GUI stage has computer access; writing and pixel review have none.
@@ -93,7 +93,7 @@ def gemini_video(job_id, spec, prompt, source, directory):
 def prepare_video(raw,directory,spec):
     import imageio_ffmpeg
     from worker.ae_highlight_worker import _ffmpeg_executable
-    reader=imageio_ffmpeg.read_frames(str(raw))
+    reader=imageio_ffmpeg.read_frames(str(raw), input_params=["-threads","2"], output_params=["-threads","2"])
     try:info=next(reader)
     finally:reader.close()
     duration=float(info['duration'])
@@ -103,12 +103,12 @@ def prepare_video(raw,directory,spec):
     if spec.get('state_asset_id') and (a,b)!=(16,9):raise VideoNeedsAttention('이 상태 컷 영상은 16:9 형식이 필요합니다.')
     width,height={(16,9):(1280,720),(9,16):(720,1280),(1,1):(960,960)}[(a,b)]
     target=directory/'clip.mp4'
-    command=[_ffmpeg_executable(),'-v','error','-y','-i',str(raw),'-t',str(target_duration),'-map','0:v:0','-an',
+    command=[_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-y','-i',str(raw),'-t',str(target_duration),'-map','0:v:0','-an',
              '-vf',f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
-             '-c:v','libx264','-pix_fmt','yuv420p','-crf','18','-movflags','+faststart',str(target)]
+             '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-crf','18','-movflags','+faststart',str(target)]
     subprocess.run(command,check=True,timeout=300,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    subprocess.run([_ffmpeg_executable(),'-v','error','-i',str(target),'-f','null','-'],check=True,timeout=120,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    reader=imageio_ffmpeg.read_frames(str(target))
+    subprocess.run([_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-i',str(target),'-f','null','-'],check=True,timeout=120,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    reader=imageio_ffmpeg.read_frames(str(target), input_params=["-threads","2"], output_params=["-threads","2"])
     try:verified=next(reader)
     finally:reader.close()
     actual=float(verified['duration'])
@@ -120,13 +120,13 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
     from PIL import Image,ImageDraw
     from worker.ae_highlight_worker import _ffmpeg_executable
     import imageio_ffmpeg
-    reader=imageio_ffmpeg.read_frames(str(video))
+    reader=imageio_ffmpeg.read_frames(str(video), input_params=["-threads","2"], output_params=["-threads","2"])
     try:clip_info=next(reader)
     finally:reader.close()
     clip_duration=float(clip_info['duration'])
     last_time=max(0,clip_duration-1/float(clip_info['fps']))
     frame_dir=directory/'review-frames';frame_dir.mkdir(exist_ok=True)
-    subprocess.run([_ffmpeg_executable(),'-v','error','-y','-i',str(video),'-vf','fps=8,scale=480:-2',str(frame_dir/'frame-%03d.png')],
+    subprocess.run([_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-y','-i',str(video),'-vf','fps=8,scale=480:-2',str(frame_dir/'frame-%03d.png')],
                    check=True,timeout=120,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     frames=sorted(frame_dir.glob('frame-*.png'))
     if not frames:raise VideoNeedsAttention('생성 영상에서 검토할 프레임을 읽지 못했습니다.')
@@ -146,10 +146,16 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
         subprocess.run([_ffmpeg_executable(),'-v','error','-y','-ss',str(timestamp),'-i',str(video),'-frames:v','1',str(path)],
                        check=True,timeout=45,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if path.is_file():details.append(path)
+    references=[Path(p) for p in spec.get('_reference_paths',[])]
+    guidance=''
+    if spec.get('provider')=='flow':
+        from worker.flow_scene_video import directing_context
+        guidance=directing_context(bool(spec.get('state_asset_id')))
     review=runner._stage(job_id,'02_scene_video_output_review',{
-        '_local_image_paths':[str(source.resolve()),*[str(path.resolve()) for path in details],*[str(path.resolve()) for path in sheets]],
-        'attachment_order':'original source, three full-resolution start/middle/end details, then every timestamped sample sheet',
+        '_local_image_paths':[str(source.resolve()),*[str(p.resolve()) for p in references],*[str(path.resolve()) for path in details],*[str(path.resolve()) for path in sheets]],
+        'attachment_order':f'original source, {len(references)} appearance-only references, three full-resolution start/middle/end details, then every timestamped sample sheet',
         'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'prompt':prompt,'instructions':spec['instructions'],
+        'production_guidance':guidance,
         'sample_rate_fps':8,'sample_count':len(frames),
         'actual_clip_duration_seconds':clip_duration,'detail_times_seconds':[0,clip_duration/2,last_time],
     },'Review the ACTUALLY ATTACHED original artwork first, then ALL timestamped samples of the generated video. '
@@ -161,25 +167,35 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
        'not an absent tail beyond actual_clip_duration_seconds. The generation prompt can request a longer source clip. '
        'Set passed=true only when the requested visible action and identity are supported and no required check is uncertain. '
        'Return {passed:boolean,anatomy_passed:boolean,action_passed:boolean,identity_passed:boolean,notes:string[]}; notes in Korean.')
-    if any(review.get(key) is not True for key in ('passed','anatomy_passed','action_passed','identity_passed')):
+    safe=review.get('anatomy_passed') is True and review.get('identity_passed') is True
+    ordinary_notes=spec.get('provider')=='flow' and spec.get('quality_policy')=='anatomy_identity_required_quality_notes_allowed/v1' and safe and isinstance(review.get('notes'),list) and bool(review['notes']) and all(isinstance(n,str) and n.strip() for n in review['notes'])
+    if not safe or (any(review.get(key) is not True for key in ('passed','action_passed')) and not ordinary_notes):
         (directory/'output-review.json').write_text(json.dumps(review,ensure_ascii=False,indent=2),encoding='utf-8')
         raise VideoNeedsAttention('생성 결과 검토에서 확인이 필요합니다. '+ '; '.join(str(n) for n in review.get('notes',[]))[:500])
-    return {**review,'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'sample_rate_fps':8,'sample_count':len(frames)}
+    return {**review,'disposition':'passed' if review.get('passed') is True and review.get('action_passed') is True else 'usable_with_quality_notes',
+            'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'sample_rate_fps':8,'sample_count':len(frames)}
 
 
 def generate_and_register(store,runner,job,meta,source,save,current):
     from worker.ae_highlight_worker import _upload_gcs_file
     import requests
-    spec=meta['input'];directory=source.parent
+    spec=dict(meta['input']);directory=source.parent
+    if len(spec.get('references',[]))>2:raise ValueError('Too many frozen reference images')
+    from worker.scene_video_prompt_worker import download_source
+    refs=[download_source({'source':r},directory/f'reference-{i+1}') for i,r in enumerate(spec.get('references',[]))]
+    spec['_reference_paths']=[str(p.resolve()) for p in refs]
     if not meta.get('result'):
         from worker.scene_video_prompt_worker import write_prompt
         save(phase='writing_prompt')
-        result=write_prompt(runner,job['id'],spec,source)
+        result=write_prompt(runner,job['id'],spec,source,reference_paths=refs)
         save(result=result)
     prompt=meta['result']['prompt']
     if not current():raise VideoNeedsAttention('씬 내용이 변경되어 영상 생성을 중단했습니다.')
     save(phase='generating_video')
-    raw=gemini_video(job['id'],spec,prompt,source,directory)
+    if spec.get('provider')=='flow':
+        from worker.flow_scene_video import flow_video
+        raw=flow_video(job['id'],spec,prompt,source,directory,current,save,refs)
+    else:raw=gemini_video(job['id'],spec,prompt,source,directory)
     if not current():raise VideoNeedsAttention('씬 내용이 변경되어 생성 영상을 연결하지 않았습니다.')
     save(phase='reviewing_video')
     video,info=prepare_video(raw,directory,spec)
@@ -191,4 +207,10 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     response=requests.post(origin+'/api/worker/scene-video',headers={'Authorization':'Bearer '+os.environ['SUPABASE_SERVICE_ROLE_KEY']},
         json={'job_id':job['id'],'worker_token':meta['worker_token'],'video':{**info,'bucket':bucket,'path':path},'review':review},timeout=65)
     if not response.ok:raise VideoNeedsAttention('영상 연결을 완료하지 못했습니다. '+str(response.json().get('error') or response.status_code))
-    save(state='ready',phase='complete',clip_id=response.json()['clip_id'],error='',completed_at=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat())
+    clip_id=response.json()['clip_id']
+    rows,_=store.request('GET','std_project_assets',params={'id':'eq.'+clip_id,'project_id':'eq.'+job['project_id'],
+        'select':'id,scene_number,status,metadata','limit':1})
+    if len(rows)!=1 or rows[0].get('status') not in ('uploaded','assigned') or rows[0].get('scene_number')!=job['scene_number'] \
+        or rows[0].get('metadata',{}).get('generation_job_id')!=job['id'] or rows[0].get('metadata',{}).get('sha256')!=info['sha256']:
+        raise VideoNeedsAttention('영상 등록 응답 후 씬 자산의 저장 결과를 확인하지 못했습니다. 생성 원본과 검수 결과를 보존했습니다.')
+    save(state='ready',phase='complete',clip_id=clip_id,registration_readback={'asset_id':clip_id,'sha256':info['sha256']},error='',completed_at=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat())

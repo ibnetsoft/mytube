@@ -4,6 +4,12 @@ const clip={contract:api.WUXIA_CLIP,asset_id:'video-one',state_asset_id:'E01_S01
  gcs_bucket:'private',gcs_path:'std/projects/p/clip.mp4',width:1280,height:720,duration_seconds:4,source_in_seconds:1,play_seconds:2,start_offset_seconds:.5}
 const state={asset_id:clip.state_asset_id,sha256:'a'.repeat(64),start:0,end:.5}
 const project=()=>({id:'p',project_payload:{structure:{wuxia_ae_package:{scenes:[{scene_id:'E01_S01',states:[state]}]}},wuxia_state_clips:{[state.asset_id]:clip}}})
+test('only a usable current-source attachment takes preview precedence over saved panels',()=>{
+ assert.equal(api.hasAttachedWuxiaClip(project(),[state]),true)
+ assert.equal(api.hasAttachedWuxiaClip(project(),[{...state,anatomy_hold:true}]),false)
+ assert.equal(api.hasAttachedWuxiaClip(project(),[{...state,sha256:'c'.repeat(64)}]),false)
+ assert.equal(api.hasAttachedWuxiaClip({project_payload:{wuxia_state_clips:{}}},[state]),false)
+})
 test('state video uses exact source interval at normal speed and pauses/seeks deterministically',()=>{
  const p=project();assert.equal(api.wuxiaStateClipFrame(p,state,10,10,20,24),null)
  assert.equal(api.wuxiaStateClipFrame(p,state,10.5,10,20,24).source_seconds,1)

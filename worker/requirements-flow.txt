@@ -1,0 +1,2 @@
+-r requirements-script.txt
+pywinauto==0.6.9; sys_platform == "win32"

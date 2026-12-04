@@ -5,7 +5,7 @@ import { Check, ChevronDown, Clapperboard, Clock3, Film, ImageIcon, Loader2, Sav
 import type { SupportedLocale } from '@/lib/i18n'
 import { createSceneEffectUi } from '@/lib/stdSceneEffectUi'
 
-type Draft = { version: 1; source: string; prompt: string; duration: number; aspect: string; camera: string; instructions?: string }
+type Draft = { version: 1; source: string; prompt: string; duration: number; aspect: string; camera: string; instructions?: string; reference_asset_ids?:string[] }
 type Props = {
     projectId: string
     scene: number
@@ -21,12 +21,12 @@ type Props = {
 const field = 'mt-2 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-400/15'
 const stages = [
     { icon: Clock3, title: '요청 접수', detail: '원화와 프롬프트 확인' },
-    { icon: Clapperboard, title: '영상 생성', detail: '제미나이에서 클립 제작' },
+    { icon: Clapperboard, title: '영상 생성', detail: 'Flow에서 생성·다운로드' },
     { icon: ShieldCheck, title: '결과 검토', detail: '동작·인물·영상 규격 확인' },
     { icon: Film, title: '씬에 연결', detail: '유저웹 저장 및 재생 확인' },
 ] as const
 
-// Prompt writing is queued separately; video generation stays disabled.
+// The durable Flow queue owns generation, download, review and registration.
 export default function StdSceneVideoGenerationDialog(props: Props) {
     const ui = createSceneEffectUi(props.locale)
     const id = useId()
@@ -45,13 +45,24 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
     const [submitting, setSubmitting] = useState(false)
     const [submitError, setSubmitError] = useState('')
     const [canonicalSource, setCanonicalSource] = useState('')
+    const [references,setReferences]=useState<{id:string;label:string}[]>([])
+    const [referenceIds,setReferenceIds]=useState<string[]>([])
+    const [referenceError,setReferenceError]=useState('')
     const cachedSource = true
     const requestImageUrl = cachedSource ? canonicalSource : props.imageUrl || ''
     const storageKey = `air:scene-video-draft:v1:${props.projectId}:${props.scene}`
     const headerKey = JSON.stringify(props.headers)
-    const draft: Draft = { version: 1, source: requestImageUrl, prompt, duration, aspect, camera, instructions }
+    const draft: Draft = { version: 1, source: requestImageUrl, prompt, duration, aspect, camera, instructions,reference_asset_ids:referenceIds }
     const snapshot = JSON.stringify(draft)
     const dirty = snapshot !== saved
+
+    useEffect(()=>{
+        const controller=new AbortController()
+        fetch(`/api/std/projects/${encodeURIComponent(props.projectId)}/scene-video?references=1&scene=${props.scene}`,{headers:JSON.parse(headerKey),signal:controller.signal,cache:'no-store'})
+            .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'참고 이미지를 읽지 못했습니다.');if(!controller.signal.aborted)setReferences(data.references||[])})
+            .catch(e=>{if(!controller.signal.aborted)setReferenceError(e.message)})
+        return()=>controller.abort()
+    },[props.projectId,props.scene,headerKey])
 
     useEffect(() => {
         const node = dialog.current
@@ -77,11 +88,12 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
             }
             setPrompt(value.prompt)
             if (typeof value.instructions === 'string') setInstructions(value.instructions.slice(0, 1200))
-            setDuration(value.duration!)
+            setDuration(value.duration===10?8:value.duration!)
+            if(Array.isArray(value.reference_asset_ids))setReferenceIds(value.reference_asset_ids.filter(x=>typeof x==='string').slice(0,2))
             setAspect(value.aspect!)
             setCamera(value.camera!)
             setSaved(JSON.stringify(value))
-            setNotice('이 브라우저에 임시 저장한 프롬프트를 불러왔습니다.')
+            setNotice(value.duration===10?'Flow에서는 5초·8초를 지원해 저장된 10초 요청을 8초로 표시했습니다. 확인 후 실행해 주세요.':'이 브라우저에 임시 저장한 프롬프트를 불러왔습니다.')
         } catch { setStorageUnavailable(true); setNotice('임시 저장을 사용할 수 없습니다. 프롬프트를 복사해 보관하세요.') }
     }, [storageKey, requestImageUrl, cachedSource])
 
@@ -149,7 +161,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
         try {
             const response = await fetch(`/api/std/projects/${encodeURIComponent(props.projectId)}/scene-video`, {
                 method:'POST',headers:{...props.headers,'Content-Type':'application/json'},
-                body:JSON.stringify({scene_number:props.scene,scene_seconds:props.sceneSeconds,image_url:requestImageUrl,instructions,existing_prompt:prompt,duration,aspect,camera}),
+                body:JSON.stringify({scene_number:props.scene,scene_seconds:props.sceneSeconds,image_url:requestImageUrl,instructions,existing_prompt:prompt,duration,aspect,camera,reference_asset_ids:referenceIds}),
             })
             const data = await response.json()
             if(!response.ok)throw Error(data.error || '영상 작업을 접수하지 못했습니다.')
@@ -166,7 +178,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
         <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/10 bg-[#121822] px-5 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
                 <span className="rounded-xl border border-violet-400/20 bg-violet-400/10 p-2.5 text-violet-300"><Clapperboard size={20} aria-hidden="true" /></span>
-                <div><p className="mb-0.5 text-xs text-violet-300">{ui('씬 {scene}', { scene: props.scene })} · Gemini</p>
+                <div><p className="mb-0.5 text-xs text-violet-300">{ui('씬 {scene}', { scene: props.scene })} · Flow</p>
                     <h2 id={`${id}-title`} className="text-lg font-semibold">{ui('영상 생성')}</h2></div>
                 <span className="hidden rounded-full border border-white/10 px-2.5 py-1 text-xs text-slate-400 sm:inline">{ui('프롬프트 + 영상클립')}</span>
             </div>
@@ -209,6 +221,16 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                     </label>
                     <p className="mt-3 text-xs leading-5 text-slate-400">{ui('한 번 실행하면 프롬프트 작성부터 영상클립 생성과 씬 연결까지 이어집니다.')}</p>
                 </section>
+                <section className="rounded-xl border border-white/10 p-4">
+                    <h3 className="text-sm font-medium">{ui('참고 이미지 · 선택')}</h3>
+                    <p className="mt-1 text-xs text-slate-400">{ui('얼굴·인물·소품 참고를 최대 2개 선택하세요. 첫 화면 구도는 왼쪽 원화를 사용합니다.')}</p>
+                    {[0,1].map(slot=><label key={slot} className="mt-3 block text-xs text-slate-300">{ui('참고 이미지')} {slot+1}
+                        <select className={field} aria-label={`${ui('참고 이미지')} ${slot+1}`} value={referenceIds[slot]||''} onChange={e=>{
+                            const next=[...referenceIds];next[slot]=e.target.value;setReferenceIds(next.filter(Boolean))
+                        }}><option value="">{ui('선택 안 함')}</option>{references.map(r=><option key={r.id} value={r.id} disabled={referenceIds.includes(r.id)&&referenceIds[slot]!==r.id}>{r.label}</option>)}</select>
+                    </label>)}
+                    {referenceError&&<p role="status" className="mt-2 text-xs text-amber-300">{referenceError}</p>}
+                </section>
                 <details>
                     <summary className="cursor-pointer text-sm text-slate-300">{ui('영상 프롬프트 직접 입력 · 선택')}</summary>
                     <div className="flex items-center justify-between gap-3">
@@ -222,7 +244,7 @@ export default function StdSceneVideoGenerationDialog(props: Props) {
                 </details>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <label className="text-sm text-slate-300">{ui('생성 길이')}<div className="relative"><select aria-label={ui('생성 길이')} value={duration} onChange={event => setDuration(Number(event.target.value))} className={`${field} appearance-none pr-8`}>
-                        {[5, 8, 10].map(seconds => <option key={seconds} value={seconds}>{ui('{seconds}초', { seconds })}</option>)}
+                        {[5, 8].map(seconds => <option key={seconds} value={seconds}>{ui('{seconds}초', { seconds })}</option>)}
                     </select><ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-3 top-6 text-slate-400" /></div></label>
                     <label className="text-sm text-slate-300">{ui('화면 비율')}<div className="relative"><select aria-label={ui('화면 비율')} value={aspect} onChange={event => setAspect(event.target.value)} className={`${field} appearance-none pr-8`}>
                         {['16:9', '9:16', '1:1'].map(ratio => <option key={ratio} value={ratio}>{ratio}</option>)}

@@ -9,6 +9,29 @@ from worker import scene_video_prompt_worker as worker
 
 
 class SceneVideoGenerationTests(unittest.TestCase):
+    def test_registration_requires_database_readback_before_marking_ready(self):
+        from types import SimpleNamespace
+        job={'id':'job','project_id':'project','scene_number':2}
+        meta={'input':{'provider':'flow'},'result':{'prompt':'motion'},'worker_token':'lease'}
+        info={'sha256':'b'*64,'duration':5,'width':1280,'height':720,'size':100}
+        for readable in [False,True]:
+            saved=[]
+            class Store:
+                def request(self,*args,**kwargs):
+                    return ([{'id':'clip','scene_number':2,'status':'assigned','metadata':{'generation_job_id':'job','sha256':'b'*64}}] if readable else []),None
+            response=SimpleNamespace(ok=True,json=lambda:{'clip_id':'clip'})
+            with tempfile.TemporaryDirectory() as directory, \
+                patch('worker.flow_scene_video.flow_video',return_value=Path('raw.mp4')), \
+                patch.object(video,'prepare_video',return_value=(Path('use.mp4'),info)), \
+                patch.object(video,'review_video',return_value={'passed':True}), \
+                patch('worker.ae_highlight_worker._upload_gcs_file',return_value=('bucket','path',None)), \
+                patch('requests.post',return_value=response),patch.dict('os.environ',{'SUPABASE_SERVICE_ROLE_KEY':'fixture'}):
+                call=lambda:video.generate_and_register(Store(),object(),job,meta,Path(directory)/'source.png',lambda **kw:saved.append(kw),lambda:True)
+                if readable:call()
+                else:
+                    with self.assertRaises(video.VideoNeedsAttention):call()
+            self.assertEqual(any(s.get('state')=='ready' for s in saved),readable)
+
     def test_combined_job_invokes_generation_and_not_prompt_only_completion(self):
         store=Store();store.row['metadata']['kind']='scene_video_generation'
         def generate(_store,_runner,_row,_meta,_source,save,current):

@@ -5,7 +5,7 @@ import {scenePanelSource} from '@/lib/stdScenePanelSource'
 import {storageSourceForAsset} from '@/lib/stdSceneMedia'
 import {downloadGcsObjectViaSignedUrl,getGcsObjectMetadata} from '@/lib/gcsStorage'
 import {validWuxiaClip,WUXIA_CLIP,canEditWuxiaClip} from '@/lib/stdWuxiaClips'
-import {generationMime} from '@/lib/stdSceneVideoRequests'
+import {generationMime,legacyGenerationMime} from '@/lib/stdSceneVideoRequests'
 import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
 export const dynamic='force-dynamic'
 export const maxDuration=60
@@ -16,10 +16,10 @@ export async function POST(req:Request){
     try{
         const body=await req.json()
         if(!/^[a-f0-9-]{36}$/i.test(body.job_id||''))return reply({error:'Invalid job'},400)
-        const job=await db.from('std_project_assets').select('id,project_id,scene_number,metadata').eq('id',body.job_id).eq('mime_type',generationMime).maybeSingle()
+        const job=await db.from('std_project_assets').select('id,project_id,scene_number,created_at,metadata').eq('id',body.job_id).in('mime_type',[generationMime,legacyGenerationMime]).maybeSingle()
         const m=job.data?.metadata
         if(job.error||!job.data||!m||m.state!=='processing'||m.worker_token!==body.worker_token)return reply({error:'영상 작업 임대를 확인하세요.'},409)
-        const input=m.input,number=job.data.scene_number,projectId=job.data.project_id
+        const input=m.input,number=job.data.scene_number,projectId=job.data.project_id,leasedJobId=job.data.id
         const project=await db.rpc('std_scene_ae_project',{p_project_id:projectId,p_owner:m.owner_email,p_numbers:[number]})
         const [scene,images]=await Promise.all([
             db.from('std_project_scenes').select('id,scene_number,updated_at,metadata').eq('project_id',projectId).eq('scene_number',number).maybeSingle(),
@@ -31,15 +31,25 @@ export async function POST(req:Request){
         if(!source||!ref||ref.gcsBucket!==input.source.bucket||ref.gcsPath!==input.source.path)return reply({error:'작업 중 원화가 변경되었습니다.'},409)
         const original=await downloadGcsObjectViaSignedUrl({bucket:ref.gcsBucket,objectPath:ref.gcsPath})
         if(createHash('sha256').update(original.buffer).digest('hex')!==input.source.sha256)return reply({error:'원화 파일이 변경되었습니다.'},409)
+        const replacements=await db.from('std_project_assets').select('id,metadata').eq('project_id',projectId).eq('scene_number',number)
+            .in('status',['uploaded','assigned']).gt('created_at',job.data.created_at)
+            .or('asset_type.eq.video,metadata->>kind.eq.wuxia_state_clip').limit(20)
+        if(replacements.error)throw Error('현재 씬 영상 버전을 확인하지 못했습니다.')
+        if((replacements.data||[]).some((asset:any)=>asset.metadata?.generation_job_id!==leasedJobId))return reply({error:'생성 중 사용자가 씬 영상을 교체했습니다. 새 결과는 기존 요청에 보존하며 현재 영상을 덮어쓰지 않습니다.'},409)
         const video=body.video,review=body.review
+        const ordinaryQualityNotes=input.provider==='flow'&&input.quality_policy==='anatomy_identity_required_quality_notes_allowed/v1'
+            &&review?.disposition==='usable_with_quality_notes'&&review.anatomy_passed===true&&review.identity_passed===true
+            &&Array.isArray(review.notes)&&review.notes.length>0&&review.notes.length<=30&&review.notes.every((n:unknown)=>typeof n==='string'&&n.trim().length>0&&n.length<=3000)
         if(!video||video.path!==`std-scene-video/${job.data.id}/clip.mp4`||!Number.isInteger(video.size)||video.size<=0||video.size>250*1024*1024
             ||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<360||video.height<360||video.width*video.height>16e6
             ||Math.abs(video.width/video.height-Number(input.aspect.split(':')[0])/Number(input.aspect.split(':')[1]))>.01
             ||typeof video.duration!=='number'||video.duration<=0||video.duration>30||!Number.isFinite(video.duration)
-            ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true)||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
+            ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
             return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
         const stored=await getGcsObjectMetadata({bucket:video.bucket,objectPath:video.path})
         if(stored.size!==video.size||stored.contentType!=='video/mp4')return reply({error:'영상 업로드를 확인하세요.'},422)
+        const uploaded=await downloadGcsObjectViaSignedUrl({bucket:video.bucket,objectPath:video.path})
+        if(uploaded.buffer.length!==video.size||createHash('sha256').update(uploaded.buffer).digest('hex')!==video.sha256)return reply({error:'업로드된 영상의 파일 해시가 다릅니다.'},422)
         const id=createHash('sha256').update(job.data.id+':clip').digest('hex')
         const assetId=`${id.slice(0,8)}-${id.slice(8,12)}-5${id.slice(13,16)}-a${id.slice(17,20)}-${id.slice(20,32)}`
         const clip={contract:WUXIA_CLIP,asset_id:assetId,state_asset_id:input.state_asset_id,source_state_sha256:input.source.sha256,sha256:video.sha256,
@@ -50,7 +60,7 @@ export async function POST(req:Request){
             mime_type:'video/mp4',file_name:`scene-${number}-generated.mp4`,file_size:video.size,
             metadata:{kind:input.state_asset_id?'wuxia_state_clip':'scene_generated_video',ready:true,enabled:true,
                 ...(input.state_asset_id?{clip}:{}),storage_provider:'gcs',gcs_bucket:video.bucket,gcs_path:video.path,sha256:video.sha256,
-                source_sha256:input.source.sha256,generation_job_id:job.data.id,output_review:review,content_identity:input.content_identity}}
+                source_sha256:input.source.sha256,generation_job_id:job.data.id,provider:input.provider||'gemini',output_review:review,quality_notes:review.notes||[],reference_inputs:input.references||[],content_identity:input.content_identity}}
         const inserted=await db.from('std_project_assets').upsert(asset,{onConflict:'id',ignoreDuplicates:true})
         if(inserted.error)throw Error('씬 영상 연결 저장 실패')
         const touch=await db.from('std_projects').update({updated_at:new Date().toISOString()}).eq('id',projectId).eq('employee_email',m.owner_email)

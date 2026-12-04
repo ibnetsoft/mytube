@@ -127,6 +127,12 @@ export function wuxiaStateClipFrame(project: any, state: any, seconds: number, s
     if (local < from - 1e-7 || local >= from + clip.play_seconds - 1e-7) return null
     return { clip, source_seconds: clip.source_in_seconds + local - from }
 }
+/** A source-checked attachment owns its scene preview, including its original-still tail. */
+export function hasAttachedWuxiaClip(project: any, states: readonly any[]) {
+    const clips = project?.project_payload?.wuxia_state_clips || {}
+    return states.some(state => !state.anatomy_hold && validWuxiaClip(clips[state.asset_id])
+        && clips[state.asset_id].source_state_sha256 === state.sha256)
+}
 export function wuxiaClipPrompt(state: any): string {
     const reviewed=(reviewedPrompts as Record<string, {prompt:string}>)[state?.sha256]
     if(reviewed)return reviewed.prompt

@@ -50,7 +50,7 @@ export async function submitVideoBatch(req:Request,id:string){
     try{
         const body=await req.json(),items=body.scenes
         if(!Array.isArray(items)||!uuid.test(body.batch_id||'')||typeof body.common_instructions!=='string'||body.common_instructions.length>600
-            ||![5,8,10].includes(body.duration)||!['16:9','9:16','1:1'].includes(body.aspect)||!['fixed','follow'].includes(body.camera)
+            ||![5,8].includes(body.duration)||!['16:9','9:16','1:1'].includes(body.aspect)||!['fixed','follow'].includes(body.camera)
             ||items.some((r:any)=>!r||typeof r.instructions!=='string'||r.instructions.length>500||typeof r.image_url!=='string'||r.image_url.length>4000
                 ||r.retry_of!=null&&!uuid.test(r.retry_of)))return reply({error:'선택한 씬과 영상 설정을 확인하세요.'},400)
         const ctx=await prepare(req,id,numbers(items));if(ctx.response)return ctx.response

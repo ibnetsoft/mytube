@@ -33,7 +33,7 @@ import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExp
 import { faceMotionLabels, isFaceMotionId, type FaceMotionCue, type FaceMotionId } from '@/lib/stdFaceMotion'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
-import { canEditWuxiaClip, legacyPickerPlate, wuxiaClipStates } from '@/lib/stdWuxiaClips'
+import { canEditWuxiaClip, hasAttachedWuxiaClip, legacyPickerPlate, wuxiaClipStates } from '@/lib/stdWuxiaClips'
 import { correctedWuxiaPackage, isWuxiaMovingtoon, usesStandardSubtitles } from '@/lib/stdWuxiaPresentation'
 import { mapVoicePerformance, voicePerformanceKey, elevenLabsVoiceSettings } from '@/lib/stdVoicePerformance'
 import { scanDialogueQuoteState } from '@/lib/stdDialogueQuoteState'
@@ -7801,7 +7801,9 @@ export default function StdPortalPage() {
     const panelSources=useScenePanelSources(panelProject,authedJsonHeaders,panelRequests)
     const editPanelSource=openPanel?panelSources.get(panelKey(openPanel.number)):undefined
     const previewPanelSource=panelSources.get(panelKey(currentPreviewSceneNumber))
-    const panelPreviewRequested=Boolean(sceneAeEnabled&&previewMotionScene?.metadata?.scene_panel_composition)
+    const attachedVideoPreview = hasAttachedWuxiaClip(selectedProject?.project, sceneClipSources.get(currentPreviewSceneNumber) || [])
+        || sceneVideos.get(currentPreviewSceneNumber)?.metadata?.provider === 'flow'
+    const panelPreviewRequested=!attachedVideoPreview && Boolean(sceneAeEnabled&&previewMotionScene?.metadata?.scene_panel_composition)
         && (!previewPanelSource?.info || Boolean(previewPanelSource.info.composition || !previewPanelSource.info.image_url))
     const currentPreviewVideoAsset = panelPreviewRequested ? undefined : sceneVideos.get(currentPreviewSceneNumber)
     const previewJob = sceneAe.status[currentPreviewSceneNumber]
