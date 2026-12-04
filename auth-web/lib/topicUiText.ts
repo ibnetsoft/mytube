@@ -350,6 +350,7 @@ const english: Record<string, string> = {
     "대본 작업 완료": "Script work complete",
     "AE 씬 전달 방식": "AE scene delivery method",
     "무협 웹툰": "Wuxia Webtoon",
+    "웹툰": "Webtoon",
     "무협웹툰": "Wuxia Webtoon",
     "일본판타지": "Japanese Fantasy",
     "日本昔話": "Japanese Folktales",

@@ -8,6 +8,8 @@ import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
 import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
 import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
 import StdSceneCutList from '@/components/StdSceneCutList'
+import { sceneVideoCutSource } from '@/lib/stdSceneCuts'
+import { isWebtoonDirectionProject } from '@/lib/stdWebtoonEditor'
 import StdProductionDownloads from '@/components/StdProductionDownloads'
 import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
@@ -9824,6 +9826,7 @@ export default function StdPortalPage() {
                     {currentNav === 'subtitle_vrew' && selectedProject && !isNonverbalProject(selectedProject.project) && (() => {
                         const isVrewSubtitleMode = true
                         const wuxiaMode = isWuxiaMovingtoon(selectedProject.project)
+                        const webtoonMode = isWebtoonDirectionProject(selectedProject.project)
                         const currentSub = localSubtitles[selectedSubIndex] || localSubtitles[0] || {
                             id: 'sub-0',
                             scene_number: 1,
@@ -10316,7 +10319,7 @@ export default function StdPortalPage() {
                                     <div className="std-scene-toolbar flex min-w-0 shrink-0 flex-nowrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto whitespace-nowrap p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
                                         <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
                                             <StdSceneAeSwitch locale={currentLocale} key={selectedProject.project.id} projectId={selectedProject.project.id}
-                                                enabled={sceneAeEnabled} disabled={wuxiaMode || sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
+                                                enabled={sceneAeEnabled} disabled={(webtoonMode && sceneAeEnabled) || sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
                                                 headers={authedJsonHeaders} onSaved={enabled => {
                                                     const id = selectedProject.project.id
                                                     if (mediaScopeRef.current.projectId !== id) return
@@ -10575,7 +10578,8 @@ export default function StdPortalPage() {
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
                                                             {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
-                                                            {wuxiaMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
+                                                            {webtoonMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
+                                                                source={wuxiaMode?undefined:sceneVideoCutSource(selectedProject.project,sNum,selectedProject.assets,duration,sceneAePreviewClip(sceneAe.status[sNum],selectedProject.project.id,sNum,selectedProject.assets))}
                                                                 duration={duration} seconds={active&&silentScenePreview?(silentScenePreview.start+silentScenePreview.elapsed):playbackTime} active={active} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={seconds=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);const start=Number(packageScene?.preview_start_seconds)||0;setSilentScenePreview({sceneNumber:sNum,start,duration,elapsed:Math.max(0,seconds-start)});setPlaybackTime(seconds)}}/>}
                                                         </div>
@@ -10810,7 +10814,8 @@ export default function StdPortalPage() {
                                                                     </div>
                                                                 )}
                                                             </div>
-                                                            {wuxiaMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
+                                                            {webtoonMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
+                                                                source={wuxiaMode?undefined:sceneVideoCutSource(selectedProject.project,Number(sNum),selectedProject.assets,duration,sceneAePreviewClip(sceneAe.status[Number(sNum)],selectedProject.project.id,Number(sNum),selectedProject.assets))}
                                                                 start={Number(group.start_num)||0} duration={duration} seconds={playbackTime} active={isActive} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={(seconds,index)=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);setSilentScenePreview(null);setSelectedSubIndex(index??group.firstIndex);setPlaybackTime(seconds)}}/>}
                                                             {isVrewSubtitleMode ? (
