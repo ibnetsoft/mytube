@@ -68,6 +68,7 @@ export default function StdBubbleLayoutEditor({ projectId, scene, headers, onClo
                 <div ref={stage} className="relative mx-auto w-full overflow-hidden bg-black" style={{ aspectRatio: `${composition.width}/${composition.height}` }}>
                     <video ref={video} src={data.urls[composition.clean_asset_id]} muted playsInline preload="auto" className="absolute inset-0 h-full w-full"
                         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+                        onLoadedMetadata={() => select(active)}
                         onLoadedData={() => select(active)} onTimeUpdate={e => setSeconds(e.currentTarget.currentTime)} />
                     {composition.cues.map((c, i) => {
                         const selected = i === active, visible = seconds >= c.start_frame / composition.fps && seconds < c.end_frame / composition.fps
@@ -75,7 +76,7 @@ export default function StdBubbleLayoutEditor({ projectId, scene, headers, onClo
                         const frame = seconds * composition.fps, opacity = Math.max(0, Math.min(1, c.fade_in_frames ? (frame - c.start_frame) / c.fade_in_frames : 1, c.fade_out_frames ? (c.end_frame - frame) / c.fade_out_frames : 1))
                         return <div key={c.id} role="button" aria-label={`${c.speaker} 말풍선 이동`} tabIndex={selected ? 0 : -1}
                             className={`absolute touch-none ${selected ? 'outline outline-2 outline-cyan-400 cursor-move' : 'pointer-events-none'}`}
-                            style={{ left: `${c.box.x * 100}%`, top: `${c.box.y * 100}%`, width: `${c.box.width * 100}%`, height: `${c.box.height * 100}%`, opacity: selected && !visible ? .65 : opacity }}
+                            style={{ left: `${c.box.x * 100}%`, top: `${c.box.y * 100}%`, width: `${c.box.width * 100}%`, height: `${c.box.height * 100}%`, opacity: selected && !playing ? 1 : opacity }}
                             onPointerDown={e => { if (busy || !stage.current) return; e.preventDefault(); e.stopPropagation(); setActive(i); video.current?.pause(); const r = stage.current.getBoundingClientRect(); drag.current = { x: e.clientX, y: e.clientY, box: c.box, resize: (e.target as HTMLElement).dataset.resize === 'true', id: e.pointerId, index: i, width: r.width, height: r.height }; e.currentTarget.setPointerCapture(e.pointerId) }}
                             onPointerMove={e => { const d = drag.current; if (!d || d.id !== e.pointerId) return; const dx = (e.clientX - d.x) / d.width, dy = (e.clientY - d.y) / d.height; if (d.resize) { const factor = Math.max(.2, Math.min(3, 1 + Math.max(dx / d.box.width, dy / d.box.height))); const factorBound = Math.min(factor, (1 - d.box.x) / d.box.width, (1 - d.box.y) / d.box.height); change({ ...d.box, width: d.box.width * factorBound, height: d.box.height * factorBound }, d.index) } else change({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, d.index) }}
                             onPointerUp={e => { drag.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId) }} onPointerCancel={() => { drag.current = null }}
