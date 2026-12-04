@@ -25,11 +25,13 @@ export function sceneCutView(project: any, number: number, sceneDuration: number
     const clip = p.wuxia_state_clips?.[entry.state_asset_id || `scene-plate-${number}`]
     const stale = !clip || clip.asset_id !== entry.clip_asset_id || !sha(entry.clip_sha256)
         || clip.sha256 !== entry.clip_sha256 || clip.source_state_sha256 !== entry.source_state_sha256
+        || !entry.source_window || ['source_in_seconds','play_seconds','start_offset_seconds','duration_seconds'].some(key =>
+            !Number.isFinite(entry.source_window[key]) || Math.abs(entry.source_window[key] - Number(clip[key] ?? 0)) > 0.000001)
         || entry.reviewed_source_sha256 !== clip.sha256 || entry.review_status !== 'reviewed_actual_frames'
         || !Number.isInteger(entry.duration_frames) || entry.duration_frames < 1
         || !Number.isFinite(entry.editor_duration_seconds) || entry.editor_duration_seconds <= 0
         || !Array.isArray(entry.cuts)
-        || Math.abs(entry.editor_duration_seconds - sceneDuration) > 1 / fps + 0.00001
+        || !Number.isFinite(sceneDuration) || Math.abs(entry.editor_duration_seconds - sceneDuration) > 1 / fps + 0.00001
     if (stale) return {...empty, planned, stale: true}
     let end = 0
     const ids = new Set<string>(), cuts: SceneCut[] = []
