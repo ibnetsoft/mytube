@@ -174,9 +174,10 @@ def _request(method: str, path: str, json_body: dict | None = None, idempotency_
 
 
 def register(worker_id: str, worker_instance_id: str, allowed_job_types: list[str]) -> dict:
+    from air_motion_native import capabilities
     return _request("POST", "/api/internal/worker/register", {
         "worker_id": worker_id, "worker_instance_id": worker_instance_id,
-        "allowed_job_types": allowed_job_types,
+        "allowed_job_types": allowed_job_types,**({'capabilities':capabilities()}if capabilities()else {}),
     })
 
 
@@ -198,9 +199,10 @@ def save_quality_policy(policy: dict, expected_version: int) -> dict:
 
 
 def claim_job(worker_id: str, worker_instance_id: str, allowed_job_types: list[str]) -> dict | None:
+    from air_motion_native import capabilities
     result = _request("POST", "/api/internal/worker/jobs/claim", {
         "worker_id": worker_id, "worker_instance_id": worker_instance_id,
-        "allowed_job_types": allowed_job_types,
+        "allowed_job_types": allowed_job_types,**({'capabilities':capabilities()}if capabilities()else {}),
     })
     return result if result and result.get("job_id") else None
 

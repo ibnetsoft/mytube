@@ -60,6 +60,8 @@ logger = get_logger("render_worker")
 
 _shutdown_requested = False
 SUPPORTED_JOB_TYPES = ["render_video"]
+from air_motion_native import enabled as native_enabled, capabilities as native_capabilities, JOB_TYPE as NATIVE_JOB_TYPE
+if native_capabilities().get('air_motion'):SUPPORTED_JOB_TYPES.append(NATIVE_JOB_TYPE)
 LEASE_RENEW_INTERVAL_SECONDS = 3.0
 REMOTE_ENABLED = bool(os.environ.get("AIRWORKER_CENTRAL_SERVER_URL"))
 REMOTE_CLAIM_RETRY_SECONDS = 60.0
@@ -171,6 +173,7 @@ def _start_lease_renewal(job: dict, job_log) -> tuple[threading.Thread, threadin
     if not _is_remote(job):
         return None, None
     stop_event = threading.Event()
+    if job.get('job_type')==NATIVE_JOB_TYPE:job['_native_lease_lost']=threading.Event()
 
     def _loop():
         while not stop_event.wait(LEASE_RENEW_INTERVAL_SECONDS):
@@ -179,6 +182,7 @@ def _start_lease_renewal(job: dict, job_log) -> tuple[threading.Thread, threadin
                 job_store.update_lease(job["job_id"], result["lease_expires_at"])
                 job_log.info(f"Lease renewed, expires_at={result['lease_expires_at']:.1f}")
             except Exception as e:
+                if job.get('job_type')==NATIVE_JOB_TYPE and (isinstance(e,central_client.LeaseConflict) or float(job_store.get_job(job['job_id']).get('lease_expires_at')or 0)<=time.time()):job['_native_lease_lost'].set()
                 job_log.warning(f"Lease renewal failed (non-fatal, will retry next interval): {e}")
 
     t = threading.Thread(target=_loop, daemon=True, name=f"lease-renew-{job['job_id']}")
@@ -207,7 +211,8 @@ def _report_remote_outcome(job: dict, job_log, *, success: bool, output_ref: str
     idem_key = job["job_id"]  # local job_id is stable and unique per attempt - safe as the idempotency key
     try:
         if success:
-            central_client.complete_job(job["remote_job_id"], job["lease_id"], WORKER_INSTANCE_ID, idem_key, output_ref)
+            extra={'result_payload':job['payload'].get('native_result')}if job.get('job_type')==NATIVE_JOB_TYPE else {}
+            central_client.complete_job(job["remote_job_id"], job["lease_id"], WORKER_INSTANCE_ID, idem_key, output_ref,**extra)
         else:
             central_client.fail_job(job["remote_job_id"], job["lease_id"], WORKER_INSTANCE_ID, idem_key, error_code, error_message)
         job_store.mark_remote_acked(job["job_id"])
@@ -271,6 +276,9 @@ def _flush_pending_remote_acks():
 
 
 def process_one_job(job: dict, adapter: "upload_adapter.UploadAdapter") -> None:
+    if job.get('job_type')==NATIVE_JOB_TYPE:
+        from air_motion_native import process_job
+        return process_job(job,adapter,state=write_state,report=_report_remote_outcome,renew=_start_lease_renewal,progress=_remote_progress)
     job_id = job["job_id"]
     job_log = get_job_logger(job_id)
     job_log.info(f"Claimed (source={job['source']}, remote_job_id={job.get('remote_job_id')}), payload={job['payload']}")
@@ -383,6 +391,9 @@ def run_forever():
     logger.info(f"Render Worker (real pipeline) starting, pid={os.getpid()}, worker_instance_id={WORKER_INSTANCE_ID}, remote_enabled={REMOTE_ENABLED}")
     write_state("idle", None, 0)
     adapter = upload_adapter.LocalCopyUploadAdapter(DELIVERED_DIR)
+    if native_enabled()and REMOTE_ENABLED:
+        try:central_client.register(WORKER_ID,WORKER_INSTANCE_ID,SUPPORTED_JOB_TYPES)
+        except Exception as e:logger.warning('Native capability registration unavailable: %s',type(e).__name__)
 
     try:
         while not _should_stop():

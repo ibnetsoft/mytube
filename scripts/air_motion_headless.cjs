@@ -16,7 +16,7 @@ class FrameBridge {
   try{await this.write(body);this.next++;this.totalBytes+=body.length}finally{this.writeMs+=performance.now()-start;this.pending--}
  }
 }
-async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false,sampleFrames,overlap=1,signal}){
+async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false,sampleFrames,overlap=1,signal,onProgress=()=>{}}){
  signal?.throwIfAborted()
  if(!['h264_nvenc','libx264'].includes(encoder)||nvencDevice!==undefined&&(!Number.isInteger(nvencDevice)||nvencDevice<0))throw Error('Invalid encoder')
  ffmpeg=resolveFfmpeg(ffmpeg)
@@ -32,7 +32,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
  const pcm=await fsp.readFile(pcmPath);if(pcm.length!==plan.audio.pcm.sampleCount*4||digest(pcm)!==plan.audio.pcm.sha256)throw Error('PCM bytes/sample count mismatch (mono f32le required)')
  const nonce=crypto.randomBytes(24).toString('hex'),prefix='/'+nonce,started=performance.now(),partial=output+'.partial.mp4'
  const stats={encoder,frameCount:plan.ledger.frameCount,canvasMs:0,readbackMs:0,bridgeMs:0,blockedRequests:[],frameHashes:{},cpuStart:process.cpuUsage(),nodeRssPeak:process.memoryUsage().rss,ffmpegProgress:{},failures:[],afterEffectsLaunches:0,paidApiCalls:0}
- let processError,browser,ff,server,origin,aborted=false,done=false,stderr='',bundle,activeRequest=false,monitor,monitorBusy=false
+ let processError,browser,ff,ffClosed,server,origin,aborted=false,done=false,stderr='',bundle,activeRequest=false,monitor,monitorBusy=false
  const abort=e=>{if(!aborted){aborted=true;processError=e;if(ff&&!done)ff.kill()}}
  const cancel=()=>{abort(signal.reason||Error('Render cancelled'));browser?.close().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true})
  const args=['-hide_banner','-nostdin','-loglevel','error','-f','rawvideo','-pixel_format','rgba','-video_size',`${plan.profile.width}x${plan.profile.height}`,'-framerate','24','-i','pipe:0','-f','f32le','-ar','48000','-ac','1','-i',path.resolve(pcmPath),'-map','0:v','-map','1:a','-vf','format=yuv420p','-c:v',encoder,...(encoder==='h264_nvenc'?['-preset','p4',...(nvencDevice===undefined?[]:['-gpu',String(nvencDevice)])]:['-preset','fast','-threads','4']),'-b:v','8M','-c:a','aac','-b:a','192k','-af',`apad=whole_len=${plan.ledger.outputSampleCount},atrim=end_sample=${plan.ledger.outputSampleCount}`,'-frames:v',String(plan.ledger.frameCount),'-video_track_timescale','24000','-movie_timescale','48000','-movflags','+faststart','-progress','pipe:3','-f','mp4',partial]
@@ -40,6 +40,8 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   signal?.throwIfAborted()
   const compiled=await req('esbuild').build({stdin:{resolveDir:web,contents:`import {createMotionCanvasRenderer} from './lib/airMotionCanvas';import {exportWebMotion,imageArtwork,readWebPsd} from './lib/stdWebMotion';window.air={createMotionCanvasRenderer,exportWebMotion,imageArtwork,readWebPsd};`},bundle:true,platform:'browser',format:'iife',write:false,define:{'process.env.NODE_ENV':'"production"'}});bundle=compiled.outputFiles[0].contents
   ff=spawn(ffmpeg,args,{stdio:['pipe','ignore','pipe','pipe'],windowsHide:true});stats.ffmpegPid=ff.pid
+  ffClosed=new Promise(resolve=>ff.once('close',resolve))
+  onProgress({phase:'encoder_initialization',encoder,ffmpegPid:ff.pid})
   const ffDone=new Promise((resolve,reject)=>{ff.on('error',reject);ff.on('close',code=>{done=true;code===0?resolve():reject(Error(`FFmpeg ${code}: ${stderr}`))})});ffDone.catch(e=>abort(e))
   ff.stdin.on('error',e=>abort(e));ff.stderr.on('data',b=>{stderr=(stderr+b.toString()).slice(-16000)})
   let progress='';ff.stdio[3].on('data',b=>{progress+=b.toString();const lines=progress.split('\n');progress=lines.pop();for(const line of lines){const i=line.indexOf('=');if(i>0)stats.ffmpegProgress[line.slice(0,i)]=line.slice(i+1).trim()}})
@@ -61,18 +63,24 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
     activeRequest=true;const body=Buffer.allocUnsafe(bridge.bytes);let offset=0
     try{for await(const chunk of request){if(offset+chunk.length>body.length)throw Error('Oversized frame');chunk.copy(body,offset);offset+=chunk.length}
      if(offset!==body.length)throw Error('Truncated frame');if(sampleFrames.includes(index))stats.frameHashes[index]=digest(body)
-     await bridge.accept(index,body);response.writeHead(200).end('ok');stats.nodeRssPeak=Math.max(stats.nodeRssPeak,process.memoryUsage().rss)
+     await bridge.accept(index,body);stats.acceptedFrames=index+1;response.writeHead(200).end('ok');stats.nodeRssPeak=Math.max(stats.nodeRssPeak,process.memoryUsage().rss);if(index%24===0)onProgress({phase:'frame_composition_encoding',frame:index+1,total:plan.ledger.frameCount})
     }finally{activeRequest=false}
    }catch(e){response.writeHead(400).end('Invalid frame');abort(e)}
   });server.requestTimeout=120000;server.headersTimeout=10000
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});origin=`http://127.0.0.1:${server.address().port}`
   if(channel!=='chrome')throw Error('Only the existing Chrome channel is supported')
-  browser=await launchOwnedChromium();signal?.throwIfAborted();const page=browser;await page.goto(origin+prefix+'/');await page.waitForCore()
+  browser=await launchOwnedChromium();signal?.throwIfAborted();const page=browser;await page.goto(origin+prefix+'/');await page.waitForCore();stats.chromiumReadyMs=performance.now()-started
+  onProgress({phase:'chromium_ready',chromiumPid:browser.pid})
   stats.resources=[]
   const sample=async()=>{if(monitorBusy)return;monitorBusy=true;try{const info=await browser.processInfo(),ids=[process.pid,ff.pid,...info.processInfo.map(p=>p.id)]
     const script=`Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue | Select-Object Id,CPU,WorkingSet64 | ConvertTo-Json -Compress`
     const readings=await new Promise(resolve=>{const ps=spawn('powershell',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true});let data='';ps.stdout.on('data',b=>data+=b);ps.on('error',()=>resolve([]));ps.on('close',()=>{try{resolve(JSON.parse(data))}catch{resolve([])}})})
-    stats.resources.push({atMs:performance.now()-started,processes:readings,chromeCpu:info.processInfo.map(p=>({id:p.id,type:p.type,cpuTime:p.cpuTime}))})
+    const gpu=await new Promise(resolve=>{const command=spawn('nvidia-smi',['--query-gpu=name,utilization.gpu,utilization.encoder,memory.used,memory.total','--format=csv,noheader,nounits'],{windowsHide:true});let data='';const timeout=setTimeout(()=>{command.kill();resolve(null)},2000);command.stdout.on('data',b=>data+=b);command.on('error',()=>{clearTimeout(timeout);resolve(null)});command.on('close',()=>{clearTimeout(timeout);resolve(data.trim()||null)})})
+    const rows=Array.isArray(readings)?readings:[readings];stats.ownedWorkingSetPeak=Math.max(stats.ownedWorkingSetPeak||0,rows.reduce((n,p)=>n+Number(p?.WorkingSet64||0),0));stats.resourceSamplesTotal=(stats.resourceSamplesTotal||0)+1
+    stats.resources.push({atMs:performance.now()-started,processes:readings,deviceGpuCsv:gpu,chromeCpu:info.processInfo.map(p=>({id:p.id,type:p.type,cpuTime:p.cpuTime}))})
+    // Bounded telemetry too: retain startup + latest samples, never one record
+    // per frame or an indefinitely growing process history on long exports.
+    if(stats.resources.length>256)stats.resources.splice(1,stats.resources.length-256)
    }catch{}finally{monitorBusy=false}}
   await sample();monitor=setInterval(sample,2000)
   if(diagnostics){stats.security=await page.evaluate(async({origin,prefix})=>{const external=await fetch('https://example.com').then(()=>false,()=>true),outside=await fetch('/forbidden').then(r=>!r.ok,()=>true);const bad=await fetch(prefix+'/frame/99999',{method:'POST',body:new Uint8Array(4)}),short=await fetch(prefix+'/frame/0',{method:'POST',body:new Uint8Array(4)}),asset=await fetch(prefix+'/asset/undeclared'),nonce=await fetch('/wrong-nonce/plan');return {externalBlocked:external,outsideBlocked:outside,badSequenceRejected:bad.status===409,badLengthRejected:short.status===409,undeclaredAssetRejected:asset.status===404,wrongNonceRejected:nonce.status===404}}, {origin,prefix})
@@ -98,7 +106,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   stats.canvasFps=stats.frameCount/(stats.canvasMs/1000);stats.totalFps=stats.frameCount/(stats.totalMs/1000);stats.bridgeMBps=stats.bridgeBytes/1e6/(stats.bridgeMs/1000)
   return stats
  }catch(e){stats.stderr=stderr;stats.encoderFailure=processError?String(processError):null;stats.failures.push(String(e));e.renderStats=stats;throw e}
- finally{signal?.removeEventListener('abort',cancel);clearInterval(monitor);if(browser)await browser.close();if(ff&&!done)ff.kill();if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
+ finally{signal?.removeEventListener('abort',cancel);clearInterval(monitor);if(browser)await browser.close();if(ff&&!done)ff.kill();if(ffClosed)await ffClosed;if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
 }
 module.exports={FrameBridge,runRender,resolveFfmpeg}
 if(require.main===module){const file=process.argv[2];if(!file)throw Error('Supply a local JSON job with explicit asset/PCM paths');runRender(JSON.parse(fs.readFileSync(file,'utf8'))).then(r=>console.log(JSON.stringify(r,null,2))).catch(e=>{console.error(e,e.renderStats);process.exitCode=1})}

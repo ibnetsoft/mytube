@@ -229,7 +229,7 @@ def mark_remote_ack_abandoned(job_id: str):
 
 def list_pending_remote_acks() -> list[dict]:
     rows = _conn().execute(
-        "SELECT * FROM jobs WHERE remote_ack_status = 'pending' AND status IN ('COMPLETED', 'FAILED')"
+        "SELECT * FROM jobs WHERE remote_ack_status = 'pending' AND (status IN ('COMPLETED', 'FAILED') OR (job_type = 'render_air_motion' AND status = 'CANCELED'))"
     ).fetchall()
     return [_row_to_dict(r) for r in rows]
 
@@ -498,6 +498,12 @@ def mark_abandoned_and_recover(job: dict) -> dict:
     _log_transition(conn, job_id, current, ABANDONED, "owning process not alive (crash/force-kill detected)")
     conn.commit()
 
+    if job.get('job_type')=='render_air_motion':
+        # A non-empty partial file is NOT a native completion receipt. Re-enter
+        # the adapter, which verifies its source/Plan/MP4 checkpoint before use.
+        if job['retry_count']<job['max_retries']:
+            return transition(job_id,QUEUED,reason='native restart: revalidate verified checkpoint')
+        return transition(job_id,FAILED,reason='native restart retry budget exhausted',error_code='ABANDONED_MAX_RETRIES_EXCEEDED')
     output_path = job.get("output_path")
     if output_path and Path(output_path).exists() and Path(output_path).stat().st_size > 0:
         return transition(job_id, COMPLETED, reason="recovered: valid output already existed, avoided needless re-render")

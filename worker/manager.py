@@ -394,6 +394,9 @@ class WorkerManager:
         if not job:
             return {"success": False, "error": "job not found"}
         status = job["status"]
+        if job.get('job_type')=='render_air_motion' and status in job_store.ACTIVE_STATUSES:
+            (CANCEL_FLAG_DIR/f'{job_id}.cancel').write_text('cancel',encoding='utf-8')
+            return {'success':True,'result':'native_cooperative_cancel_requested'}
 
         if status == job_store.QUEUED:
             job_store.transition(job_id, job_store.CANCELED, reason="cancelled while queued")

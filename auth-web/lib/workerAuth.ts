@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from './supabaseAdmin'
+import {AIR_MOTION_JOB,assertMotionJobInput,assertMotionOutput,isolatedAirMotion,supportsAirMotion} from './airMotionWorker'
 
 // [AIR-0227D] Worker Token verification for the new /api/internal/worker/**
 // routes. Mirrors the HMAC-opaque-token shape already used for desktop
@@ -213,6 +214,18 @@ export async function reportJobOutcome(
     } catch (error) {
         return NextResponse.json({ error: 'db_error', detail: String(error) }, { status: 500 })
     }
+    let nativeJob:any=null
+    if(!hermes){
+        const found=await supabaseAdmin.from('remote_render_queue').select('id,job_type,metadata,worker_id,worker_instance_id,lease_id,status,lease_expires_at').eq('id',jobId).maybeSingle()
+        if(found.error)return NextResponse.json({error:'db_error'},{status:500})
+        if(found.data?.job_type===AIR_MOTION_JOB){
+            nativeJob=found.data
+            if(!isolatedAirMotion(req.url)||!supportsAirMotion(auth.worker.capabilities)||!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||nativeJob.worker_id!==auth.worker.worker_id||nativeJob.worker_instance_id!==worker_instance_id||nativeJob.lease_id!==lease_id)return NextResponse.json({error:'native_lease_or_capability_conflict'},{status:409})
+            const expiry=Date.parse(nativeJob.lease_expires_at||'')
+            if(nativeJob.status==='rendering'&&(!Number.isFinite(expiry)||expiry<=Date.now()))return NextResponse.json({error:'native_lease_expired'},{status:409})
+            try{const input=assertMotionJobInput(nativeJob.metadata?.air_motion);if(success)assertMotionOutput(result_payload,input)}catch{return NextResponse.json({error:'invalid_native_receipt'},{status:409})}
+        }else if(result_payload?.contract==='air_motion_output/v1')return NextResponse.json({error:'native_receipt_on_legacy_job'},{status:409})
+    }
     const { data, error } = await supabaseAdmin.rpc(
         hermes ? 'report_worker_hermes_job_outcome' : 'report_worker_render_job_outcome',
         {
@@ -233,6 +246,12 @@ export async function reportJobOutcome(
     if (error) return NextResponse.json({ error: 'db_error', detail: error.message }, { status: 500 })
 
     const outcome = data as { outcome: string; http_status: number; [k: string]: unknown }
+    if(nativeJob&&success&&outcome?.http_status===200){
+        // Same primary key/lease on replay. If this write fails, retrying the
+        // existing idempotency key completes registration without re-rendering.
+        const saved=await supabaseAdmin.from('remote_render_queue').update({metadata:{...nativeJob.metadata,air_motion_output:result_payload}}).eq('id',jobId).eq('worker_id',auth.worker.worker_id).eq('lease_id',lease_id).select('id')
+        if(saved.error||!saved.data?.length)return NextResponse.json({error:'native_result_registration_retry'},{status:503})
+    }
     return NextResponse.json(outcome, { status: outcome?.http_status || 500 })
 }
 

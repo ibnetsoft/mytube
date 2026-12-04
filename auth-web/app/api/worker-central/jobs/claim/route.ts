@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { authenticateWorkerRequest, readJsonBodyWithLimit, logWorkerAuditEvent, isHermesWorker } from '@/lib/workerAuth'
+import { narrowMotionJobTypes, AIR_MOTION_JOB, assertMotionJobInput } from '@/lib/airMotionWorker'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,6 +42,8 @@ export async function POST(req: NextRequest) {
     if (allowedJobTypes.length === 0) {
         return NextResponse.json({ error: 'invalid_request', detail: 'no overlapping job_type between token and request' }, { status: 400 })
     }
+    allowedJobTypes=narrowMotionJobTypes(allowedJobTypes,worker.capabilities,bodyResult.body?.capabilities,req.url)
+    if(!allowedJobTypes.length)return NextResponse.json({job:null})
 
     // [AIR-0230] Hermes/topic_* jobs live in remote_hermes_queue + their own
     // claim RPC (migrations/air_0230_hermes_worker_central_protocol.sql) -
@@ -67,6 +70,7 @@ export async function POST(req: NextRequest) {
     if (!job) {
         return NextResponse.json({ job: null })
     }
+    if(job.job_type===AIR_MOTION_JOB){try{assertMotionJobInput(job.metadata?.air_motion)}catch{return NextResponse.json({error:'invalid_native_job'}, {status:409})}}
 
     return NextResponse.json({
         job_id: job.id,

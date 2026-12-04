@@ -205,6 +205,10 @@ async def job_detail(job_id: str, authorization: str | None = Header(default=Non
 @app.post("/jobs/submit")
 async def submit_job(body: dict, authorization: str | None = Header(default=None)):
     require_auth(authorization)
+    if body.get('job_type')=='render_air_motion':
+        from air_motion_native import submit
+        try:return {'job_id':submit(body.get('payload',{}),body.get('priority',100),body.get('max_retries',3))}
+        except ValueError as e:raise HTTPException(status_code=409,detail=str(e))
     job_id = job_store.submit_job(
         job_type=body.get("job_type", "script_generate"),
         payload=body.get("payload", {}),
