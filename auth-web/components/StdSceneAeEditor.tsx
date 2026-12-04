@@ -205,7 +205,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion, captionDefaults }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion, captionDefaults, productionNotes }: {
+    productionNotes?: {transition_text?:string;timing_text?:string;source_text?:string}
     panelRevision?:string|null
     captionDefaults?: Partial<EffectText>
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; videoPrompt?: string; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
@@ -336,6 +337,15 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 placeholder={ui('효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요.')}
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
+        {productionNotes?.transition_text&&<label className="mt-2 block text-slate-300">화면전환·카메라 적용값
+            <textarea aria-label={`씬 ${scene} 화면전환·카메라 적용값`} readOnly rows={4} value={productionNotes.transition_text} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+        </label>}
+        {productionNotes?.timing_text&&<label className="mt-2 block text-slate-300">대사·성우·시간표
+            <textarea aria-label={`씬 ${scene} 대사·성우·시간표`} readOnly rows={6} value={productionNotes.timing_text} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+        </label>}
+        {productionNotes?.source_text&&<label className="mt-2 block text-slate-300">적용 소스·검수 메모
+            <textarea aria-label={`씬 ${scene} 적용 소스·검수 메모`} readOnly rows={4} value={productionNotes.source_text} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+        </label>}
     </details>
     <div className="text-xs text-slate-200" onClick={event => event.stopPropagation()}>
         {panel === 'whip' && <div id={panelId + 'whip'}><StdSceneWhipEditor key={whipZoom} locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}

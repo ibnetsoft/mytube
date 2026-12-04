@@ -8,7 +8,7 @@ import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
 import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
 import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
 import StdSceneCutList from '@/components/StdSceneCutList'
-import StdProductionArchive from '@/components/StdProductionArchive'
+import StdProductionDownloads from '@/components/StdProductionDownloads'
 import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
@@ -9676,6 +9676,7 @@ export default function StdPortalPage() {
                                         </button>
                                     )
                                 })}
+                                {selectedProject && <StdProductionDownloads project={selectedProject.project} />}
                                 {sidebarTtsReadiness(true)}
                             </nav>
 
@@ -9772,6 +9773,7 @@ export default function StdPortalPage() {
                                 </button>
                             )
                         })}
+                        {selectedProject && <StdProductionDownloads project={selectedProject.project} />}
                         {sidebarTtsReadiness()}
                     </nav>
 
@@ -10507,7 +10509,6 @@ export default function StdPortalPage() {
                                     {sceneAeEnabled && (sceneAe.notice || sceneAeDraftCount > 0) && <p role="status" className="px-3 py-1 text-xs text-cyan-200">
                                         {sceneAe.notice || ui('편집한 AE 지침 {count}씬 · 초안을 저장하거나 씬을 선택해 AE 작업을 요청할 수 있습니다.',{count:sceneAeDraftCount})}
                                     </p>}
-                                    <StdProductionArchive key={selectedProject.project.id + ":production-archive"} project={selectedProject.project} headers={authedJsonHeaders} />
                                     <SubtitleWorkerTransitionList locale={currentLocale} project={selectedProject?.project} />
                                     {finalSceneDelivery && (
                                         <p className="px-3 py-1.5 text-xs font-semibold text-cyan-200">
@@ -10553,7 +10554,7 @@ export default function StdPortalPage() {
                                                             <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">{ui('씬 {scene}',{scene:sNum})}</span>{ui(sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음')} <span className="ml-2 text-cyan-300">{ui('미리보기 {seconds}초',{seconds:duration.toFixed(1)})}</span>
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} productionNotes={sceneRecord?.metadata?.scene_production_notes} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 videoPrompt={sceneRecord?.video_prompt || sourceScene?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
@@ -10561,7 +10562,6 @@ export default function StdPortalPage() {
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
                                                             {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
-                                                            <StdProductionArchive key={selectedProject.project.id + ":production:" + sNum} project={selectedProject.project} headers={authedJsonHeaders} sceneNumber={sNum} />
                                                             {wuxiaMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
                                                                 duration={duration} seconds={active&&silentScenePreview?(silentScenePreview.start+silentScenePreview.elapsed):playbackTime} active={active} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={seconds=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);const start=Number(packageScene?.preview_start_seconds)||0;setSilentScenePreview({sceneNumber:sNum,start,duration,elapsed:Math.max(0,seconds-start)});setPlaybackTime(seconds)}}/>}
@@ -10699,7 +10699,7 @@ export default function StdPortalPage() {
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} productionNotes={sceneRecord?.metadata?.scene_production_notes} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
                                                                 videoPrompt={sceneRecord?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
@@ -10797,7 +10797,6 @@ export default function StdPortalPage() {
                                                                     </div>
                                                                 )}
                                                             </div>
-                                                            <StdProductionArchive key={selectedProject.project.id + ":production:" + sNum} project={selectedProject.project} headers={authedJsonHeaders} sceneNumber={Number(sNum)} />
                                                             {wuxiaMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
                                                                 start={Number(group.start_num)||0} duration={duration} seconds={playbackTime} active={isActive} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={(seconds,index)=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);setSilentScenePreview(null);setSelectedSubIndex(index??group.firstIndex);setPlaybackTime(seconds)}}/>}
