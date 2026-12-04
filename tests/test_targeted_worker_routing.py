@@ -17,7 +17,8 @@ def test_hermes_claim_rpc_respects_target_worker_id():
 
 
 def test_topic_completion_records_generating_worker_and_chains_target():
-    source = read("auth-web/app/api/internal/worker/jobs/[jobId]/complete/route.ts")
+    # Topic completion now uses the authenticated central Worker route.
+    source = read("auth-web/app/api/worker-central/jobs/[jobId]/complete/route.ts")
 
     assert "generated_by_worker_id = job.worker_id" in source
     assert "generated_by_worker_instance_id = job.worker_instance_id || null" in source
