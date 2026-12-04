@@ -1,0 +1,97 @@
+/* Local feasibility helper, deliberately not registered in any production queue. */
+const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),{spawn,execFileSync}=require('node:child_process'),{once}=require('node:events')
+const web=path.resolve(__dirname,'../auth-web'),req=require('node:module').createRequire(path.join(web,'package.json'))
+const {launchOwnedChromium}=require('./air_motion_chromium.cjs')
+const digest=b=>crypto.createHash('sha256').update(b).digest('hex')
+let installedFfmpeg
+function resolveFfmpeg(requested){
+ installedFfmpeg ||= execFileSync('python',['-c','import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())'],{encoding:'utf8',windowsHide:true}).trim()
+ if(requested&&path.resolve(requested)!==path.resolve(installedFfmpeg))throw Error('Only the existing imageio-ffmpeg executable is allowed')
+ return installedFfmpeg
+}
+class FrameBridge {
+ constructor({width,height,count,write}){this.bytes=width*height*4;this.count=count;this.write=write;this.next=0;this.pending=0;this.maxPending=0;this.totalBytes=0;this.writeMs=0}
+ async accept(index,body){if(this.pending||index!==this.next||index>=this.count||body.length!==this.bytes)throw Error('Invalid/busy frame sequence or size')
+  this.pending++;this.maxPending=Math.max(this.maxPending,this.pending);const start=performance.now()
+  try{await this.write(body);this.next++;this.totalBytes+=body.length}finally{this.writeMs+=performance.now()-start;this.pending--}
+ }
+}
+async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false}){
+ if(!['h264_nvenc','libx264'].includes(encoder)||nvencDevice!==undefined&&(!Number.isInteger(nvencDevice)||nvencDevice<0))throw Error('Invalid encoder')
+ ffmpeg=resolveFfmpeg(ffmpeg)
+ // Validate before launch using the same compiled module as the browser.
+ const load=req('./tests/load-ts-module.cjs'),core=load(path.join(web,'lib/airMotionPlan.ts'));await core.validateMotionPlan(plan)
+ output=path.resolve(output);await fsp.mkdir(path.dirname(output),{recursive:true})
+ if(fs.existsSync(output)||fs.existsSync(output+'.partial.mp4'))throw Error('Output already exists')
+ const allowed=new Map()
+ for(const asset of plan.assets){if(asset.kind==='patch')continue;const filename=assets[asset.id];if(!filename)throw Error('Missing explicit asset path');const stat=await fsp.stat(filename);if(!stat.isFile()||stat.size>150*1024*1024)throw Error('Invalid asset file');const bytes=await fsp.readFile(filename);if(digest(bytes)!==asset.sha256)throw Error('Source hash mismatch');allowed.set(asset.id,{filename:path.resolve(filename),size:stat.size})}
+ if(!audioPath||digest(await fsp.readFile(audioPath))!==plan.audio.sha256)throw Error('Original recording SHA256 mismatch')
+ const pcm=await fsp.readFile(pcmPath);if(pcm.length!==plan.audio.pcm.sampleCount*4||digest(pcm)!==plan.audio.pcm.sha256)throw Error('PCM bytes/sample count mismatch (mono f32le required)')
+ const nonce=crypto.randomBytes(24).toString('hex'),prefix='/'+nonce,started=performance.now(),partial=output+'.partial.mp4'
+ const stats={encoder,frameCount:plan.ledger.frameCount,canvasMs:0,readbackMs:0,bridgeMs:0,blockedRequests:[],frameHashes:{},cpuStart:process.cpuUsage(),nodeRssPeak:process.memoryUsage().rss,ffmpegProgress:{},failures:[],afterEffectsLaunches:0,paidApiCalls:0}
+ let processError,browser,ff,server,origin,aborted=false,done=false,stderr='',bundle,activeRequest=false,monitor,monitorBusy=false
+ const abort=e=>{if(!aborted){aborted=true;processError=e;if(ff&&!done)ff.kill()}}
+ const args=['-hide_banner','-nostdin','-loglevel','error','-f','rawvideo','-pixel_format','rgba','-video_size',`${plan.profile.width}x${plan.profile.height}`,'-framerate','24','-i','pipe:0','-f','f32le','-ar','48000','-ac','1','-i',path.resolve(pcmPath),'-map','0:v','-map','1:a','-vf','format=yuv420p','-c:v',encoder,...(encoder==='h264_nvenc'?['-preset','p4',...(nvencDevice===undefined?[]:['-gpu',String(nvencDevice)])]:['-preset','fast','-threads','4']),'-b:v','8M','-c:a','aac','-b:a','192k','-af',`apad=whole_len=${plan.ledger.outputSampleCount},atrim=end_sample=${plan.ledger.outputSampleCount}`,'-frames:v',String(plan.ledger.frameCount),'-video_track_timescale','24000','-movie_timescale','48000','-movflags','+faststart','-progress','pipe:3','-f','mp4',partial]
+ try{
+  const compiled=await req('esbuild').build({stdin:{resolveDir:web,contents:`import {createMotionCanvasRenderer} from './lib/airMotionCanvas';import {exportWebMotion,imageArtwork,readWebPsd} from './lib/stdWebMotion';window.air={createMotionCanvasRenderer,exportWebMotion,imageArtwork,readWebPsd};`},bundle:true,platform:'browser',format:'iife',write:false,define:{'process.env.NODE_ENV':'"production"'}});bundle=compiled.outputFiles[0].contents
+  ff=spawn(ffmpeg,args,{stdio:['pipe','ignore','pipe','pipe'],windowsHide:true});stats.ffmpegPid=ff.pid
+  const ffDone=new Promise((resolve,reject)=>{ff.on('error',reject);ff.on('close',code=>{done=true;code===0?resolve():reject(Error(`FFmpeg ${code}: ${stderr}`))})});ffDone.catch(e=>abort(e))
+  ff.stdin.on('error',e=>abort(e));ff.stderr.on('data',b=>{stderr=(stderr+b.toString()).slice(-16000)})
+  let progress='';ff.stdio[3].on('data',b=>{progress+=b.toString();const lines=progress.split('\n');progress=lines.pop();for(const line of lines){const i=line.indexOf('=');if(i>0)stats.ffmpegProgress[line.slice(0,i)]=line.slice(i+1).trim()}})
+  const bridge=new FrameBridge({width:plan.profile.width,height:plan.profile.height,count:plan.ledger.frameCount,write:async bytes=>{if(processError)throw processError;if(!ff.stdin.write(bytes))await once(ff.stdin,'drain')}})
+  server=http.createServer(async(request,response)=>{
+   try{
+    if(request.headers.host!==new URL(origin).host||request.url?.includes('?')){response.writeHead(403).end();return}
+    const url=request.url,send=(type,body)=>{response.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});response.end(body)}
+    if(request.method==='GET'){
+     if(url===prefix+'/')return send('text/html',`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><canvas></canvas><script src="${prefix}/core.js"></script>`)
+     if(url===prefix+'/core.js')return send('text/javascript',bundle)
+     if(url===prefix+'/plan')return send('application/json',JSON.stringify(plan))
+     if(url===prefix+'/pcm')return send('application/octet-stream',pcm)
+     const match=new RegExp('^'+prefix+'/asset/([^/]+)$').exec(url||'');if(match&&allowed.has(decodeURIComponent(match[1]))){const a=allowed.get(decodeURIComponent(match[1]));response.writeHead(200,{'Content-Length':a.size,'Content-Type':'application/octet-stream'});fs.createReadStream(a.filename).pipe(response);return}
+     response.writeHead(404).end();return
+    }
+    if(request.method!=='POST'||request.headers.origin!==origin||!new RegExp('^'+prefix+'/frame/\\d+$').test(url||'')||activeRequest){response.writeHead(403).end();return}
+    const index=Number(url.split('/').pop());if(index!==bridge.next||Number(request.headers['content-length'])!==bridge.bytes){response.writeHead(409).end();request.resume();return}
+    activeRequest=true;const body=Buffer.allocUnsafe(bridge.bytes);let offset=0
+    try{for await(const chunk of request){if(offset+chunk.length>body.length)throw Error('Oversized frame');chunk.copy(body,offset);offset+=chunk.length}
+     if(offset!==body.length)throw Error('Truncated frame');if([0,Math.floor(plan.ledger.frameCount/2),plan.ledger.frameCount-1].includes(index))stats.frameHashes[index]=digest(body)
+     await bridge.accept(index,body);response.writeHead(200).end('ok');stats.nodeRssPeak=Math.max(stats.nodeRssPeak,process.memoryUsage().rss)
+    }finally{activeRequest=false}
+   }catch(e){response.writeHead(400).end('Invalid frame');abort(e)}
+  });server.requestTimeout=120000;server.headersTimeout=10000
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});origin=`http://127.0.0.1:${server.address().port}`
+  if(channel!=='chrome')throw Error('Only the existing Chrome channel is supported')
+  browser=await launchOwnedChromium();const page=browser;await page.goto(origin+prefix+'/');await page.waitForCore()
+  stats.resources=[]
+  const sample=async()=>{if(monitorBusy)return;monitorBusy=true;try{const info=await browser.processInfo(),ids=[process.pid,ff.pid,...info.processInfo.map(p=>p.id)]
+    const script=`Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue | Select-Object Id,CPU,WorkingSet64 | ConvertTo-Json -Compress`
+    const readings=await new Promise(resolve=>{const ps=spawn('powershell',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true});let data='';ps.stdout.on('data',b=>data+=b);ps.on('error',()=>resolve([]));ps.on('close',()=>{try{resolve(JSON.parse(data))}catch{resolve([])}})})
+    stats.resources.push({atMs:performance.now()-started,processes:readings,chromeCpu:info.processInfo.map(p=>({id:p.id,type:p.type,cpuTime:p.cpuTime}))})
+   }catch{}finally{monitorBusy=false}}
+  await sample();monitor=setInterval(sample,2000)
+  if(diagnostics){stats.security=await page.evaluate(async({origin,prefix})=>{const external=await fetch('https://example.com').then(()=>false,()=>true),outside=await fetch('/forbidden').then(r=>!r.ok,()=>true);const bad=await fetch(prefix+'/frame/99999',{method:'POST',body:new Uint8Array(4)}),short=await fetch(prefix+'/frame/0',{method:'POST',body:new Uint8Array(4)}),asset=await fetch(prefix+'/asset/undeclared'),nonce=await fetch('/wrong-nonce/plan');return {externalBlocked:external,outsideBlocked:outside,badSequenceRejected:bad.status===409,badLengthRejected:short.status===409,undeclaredAssetRejected:asset.status===404,wrongNonceRejected:nonce.status===404}}, {origin,prefix})
+   const denied=await fetch(origin+prefix+'/frame/0',{method:'POST',headers:{Origin:'http://unauthorized.invalid'},body:Buffer.alloc(4)});stats.security.wrongOriginRejected=denied.status===403
+  }
+  stats.frameTransport='direct HTTP binary; CDP Network/Fetch domains never enabled'
+  const result=await page.evaluate(async({prefix})=>{
+   const plan=await(await fetch(prefix+'/plan')).json(),renderer=await window.air.createMotionCanvasRenderer(plan,async a=>new Uint8Array(await(await fetch(prefix+'/asset/'+encodeURIComponent(a.id))).arrayBuffer()))
+   const gl=document.createElement('canvas').getContext('webgl'),ext=gl?.getExtension('WEBGL_debug_renderer_info'),graphics=gl?{vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER)}:null
+   let canvasMs=0,readbackMs=0,bridgeMs=0;const frameStates={},start=performance.now()
+   try{const ctx=renderer.canvas.getContext('2d',{willReadFrequently:true});for(let i=0;i<plan.ledger.frameCount;i++){
+    let t=performance.now();const state=await renderer.drawFrame(i);if([0,Math.floor(plan.ledger.frameCount/2),plan.ledger.frameCount-1].includes(i))frameStates[i]=state;canvasMs+=performance.now()-t
+    t=performance.now();const rgba=ctx.getImageData(0,0,renderer.canvas.width,renderer.canvas.height).data;readbackMs+=performance.now()-t
+    t=performance.now();const response=await fetch(prefix+'/frame/'+i,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:rgba});if(!response.ok)throw Error('Frame rejected '+response.status);bridgeMs+=performance.now()-t
+   }}finally{renderer.dispose()}
+   return {canvasMs,readbackMs,bridgeMs,graphics,frameStates,frameLoopMs:performance.now()-start}
+  },{prefix})
+  Object.assign(stats,result);if(bridge.next!==plan.ledger.frameCount)throw Error('Incomplete frame stream')
+  ff.stdin.end();await ffDone;await fsp.rename(partial,output)
+  Object.assign(stats,{bridgeBytes:bridge.totalBytes,maxPendingFrames:bridge.maxPending,encoderBackpressureMs:bridge.writeMs,stderr,bytes:(await fsp.stat(output)).size,totalMs:performance.now()-started,nodeCpu:process.cpuUsage(stats.cpuStart)})
+  stats.canvasFps=stats.frameCount/(stats.canvasMs/1000);stats.totalFps=stats.frameCount/(stats.totalMs/1000);stats.bridgeMBps=stats.bridgeBytes/1e6/(stats.bridgeMs/1000)
+  return stats
+ }catch(e){stats.stderr=stderr;stats.encoderFailure=processError?String(processError):null;stats.failures.push(String(e));e.renderStats=stats;throw e}
+ finally{clearInterval(monitor);if(browser)await browser.close();if(ff&&!done)ff.kill();if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
+}
+module.exports={FrameBridge,runRender,resolveFfmpeg}
+if(require.main===module){const file=process.argv[2];if(!file)throw Error('Supply a local JSON job with explicit asset/PCM paths');runRender(JSON.parse(fs.readFileSync(file,'utf8'))).then(r=>console.log(JSON.stringify(r,null,2))).catch(e=>{console.error(e,e.renderStats);process.exitCode=1})}

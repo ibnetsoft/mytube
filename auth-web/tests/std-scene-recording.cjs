@@ -64,3 +64,16 @@ test('real MP3 assembly retains row anchors, scene length and originals, verifie
     await assert.rejects(()=>f.prepareSceneRecording(f.db,f.project,f.scenes,f.assets,f.scope),/해시가 다릅니다/)
     assert.equal(f.written.length,1)
 })
+
+
+test('legacy v2 fingerprint cache is reused without reassembly or asset mutation', async()=>{
+    const f=fixture(),r=await f.prepareSceneRecording(f.db,f.project,f.scenes,f.assets,f.scope)
+    const current=structuredClone(r.audio);current.id='current-v3'
+    const sources=f.sceneRecordingSources(f.project,f.scenes,f.assets,f.scope)
+    r.audio.metadata.fingerprint=hash(JSON.stringify({version:2,sources:sources.map(s=>({number:s.number,duration:s.silentSeconds,rows:s.speech.map(r=>({row:r.index,text:r.text,voice:r.voice_id,id:r.asset.id,sha:r.asset.metadata.sha256,start:r.plannedStart,end:r.plannedEnd}))}))}))
+    for(const row of Object.values(r.timeline))delete row.speaker
+    const before=JSON.stringify(r.audio),reads=f.reads.length
+    const reused=await f.prepareSceneRecording(f.db,f.project,f.scenes,[...f.assets,r.audio],f.scope)
+    assert.equal(reused.audio.id,r.audio.id);assert.equal(f.written.length,1);assert.equal(f.reads.length,reads+1);assert.equal(JSON.stringify(r.audio),before)
+    assert.equal((await f.prepareSceneRecording(f.db,f.project,f.scenes,[...f.assets,r.audio,current],f.scope)).audio.id,'current-v3')
+})

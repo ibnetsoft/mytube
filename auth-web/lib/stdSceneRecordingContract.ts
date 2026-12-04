@@ -29,7 +29,10 @@ export function validateSceneRecording(project: any, scope: ReadonlySet<number>,
         if (!scope.has(Number(row.scene_number)) || !String(row.text || '').trim()) continue
         const t = recording.timeline[index], clock = recording.clocks[Number(row.scene_number)]
         if (!clock || !t || t.text !== String(row.text).trim() || t.voice_id !== String(row.voice_id || row.voiceId || '')
-            || (row.dialogue_kind === 'dialogue' && (!subtitleDialogueSpeakerName(row) || t.speaker !== subtitleDialogueSpeakerName(row)))
+            // v1 recordings predating speaker metadata still bind exact text/voice/time.
+            // Current canonical character attribution is checked against mouth cues.
+            || (row.dialogue_kind === 'dialogue' && (!subtitleDialogueSpeakerName(row)
+                || (t.speaker !== undefined && t.speaker !== subtitleDialogueSpeakerName(row))))
             || ![t.start,t.end,clock.start,clock.end].every(Number.isFinite) || t.start < previous - .001 || t.end <= t.start
             || t.start < clock.start - .001 || t.end > clock.end + .001 || clock.end > duration + .001)
             throw Error(`${row.scene_number}씬의 저장 음성과 대사 시간 연결이 다릅니다.`)

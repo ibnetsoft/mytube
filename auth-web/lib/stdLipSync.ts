@@ -30,6 +30,10 @@ export function lipSyncPlan(project: any, scenes: any[], assets: any[], allowRec
         subtitles = subtitles.map((row: any, index: number) => ({...row, editor_row:index,
             ...(local.recording.timeline[index] ? {start:local.recording.timeline[index].start,end:local.recording.timeline[index].end} : {})})).filter((row: any) =>
                 local.scope.has(row.scene_number) && String(row.text || '').trim())
+        if (lipSyncEnabled(project) && subtitles.some((row: any) =>
+            (row.dialogue_kind != null && !['dialogue', 'narration', 'thought'].includes(row.dialogue_kind))
+            || (subtitleDialogueSpeakerName(row) && row.dialogue_kind !== 'dialogue' && row.dialogue_kind !== 'thought')))
+            throw Error('씬 음성 립싱크의 대사 종류와 캐릭터 화자 연결을 확인해 주세요.')
     }
     const audio = local?.recording.audio ?? selectNarrationAsset(project, assets)
     if (!local) assertNarrationIdentity(project, audio, subtitles, allowRecordedTail)

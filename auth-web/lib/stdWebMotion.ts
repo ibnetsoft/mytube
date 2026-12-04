@@ -1,3 +1,4 @@
+import { frameLedger } from './airMotionClock'
 import {directionPose,validateDirectionTargets} from './stdWebtoonDirection'
 import {drawFinanceMotion} from './stdFinanceMotion'
 import { interpolateMotion, motionKey, type MotionScene } from './stdMotionStudio'
@@ -59,17 +60,23 @@ export async function imageArtwork(blob:Blob):Promise<WebArtwork> {
     }finally{bitmap.close()}
 }
 
+export function webMotionGeometry(art:WebArtwork,scene:MotionScene,time:number,width:number,height:number) {
+    const t=Math.max(0,Math.min(1,time)),camera=directionPose(interpolateMotion(scene.keys,t),scene.cues,'camera',t)
+    const fit=(scene.fit==='cover'?Math.max(width/art.width,height/art.height):Math.min(width/art.width,height/art.height))*camera.scale
+    const layers=art.layers.map(layer=>{
+        const authored=scene.layers?.[layer.id],pose=directionPose(authored?interpolateMotion(authored.keys,t):motionKey(t),scene.cues,layer.id,t),depth=authored?.depth||0
+        return {id:layer.id,pose,depth,dx:(pose.x-.5)*art.width+(camera.x-.5)*art.width*depth,dy:(pose.y-.5)*art.height+(camera.y-.5)*art.height*depth,cx:layer.left+layer.canvas.width/2,cy:layer.top+layer.canvas.height/2}
+    })
+    return {camera,fit,layers}
+}
 export function drawWebMotion(canvas:HTMLCanvasElement,art:WebArtwork,scene:MotionScene,time:number,caption='',overlay?:CanvasImageSource) {
     validateDirectionTargets(scene.cues,art.layers.map(l=>l.id))
-    const ctx=canvas.getContext('2d')!,w=canvas.width,h=canvas.height,t=Math.max(0,Math.min(1,time)),camera=directionPose(interpolateMotion(scene.keys,t),scene.cues,'camera',t)
+    const ctx=canvas.getContext('2d')!,w=canvas.width,h=canvas.height,t=Math.max(0,Math.min(1,time)),geometry=webMotionGeometry(art,scene,t,w,h),{camera,fit}=geometry
     ctx.save();ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#0c1018';ctx.fillRect(0,0,w,h)
-    const fit=(scene.fit==='cover'?Math.max(w/art.width,h/art.height):Math.min(w/art.width,h/art.height))*camera.scale
     ctx.save();ctx.translate(w/2,h/2);ctx.rotate(camera.rotation*Math.PI/180);ctx.scale(fit,fit);ctx.translate(-camera.x*art.width,-camera.y*art.height)
-    for(const layer of art.layers){
-        const authored=scene.layers?.[layer.id],pose=directionPose(authored?interpolateMotion(authored.keys,t):motionKey(t),scene.cues,layer.id,t)
-        const depth=authored?.depth||0,dx=(pose.x-.5)*art.width+(camera.x-.5)*art.width*depth,dy=(pose.y-.5)*art.height+(camera.y-.5)*art.height*depth
+    for(const [index,layer] of art.layers.entries()){
+        const authored=scene.layers?.[layer.id],{pose,dx,dy,cx,cy}=geometry.layers[index]
         ctx.save();ctx.globalCompositeOperation=layer.blend;ctx.globalAlpha=layer.opacity*pose.opacity/100*camera.opacity/100
-        const cx=layer.left+layer.canvas.width/2,cy=layer.top+layer.canvas.height/2
         const rendered=renderAdvancedLayer(layer.canvas,authored?.advanced,t)
         ctx.translate(cx+dx,cy+dy);ctx.rotate(pose.rotation*Math.PI/180);ctx.scale(pose.scale,pose.scale);ctx.drawImage(rendered.canvas,-layer.canvas.width/2+rendered.left,-layer.canvas.height/2+rendered.top);ctx.restore()
     }
@@ -101,6 +108,7 @@ export function drawWebMotion(canvas:HTMLCanvasElement,art:WebArtwork,scene:Moti
         lines.forEach((text,i)=>{const y=h*.91-(lines.length-1-i)*size*1.3;ctx.strokeText(text,w/2,y);ctx.fillText(text,w/2,y)})
     }
     ctx.restore()
+    return geometry
 }
 
 export async function uploadWebMotion(projectId:string,headers:Record<string,string>,file:File,type:'original'|'video'|'image',scene:number|null) {
@@ -120,6 +128,9 @@ export async function exportWebMotion(shots:WebShot[],voice:AudioBuffer,captions
     if(!shots.length||shots[0].start!==0||shots.some((s,i)=>!Number.isFinite(s.end)||s.end<=s.start||(i>0&&Math.abs(s.start-shots[i-1].end)>.001)))throw Error('음성에 맞춘 연속 장면 구간이 필요합니다.')
     const duration=shots.at(-1)!.end
     if(Math.abs(voice.duration-duration)>.15)throw Error('최종 음성과 장면 길이가 일치하지 않습니다.')
+    const ledger=frameLedger([0,...shots.map(s=>s.end)],{sampleRate:voice.sampleRate,sampleCount:voice.length},{numerator:fps,denominator:1})
+    const exportVoice=new AudioBuffer({length:ledger.outputSampleCount,numberOfChannels:voice.numberOfChannels,sampleRate:voice.sampleRate})
+    for(let channel=0;channel<voice.numberOfChannels;channel++)exportVoice.copyToChannel(voice.getChannelData(channel),channel)
     const canvas=document.createElement('canvas');canvas.width=aspect==='9:16'?1080:1920;canvas.height=aspect==='9:16'?1920:1080
     let file:FileSystemFileHandle|undefined,remove:(()=>Promise<void>)|undefined,writable:FileSystemWritableFileStream|undefined
     if(navigator.storage?.getDirectory){
@@ -135,16 +146,16 @@ export async function exportWebMotion(shots:WebShot[],voice:AudioBuffer,captions
     let audioFailure:unknown=null,active:WebShot|undefined
     try{
         await output.start()
-        const audioDone=audio.add(voice).then(()=>audio.close()).catch(e=>{audioFailure=e})
+        const audioDone=audio.add(exportVoice).then(()=>audio.close()).catch(e=>{audioFailure=e})
         let index=0
-        for(let frame=0;frame<Math.ceil(duration*fps);frame++){
+        for(let frame=0;frame<ledger.frameCount;frame++){
             signal.throwIfAborted();if(audioFailure)throw audioFailure
-            const t=frame/fps;while(index<shots.length-1&&t>=shots[index].end)index++
+            const t=frame/fps;while(index<shots.length-1&&frame>=ledger.boundaries[index+1])index++
             const shot=shots[index]
             if(shot!==active){if(active){active.dispose?.();if(active.load){active.artwork={width:0,height:0,layers:[]};active.video=undefined}}active=shot;if(shot.load)Object.assign(shot,await shot.load())}
             if(shot.video){const v=shot.video,target=Math.min(shot.videoRange?shot.videoRange[0]+(shot.videoRange[1]-shot.videoRange[0])*(t-shot.start)/(shot.end-shot.start):shot.motionRange?(shot.motionRange[0]+(shot.motionRange[1]-shot.motionRange[0])*(t-shot.start)/(shot.end-shot.start))*v.duration:t-(shot.originStart??shot.start),Math.max(0,v.duration-1/fps));if(Math.abs(v.currentTime-target)>.0001)await new Promise<void>((resolve,reject)=>{const timeout=setTimeout(()=>{cleanup();reject(Error('영상 프레임 읽기 시간 초과'))},15000);const cleanup=()=>{clearTimeout(timeout);v.removeEventListener('seeked',done);v.removeEventListener('error',fail)};const done=()=>{cleanup();resolve()},fail=()=>{cleanup();reject(Error('영상 프레임 읽기 실패'))};v.addEventListener('seeked',done,{once:true});v.addEventListener('error',fail,{once:true});v.currentTime=target});shot.artwork.layers[0].canvas.getContext('2d')!.drawImage(v,0,0)}
             drawWebMotion(canvas,shot.artwork,shot.motion,shot.motionRange?shot.motionRange[0]+(shot.motionRange[1]-shot.motionRange[0])*(t-shot.start)/(shot.end-shot.start):(t-(shot.originStart??shot.start))/((shot.originEnd??shot.end)-(shot.originStart??shot.start)),captions.filter(c=>t>=c.start&&t<c.end).map(c=>c.text).join('\n'),overlay)
-            await video.add(t,Math.min(1/fps,duration-t));if(frame%fps===0){progress(frame/(duration*fps)*100);await new Promise(r=>setTimeout(r,0))}
+            await video.add(t,1/fps);if(frame%fps===0){progress(frame/(duration*fps)*100);await new Promise(r=>setTimeout(r,0))}
         }
         video.close();await audioDone;if(audioFailure)throw audioFailure;await output.finalize();progress(100)
         const blob=file?new File([await file.getFile()],'motion-studio-final.mp4',{type:'video/mp4'}):new Blob([(target as InstanceType<typeof BufferTarget>).buffer!],{type:'video/mp4'})

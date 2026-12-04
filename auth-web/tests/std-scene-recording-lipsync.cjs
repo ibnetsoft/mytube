@@ -145,3 +145,19 @@ test('scene recording panel mode cannot discard a reviewed lip-sync video instea
         lipsync_reviewed:true,ae_reviewed:true,timing_locked:true}})
     assert.throws(f.reviewed,/패널 원화/)
 })
+
+
+test('local ON fails closed for missing, invalid or contradictory character dialogue kinds', () => {
+    for(const kind of [undefined,'invalid','narration']){const f=fixture();f.project.project_payload.subtitles[1].dialogue_kind=kind;assert.throws(f.reviewed,/대사 종류/)}
+})
+test('legacy v1 missing speaker retains exact audio and validates current canonical character cues', async () => {
+    const f=fixture();delete f.recording.timeline[1].speaker;delete f.recording.timeline[2].speaker
+    const before=JSON.stringify(f.recording);assert.equal(f.reviewed().size,0);assert.equal((await f.freeze()).audio.id,'scene-voice');assert.equal(JSON.stringify(f.recording),before)
+    f.cues[0].character='장호';assert.throws(f.reviewed)
+})
+test('horizontal preference cannot bypass local ON mouth validation', async () => {
+    for(const editing of [true,false]){const f=fixture();f.project.scene_ae_editing=editing
+        f.project.project_payload.render_settings={motion:{version:1,enabled:true,aspect:'16:9',fps:24,scenes:{},edit_mode:'horizontal_webtoon',production_method:'ae'}}
+        f.cues.pop();await assert.rejects(f.freeze)
+    }
+})

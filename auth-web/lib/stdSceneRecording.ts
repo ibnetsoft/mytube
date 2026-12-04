@@ -44,12 +44,14 @@ export function sceneRecordingSources(project: any, scenes: any[], assets: any[]
 /** Cache-only assembly: no model call and no project/subtitle/voice mutation. */
 export async function prepareSceneRecording(db: any, project: any, scenes: any[], assets: any[], scope: ReadonlySet<number>): Promise<SceneRecording> {
     const sources = sceneRecordingSources(project, scenes, assets, scope)
-    const fingerprint = createHash('sha256').update(JSON.stringify({ version:3, sources:sources.map(s => ({ number:s.number,
+    const cacheFingerprint = (version:2|3) => createHash('sha256').update(JSON.stringify({ version, sources:sources.map(s => ({ number:s.number,
         duration:s.silentSeconds,
         rows:s.speech.map(r => ({ row:r.index, text:r.text, voice:r.voice_id, id:r.asset.id, sha:r.asset.metadata.sha256,
-            start:r.plannedStart,end:r.plannedEnd,speaker:subtitleDialogueSpeakerName(project.project_payload.subtitles[r.index]) })) })) })).digest('hex')
-    const cached = assets.find(a => a.project_id === project.id && a.metadata?.kind === 'scene_editor_recording'
-        && a.metadata.fingerprint === fingerprint && ['uploaded','assigned'].includes(a.status) && storageSourceForAsset(a))
+            start:r.plannedStart,end:r.plannedEnd,...(version===3?{speaker:subtitleDialogueSpeakerName(project.project_payload.subtitles[r.index])}:{}) })) })) })).digest('hex')
+    const fingerprint=cacheFingerprint(3), legacyFingerprint=cacheFingerprint(2)
+    const findCached = (key:string) => assets.find(a => a.project_id === project.id && a.metadata?.kind === 'scene_editor_recording'
+        && a.metadata.fingerprint === key && ['uploaded','assigned'].includes(a.status) && storageSourceForAsset(a))
+    const cached = findCached(fingerprint) || findCached(legacyFingerprint)
     if (cached) {
         assertAssetScope(project, cached)
         const source = storageSourceForAsset(cached)!
