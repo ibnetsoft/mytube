@@ -8,6 +8,7 @@ import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
 import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
 import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
 import StdSceneCutList from '@/components/StdSceneCutList'
+import StdProductionArchive from '@/components/StdProductionArchive'
 import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
@@ -10506,6 +10507,7 @@ export default function StdPortalPage() {
                                     {sceneAeEnabled && (sceneAe.notice || sceneAeDraftCount > 0) && <p role="status" className="px-3 py-1 text-xs text-cyan-200">
                                         {sceneAe.notice || ui('편집한 AE 지침 {count}씬 · 초안을 저장하거나 씬을 선택해 AE 작업을 요청할 수 있습니다.',{count:sceneAeDraftCount})}
                                     </p>}
+                                    <StdProductionArchive key={selectedProject.project.id + ":production-archive"} project={selectedProject.project} headers={authedJsonHeaders} />
                                     <SubtitleWorkerTransitionList locale={currentLocale} project={selectedProject?.project} />
                                     {finalSceneDelivery && (
                                         <p className="px-3 py-1.5 text-xs font-semibold text-cyan-200">
@@ -10559,6 +10561,7 @@ export default function StdPortalPage() {
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
                                                             {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
+                                                            <StdProductionArchive key={selectedProject.project.id + ":production:" + sNum} project={selectedProject.project} headers={authedJsonHeaders} sceneNumber={sNum} />
                                                             {wuxiaMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
                                                                 duration={duration} seconds={active&&silentScenePreview?(silentScenePreview.start+silentScenePreview.elapsed):playbackTime} active={active} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={seconds=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);const start=Number(packageScene?.preview_start_seconds)||0;setSilentScenePreview({sceneNumber:sNum,start,duration,elapsed:Math.max(0,seconds-start)});setPlaybackTime(seconds)}}/>}
@@ -10794,6 +10797,7 @@ export default function StdPortalPage() {
                                                                     </div>
                                                                 )}
                                                             </div>
+                                                            <StdProductionArchive key={selectedProject.project.id + ":production:" + sNum} project={selectedProject.project} headers={authedJsonHeaders} sceneNumber={Number(sNum)} />
                                                             {wuxiaMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
                                                                 start={Number(group.start_num)||0} duration={duration} seconds={playbackTime} active={isActive} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={(seconds,index)=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);setSilentScenePreview(null);setSelectedSubIndex(index??group.firstIndex);setPlaybackTime(seconds)}}/>}
