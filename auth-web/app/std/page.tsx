@@ -7,6 +7,7 @@ import StdSceneVideoTasks from '@/components/StdSceneVideoTasks'
 import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
 import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
 import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
+import StdSceneCutList from '@/components/StdSceneCutList'
 import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
@@ -10558,6 +10559,9 @@ export default function StdPortalPage() {
                                                                 aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
                                                             {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
+                                                            {wuxiaMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
+                                                                duration={duration} seconds={active&&silentScenePreview?(silentScenePreview.start+silentScenePreview.elapsed):playbackTime} active={active} headers={authedJsonHeaders} locale={currentLocale}
+                                                                onSeek={seconds=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);const start=Number(packageScene?.preview_start_seconds)||0;setSilentScenePreview({sceneNumber:sNum,start,duration,elapsed:Math.max(0,seconds-start)});setPlaybackTime(seconds)}}/>}
                                                         </div>
                                                     </div>
                                                 }
@@ -10790,6 +10794,9 @@ export default function StdPortalPage() {
                                                                     </div>
                                                                 )}
                                                             </div>
+                                                            {wuxiaMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
+                                                                start={Number(group.start_num)||0} duration={duration} seconds={playbackTime} active={isActive} headers={authedJsonHeaders} locale={currentLocale}
+                                                                onSeek={(seconds,index)=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);setSilentScenePreview(null);setSelectedSubIndex(index??group.firstIndex);setPlaybackTime(seconds)}}/>}
                                                             {isVrewSubtitleMode ? (
                                                                 <div className="space-y-0.5">
                                                                     {group.subtitles.map((item: any, lineIndex: number) => {
