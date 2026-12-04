@@ -137,9 +137,13 @@ def _grid_prompts() -> list[dict[str, Any]]:
 
 
 def build_valid_sample_payload(category: str) -> dict[str, Any]:
-    title = f"{category} 검증용 이야기, 닫힌 문 뒤에서 밝혀진 오래된 약속"
+    # This fixture deliberately exercises Korean-language production in each
+    # category. Do not repeat the English category's metadata label as speech.
+    display_category = {"English Folktales": "영어권 옛이야기", "日本昔話": "일본 옛이야기"}.get(category, category)
+    title = f"{display_category} 검증용 이야기, 닫힌 문 뒤에서 밝혀진 오래된 약속"
     return {
         "category": category,
+        "language": "ko",
         "generated_title": title,
         "script": _long_korean_script(title),
         "script_quality_report": {"verdict": "pass", "score": 86, "critical_issues": []},
@@ -202,8 +206,19 @@ def run_offline_harness() -> dict[str, Any]:
         "candidates": [{"title": "삼성전자 주가와 코스피 반등을 분석한 경제 영상"}]
     }
     checks.append(
+        _expect_gate_pass(
+            "old-story research notes do not contaminate generated content",
+            contaminated,
+            "옛날이야기",
+        )
+    )
+    # The production gate checks generated story content, not research notes.
+    # Keep a real negative test instead of weakening the gate or its assertion.
+    contaminated = copy.deepcopy(contaminated)
+    contaminated["script"] += " 오늘의 삼성전자 주가와 코스피 반등을 분석한다."
+    checks.append(
         _expect_gate_error(
-            "old-story package blocks economy benchmark contamination",
+            "old-story package blocks generated economy contamination",
             contaminated,
             "옛날이야기",
             "off-category finance/economy contamination",

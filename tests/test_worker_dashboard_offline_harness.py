@@ -75,3 +75,10 @@ def test_jobs_endpoint_includes_running_autopilot_internal_step(monkeypatch):
     assert jobs[0]["job_type"] == "hermes_autopilot_step"
     assert jobs[0]["status"] == "RUNNING"
     assert jobs[0]["payload"]["current_step"] == "신규 오리지널 영상 제목 생성"
+
+
+def test_job_list_keeps_step_without_exposing_unlisted_payload_fields():
+    result = dashboard_app._prune_job_for_list({"payload": {"current_step": "검수 중", "worker_token": "fake-secret", "large_script": "not-for-list"}})
+    assert result["payload"]["current_step"] == "검수 중"
+    assert "worker_token" not in result["payload"]
+    assert "large_script" not in result["payload"]

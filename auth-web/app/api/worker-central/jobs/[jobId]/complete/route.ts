@@ -55,6 +55,9 @@ async function syncPregeneratedStructure(jobId: string): Promise<void> {
         const selectedImageStyle = String(
             job.result_payload?.image_style || structure?.image_style || ''
         ).trim()
+        const jobPayload = job.payload || {}
+        // Match the existing Worker: keep current topic results until the final quality-gated package.
+        const deferReady = Boolean(jobPayload.defer_ready_until_quality_gate)
         const rawImageStyleSelection = job.result_payload?.image_style_selection || structure?.image_style_selection || null
         const imageStyleSelection = rawImageStyleSelection && typeof rawImageStyleSelection === 'object'
             ? rawImageStyleSelection
@@ -86,14 +89,16 @@ async function syncPregeneratedStructure(jobId: string): Promise<void> {
             }
         }
 
-        const { error } = await supabaseAdmin
-            .from('topics_queue')
-            .update(updatePayload)
-            .eq('id', topicQueueId)
+        if (!deferReady) {
+            const { error } = await supabaseAdmin
+                .from('topics_queue')
+                .update(updatePayload)
+                .eq('id', topicQueueId)
 
-        if (error) {
-            console.warn('[complete/route] pregenerated_structure sync-back update failed (non-fatal):', error.message)
-            return
+            if (error) {
+                console.warn('[complete/route] pregenerated_structure sync-back update failed (non-fatal):', error.message)
+                return
+            }
         }
 
         // [AIR-0230 §2d chaining] The buffer's whole point is "topic -> plan
@@ -104,7 +109,6 @@ async function syncPregeneratedStructure(jobId: string): Promise<void> {
         // now that this job has completed - so this is the one point where
         // enqueueing it makes sense, not at topic-generation time alongside
         // script_plan_generate (the structure wouldn't exist yet then).
-        const jobPayload = job.payload || {}
         const { error: enqueueError } = await supabaseAdmin
             .from('remote_hermes_queue')
             .insert({
@@ -138,12 +142,15 @@ async function syncPregeneratedStructure(jobId: string): Promise<void> {
                     repair_mode: jobPayload.repair_mode,
                     repair_instruction: jobPayload.repair_instruction,
                     repair_source_script: jobPayload.repair_source_script,
+                    ai_model_override: jobPayload.ai_model_override,
+                    defer_ready_until_quality_gate: Boolean(jobPayload.defer_ready_until_quality_gate),
+                    existing_result_replacement: Boolean(jobPayload.existing_result_replacement),
                 },
                 status: 'pending',
             })
         if (enqueueError) console.warn('[complete/route] Failed to chain-enqueue script_generate (non-fatal):', enqueueError.message)
 
-        await supabaseAdmin
+        if (!deferReady) await supabaseAdmin
             .from('topics_queue')
             .update({ pregenerated_script_status: 'queued' })
             .eq('id', topicQueueId)
@@ -167,6 +174,9 @@ async function syncPregeneratedScript(jobId: string): Promise<void> {
         if (!topicQueueId || !script) return
 
         const resultPayload = job.result_payload || {}
+        const jobPayload = job.payload || {}
+        // Match the existing Worker: keep current topic results until the final quality-gated package.
+        const deferReady = Boolean(jobPayload.defer_ready_until_quality_gate)
         const { data: existingTopic } = await supabaseAdmin
             .from('topics_queue')
             .select('progress_payload')
@@ -200,44 +210,45 @@ async function syncPregeneratedScript(jobId: string): Promise<void> {
             thumbnail_hook_reasoning: resultPayload.thumbnail_hook_reasoning || existingProgress.thumbnail_hook_reasoning || '',
             thumbnail_copy_source: resultPayload.thumbnail_copy_source || existingProgress.thumbnail_copy_source || '',
         }
-        let { error } = await supabaseAdmin
-            .from('topics_queue')
-            .update({
-                pregenerated_script: script,
-                pregenerated_script_status: 'ready',
-                ...(resultPayload.structure ? {
-                    pregenerated_structure: resultPayload.structure,
-                    pregenerated_structure_status: 'ready',
-                    total_scenes: Array.isArray(resultPayload.structure?.scenes)
-                        ? resultPayload.structure.scenes.length
-                        : resultPayload.structure?.scene_count || null,
-                } : {}),
-                ...(resultPayload.publish_metadata ? { publish_metadata: resultPayload.publish_metadata } : {}),
-                progress_payload: progressPayload,
-                narrative_blueprint: resultPayload.narrative_blueprint || null,
-                script_quality_report: resultPayload.script_quality_report || null,
-                ...(job.worker_id ? {
-                    generated_by_worker_id: job.worker_id,
-                    generated_by_worker_instance_id: job.worker_instance_id || null,
-                    generated_by_worker_job_id: jobId,
-                    generated_by_worker_at: new Date().toISOString(),
-                } : {}),
-            })
-            .eq('id', topicQueueId)
-
-        if (error) {
-            const fallback = await supabaseAdmin
+        if (!deferReady) {
+            let { error } = await supabaseAdmin
                 .from('topics_queue')
                 .update({
                     pregenerated_script: script,
                     pregenerated_script_status: 'ready',
+                    ...(resultPayload.structure ? {
+                        pregenerated_structure: resultPayload.structure,
+                        pregenerated_structure_status: 'ready',
+                        total_scenes: Array.isArray(resultPayload.structure?.scenes)
+                            ? resultPayload.structure.scenes.length
+                            : resultPayload.structure?.scene_count || null,
+                    } : {}),
+                    ...(resultPayload.publish_metadata ? { publish_metadata: resultPayload.publish_metadata } : {}),
                     progress_payload: progressPayload,
+                    narrative_blueprint: resultPayload.narrative_blueprint || null,
+                    script_quality_report: resultPayload.script_quality_report || null,
+                    ...(job.worker_id ? {
+                        generated_by_worker_id: job.worker_id,
+                        generated_by_worker_instance_id: job.worker_instance_id || null,
+                        generated_by_worker_job_id: jobId,
+                        generated_by_worker_at: new Date().toISOString(),
+                    } : {}),
                 })
                 .eq('id', topicQueueId)
-            error = fallback.error
+
+            if (error) {
+                const fallback = await supabaseAdmin
+                    .from('topics_queue')
+                    .update({
+                        pregenerated_script: script,
+                        pregenerated_script_status: 'ready',
+                        progress_payload: progressPayload,
+                    })
+                    .eq('id', topicQueueId)
+                error = fallback.error
+            }
+            if (error) console.warn('[complete/route] pregenerated_script sync-back update failed (non-fatal):', error.message)
         }
-        if (error) console.warn('[complete/route] pregenerated_script sync-back update failed (non-fatal):', error.message)
-        const jobPayload = job.payload || {}
         const { error: enqueueError } = await supabaseAdmin
             .from('remote_hermes_queue')
             .insert({
@@ -256,12 +267,14 @@ async function syncPregeneratedScript(jobId: string): Promise<void> {
                     sfx_cues: sfxCues,
                     sfx_cues_json: sfxCuesJson,
                     defer_ready_until_quality_gate: Boolean(jobPayload.defer_ready_until_quality_gate),
+                    ai_model_override: jobPayload.ai_model_override,
+                    existing_result_replacement: Boolean(jobPayload.existing_result_replacement),
                     language: jobPayload.language,
                 },
                 status: 'pending',
             })
         if (enqueueError) console.warn('[complete/route] Failed to chain-enqueue publish_metadata_generate (non-fatal):', enqueueError.message)
-        await supabaseAdmin
+        if (!deferReady) await supabaseAdmin
             .from('topics_queue')
             .update({ publish_metadata_status: 'queued' })
             .eq('id', topicQueueId)

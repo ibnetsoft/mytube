@@ -1989,6 +1989,7 @@ def _prune_job_for_list(job: dict) -> dict:
     raw_payload = item.get("payload")
     if isinstance(raw_payload, dict):
         item["payload"] = {
+            "current_step": raw_payload.get("current_step"),
             "category": raw_payload.get("category"),
             "category_name": raw_payload.get("category_name"),
             "topic": raw_payload.get("topic"),
