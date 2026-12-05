@@ -24,6 +24,7 @@ import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
 import { StdSceneEditorPreviewScope } from './StdSceneEditorPreview'
 import StdSceneVideoGenerationDialog from './StdSceneVideoGenerationDialog'
 import { sceneDirectionsChanged, sceneWorkOptions, type SceneWork, type SoundWorkState } from '@/lib/stdSceneWorkState'
+import type { SceneDirectionState } from '@/lib/stdSceneDirectionSync'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; whip_zoom_end?: number; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; submitted_panel_revision?:string|null; scene_options?:ReturnType<typeof sceneWorkOptions>|null;
@@ -35,6 +36,8 @@ type StoredDraft = Fields & { revision: string }
 export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean, locale: SupportedLocale = 'ko') {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
     const [status, setStatus] = useState<Record<number, Status>>({})
+    const [directionState, setDirectionState] = useState<SceneDirectionState | null>(null)
+    const directionRevision = useRef('')
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
     const [captionTarget, setCaptionTarget] = useState<{ scene: number; index: number } | null>(null)
     const selectCaption = useCallback((scene: number, index: number | null) => setCaptionTarget(index === null ? null : { scene, index }), [])
@@ -55,22 +58,24 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
 
     useEffect(() => {
         request.current++
+        directionRevision.current = ''
         posting.current = false
         workPosting.current.clear()
         aeWorkTail.current = Promise.resolve()
         setRequesting(new Set()); setSoundWork({})
-        setCaptionTarget(null); setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
+        setCaptionTarget(null); setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setDirectionState(null); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
 
     const refresh = useCallback(async (signal?: AbortSignal) => {
         const revision = ++request.current
         try {
-            const res = await fetch(endpoint, { headers, signal })
+            const res = await fetch(endpoint + '?sync=1&scene_revision=' + encodeURIComponent(directionRevision.current), { headers, signal, cache: 'no-store' })
             if (!res.ok) throw Error('씬 AE 작업 상태를 불러오지 못했습니다.')
-            const { scenes, drafts: saved, sound_work: sounds } = await res.json()
+            const { scenes, drafts: saved, sound_work: sounds, direction_state: synced } = await res.json()
             if (!signal?.aborted && revision === request.current) {
                 setLoaded(true); setStatus(scenes || {}); setStoredDrafts(saved || {}); setOffline(false)
                 setSoundWork(sounds || {})
+                if (synced?.project_id === projectId) { directionRevision.current = synced.revision || ''; setDirectionState(synced) }
             }
             return ((Object.values(scenes || {}) as Status[]).some(s => s.state === 'processing' || s.state === 'queued')
                 || Object.values(sounds || {}).includes('processing')) ? 3000 : 30000
@@ -78,7 +83,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             if (!signal?.aborted && revision === request.current) setOffline(true)
             throw error
         }
-    }, [endpoint, headers])
+    }, [endpoint, headers, projectId])
 
     const activeJobs = useMemo(() => Object.values(status).some(job => job.state === 'processing' || job.state === 'queued'), [status])
     useEffect(() => {
@@ -201,7 +206,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const editCaption = (change: Partial<EffectText>) => {
         if (captionTarget && captionItem) editEffectTexts(captionTarget.scene, captionItems.map((item, index) => index === captionTarget.index ? { ...item, ...change } : item))
     }
-    return { projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    return { projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }

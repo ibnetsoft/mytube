@@ -1,5 +1,6 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import { mergeSceneDirectionState } from '@/lib/stdSceneDirectionSync'
 import { StdSceneEditorPreviewProvider, StdSceneEditorPreviewHost, StdSceneEditorPreviewToolbar } from '@/components/StdSceneEditorPreview'
 import { NEW_POINT_CAPTION } from '@/lib/stdEffectText'
 import { pointCaptionToolbarValues, pointCaptionToolbarPatch } from '@/lib/stdPointCaptionStyle'
@@ -1931,6 +1932,15 @@ export default function StdPortalPage() {
     const subtitleNavLabel = t('nav_direction')
     const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
     const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale)
+    useEffect(() => {
+        if (!sceneAe.directionState) return
+        setSelectedProject(previous => {
+            if (!previous) return previous
+            const next = mergeSceneDirectionState(previous, sceneAe.directionState!)
+            if (next !== previous) rememberProjectState(next)
+            return next
+        })
+    }, [sceneAe.directionState])
     const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
     const sceneAeBaseline = (scene: any, number: number) => {
         const structure = selectedProject?.project?.project_payload?.structure

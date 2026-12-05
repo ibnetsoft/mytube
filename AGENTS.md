@@ -1,5 +1,9 @@
 # Project guidance
 
+## Chat direction and user-web synchronization (2026-12-05)
+
+- User instruction: chat-directed scene revisions must be visible in the user-web AE direction editor, and completed replacement scene clips must be selected there. Follow `docs/CHAT_DIRECTION_WEB_SYNC.md`: persist the actual instruction through the existing version-checked scene draft path when taking the task; register verified completed media and update that same scene's media pointers after rendering. Preserve web edits, previous versions, approved audio and clock. A local file or chat acknowledgment alone is not synchronized delivery. Verify DB readback and actual authenticated scene playback.
+
 ## Production status communication
 
 - Identify the actual assigned workflow and current stage before reporting. A script worker prepares scripts and directions; do not claim it generates footage, require it to connect a video model, or present video generation or any other later production task as its missing output unless the user explicitly assigned that task to the worker. Scene-level video direction is not itself an instruction for the script worker to generate video.

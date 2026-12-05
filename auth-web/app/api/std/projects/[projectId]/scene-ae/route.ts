@@ -9,6 +9,7 @@ import { matchingFaceExpressionReceipt } from '@/lib/stdFaceExpression'
 import { matchingFaceMotionReceipt } from '@/lib/stdFaceMotionFreeze'
 import { sceneAeRevisionHistory } from '@/lib/stdSceneAeRevisions'
 import { loadSceneSoundWork } from '@/lib/stdSceneSoundWork'
+import { loadSceneDirectionState } from '@/lib/stdSceneDirectionSyncServer'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -87,10 +88,11 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             }
             if ((data || []).length < limit) break
         }
-        const [drafts, soundWork] = await Promise.all([
+        const [drafts, soundWork, directionState] = await Promise.all([
             db.from('std_project_scenes').select('scene_number,draft:metadata->scene_ae_draft')
                 .eq('project_id', id).not('metadata->scene_ae_draft', 'is', null),
             loadSceneSoundWork(id),
+            new URL(req.url).searchParams.get('sync') === '1' ? loadSceneDirectionState(db, id, new URL(req.url).searchParams.get('scene_revision')) : null,
         ])
         if (drafts.error) throw drafts.error
         const counts = history.finish()
@@ -100,6 +102,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             }])),
             drafts: Object.fromEntries((drafts.data || []).map((item: any) => [item.scene_number, item.draft])),
             sound_work: soundWork,
+            ...(directionState ? { direction_state: directionState } : {}),
         }, noStore)
     } catch { return response('씬 AE 작업 상태를 읽지 못했습니다.', 503) }
 }
