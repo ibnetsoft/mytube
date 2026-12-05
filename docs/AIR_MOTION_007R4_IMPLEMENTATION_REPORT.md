@@ -133,6 +133,8 @@ R4는 Core/renderer 제품 코드를 변경하지 않았다. 실제 준비/검�
 - `air_motion_007r4_dialogue_qa.py`: 전체 decode·화자/포즈/휴지·retained PCM·출력 규격.
 - `air_motion_007r4_dialogue_browser.cjs`: 별도 Canvas/Worker 표본 SHA 비교.
 
+실제 관찰과 보완 후보의 적용 범위·한계는 기존 `docs/DIRECTING_FEEDBACK.md`에도 추가 기록했다. 자동 정책 활성화나 작품 승인으로 취급하지 않는다.
+
 제품 두 곳 및 회귀 결과는 R3C 보고서 참조: 전체 Python2,184/164/7, 필수34·기존35 PASS, Node 고유268 PASS, typecheck/build PASS, NVENC/CPU fallback/실제 취소 PASS. QA 초기에 old helper 메서드명과 안전한 browser crypto origin/유리수 time 입력 오류가 있었고 수정 후 실제 검사로 재확인했다. 이를 제품 성공으로 숨기지 않았다. 유료 API/TTS/After Effects 실행은 0회다.
 
 ## 12. 남은 차단·승인·롤백
