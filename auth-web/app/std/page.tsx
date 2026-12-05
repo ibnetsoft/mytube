@@ -1914,7 +1914,12 @@ export default function StdPortalPage() {
     const sceneAeEnabled = sceneAeEditingEnabled(selectedProject?.project)
     const subtitleNavLabel = t('nav_direction')
     const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
-    const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale)
+    const registerNativeSceneResult=useCallback((number:number,asset:any,binding:any)=>{
+        setSelectedProject((previous:any)=>!previous||previous.project.id!==asset.project_id?previous:{...previous,
+            assets:[...(previous.assets||[]).filter((a:any)=>a.id!==asset.id),asset],
+            scenes:previous.scenes.map((s:any)=>Number(s.scene_number)===number?{...s,metadata:{...s.metadata,air_motion_result:binding}}:s)})
+    },[])
+    const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale, registerNativeSceneResult)
     const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
     const sceneAeBaseline = (scene: any, number: number) => {
         const structure = selectedProject?.project?.project_payload?.structure

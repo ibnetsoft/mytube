@@ -47,11 +47,11 @@ export function registerMotionAutomation(project:any,scenes:any[],assets:any[],u
     return buildMotionAutomation(project,scenes,assets,userId,resubmission)
 }
 
-export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScope: ReadonlySet<number>, recording?: SceneRecording) {
-    return buildMotionAutomation(project,scenes,assets,'',false,sceneScope,recording)
+export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScope: ReadonlySet<number>, recording?: SceneRecording, nativePsd?: ReadonlyMap<number,{id:string;sha256:string}>) {
+    return buildMotionAutomation(project,scenes,assets,'',false,sceneScope,recording,nativePsd)
 }
 
-async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording) {
+async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording,nativePsd?:ReadonlyMap<number,{id:string;sha256:string}>) {
     const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
     if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
@@ -90,7 +90,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
     if(sceneScope&&!ordinarySceneEdit&&!useAePlaybook)throw Error('씬별 AE 편집을 켜고 After Effects 제작 방식을 확인해 주세요.')
-    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,new Set([...postworkNumbers,...panelNumbers]))
+    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,new Set([...postworkNumbers,...panelNumbers,...(nativePsd?.keys()||[])]))
     const lipScope=!recording&&panelNumbers.size ? new Set(scopedScenes.map(s=>Number(s.scene_number)).filter(n=>!panelNumbers.has(n))) : sceneScope
     const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,lipScope,recording,motion.fps)
     const verticalOriginal=(project.project_payload?.render_settings?.comic||project.project_payload?.structure?.comic_plan?.render_settings)?.mode==='webtoon_video'
@@ -129,8 +129,11 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const clock=recording?.clocks[n]
         const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
         if(!Number.isSafeInteger(n)||n<1||scenes.slice(0,index).some(s=>Number(s.scene_number)===n)||!Number.isFinite(start)||!Number.isFinite(end)||end-start<1/motion.fps)throw new Error(`${n}번 씬의 최종 음성 구간이 유효하지 않습니다.`)
-        const preparation=source.asset_type==='original'&&!horizontal?prepared.get(n):null
-        if(source.asset_type==='original'&&!horizontal&&!preparation)throw new Error(`${n}번 PSD의 레이어·AE 연출을 대본워커에서 준비한 뒤 제출하세요.`)
+        // Only the isolated native caller supplies source-bound PSD handoffs. AE callers keep their preparation gate.
+        const nativeLayers=nativePsd?.get(n)
+        if(nativeLayers&&(nativeLayers.id!==source.id||nativeLayers.sha256!==source.metadata?.sha256))throw new Error(`${n}번 씬의 native PSD 준비 원화가 다릅니다.`)
+        const preparation=source.asset_type==='original'&&!horizontal&&!nativeLayers?prepared.get(n):null
+        if(source.asset_type==='original'&&!horizontal&&!preparation&&!nativeLayers)throw new Error(`${n}번 PSD의 레이어·AE 연출을 대본워커에서 준비한 뒤 제출하세요.`)
         const planned=savedScene(project,n)
         // Manual script-worker directions live on the scene, not in savedScene().
         // Freeze the authored material with the submission so downstream execution
@@ -217,7 +220,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
             }
         }
         const ambientLoops=wuxiaTimeline?wuxiaTimeline.states.flatMap((s:any)=>s.ambient_loops):freezeAmbientLoops(project,n,source)
-        if((ambientLoops.length||wuxiaTimeline)&&(sourceKind!=='image'||horizontal||effectcraft||filmcraft||postwork))throw new Error(`${n}번 씬의 보조 움직임은 PNG 원화와 기본 AE 제작 방식을 사용해 주세요.`)
+        if((ambientLoops.length||wuxiaTimeline)&&((sourceKind!=='image'&&!(sourceKind==='psd'&&nativeLayers))||horizontal||effectcraft||filmcraft||postwork))throw new Error(`${n}번 씬의 보조 움직임은 PNG 원화와 기본 AE 제작 방식을 사용해 주세요.`)
         if(wuxiaTimeline&&motion.aspect!=='16:9')throw new Error('무협 원화·말풍선 보조 움직임은 기존 16:9 구도를 유지해 주세요.')
         const selectedCamera=authoredMetadata.image_effect ?? scene.image_effect ?? planned?.metadata?.image_effect ?? planned?.image_effect
         const cameraSpeed=sceneMotionSpeed({ image_effect:selectedCamera, motion_speed:authoredMetadata.motion_speed ?? scene.motion_speed ?? planned?.metadata?.motion_speed ?? planned?.motion_speed })

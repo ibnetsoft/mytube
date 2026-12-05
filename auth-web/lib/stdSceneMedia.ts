@@ -68,11 +68,18 @@ export function reviewedScenePostprocessAsset(project: any, sceneNumber: number)
 export function resolveSceneMedia(project: any, scene: any, assets: any[], override?: any) {
     const number = Number(scene.scene_number)
     const draft = motionForProject(project)
-    const originals = [...assets].filter(a => assetMatchesContentRevision(project, a) && ['uploaded', 'assigned'].includes(String(a.status || ''))
+    const originals = [...assets].filter(a => a.metadata?.kind !== 'air_motion_scene_video' && assetMatchesContentRevision(project, a) && ['uploaded', 'assigned'].includes(String(a.status || ''))
         && Number(a.scene_number) === number && (!a.metadata?.ae_mouth_fingerprint || (draft?.enabled && recordedMotionSourceReuse(project,a,assets,assets.find(a=>a.id===project.progress_payload?.tts_asset_id)))) && !a.metadata?.lipsync_fingerprint)
         .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(b.id || '').localeCompare(String(a.id || '')))
     const image = originals.find(a => String(a.asset_type).toLowerCase() === 'image')
     const video = originals.find(a => String(a.asset_type).toLowerCase() === 'video')
+    const nativeBinding=scene.metadata?.air_motion_result
+    if(process.env.NODE_ENV!=='production'&&nativeBinding?.isolated_only===true){
+        const result=assets.find(a=>a.id===nativeBinding.asset_id&&a.project_id===project.id&&Number(a.scene_number)===number&&a.metadata?.kind==='air_motion_scene_video')
+        const job=assets.find(a=>a.id===nativeBinding.job_asset_id&&a.project_id===project.id&&Number(a.scene_number)===number&&a.metadata?.kind==='air_motion_scene_job')
+        if(!result||job?.metadata?.output_verified!==true||result.metadata.sha256!==nativeBinding.sha256||job.metadata.result?.sha256!==nativeBinding.sha256||job.metadata.input?.plan_sha256!==nativeBinding.plan_sha256||!job.metadata.base_source_assets?.length||!job.metadata.base_source_assets.every((a:any)=>originals.some(v=>v.id===a.id&&v.project_id===project.id&&v.metadata?.sha256===a.sha256)&&result.metadata.source_assets?.some((v:any)=>v.id===a.id&&v.sha256===a.sha256)))throw new Error('현재 원화와 연결된 검증 Motion 영상이 아닙니다.')
+        return result
+    }
     if (project.project_payload?.strict_content_identity === true) {
         const videoRequired = isStdVideoPromptScene(number, project)
         const selected = videoRequired ? video : image

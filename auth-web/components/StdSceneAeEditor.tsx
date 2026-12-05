@@ -31,7 +31,7 @@ type Fields = { direction?: string; bubble_choices?: BubbleChoice[]; effect_text
 type Draft = Fields & { base: string | null; draft_revision: string | null }
 type StoredDraft = Fields & { revision: string }
 
-export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean, locale: SupportedLocale = 'ko') {
+export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean, locale: SupportedLocale = 'ko', onNativeApplied?: (scene:number,asset:any,binding:any)=>void) {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
     const [status, setStatus] = useState<Record<number, Status>>({})
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
@@ -48,6 +48,14 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const [loaded, setLoaded] = useState(false)
     const posting = useRef(false)
     const [offline, setOffline] = useState(false)
+    const [nativeEnabled, setNativeEnabled] = useState(false)
+    const [renderers, setRenderers] = useState<Record<number,'ae'|'air_motion'>>({})
+    const [nativeJobs, setNativeJobs] = useState<Record<number,any>>({})
+    const nativePosting = useRef(new Set<number>())
+    const nativeScope = useRef(0)
+    const [nativeBusy, setNativeBusy] = useState<ReadonlySet<number>>(new Set())
+    const nativeEndpoint='/api/std/projects/'+projectId+'/air-motion'
+
     const request = useRef(0)
     const project = useRef(projectId)
     project.current = projectId
@@ -57,9 +65,13 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         posting.current = false
         workPosting.current.clear()
         aeWorkTail.current = Promise.resolve()
-        setRequesting(new Set()); setSoundWork({})
+        setRequesting(new Set()); setSoundWork({}); setNativeEnabled(false); setRenderers({}); setNativeJobs({}); nativePosting.current.clear(); setNativeBusy(new Set())
         setCaptionTarget(null); setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
+
+    useEffect(()=>{
+        nativeScope.current++;nativePosting.current.clear();setNativeBusy(new Set());setNativeEnabled(false);setRenderers({});setNativeJobs({})
+    },[projectId,headers])
 
     const refresh = useCallback(async (signal?: AbortSignal) => {
         const revision = ++request.current
@@ -143,8 +155,48 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         void refresh().catch(() => {})
     }, [refresh])
 
+    useEffect(()=>{
+        if(!active||!projectId||process.env.NODE_ENV==='production'||!['localhost','127.0.0.1','[::1]'].includes(window.location.hostname))return
+        const controller=new AbortController()
+        void fetch(nativeEndpoint,{headers,signal:controller.signal,cache:'no-store'}).then(async res=>{const data=res.ok?await res.json():null;if(!controller.signal.aborted&&project.current===projectId)setNativeEnabled(data?.enabled===true)}).catch(()=>{})
+        return ()=>controller.abort()
+    },[active,projectId,nativeEndpoint,headers])
+    useEffect(()=>{
+        if(!active||!nativeEnabled)return
+        return startVisiblePolling(async signal=>{
+            for(const number of Object.keys(renderers).map(Number).filter(n=>renderers[n]==='air_motion')){
+                const res=await fetch(nativeEndpoint+'?action=status&scene='+number,{headers,signal,cache:'no-store'}),data=await res.json()
+                if(!signal?.aborted&&project.current===projectId)setNativeJobs(previous=>({...previous,[number]:res.ok?data.job:{state:'failed',error:data.error}}))
+            }
+            return 2000
+        },2000)
+    },[active,nativeEnabled,nativeEndpoint,headers,projectId,renderers])
+    const nativeAction=async(number:number,action:string)=>{
+        if(!nativeEnabled||nativePosting.current.has(number))return
+        const scope=nativeScope.current
+        nativePosting.current.add(number);setNativeBusy(previous=>new Set(previous).add(number))
+        if(['render','prepare','retry'].includes(action))setNativeJobs(previous=>({...previous,[number]:{state:'preparing'}}))
+        try{
+            const res=await fetch(nativeEndpoint,{method:'POST',headers,body:JSON.stringify({scene:number,action})}),data=await res.json()
+            if(project.current!==projectId||scope!==nativeScope.current)return
+            if(res.ok&&action==='apply'&&data.asset)onNativeApplied?.(number,data.asset,data.binding)
+            setNativeJobs(previous=>({...previous,[number]:res.ok?(data.job||{state:data.state||'prepared'}):{state:data.state||'failed',error:data.error,missing:data.missing}}))
+        }catch{if(project.current===projectId&&scope===nativeScope.current)setNativeJobs(previous=>({...previous,[number]:{state:'failed',error:'Worker 작업 결과를 확인하지 못했습니다. 상태를 다시 확인해 주세요.'}}))}
+        finally{if(project.current===projectId&&scope===nativeScope.current){nativePosting.current.delete(number);setNativeBusy(previous=>{const next=new Set(previous);next.delete(number);return next})}}
+    }
+    const nativeClip=async(number:number)=>{
+        const scope=nativeScope.current
+        const res=await fetch(nativeEndpoint+'?action=result&scene='+number,{headers,cache:'no-store'})
+        if(!res.ok)throw Error('검증된 Motion 결과 영상을 읽지 못했습니다.')
+        const blob=await res.blob();if(project.current!==projectId||scope!==nativeScope.current)throw Error('사용자 또는 프로젝트가 변경되었습니다.')
+        return URL.createObjectURL(blob)
+    }
     const requestSavedWork = async (number: number, work: SceneWork, onAsset: (asset: any) => void, onAeAccepted: () => void) => {
         if (workPosting.current.has(number) || drafts[number] || (!work.ae && !work.sound)) return
+        if(renderers[number]==='air_motion'&&work.ae){
+            if(work.sound){setWorkResults(previous=>({...previous,[number]:{message:'Motion 시험은 확정 저장 음성을 사용합니다. 효과음 작업은 별도로 요청해 주세요.',version:(previous[number]?.version||0)+1}}));return}
+            return nativeAction(number,'render')
+        }
         const token = Symbol()
         workPosting.current.set(number, token)
         setRequesting(previous => new Set(previous).add(number))
@@ -200,7 +252,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const editCaption = (change: Partial<EffectText>) => {
         if (captionTarget && captionItem) editEffectTexts(captionTarget.scene, captionItems.map((item, index) => index === captionTarget.index ? { ...item, ...change } : item))
     }
-    return { projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>setRenderers(previous=>({...previous,[scene]:renderer})),action:nativeAction,clip:nativeClip}, projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
@@ -259,6 +311,8 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     const face = effectDirections.find(direction => direction.id === FACE_EXPRESSION_DIRECTION)
     const cues = face?.face_expressions ?? (face?.face_expression ? [face.face_expression] : [])
     const [player, setPlayer] = useState<{ clip: string; url: string } | null>(null)
+    useEffect(()=>setPlayer(null),[editor.projectId,editor.headers])
+    useEffect(()=>{if(player?.clip.startsWith('native:'))return()=>URL.revokeObjectURL(player.url)},[player])
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const open = async () => {
@@ -271,6 +325,22 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     }
     return <StdSceneEditorPreviewScope scene={scene}>
     <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
+    {editor.native?.enabled&&<div className="flex w-full flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2" aria-label="씬 제작 방식">
+        <label>제작 방식 <select aria-label="제작 방식" value={editor.native.renderers[scene]||'ae'} disabled={editor.native.busy.has(scene)} onChange={event=>editor.native.select(scene,event.target.value as 'ae'|'air_motion')}>
+            <option value="ae">기존 After Effects</option><option value="air_motion">AIR Motion Engine · 격리 시험</option>
+        </select></label>
+        {editor.native.renderers[scene]==='air_motion'&&<>
+            <span>기존 씬의 저장된 효과·원화·확정 음성을 사용합니다.</span>
+            <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'prepare')}>준비 자산 확인</button>
+            <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)||['queued','rendering','verifying'].includes(editor.native.jobs[scene]?.state)} onClick={()=>void editor.native.action(scene,'render')}>Motion 영상 제작</button>
+            {['queued','preparing','rendering','verifying'].includes(editor.native.jobs[scene]?.state)&&<button type="button" disabled={editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'cancel')}>Motion 작업 취소</button>}
+            {['failed','canceled'].includes(editor.native.jobs[scene]?.state)&&<button type="button" disabled={editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'retry')}>실패·취소 재시도</button>}
+            {editor.native.jobs[scene]?.output&&<><button type="button" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{setPlayer({clip:'native:'+scene,url:await editor.native.clip(scene)})}catch(e){setError(String(e))}finally{setBusy(false)}}}>Motion 결과 재생</button><button type="button" disabled={editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'apply')}>이 씬에 결과 적용</button></>}
+            <span role="status">{({preparing:'준비 자산 확인',prepared:'준비 완료',queued:'작업 대기',rendering:'렌더링',verifying:'영상 검증',complete:'완료',failed:'실패',canceled:'취소',preparation_required:'준비 필요'} as Record<string,string>)[editor.native.jobs[scene]?.state]||''}</span>
+            {editor.native.jobs[scene]?.error&&<span role="alert">{editor.native.jobs[scene].error}</span>}
+            {editor.native.jobs[scene]?.missing?.map((m:any,i:number)=><span key={i}>{m.asset}: {m.prepare||m.reason}</span>)}
+        </>}
+    </div>}
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 영상 생성', {scene})}
         className="my-1 mr-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"
         disabled={!imageUrl} onClick={event => { event.stopPropagation(); setVideoOpen(true) }}>{ui('영상 생성')}</button>
@@ -366,7 +436,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.map(effect => sceneEffectActivity(editor.locale,effect)).join(' · ')}</p>}
         {job?.state === 'ready' && job.notes.map(note => <p key={note} className="mt-1 text-amber-200">{note === '이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.' ? ui(note) : note}</p>)}
         {error && <p role="alert" className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,error)}</p>}
-        {player && player.clip === job?.clip && <video key={player.clip} className="mt-2 aspect-video w-full max-w-xl rounded bg-black"
-            controls autoPlay playsInline src={player.url} aria-label={ui('{scene}씬 AE 결과 영상', {scene})} />}
+        {player && (player.clip === job?.clip || player.clip === 'native:'+scene) && <video key={player.clip} className="mt-2 aspect-video w-full max-w-xl rounded bg-black"
+            controls autoPlay playsInline src={player.url} aria-label={player.clip.startsWith('native:')?'씬 Motion 결과 영상':ui('{scene}씬 AE 결과 영상', {scene})} />}
     </div></StdSceneEditorPreviewScope>
 }

@@ -53,7 +53,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
     if (assetId) {
         const { data: assetRow, error: assetError } = await supabaseAdmin
             .from('std_project_assets')
-            .select('id,project_id,asset_type,drive_file_id,file_name,mime_type,status,metadata,updated_at')
+            .select('id,project_id,scene_number,asset_type,drive_file_id,file_name,mime_type,status,metadata,updated_at')
             .eq('id', assetId)
             .eq('project_id', project.id)
             .in('status', ['uploaded', 'assigned'])
@@ -63,7 +63,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
     } else {
         const { data: assetRow, error: assetError } = await supabaseAdmin
             .from('std_project_assets')
-            .select('id,project_id,asset_type,drive_file_id,file_name,mime_type,status,metadata,updated_at')
+            .select('id,project_id,scene_number,asset_type,drive_file_id,file_name,mime_type,status,metadata,updated_at')
             .eq('project_id', project.id)
             .eq('drive_file_id', driveFileId)
             .in('status', ['uploaded', 'assigned'])
@@ -74,6 +74,13 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
     }
     // Never fall back to an unverified request file ID, including invalid assetId + driveFileId pairs.
     if (!asset) return NextResponse.json({ success: false, error: 'Asset not found' }, { status: 404 })
+
+    if(asset.metadata?.kind==='air_motion_scene_video'){
+        const {GET}=await import('../../air-motion/route')
+        const target=new URL(req.url);target.pathname=target.pathname.replace(/\/assets\/file$/,'/air-motion');target.search=''
+        target.searchParams.set('action','result');target.searchParams.set('scene',String(asset.scene_number));target.searchParams.set('asset',asset.id)
+        return GET(new Request(target,{headers:req.headers,signal:req.signal}),{params:{projectId:project.id}})
+    }
 
     const etag = `"${asset.id}-${String(asset.updated_at || '').replace(/[^0-9]/g, '')}"`
     const requestedRange = req.headers.get('range')

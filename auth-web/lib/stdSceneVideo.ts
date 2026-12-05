@@ -11,6 +11,7 @@ export function sceneVideoAssets(assets: any[], projectId: string) {
     const result = new Map<number, any>()
     for (const asset of [...(assets || [])].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))) {
         if (asset.project_id !== projectId || asset.asset_type !== 'video' || !['uploaded', 'assigned'].includes(asset.status)) continue
+        if(asset.metadata?.kind==='air_motion_scene_video'&&(process.env.NODE_ENV==='production'||asset.metadata?.scene_applied!==true))continue
         const number = Number(asset.scene_number)
         if (number > 0 && !result.has(number)) result.set(number, asset)
     }

@@ -9,8 +9,10 @@ import {connectPreparedMotion,isolatedAirMotion,admitMotionJob} from '@/lib/airM
 export const dynamic='force-dynamic'
 /** Isolated preparation/admission only. Does not enqueue either legacy AE or
  * central jobs; the existing authenticated local jobs/submit handles the test. */
-export async function POST(req:Request,{params}:{params:{projectId:string}}){
+async function legacyPrepare(req:Request,{params}:{params:{projectId:string}}){
     if(!isolatedAirMotion(req.url))return NextResponse.json({error:'native_renderer_not_enabled'},{status:409})
+    let backend:URL;try{backend=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||'')}catch{return NextResponse.json({error:'isolated_backend_required'},{status:409})}
+    if(process.env.AIR_MOTION_ISOLATED_BACKEND!=='local'||!['localhost','127.0.0.1','[::1]'].includes(backend.hostname))return NextResponse.json({error:'isolated_backend_required'},{status:409})
     const auth=await requireStdUser(req);if(!auth.ok)return auth.response
     const owner=await db.from('std_projects').select('*').eq('id',params.projectId).eq('employee_email',auth.requester.email).maybeSingle()
     if(owner.error||!owner.data)return NextResponse.json({error:'project_not_found'},{status:404})
@@ -32,4 +34,35 @@ export async function POST(req:Request,{params}:{params:{projectId:string}}){
         }
         return NextResponse.json(connected)
     }catch(e){return NextResponse.json({error:String(e)},{status:409})}
+}
+
+
+async function sceneRequest(req:Request,params:{projectId:string},body:any){
+    const {isolatedSceneConfig,createSceneMotionLocal}=await import('@/lib/stdAirMotionLocal')
+    const {createSceneMotionService,SceneMotionError}=await import('@/lib/stdAirMotionScene')
+    const reply=(value:any,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
+    try{
+        const config=await isolatedSceneConfig(req.url) // Includes DB/Worker quarantine before authentication I/O.
+        const origin=req.headers.get('origin');if(origin&&origin!==new URL(req.url).origin)return reply({error:'origin_mismatch'},403)
+        const auth=await requireStdUser(req);if(!auth.ok)return auth.response
+        const service=createSceneMotionService(db,createSceneMotionLocal(config),freezeMotionCuts)
+        const result=await service.handle({projectId:params.projectId,email:auth.requester.email,scene:body.scene,action:body.action,assetId:body.assetId})
+        if(body.action==='result'){
+            const {readFile}=await import('node:fs/promises'),{createHash}=await import('node:crypto')
+            const data=await readFile(result.file);if(createHash('sha256').update(data).digest('hex')!==result.sha256)throw new SceneMotionError('영상 파일이 검증 후 변경되었습니다.')
+            return new Response(data,{headers:{'Content-Type':'video/mp4','Cache-Control':'private, no-store','Content-Length':String(data.length)}})
+        }
+        return reply(result)
+    }catch(error){return reply({error:error instanceof Error?error.message:'Motion 작업 오류',...(error instanceof SceneMotionError&&error.missing.length?{state:'preparation_required',missing:error.missing}:{})},error instanceof SceneMotionError?error.status:409)}
+}
+export async function GET(req:Request,{params}:{params:{projectId:string}}){
+    const q=new URL(req.url).searchParams
+    const action=q.get('action')||'options'
+    if(!['options','status','result'].includes(action))return NextResponse.json({error:'method_not_allowed'},{status:405})
+    return sceneRequest(req,params,{action,scene:q.has('scene')?Number(q.get('scene')):undefined,assetId:q.get('asset')||undefined})
+}
+export async function POST(req:Request,{params}:{params:{projectId:string}}){
+    let body:any;try{body=await req.clone().json()}catch{return legacyPrepare(req,{params})}
+    if(body&&typeof body==='object'&&!Array.isArray(body)&&body.action){if(Object.keys(body).some(k=>!['scene','action'].includes(k)))return NextResponse.json({error:'server_owned_input_required'},{status:400});return sceneRequest(req,params,body)}
+    return legacyPrepare(req,{params})
 }
