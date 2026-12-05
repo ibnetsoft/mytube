@@ -75,4 +75,7 @@ def build(onedir: bool = False):
 
 
 if __name__ == "__main__":
+    if '--isolated-motion' in sys.argv:
+        args=[a for a in sys.argv[1:] if a!='--isolated-motion']
+        sys.exit(subprocess.call([sys.executable,os.path.join(ROOT,'scripts','build_air_worker_isolated.py'),*args],cwd=ROOT))
     sys.exit(build(onedir="--onedir" in sys.argv))

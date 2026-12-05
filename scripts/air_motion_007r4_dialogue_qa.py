@@ -13,6 +13,9 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT=Path(__file__).resolve().parents[1]
 OUT=Path(sys.argv[1]).resolve()
 if not OUT.is_relative_to(ROOT/'output'):raise ValueError('Dedicated local output required')
+REVIEW=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else OUT
+if not REVIEW.is_relative_to(ROOT/'output'):raise ValueError('Dedicated review output required')
+REVIEW.mkdir(parents=True,exist_ok=True)
 def read(name):return json.loads((OUT/name).read_text(encoding='utf-8'))
 d,plan,states=read('input.json'),read('plan.json'),read('frame-states.json')
 files=read('asset-map.json');native=read('job-result.json')['payload']['native_result']
@@ -52,12 +55,12 @@ assert not cap.read()[0];cap.release()
 font=ImageFont.truetype('C:/Windows/Fonts/malgun.ttf',17)
 sheet=Image.new('RGB',(len(contacts)*172,325),'#202020');draw=ImageDraw.Draw(sheet)
 for j,(frame,img)in enumerate(contacts):sheet.paste(img,(j*172,30));draw.text((j*172+4,4),str(frame),font=font,fill='white')
-sheet.save(OUT/'decoded-dialogue-review.jpg',quality=96)
+sheet.save(REVIEW/'decoded-dialogue-review.jpg',quality=96)
 result={'frames_decoded':len(states),'fps':'24/1','dimensions':[1920,1080],'decode':native['decode'],'characters':results,
         'retained_voice_samples':retained,'estimated_speech_gap_samples':gap,'sample_rate':48000,'gap_estimation_resolution_ms':10,
         'actual_saved_dialogue':True,'new_tts_calls':0,'production_approved':False,'visual_quality_user_approval':'PENDING',
         'quality_limit':'Amplitude HOLD 3 poses, no phoneme recognition. RMS onset/end are estimates; original recordings preserved.',
         'half_pose':d.get('half_pose','inherited reviewed opacity-blended half pose')}
-(OUT/'dialogue-qa.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+(REVIEW/'dialogue-qa.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
 assert all(not r['pose_errors']and not r['outside_speech_nonclosed']and r['max_roi_mae']<5 for r in results.values()),results
 print('PASS actual decoded mouth poses, two speakers, closed listening/silence, original retained samples, CFR and audio sync')

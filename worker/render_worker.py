@@ -63,7 +63,8 @@ SUPPORTED_JOB_TYPES = ["render_video"]
 from air_motion_native import enabled as native_enabled, capabilities as native_capabilities, JOB_TYPE as NATIVE_JOB_TYPE
 if native_capabilities().get('air_motion'):SUPPORTED_JOB_TYPES.append(NATIVE_JOB_TYPE)
 LEASE_RENEW_INTERVAL_SECONDS = 3.0
-REMOTE_ENABLED = bool(os.environ.get("AIRWORKER_CENTRAL_SERVER_URL"))
+from isolated_package import active as isolated_package_active
+REMOTE_ENABLED = bool(os.environ.get("AIRWORKER_CENTRAL_SERVER_URL")) and not isolated_package_active()
 REMOTE_CLAIM_RETRY_SECONDS = 60.0
 _next_remote_claim_at = 0.0
 

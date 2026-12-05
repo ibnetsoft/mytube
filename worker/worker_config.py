@@ -18,6 +18,8 @@ from pathlib import Path
 
 
 def _load_worker_env():
+    from isolated_package import active
+    if active(): return  # Never import workstation/operational credentials in 008A.
     try:
         from dotenv import load_dotenv
     except ImportError:
@@ -81,6 +83,8 @@ WORKER_SETTINGS_FILE = CONFIG_DIR / "worker_settings.json"
 
 
 def _load_worker_settings_file() -> None:
+    from isolated_package import active
+    if active(): return  # Preserve existing test settings on disk, without adopting secrets/endpoints.
     if not WORKER_SETTINGS_FILE.is_file():
         return
     try:
@@ -207,7 +211,8 @@ TRAY_ICON_NAME = "AIR Worker"
 
 # ── 웹 대시보드 설정 ──
 DASHBOARD_HOST = "127.0.0.1"
-DASHBOARD_PORT = 3002
+from isolated_package import active as _isolated_package_active
+DASHBOARD_PORT = int(os.environ['AIRWORKER_DASHBOARD_PORT']) if _isolated_package_active() else 3002
 
 
 def _looks_like_masked_secret(value: str) -> bool:

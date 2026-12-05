@@ -299,12 +299,14 @@ class WorkerManager:
         self.start_process(name)
 
     def start_all(self):
+        from isolated_package import selected_roles
+        selected = selected_roles(ALWAYS_ON_CHILD_SCRIPTS)
         logger.info(
             "Worker Manager starting profile=%s processes: %s",
             WORKER_PROFILE,
             ", ".join(ALWAYS_ON_CHILD_SCRIPTS),
         )
-        for name in ALWAYS_ON_CHILD_SCRIPTS:
+        for name in selected:
             self.start_process(name)
 
     # ---- startup recovery (Stage 7) ----------------------------------------
@@ -661,8 +663,9 @@ def main():
     try:
         ensure_project_root_on_path()
         from config import Config
-        keys_loaded = Config.load_remote_keys_from_supabase()
-        invalid_models = Config.validate_generation_models()
+        from isolated_package import active as isolated_package_active
+        keys_loaded = [] if isolated_package_active() else Config.load_remote_keys_from_supabase()
+        invalid_models = [] if isolated_package_active() else Config.validate_generation_models()
         if invalid_models:
             raise RuntimeError(f"Missing generation model settings: {', '.join(invalid_models)}")
         if keys_loaded:
@@ -684,7 +687,8 @@ def main():
 
     # ── 시스템 트레이 기동 (Windows 전용, 실패해도 CLI 모드로 계속) ──
     tray = None
-    if sys.platform == "win32":
+    from isolated_package import active as isolated_package_active
+    if sys.platform == "win32" and not isolated_package_active():
         try:
             from tray_app import TrayApp
             tray = TrayApp(manager)

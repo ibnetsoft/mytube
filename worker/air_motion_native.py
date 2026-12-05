@@ -23,15 +23,18 @@ def enabled():
 def runtime_errors():
     import importlib.util
     errors=[]
+    from motion_runtime import load_runtime
+    try: bundled = load_runtime()
+    except (OSError, ValueError, KeyError) as exc: return ['bundled runtime integrity: ' + str(exc)]
     for package in ('numpy','scipy','PIL','imageio_ffmpeg'):
         if importlib.util.find_spec(package)is None:errors.append(package)
     try:
         if not Path(ffmpeg()).is_file():errors.append('FFmpeg')
     except ImportError:errors.append('FFmpeg')
-    if not shutil.which('node'):errors.append('Node runtime')
+    if not(bundled or shutil.which('node')):errors.append('Node runtime')
     if not(ROOT/'auth-web/node_modules/typescript').is_dir():errors.append('existing Core runtime dependencies')
-    if not(Path(os.getenv('ProgramFiles','C:/Program Files'))/'Google/Chrome/Application/chrome.exe').is_file():errors.append('Headless Chrome')
-    if not(os.getenv('AIR_MOTION_FFPROBE')and Path(os.environ['AIR_MOTION_FFPROBE']).is_file()or shutil.which('ffprobe')):errors.append('ffprobe')
+    if not bundled and not(Path(os.getenv('ProgramFiles','C:/Program Files'))/'Google/Chrome/Application/chrome.exe').is_file():errors.append('Headless Chrome')
+    if not(bundled or os.getenv('AIR_MOTION_FFPROBE')and Path(os.environ['AIR_MOTION_FFPROBE']).is_file()or shutil.which('ffprobe')):errors.append('ffprobe')
     return errors
 
 def capabilities():return {'air_motion':{'contract':'air_motion_plan:v1','renderer':RENDERER,'compilers':COMPILERS,'features':FEATURES}}if enabled()and not runtime_errors()else {}
@@ -137,7 +140,8 @@ def execute(job,directory,stage,cancel,*,test_nvenc_device=None):
         if digest(pcm)!=m['pcm']['sha256']:raise ValueError('PCM SHA mismatch')
         receipt_file=directory/'receipt.json';output=directory/'output.mp4';compiled=directory/'compiled-plan.json';result_file=directory/'render-result.json'
         stage('plan_validation',8);args={'manifest':str(manifest),'projectId':p['project_id'],'qualification':p['qualification'],'serverAdmitted':job.get('source')=='central_server','planHash':p['plan_sha256'],'output':str(output),'compiledPlan':str(compiled),'cancelFile':str(directory/'cancel.flag')}
-        node=shutil.which('node')
+        from motion_runtime import executable
+        node=executable('node') or shutil.which('node')
         if not node:raise ValueError('preparation_required: existing Node runtime is required')
         validation_config=directory/'validate.json';validation_result=directory/'validate-result.json';save(validation_config,{**args,'validateOnly':True});t=time.monotonic()
         checked=subprocess.run([node,str(ROOT/'scripts/air_motion_worker.cjs'),str(validation_config),str(validation_result)],cwd=ROOT,env=isolated_environment(),capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=60)
@@ -155,7 +159,7 @@ def execute(job,directory,stage,cancel,*,test_nvenc_device=None):
             stage('plan_validation',8)
             if test_nvenc_device is not None:args['testNvencDevice']=test_nvenc_device
             config=directory/'runner.json';save(config,args);t=time.monotonic()
-            node=shutil.which('node')
+            node=executable('node') or shutil.which('node')
             if not node:raise ValueError('preparation_required: existing Node runtime is required')
             with(directory/'render.log').open('a',encoding='utf-8')as log:
                 child=subprocess.Popen([node,str(ROOT/'scripts/air_motion_worker.cjs'),str(config),str(result_file)],cwd=ROOT,env=isolated_environment(),stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))

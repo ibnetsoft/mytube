@@ -23,6 +23,13 @@ worker_dir = os.path.join(root, "worker")
 
 datas = []
 binaries = []
+# Existing face-preparation roles import genre contracts relative to frozen
+# worker/*.py under _internal. Keep the web's exact JSONs in that coordinate.
+_web_contract_dir = os.path.join(root, "auth-web", "lib")
+if os.path.isdir(_web_contract_dir):
+    for _name in os.listdir(_web_contract_dir):
+        if _name.endswith(".json"):
+            datas.append((os.path.join(_web_contract_dir, _name), "auth-web/lib"))
 try:
     datas += copy_metadata("google-genai")
 except Exception:
@@ -147,7 +154,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[os.path.join(SPECPATH, 'isolated_runtime_hook.py')] if os.getenv('AIR_WORKER_ISOLATED_BUILD') == '1' else [],
     excludes=[
         "auth-web",
         "saas-frontend",

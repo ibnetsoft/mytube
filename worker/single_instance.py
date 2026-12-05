@@ -42,11 +42,13 @@ def acquire_or_exit(logger) -> None:
     import win32event
     import winerror
 
-    handle = win32event.CreateMutex(None, False, MUTEX_NAME)
+    from isolated_package import mutex_name
+    name = mutex_name(MUTEX_NAME)
+    handle = win32event.CreateMutex(None, False, name)
     already_running = (win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS)
     if already_running:
         logger.error(
-            f"Another AIR Worker Manager already holds mutex '{MUTEX_NAME}' on this "
+            f"Another AIR Worker Manager already holds mutex '{name}' on this "
             f"machine - refusing to start a second instance (docs/AIR_WORKER_RUNTIME.md "
             f"§6.7/P2 §single-instance)."
         )
@@ -55,7 +57,7 @@ def acquire_or_exit(logger) -> None:
         sys.exit(1)
 
     _mutex_handle = handle
-    logger.info(f"Acquired single-instance mutex '{MUTEX_NAME}'")
+    logger.info(f"Acquired single-instance mutex '{name}'")
 
 
 def _acquire_lock_file_or_exit(logger) -> None:

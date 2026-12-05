@@ -18,6 +18,8 @@ function frameEvaluationTimeoutMs(frameCount){
 }
 let installedFfmpeg
 function resolveFfmpeg(requested){
+ const runtime=require('./air_motion_runtime.cjs').loadRuntime()
+ if(runtime){if(requested&&path.resolve(requested)!==path.resolve(runtime.tools.ffmpeg))throw Error('Only the verified bundled FFmpeg executable is allowed');return runtime.tools.ffmpeg}
  installedFfmpeg ||= execFileSync('python',['-c','import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())'],{encoding:'utf8',windowsHide:true}).trim()
  if(requested&&path.resolve(requested)!==path.resolve(installedFfmpeg))throw Error('Only the existing imageio-ffmpeg executable is allowed')
  return installedFfmpeg

@@ -12,7 +12,8 @@ def digest(file):
     with Path(file).open('rb')as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def verify(file,plan,pcm,cancel=lambda:None):
-    probe=os.getenv('AIR_MOTION_FFPROBE')or shutil.which('ffprobe')
+    from motion_runtime import executable
+    probe=executable('ffprobe')or os.getenv('AIR_MOTION_FFPROBE')or shutil.which('ffprobe')
     if not probe:raise ValueError('preparation_required: ffprobe executable must be configured')
     flags={'creationflags':getattr(subprocess,'CREATE_NO_WINDOW',0)}
     probe_result=subprocess.run([probe,'-v','error','-count_frames','-show_streams','-show_format','-of','json',str(file)],capture_output=True,check=True,**flags)

@@ -3,7 +3,8 @@
  * executes via Runtime; plan/assets are fetched from the bounded local server. */
 const {spawn}=require('node:child_process'),fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),os=require('node:os')
 async function launchOwnedChromium(){
- const executable=path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe')
+ const runtime=require('./air_motion_runtime.cjs').loadRuntime()
+ const executable=runtime?.tools.chromium||path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe')
  if(!fs.existsSync(executable))throw Error('Existing Chrome channel executable unavailable')
  const profile=await fsp.mkdtemp(path.join(os.tmpdir(),'air-motion-chrome-'))
  const child=spawn(executable,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-extensions','--disable-sync','about:blank'],{windowsHide:true,stdio:['ignore','ignore','pipe']})

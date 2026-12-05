@@ -14,6 +14,9 @@ def ref(asset):
 
 
 def ffmpeg():
+    from motion_runtime import executable
+    bundled = executable('ffmpeg')
+    if bundled: return bundled
     executable = os.getenv('FFMPEG_PATH') or shutil.which('ffmpeg')
     if executable: return executable
     import imageio_ffmpeg

@@ -38,6 +38,8 @@ how each of these scripts was only ever imported by the one process that
 actually plays that role.
 """
 import sys
+from isolated_package import activate as _activate_isolated_package
+_activate_isolated_package()
 
 if "--profile" in sys.argv:
     try:
@@ -121,6 +123,14 @@ def _dispatch(role: str, crash_now: bool):
 
 def main():
     args = sys.argv[1:]
+    if '--motion-runtime-check' in args:
+        import json
+        from motion_runtime import load_runtime
+        from air_motion_native import capabilities, runtime_errors
+        runtime = load_runtime()
+        result = {'runtime': runtime, 'capabilities': capabilities(), 'errors': runtime_errors(), 'roles': ROLES}
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if runtime and not result['errors'] else 1
     role = "manager"
     if "--role" in args:
         idx = args.index("--role")
@@ -142,4 +152,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
