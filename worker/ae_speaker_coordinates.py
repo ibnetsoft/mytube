@@ -70,7 +70,9 @@ def process_one(should_stop=None, stage="preparation"):
         runner.config = dataclasses.replace(runner.config, timeout_seconds=min(runner.config.timeout_seconds, 180))
         directory = Path(ae.ROOT if hasattr(ae,'ROOT') else Path(__file__).resolve().parents[1]) / 'output' / 'codex-local-console' / 'speaker-coordinates' / meta['fingerprint']
         directory.mkdir(parents=True,exist_ok=True)
-        results = {r['number']:r for r in meta.get('results',[])}
+        # Older failed preparations could persist geometry as a completed result.
+        # Retry those scenes; never let an incomplete patch skip preparation.
+        results = {r['number']:r for r in meta.get('results',[]) if not r.get('preparation_error')}
         previous = ae._request('GET',url,headers,params={'select':'metadata','project_id':'eq.'+job['project_id'],
             'metadata->>kind':'eq.ae_speaker_coordinates','metadata->>state':'eq.ready','order':'created_at.desc','limit':'100'}).json()
         reusable = [r for old in previous if old['metadata'].get('input',{}).get('cast_key')==meta['input']['cast_key'] for r in old['metadata'].get('results',[])]
@@ -78,7 +80,7 @@ def process_one(should_stop=None, stage="preparation"):
         for scene in sorted(meta['input']['scenes'],key=lambda s:s['number']):
             if scene['number'] in results: continue
             if should_stop():
-                save(state='queued', current_scene=None)
+                save(state='queued', current_scene=None, results=list(results.values()))
                 return True
             save(current_scene=scene['number'])
             try:
@@ -98,18 +100,18 @@ def process_one(should_stop=None, stage="preparation"):
                     and r['source_sha256']==digest(image) and names.issubset({v['speaker'] for v in r['speakers']})),None)
                 speakers = [r for r in cached['speakers'] if r['speaker'] in names] if cached else locate_speakers(runner,meta['fingerprint']+'-'+str(scene['number'])+'-'+lease,scene,image,scene['rows'],meta['input']['cast'])
                 if any(r['status']=='visible' and not r.get('face_box') for r in speakers): raise ValueError('Face bounds are missing')
-                results[scene['number']] = {'number':scene['number'],'image_id':scene['image']['id'],'source_path':path,'source_sha256':digest(image),'speakers':speakers}
+                prepared_result = {'number':scene['number'],'image_id':scene['image']['id'],'source_path':path,'source_sha256':digest(image),'speakers':speakers}
                 try:
                     from prepared_mouth_layers import prepare_scene
                     from prepared_mouth_preview import prepare_preview
-                    geometry = {**results[scene['number']], 'state': 'ready'}
+                    geometry = {**prepared_result, 'state': 'ready'}
                     art = prepare_scene(image, geometry, technical=True)
                     preview = prepare_preview(job['project_id'], scene['number'], image, geometry, art)
-                    results[scene['number']]['mouth_preparation'] = art
-                    results[scene['number']]['mouth_preparation_receipt'] = preview
+                    prepared_result['mouth_preparation'] = art
+                    prepared_result['mouth_preparation_receipt'] = preview
                 except Exception as exc:
-                    results[scene['number']]['preparation_error'] = str(exc)[:500]
                     raise ValueError('Mouth preparation needs repair: '+str(exc)) from exc
+                results[scene['number']] = prepared_result
                 failures.pop(scene['number'], None)
                 current_stage()
                 save(results=list(results.values()),failures=list(failures.values()))

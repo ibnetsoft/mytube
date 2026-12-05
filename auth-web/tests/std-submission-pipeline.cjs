@@ -5,6 +5,7 @@ function snapshot() {
  const ex = {}, source = fs.readFileSync('lib/stdSubmissionPipeline.ts', 'utf8')
  new Function('exports','require',ts.transpile(source,{module:1,target:9}))(ex,id => {
   if (id === 'crypto') return require('crypto')
+  if (id.includes('stdGeneratedSfx')) return load('lib/stdGeneratedSfx.ts')
   if (id.includes('supabaseAdmin')) return {supabaseAdmin:{}}
   if (id.includes('stdAeMouth')) return {aeMouthInput:()=>({input:{scenes:[]},fingerprint:'f'}),currentAeMouthJob:()=>null}
   if (id.includes('stdAeScenePreparation')) return load('lib/stdAeScenePreparation.ts')

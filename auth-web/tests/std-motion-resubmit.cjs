@@ -3,6 +3,8 @@ function route(register){
  const out={},project={id:'p',project_payload:{render_settings:{motion:{enabled:true}}}},calls=[];
  const query={select(){return this},eq(){return this},maybeSingle:async()=>({data:project}),order:async()=>({data:[{scene_number:1}]})};
  const imports={
+  '@/lib/stdRenderReadiness':{needsFreshNarration:()=>false,activeStdRenderJobs:async()=>new Map()},
+  '@/lib/stdProductionEnginePolicy':require('./load-ts-module.cjs')('lib/stdProductionEnginePolicy.ts'),
   '@/lib/stdMotionAutomation':{motionAutomationEnabled:()=>true,registerMotionAutomation:async(...args)=>{calls.push(args);return register(...args)}},
   '@/lib/stdProjectAssets':{loadStdProjectAssets:async()=>({data:[{id:'audio'}]})},
   '@/lib/stdAeMouth':{aeMouthApplicable:()=>{throw Error('legacy mouth path used')}},
@@ -17,7 +19,7 @@ function route(register){
  new Function('exports','require',code)(out,id=>{if(!(id in imports))throw Error(id);return imports[id]});
  return {run:()=>out.POST({}, {params:{projectId:'p'}}),calls};
 }
-test('EC re-submit freezes a new renderer job instead of entering legacy mouth/final-render paths',async()=>{
+test('Motion re-submit freezes a new renderer job instead of entering legacy mouth/final-render paths',async()=>{
  const r=route(async()=>({job_id:'ec-job',run_id:'run'})),result=await r.run();
  assert.equal(result.status,202);assert.equal(result.body.motion_automation,true);assert.equal(result.body.job_id,'ec-job');
  assert.equal(r.calls.length,1);assert.equal(r.calls[0][3],'owner');assert.equal(r.calls[0][4],true);

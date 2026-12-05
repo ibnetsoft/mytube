@@ -8,6 +8,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { enqueueStdProjectRender, ensureStdGeneratedSceneAssetsArchived, getStdProjectRenderHistory } from '@/lib/stdRenderQueue'
 import { requireStdUser } from '@/lib/stdWeb'
 import { hasAeSceneIntent } from '@/lib/stdAeScenePreparation'
+import { productionEngineError } from '@/lib/stdProductionEnginePolicy'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +25,14 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
 
     if (projectError) return NextResponse.json({ success: false, error: projectError.message }, { status: 500 })
     if (!project) return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 })
+
+    // Re-rendering must preserve the same closed-project and engine restrictions
+    // as first submission, before returning or creating any render work.
+    if (['approved', 'canceled'].includes(project.status)) {
+        return NextResponse.json({ success: false, error: 'Project is closed' }, { status: 409 })
+    }
+    const engineError = productionEngineError(project)
+    if (engineError) return NextResponse.json({ success: false, code: 'alternative_engine_disabled', error: engineError }, { status: 409 })
 
     if (needsFreshNarration(project)) return NextResponse.json({ success: false, error: '대본이 변경되었습니다. 새 대본으로 TTS를 다시 생성한 뒤 렌더링해 주세요.' }, { status: 409 })
 

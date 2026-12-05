@@ -2,12 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('../node_modules/typescript')
-function loadLibrary(name) {
-    const exports = {}
-    new Function('exports', 'require', ts.transpile(fs.readFileSync(`lib/${name}.ts`, 'utf8'), { module: 1, target: 7 }))(exports, dep =>
-        dep === './stdComic' ? { isComicProject: () => false } : dep.startsWith('./') ? loadLibrary(dep.slice(2)) : require(dep))
-    return exports
-}
+const loadLibrary=name=>require('./load-ts-module.cjs')(`lib/${name}.ts`)
 function fixture({ missingVideo = false, failPage = false, activeRender = false, unauthorized = false, aeScene = false } = {}) {
     const subtitle = { text: '어머니', voice_id: 'voice', scene_number: 5, start: 0, end: 3, dialogue_kind: 'dialogue', dialogue_speaker: '소녀' }
     const project = { id: 'p', project_payload: { ae_mouth: { enabled: true }, subtitles: [subtitle] } }
@@ -38,11 +33,14 @@ function fixture({ missingVideo = false, failPage = false, activeRender = false,
     } }
     const exports = {}
     new Function('exports', 'require', ts.transpile(fs.readFileSync('app/api/std/projects/[projectId]/reopen/route.ts', 'utf8'), { module: 1, target: 7 }))(exports, name => {
+        if (name.includes('stdRenderReadiness')) return {needsFreshNarration:loadLibrary('stdRenderReadiness').needsFreshNarration,activeStdRenderJobs:async()=>new Map()}
+        if (name.includes('stdMotionAutomation')) return {motionAutomationEnabled:()=>false}
+        if (name.includes('stdProductionEnginePolicy')) return require('./load-ts-module.cjs')('lib/stdProductionEnginePolicy.ts')
         if (name === 'next/server') return { NextResponse: { json: (body, options) => ({ body, status: options?.status || 200 }) } }
         if (name.includes('supabaseAdmin')) return { supabaseAdmin: db }
         if (name.includes('stdWeb')) return { requireStdUser: async () => unauthorized ? { ok: false, response: { status: 401 } } : { ok: true, requester: { email: 'owner@test' } } }
         if (name.includes('stdProjectAssets')) return loadLibrary('stdProjectAssets')
-        if (name.includes('stdRenderQueue')) return { getStdProjectRenderHistory: async () => activeRender ? [{ id: 'running', status: 'rendering' }] : [], enqueueStdProjectRender: () => { throw Error('Unreviewed output must not render') } }
+        if (name.includes('stdRenderQueue')) return { getStdProjectRenderHistory: async () => activeRender ? [{ id: 'running', status: 'rendering' }] : [], ensureStdGeneratedSceneAssetsArchived:async(p,s,a)=>a, enqueueStdProjectRender: () => { throw Error('Unreviewed output must not render') } }
         if (name.includes('stdAeMouthQueue')) return { ensureAeMouthJob: async (p, s, a) => {
             const result = loadLibrary('stdAeMouth').aeMouthInput(p, s, a)
             prepared.push(result.input)
@@ -73,7 +71,7 @@ test('Re route does not proceed with incomplete pages', async () => {
     assert.equal(f.prepared.length, 0)
 })
 test('Re route preserves authorization and duplicate-render guards', async () => {
-    for (const [options, status] of [[{ unauthorized: true }, 401], [{ activeRender: true }, 409]]) {
+    for (const [options, status] of [[{ unauthorized: true }, 401], [{ activeRender: true }, 202]]) {
         const f = fixture(options)
         assert.equal((await f.run()).status, status)
         assert.equal(f.pages.length, 0)

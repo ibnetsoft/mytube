@@ -2,7 +2,8 @@
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const {chromium}=require('../auth-web/node_modules/@playwright/test');
 (async()=>{
- const out=path.resolve(__dirname,'../output/air-motion-007r3b-20261205');
+ const root=path.resolve(__dirname,'..'),out=process.argv[2]?path.resolve(process.argv[2]):path.join(root,'output/air-motion-007r3b-20261205');
+ assert(out.startsWith(path.join(root,'output')+path.sep),'Dedicated checkout output required');
  const html=fs.readFileSync(path.join(out,'dashboard-under-test.html'),'utf8');
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try {

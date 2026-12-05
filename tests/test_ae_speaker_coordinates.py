@@ -29,13 +29,15 @@ def coordinate_job(monkeypatch, tmp_path):
     from PIL import Image
     scene = {'number':19,'text':'dialogue','rows':[{'kind':'dialogue','speaker':'娘','text':'はい'}],
              'image':{'id':'image','metadata':{'gcs_bucket':'bucket','gcs_path':'scene.png'}}}
-    job = {'id':'job','project_id':'project','updated_at':'old', 'metadata':{
+    project = {'id':'project','submitted_at':None,'status':'in_progress'}
+    job = {'id':'job','project_id':'project','updated_at':'old','workflow_project':project, 'metadata':{
         'kind':'ae_speaker_coordinates','state':'queued','fingerprint':'test',
         'input':{'scenes':[scene], 'cast':{},'cast_key':'{}'},'results':[]}}
     saved=[]
     def request(method,url,headers,params=None,json=None):
         if method=='GET':
-            if params.get('select')=='metadata': data=[]
+            if url.endswith('/std_projects'): data=[copy.deepcopy(project)]
+            elif params.get('select')=='metadata': data=[]
             else:
                 assert 'updated_at.lt.' in params['or'], 'Fresh processing jobs must not be reclaimed'
                 data=[copy.deepcopy(job)]
@@ -54,6 +56,15 @@ def coordinate_job(monkeypatch, tmp_path):
         return {'speakers':[{'speaker':'娘','status':'visible','confidence':.99,'reason':'source inspected',
                              'face_box':[.2,.2,.6,.6],'mouth_box':[.4,.4,.45,.43]}]}
     monkeypatch.setattr(runner.CodexStagedContentRunner,'_stage',stage)
+    # Lease/recovery unit fixture: model geometry/prepared assets have their own
+    # source-bound tests. No generator or provider may run from this test.
+    import ae_mouth
+    import prepared_mouth_layers, prepared_mouth_preview
+    def locate(runner, identity, scene, image, rows, cast):
+        return visible_speakers(runner._stage(identity, 'fixture_visibility', {'_local_image_paths':[str(image)]}, {}), {r['speaker'] for r in rows})
+    monkeypatch.setattr(ae_mouth, 'locate_speakers', locate)
+    monkeypatch.setattr(prepared_mouth_layers, 'prepare_scene', lambda *a, **k: {'fixture_only':True})
+    monkeypatch.setattr(prepared_mouth_preview, 'prepare_preview', lambda *a, **k: {'fixture_only':True})
     return worker,job,saved
 
 
@@ -139,3 +150,32 @@ def test_shutdown_requeues_coordinate_job_before_next_scene(coordinate_job):
     assert worker.process_one(should_stop=lambda: True)
     assert job['metadata']['state'] == 'queued'
     assert job['metadata']['results'] == []
+
+
+def test_preparation_failure_does_not_become_a_completed_scene_on_retry(coordinate_job, monkeypatch):
+    import prepared_mouth_layers
+    worker, job, saved = coordinate_job
+    def failed(*a, **k): raise ValueError('fixture patch preparation failed')
+    monkeypatch.setattr(prepared_mouth_layers, 'prepare_scene', failed)
+    assert worker.process_one()
+    assert job['metadata']['state'] == 'needs_review'
+    assert job['metadata']['results'] == []
+    assert job['metadata']['failures'][0]['number'] == 19
+    monkeypatch.setattr(prepared_mouth_layers, 'prepare_scene', lambda *a, **k: {'fixture_only':True})
+    job['updated_at']='old';job['metadata']['state']='queued'
+    assert worker.process_one()
+    assert job['metadata']['state']=='ready'
+    assert job['metadata']['failures']==[]
+    assert len(job['metadata']['results'])==1
+    assert 'preparation_error' not in job['metadata']['results'][0]
+
+
+def test_retry_repairs_a_previously_persisted_incomplete_preparation(coordinate_job):
+    worker,job,saved=coordinate_job
+    job['metadata']['results']=[{'number':19,'preparation_error':'old failed patch preparation','speakers':[]}]
+    job['metadata']['failures']=[{'number':19,'error':'old failed patch preparation'}]
+    assert worker.process_one()
+    assert job['metadata']['state']=='ready'
+    assert job['metadata']['failures']==[]
+    assert job['metadata']['results'][0]['mouth_preparation_receipt']=={'fixture_only':True}
+    assert 'preparation_error' not in job['metadata']['results'][0]

@@ -5,6 +5,7 @@ function renderer(){
  const ex={}; const source=fs.readFileSync(path.join(webRoot,'lib/stdRenderQueue.ts'),'utf8')+'\nexport const previewForTest = buildGcsRenderConfig;'
  new Function('exports','require',ts.transpile(source,{module:1,target:7}))(ex,name=>{
   if(name==='crypto')return require('crypto')
+  if(name.includes('stdGeneratedSfx'))return load('lib/stdGeneratedSfx.ts')
   if(name.includes('stdWuxiaPresentation'))return load('lib/stdWuxiaPresentation.ts')
   if(name==='./filmcraftNativeContract.json')return {default:JSON.parse(fs.readFileSync(path.join(webRoot,'lib/filmcraftNativeContract.json'),'utf8'))}
   if(name.includes('stdContentIdentity'))return identity
