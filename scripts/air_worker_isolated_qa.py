@@ -17,7 +17,7 @@ def save(p,data):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--install',required=True);ap.add_argument('--output',required=True)
-    ap.add_argument('--mode',choices=['nvenc','cpu','lifecycle','roles','benchmark'],required=True)
+    ap.add_argument('--mode',choices=['nvenc','cpu','lifecycle','roles','benchmark','profile'],required=True)
     ap.add_argument('--source',action='store_true');ap.add_argument('--ffprobe');args=ap.parse_args()
     if args.source and (args.mode!='benchmark' or not args.ffprobe):raise ValueError('Source mode requires benchmark and explicit ffprobe')
     install=Path(args.install).resolve();out=Path(args.output).resolve()
@@ -109,7 +109,7 @@ def main():
         body={'job_type':'render_air_motion','payload':payload}
         began=time.monotonic();jid=call('/jobs/submit',body)['job_id'];submitted_at[jid]=began
         submitted_bodies[jid]=body
-        if args.mode=='benchmark':return jid,plan
+        if args.mode in ('benchmark','profile'):return jid,plan
         assert call('/jobs/submit',body)['job_id']==jid
         # Wrong identity must be rejected before touching a job/asset.
         wrong={**payload,'contract':'incorrect'}
@@ -164,8 +164,9 @@ def main():
     try:
         start()
         ten=ROOT/'output/air-motion-006-20261204/input-a.zip';sixty=ROOT/'output/air-motion-006-20261204/input-b.zip'
-        if args.mode=='benchmark':
-            for source,label in [(ten,'cold-10s'),(ten,'warm-10s'),(sixty,'warm-60s'),(ten,'sequence-10s-1'),(ten,'sequence-10s-2')]:
+        if args.mode in ('benchmark','profile'):
+            samples=[(ten,'profile-10s')]if args.mode=='profile'else[(ten,'cold-10s'),(ten,'warm-10s'),(sixty,'warm-60s'),(ten,'sequence-10s-1'),(ten,'sequence-10s-2')]
+            for source,label in samples:
                 jid,plan=submit(source,label);complete(jid,plan,label)
         elif args.mode in ('nvenc','cpu'):
             for source,label in [(ten,'native-10s')]+([(sixty,'native-60s')]if args.mode=='nvenc'else []):
