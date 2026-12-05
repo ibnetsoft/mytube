@@ -1,0 +1,58 @@
+{
+  "contract": "air_worker_supplemental_notices/v1",
+  "distribution_allowed": false,
+  "entries": [
+    {
+      "name": "Cython",
+      "version": "3.2.5",
+      "source": "https://files.pythonhosted.org/packages/3f/3b/ebd94c8b85f8e41b5015a9ed94ee3df866024d480d05cd08b774684fb81d/cython-3.2.5.tar.gz",
+      "source_sha256": "3dd42e4cf36ad15f265bdfec2337cc00c688c8eb6d374ffd13bb19437c27bba1",
+      "notices": [
+        {
+          "file": "Cython-3.2.5-0-COPYING.txt",
+          "sha256": "e1eb1c49a8508e8173dac30157e4a6439a44ad8846194746c424fbc3fc2b95d7"
+        },
+        {
+          "file": "Cython-3.2.5-1-LICENSE.txt",
+          "sha256": "9568a2b155e66ac3e0ba1fd80b52b827b9460e6cf6f233125e7cbca8e206ddc3"
+        }
+      ]
+    },
+    {
+      "name": "ctranslate2",
+      "version": "4.6.2",
+      "source": "https://raw.githubusercontent.com/OpenNMT/CTranslate2/v4.6.2/LICENSE",
+      "source_sha256": null,
+      "notices": [
+        {
+          "file": "ctranslate2-4.6.2-LICENSE",
+          "sha256": "54aa79d9fe3c09e67a16dcd95b9e88676405a6ec174efda31036983cf7672ecb"
+        }
+      ]
+    },
+    {
+      "name": "tokenizers",
+      "version": "0.22.1",
+      "source": "https://files.pythonhosted.org/packages/1c/46/fb6854cec3278fbfa4a75b50232c77622bc517ac886156e6afbfa4d8fc6e/tokenizers-0.22.1.tar.gz",
+      "source_sha256": "61de6522785310a309b3407bac22d99c4db5dba349935e99e4d15ea2226af2d9",
+      "notices": [
+        {
+          "file": "tokenizers-0.22.1-0-LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        }
+      ]
+    },
+    {
+      "name": "win10toast",
+      "version": "0.9",
+      "source": "https://raw.githubusercontent.com/jithurjacob/Windows-10-Toast-Notifications/76d491638b5643dab7a3d6a483731df5de8deca9/LICENSE",
+      "notices": [
+        {
+          "file": "win10toast-upstream-LICENSE.txt",
+          "sha256": "70849267b734d1170fc0af40b9eec056bb45e2ef59478cddd1984dc32183f5f4"
+        }
+      ],
+      "review_required": "Upstream project copyright text pinned to commit; exact 0.9 wheel/source license provenance not established. Not redistribution approval."
+    }
+  ]
+}

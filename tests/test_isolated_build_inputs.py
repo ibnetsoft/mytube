@@ -45,3 +45,32 @@ def test_package_local_native_component_notices_are_preserved(tmp_path,monkeypat
     data=json.loads((notices/'python-inventory.json').read_text())
     assert len(data[0]['notices'])==1
     assert (notices/data[0]['notices'][0]).read_text()=='native component copyright'
+
+
+@pytest.mark.parametrize('mutation',['sha','version'])
+def test_supplemental_notices_reject_wrong_content_or_release(tmp_path,monkeypatch,mutation):
+    import hashlib
+    work=tmp_path/'work';work.mkdir();(work/'Analysis-00.toc').write_text("[('nativepkg', 'nativepkg.py', 'PYMODULE')]")
+    source=tmp_path/'supplement';source.mkdir();(source/'LICENSE').write_text('copyright')
+    entry={'name':'native-package','version':'1.2.3','source':'https://example.invalid/exact-release','notices':[{'file':'LICENSE','sha256':hashlib.sha256(b'copyright').hexdigest()}]}
+    if mutation=='sha':(source/'LICENSE').write_text('changed')
+    else:entry['version']='other-release'
+    (source/'index.json').write_text(json.dumps({'contract':'air_worker_supplemental_notices/v1','distribution_allowed':False,'entries':[entry]}))
+    class Distribution:
+        version='1.2.3';metadata={'License':'MIT'};files=[]
+    monkeypatch.setattr(builder.importlib.metadata,'packages_distributions',lambda:{'nativepkg':['native-package']})
+    monkeypatch.setattr(builder.importlib.metadata,'distribution',lambda name:Distribution())
+    with pytest.raises(ValueError,match='mismatch'):builder.python_notices(work,tmp_path/'notices',source)
+
+
+def test_repack_refuses_changed_analyzed_python_without_touching_prior(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(builder,'ROOT',tmp_path)
+    build=tmp_path/'output/old';package=build/'dist/AIRWorker';package.mkdir(parents=True)
+    (package/'isolated-package.json').write_text(json.dumps({'contract':'air_worker_isolated_package/v1','distribution_allowed':False}))
+    source=build/'source/worker/a.py';source.parent.mkdir(parents=True);source.write_text('original')
+    current=tmp_path/'worker/a.py';current.parent.mkdir();current.write_text('changed')
+    work=build/'pyi-work';work.mkdir();(work/'Analysis-00.toc').write_text(repr([('worker.a',str(source),'PYMODULE')]))
+    out=tmp_path/'output/new'
+    with pytest.raises(ValueError,match='full freeze required'):builder.reuse_frozen(SimpleNamespace(reuse_frozen_package=str(package)),out)
+    assert not out.exists()and source.read_text()=='original'

@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory=$true)][string]$TestDirectory,
     [Parameter(Mandatory=$true)][string]$EvidenceDirectory,
     [string]$NewVersion='0.0.8.6',
-    [string]$PreviousVersion='0.0.8.5'
+    [string]$PreviousVersion='0.0.8.5',
+    [string]$RegistrationFile,
+    [string]$ScopePython='python'
 )
 $ErrorActionPreference = 'Stop'
 function Get-IsolatedSHA256([string]$Path) {
@@ -19,9 +21,11 @@ $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $allowed = [IO.Path]::GetFullPath((Join-Path $workspace 'output')) + [IO.Path]::DirectorySeparatorChar
 $target = [IO.Path]::GetFullPath($TestDirectory)
 $evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
-foreach ($path in @($target,$evidence)) {
-    if (-not $path.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase)) { throw 'Owned output paths required' }
-}
+if (-not $evidence.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase)) { throw 'Owned evidence path required' }
+$scopeArgs=@((Join-Path $PSScriptRoot 'air_worker_isolated_scope.py'),'--install',$target)
+if ($RegistrationFile) { $scopeArgs+=@('--registration',$RegistrationFile) }
+& $ScopePython @scopeArgs
+if ($LASTEXITCODE -ne 0) { throw 'Private installation scope validation failed' }
 foreach ($installer in @($NewInstaller,$PreviousInstaller)) {
     $file = [IO.Path]::GetFullPath($installer)
     if (-not $file.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase) -or

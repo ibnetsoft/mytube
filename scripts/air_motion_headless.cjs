@@ -31,6 +31,13 @@ class FrameBridge {
   try{await this.write(body);this.next++;this.totalBytes+=body.length}finally{this.writeMs+=performance.now()-start;this.pending--}
  }
 }
+async function writeFrame(stream,bytes){
+ // A true write() result is capacity, not a buffer-ownership release. Wait for
+ // both completion and backpressure before recycling the single frame buffer.
+ let ready=true
+ const completed=new Promise((resolve,reject)=>{ready=stream.write(bytes,e=>e?reject(e):resolve())})
+ await Promise.all([completed,ready?Promise.resolve():once(stream,'drain')])
+}
 async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h264_nvenc',nvencDevice,channel='chrome',diagnostics=false,sampleFrames,overlap=1,signal,onProgress=()=>{}}){
  const callStarted=performance.now()
  signal?.throwIfAborted()
@@ -61,7 +68,8 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   const encoderStarted=performance.now(),ffDone=new Promise((resolve,reject)=>{ff.on('error',reject);ff.on('close',code=>{stats.encoderLifetimeMs=performance.now()-encoderStarted;done=true;code===0?resolve():reject(Error(`FFmpeg ${code}: ${stderr}`))})});ffDone.catch(e=>abort(e))
   ff.stdin.on('error',e=>abort(e));ff.stderr.on('data',b=>{stderr=(stderr+b.toString()).slice(-16000)})
   let progress='';ff.stdio[3].on('data',b=>{progress+=b.toString();const lines=progress.split('\n');progress=lines.pop();for(const line of lines){const i=line.indexOf('=');if(i>0)stats.ffmpegProgress[line.slice(0,i)]=line.slice(i+1).trim()}})
-  const bridge=new FrameBridge({width:plan.profile.width,height:plan.profile.height,count:plan.ledger.frameCount,write:async bytes=>{if(processError)throw processError;if(!ff.stdin.write(bytes))await once(ff.stdin,'drain')}})
+  const bridge=new FrameBridge({width:plan.profile.width,height:plan.profile.height,count:plan.ledger.frameCount,write:async bytes=>{if(processError)throw processError;await writeFrame(ff.stdin,bytes)}})
+  const frameBuffer=Buffer.allocUnsafe(bridge.bytes)
   server=http.createServer(async(request,response)=>{
    try{
     if(request.headers.host!==new URL(origin).host||request.url?.includes('?')){response.writeHead(403).end();return}
@@ -76,10 +84,10 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
     }
     if(request.method!=='POST'||request.headers.origin!==origin||!new RegExp('^'+prefix+'/frame/\\d+$').test(url||'')||activeRequest){response.writeHead(403).end();return}
     const index=Number(url.split('/').pop());if(index!==bridge.next||Number(request.headers['content-length'])!==bridge.bytes){response.writeHead(409).end();request.resume();return}
-    activeRequest=true;const body=Buffer.allocUnsafe(bridge.bytes);let offset=0
+    activeRequest=true;const body=frameBuffer;let offset=0
     try{for await(const chunk of request){if(offset+chunk.length>body.length)throw Error('Oversized frame');chunk.copy(body,offset);offset+=chunk.length}
      if(offset!==body.length)throw Error('Truncated frame');if(sampleFrames.includes(index))stats.frameHashes[index]=digest(body)
-     await bridge.accept(index,body);stats.acceptedFrames=index+1;response.writeHead(200).end('ok');stats.nodeRssPeak=Math.max(stats.nodeRssPeak,process.memoryUsage().rss);if(index%24===0)onProgress({phase:'frame_composition_encoding',frame:index+1,total:plan.ledger.frameCount})
+     await bridge.accept(index,body);stats.acceptedFrames=index+1;response.writeHead(204).end();stats.nodeRssPeak=Math.max(stats.nodeRssPeak,process.memoryUsage().rss);if(index%24===0)onProgress({phase:'frame_composition_encoding',frame:index+1,total:plan.ledger.frameCount})
     }finally{activeRequest=false}
    }catch(e){response.writeHead(400).end('Invalid frame');abort(e)}
   });server.requestTimeout=120000;server.headersTimeout=10000
@@ -121,5 +129,5 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
  }catch(e){stats.stderr=stderr;stats.encoderFailure=processError?String(processError):null;stats.failures.push(String(e));e.renderStats=stats;throw e}
  finally{signal?.removeEventListener('abort',cancel);clearInterval(monitor);await monitorTask;if(browser)await browser.close();if(ff&&!done)ff.kill();if(ffClosed)await ffClosed;if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
 }
-module.exports={FrameBridge,runRender,resolveFfmpeg,appendResourceSample,frameEvaluationTimeoutMs}
+module.exports={FrameBridge,writeFrame,runRender,resolveFfmpeg,appendResourceSample,frameEvaluationTimeoutMs}
 if(require.main===module){const file=process.argv[2];if(!file)throw Error('Supply a local JSON job with explicit asset/PCM paths');runRender(JSON.parse(fs.readFileSync(file,'utf8'))).then(r=>console.log(JSON.stringify(r,null,2))).catch(e=>{console.error(e,e.renderStats);process.exitCode=1})}

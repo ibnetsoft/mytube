@@ -6,7 +6,7 @@
 #ifndef OutputPath
   #error OutputPath is required
 #endif
-#define TestVersion "0.0.8.6"
+#define TestVersion "0.0.8.7"
 [Setup]
 AppId={{8318191C-7DA1-4AA9-89F0-8BFBBE9D008A}
 AppName=AIR Worker Isolated 008A TEST-ONLY NOT-FOR-PRODUCTION

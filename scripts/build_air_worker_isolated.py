@@ -18,6 +18,7 @@ import urllib.request
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
+TEST_VERSION='0.0.8.7'
 
 
 def sha(file):
@@ -129,7 +130,7 @@ def npm_runtime(source,target,notices):
     write(notices/'npm-inventory.json',inventory)
 
 
-def python_notices(work,notices):
+def python_notices(work,notices,supplements=None):
     analysis=next(work.rglob('Analysis-00.toc'))
     tree=ast.literal_eval(analysis.read_text(encoding='utf-8'))
     modules=set()
@@ -139,6 +140,9 @@ def python_notices(work,notices):
             for item in v:visit(item)
     visit(tree)
     mapping=importlib.metadata.packages_distributions();names={name for module in modules for name in mapping.get(module,[])}
+    supplemental=Path(supplements or ROOT/'packaging/windows/motion-notices')
+    index=json.loads((supplemental/'index.json').read_text(encoding='utf-8'))if(supplemental/'index.json').is_file()else {'entries':[]}
+    if index.get('entries')and(index.get('contract')!='air_worker_supplemental_notices/v1'or index.get('distribution_allowed')is not False):raise ValueError('Invalid supplemental notice contract')
     inventory=[]
     for name in sorted(names):
         d=importlib.metadata.distribution(name);copied=[]
@@ -151,7 +155,17 @@ def python_notices(work,notices):
                     relative=Path(*f.parts)
                     if relative.is_absolute()or '..'in relative.parts:continue
                     target=notices/'python'/name/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(file,target);copied.append(target.relative_to(notices).as_posix())
-        inventory.append({'name':name,'version':d.version,'license':d.metadata.get('License-Expression')or d.metadata.get('License'),'notices':copied})
+        provenance=[];review=[]
+        for entry in index['entries']:
+            if entry['name'].casefold()!=name.casefold():continue
+            if entry['version']!=d.version:raise ValueError('Supplemental license version mismatch: '+name)
+            for item in entry['notices']:
+                relative=PurePosixPath(item['file']);file=(supplemental/relative).resolve()
+                if relative.is_absolute()or '..'in relative.parts or not file.is_relative_to(supplemental.resolve())or sha(file)!=item['sha256']:raise ValueError('Supplemental license path/SHA mismatch: '+name)
+                target=notices/'python'/name/'upstream'/file.name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(file,target);copied.append(target.relative_to(notices).as_posix())
+            provenance.append({'source':entry['source'],'source_sha256':entry.get('source_sha256'),'version':entry['version']})
+            if entry.get('review_required'):review.append(entry['review_required'])
+        inventory.append({'name':name,'version':d.version,'license':d.metadata.get('License-Expression')or d.metadata.get('License'),'notices':copied,'supplemental_provenance':provenance,'review_required':review})
     write(notices/'python-inventory.json',inventory)
 
 
@@ -165,9 +179,14 @@ def main():
     parser.add_argument('--refreeze',action='store_true',help='Incrementally rebuild only the owned source/work/dist paths after a validated isolated build')
     parser.add_argument('--installer-folder',default='installer')
     parser.add_argument('--reuse-input-source',help='Reuse identical immutable inputs from a preserved prior isolated snapshot')
+    parser.add_argument('--reuse-frozen-package',help='Repackage verified unchanged frozen Python with current Motion scripts/notices; refuses changed analyzed Python')
     args=parser.parse_args();out=Path(args.output).resolve()
     if not args.installer_folder.replace('-','').isalnum():raise ValueError('A single owned installer folder name is required')
     if not out.is_relative_to(ROOT/'output'):raise ValueError('Dedicated checkout output required')
+    if args.reuse_frozen_package:
+        if any((args.refreeze,args.resume_runtime,args.finish_frozen)):raise ValueError('Choose one isolated build mode')
+        reuse_frozen(args,out)
+        return
     if shutil.disk_usage(ROOT).free<(6 if args.refreeze or args.resume_runtime or args.finish_frozen else 7 if args.reuse_input_source else 16)*1024**3:raise OSError('Insufficient isolated build disk headroom')
     if args.resume_runtime or args.finish_frozen:
         frozen=json.loads((out/'freeze-result.json').read_text(encoding='utf-8'))
@@ -221,7 +240,7 @@ def finish_runtime(args,out,source,started,prepared=False):
         file=package/path
         version='CDP verification pending' if name=='chromium' else subprocess.check_output([str(file),'--version'if name=='node'else'-version'],stderr=subprocess.STDOUT,text=True).splitlines()[0]
         tools[name]={'path':path,'sha256':sha(file),'version':version}
-    manifest={'contract':'air_motion_runtime/v1','version':'0.0.8.6-test','distribution_allowed':False,'tools':tools}
+    manifest={'contract':'air_motion_runtime/v1','version':TEST_VERSION+'-test','distribution_allowed':False,'tools':tools}
     write(runtime/'motion-runtime.json',manifest)
     # Headless shell has no Windows VERSIONINFO resource. Query the actual owned
     # browser instead; the existing controller closes its browser/profile in finally.
@@ -232,8 +251,12 @@ def finish_runtime(args,out,source,started,prepared=False):
     if not match:raise RuntimeError('Cannot verify live Chromium version: '+agent)
     tools['chromium']['version']='Chromium headless '+match[1]
     write(runtime/'motion-runtime.json',manifest)
-    write(package/'isolated-package.json',{'contract':'air_worker_isolated_package/v1','version':'0.0.8.6','distribution_allowed':False,'label':'TEST-ONLY / NOT-FOR-PRODUCTION','local_api_port':43027,'dashboard_port':43028,'test_roles':['render_worker','local_api'],'auto_update':False})
+    write(package/'isolated-package.json',{'contract':'air_worker_isolated_package/v1','version':TEST_VERSION,'distribution_allowed':False,'label':'TEST-ONLY / NOT-FOR-PRODUCTION','local_api_port':43027,'dashboard_port':43028,'test_roles':['render_worker','local_api'],'auto_update':False})
     preflight_roles(out,package)
+    build_installer(args,out,source,package,started)
+
+
+def build_installer(args,out,source,package,started):
     inventory=[{'path':p.relative_to(package).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)}for p in sorted(package.rglob('*'))if p.is_file() and p.name!='PACKAGE-SHA256.json']
     for f in inventory:validate_payload_file(package,f['path'])
     write(package/'PACKAGE-SHA256.json',{'contract':'air_worker_package_files/v1','files':inventory,'distribution_allowed':False})
@@ -242,7 +265,8 @@ def finish_runtime(args,out,source,started,prepared=False):
         result=subprocess.run([str(Path(args.iscc).resolve()),'/DPackageDir='+str(package),'/DOutputPath='+str(installer),str(source/'packaging/windows/AIRWorkerIsolated.iss')],cwd=source,stdout=log,stderr=subprocess.STDOUT)
     if result.returncode:raise RuntimeError('Isolated Inno build failed')
     exe=next(installer.glob('*.exe'))
-    write(out/'build-result.json',{'package':str(package),'installer':str(exe),'installer_sha256':sha(exe),'installer_bytes':exe.stat().st_size,'version':'0.0.8.6','distribution_allowed':False,'label':'TEST-ONLY / NOT-FOR-PRODUCTION','payload_files':len(inventory),'payload_bytes':sum(f['bytes']for f in inventory),'seconds':time.monotonic()-started})
+    if not exe.name.endswith('-'+TEST_VERSION+'.exe'):raise ValueError('Installer/manifest version mismatch')
+    write(out/'build-result.json',{'package':str(package),'installer':str(exe),'installer_sha256':sha(exe),'installer_bytes':exe.stat().st_size,'version':TEST_VERSION,'distribution_allowed':False,'label':'TEST-ONLY / NOT-FOR-PRODUCTION','payload_files':len(inventory),'payload_bytes':sum(f['bytes']for f in inventory),'seconds':time.monotonic()-started})
     print('Built TEST ONLY installer:',exe,flush=True)
 
 
@@ -259,7 +283,7 @@ def prepare_runtime(args,out,source,package,runtime):
     shutil.copytree(source/'auth-web/lib',package/'auth-web/lib',ignore=shutil.ignore_patterns('*.map'),dirs_exist_ok=True)
     write(package/'auth-web/package.json',{'name':'air-worker-motion-runtime','version':'0.0.8-test','private':True})
     npm_runtime(ROOT/'auth-web/node_modules',package/'auth-web/node_modules',notices)
-    python_notices(out/'pyi-work',notices)
+    python_notices(out/'pyi-work',notices,source/'packaging/windows/motion-notices')
     for n,url in [('Node-LICENSE.txt','https://raw.githubusercontent.com/nodejs/node/v'+subprocess.check_output([str(node),'--version'],text=True).strip().lstrip('v')+'/LICENSE'),('Chromium-LICENSE.txt','https://raw.githubusercontent.com/chromium/chromium/main/LICENSE')]:
         urllib.request.urlretrieve(url,notices/n)
     for f in chromium.parent.glob('LICENSE*'):shutil.copy2(f,notices/f.name)
@@ -269,8 +293,51 @@ def prepare_runtime(args,out,source,package,runtime):
     (notices/'FFmpeg-actual-license.txt').write_bytes(subprocess.check_output([str(ffmpeg),'-hide_banner','-L'],stderr=subprocess.STDOUT))
     (notices/'FFmpeg-buildconf.txt').write_bytes(subprocess.check_output([str(ffmpeg),'-buildconf'],stderr=subprocess.STDOUT))
     shutil.copy2(source/'packaging/windows/THIRD_PARTY_NOTICES.md',notices/'prior-worker-notices.md')
-    block={'distribution_allowed':False,'required_review':['FFmpeg actual GPLv3 build and complete matching sources/source offer','libx264 GPL terms and codec patent review','Chromium headless runtime provenance, component notices and ABOUT/terms','Python/npm transitive notice gaps','unsigned isolated installer, no production/update approval']}
+    block={'distribution_allowed':False,'required_review':['FFmpeg actual GPLv3 build and complete matching sources/source offer','libx264 GPL terms and codec patent review','Chromium headless runtime provenance, component notices and ABOUT/terms','Existing frozen GPL/LGPL Python dependencies: integration/source/relinking review','MPL covered-source notices and availability; no whole-product license inference','Font redistribution/embedding terms and notices','win10toast exact release license provenance; supplemental upstream notice is not approval','unsigned isolated installer, no production/update approval']}
     write(notices/'DISTRIBUTION-BLOCKERS.json',block)
+
+
+def reuse_frozen(args,out):
+    """Reuse the existing Worker, not a second program or an unchecked host freeze."""
+    prior=Path(args.reuse_frozen_package).resolve();build=prior.parent.parent
+    if not prior.is_relative_to(ROOT/'output')or out.exists():raise ValueError('New output and owned prior package required')
+    marker=json.loads((prior/'isolated-package.json').read_text(encoding='utf-8'))
+    if marker.get('contract')!='air_worker_isolated_package/v1'or marker.get('distribution_allowed')is not False:raise ValueError('Only private frozen packages can be reused')
+    analysis=next((build/'pyi-work').rglob('Analysis-00.toc'));tree=ast.literal_eval(analysis.read_text(encoding='utf-8'));checked=set()
+    def visit(v):
+        if isinstance(v,(list,tuple)):
+            if len(v)>=3 and isinstance(v[1],str):
+                p=Path(v[1])
+                if p.suffix=='.py'and p.is_relative_to(build/'source'):
+                    rel=p.relative_to(build/'source');current=ROOT/rel
+                    if not current.is_file()or sha(p)!=sha(current):raise ValueError('Frozen Python source changed; full freeze required: '+str(rel))
+                    checked.add(str(rel))
+            for item in v:visit(item)
+    visit(tree)
+    if not checked:raise ValueError('No first-party frozen source provenance')
+    previous=json.loads((prior/'licenses/python-inventory.json').read_text(encoding='utf-8'))
+    for item in previous:
+        if importlib.metadata.version(item['name'])!=item['version']:raise ValueError('Frozen dependency version changed: '+item['name'])
+    inventory=json.loads((prior/'PACKAGE-SHA256.json').read_text(encoding='utf-8'))
+    for item in inventory['files']:
+        file=(prior/item['path']).resolve()
+        if not file.is_relative_to(prior)or sha(file)!=item['sha256']:raise ValueError('Prior frozen package integrity mismatch')
+    if shutil.disk_usage(ROOT).free<2*1024**3:raise OSError('Insufficient private repack disk headroom')
+    started=time.monotonic();out.mkdir(parents=True);source=snapshot(out,build/'source');package=out/'dist/AIRWorker';package.parent.mkdir()
+    immutable={'.exe','.dll','.pyd','.pak','.dat','.bin','.ttf','.otf','.woff','.woff2','.zip'}
+    def copy(a,b):
+        if Path(a).suffix.lower()in immutable:os.link(a,b);return b
+        return shutil.copy2(a,b)
+    shutil.copytree(prior,package,copy_function=copy)
+    for name in ('air_motion_headless.cjs','air_motion_runtime.cjs'):
+        shutil.copy2(source/'scripts'/name,package/'scripts'/name)
+    runtime=json.loads((package/'runtime/motion-runtime.json').read_text(encoding='utf-8'));runtime['version']=TEST_VERSION+'-test';write(package/'runtime/motion-runtime.json',runtime)
+    marker['version']=TEST_VERSION;write(package/'isolated-package.json',marker)
+    python_notices(build/'pyi-work',package/'licenses',source/'packaging/windows/motion-notices')
+    blockers=json.loads((package/'licenses/DISTRIBUTION-BLOCKERS.json').read_text(encoding='utf-8'));blockers['required_review']+=['Frozen Python GPL/LGPL integration/source/relinking obligations','MPL covered-source notices','Font redistribution/embedding rights','win10toast exact 0.9 provenance remains REVIEW_REQUIRED'];write(package/'licenses/DISTRIBUTION-BLOCKERS.json',blockers)
+    write(out/'freeze-result.json',{'exit_code':0,'mode':'verified-existing-frozen-python','source':str(prior),'python_sources_verified':len(checked),'dependencies_verified':len(previous),'worker_exe_sha256':sha(package/'AIRWorker.exe'),'seconds':0,'new_python_freeze':False})
+    preflight_roles(out,package)
+    build_installer(args,out,source,package,started)
 
 
 def copy_core_public(source,package):

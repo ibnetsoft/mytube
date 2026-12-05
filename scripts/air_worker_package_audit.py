@@ -35,7 +35,8 @@ def main():
     libraries={}
     for kind in ('npm','python'):
         entries=json.loads((package/'licenses'/f'{kind}-inventory.json').read_text(encoding='utf-8'))
-        libraries[kind]={'count':len(entries),'missing_notice':[{'name':e['name'],'version':e['version'],'license':e['license']}for e in entries if not e['notices']]}
+        libraries[kind]={'count':len(entries),'missing_notice':[{'name':e['name'],'version':e['version'],'license':e['license']}for e in entries if not e['notices']],
+            'review_required':[{'name':e['name'],'version':e['version'],'reasons':e['review_required']}for e in entries if e.get('review_required')]}
     source=Path(args.source).resolve();source_matches=[];source_files=0
     for p in source.rglob('*'):
         if not p.is_file()or p.suffix not in ('.py','.ts','.tsx','.js','.cjs','.json','.spec')or p.stat().st_size>16*1024**2:continue

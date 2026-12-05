@@ -6,6 +6,7 @@ and every actual render uses the installed frozen Python/Node/Chromium/FFmpeg.
 from pathlib import Path
 import argparse, hashlib, json, os, shutil, socket, subprocess, sys, time, urllib.request, urllib.error, zipfile
 import win32crypt
+from air_worker_isolated_scope import validate_scope
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -18,10 +19,11 @@ def save(p,data):
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--install',required=True);ap.add_argument('--output',required=True)
     ap.add_argument('--mode',choices=['nvenc','cpu','lifecycle','roles','benchmark','profile'],required=True)
-    ap.add_argument('--source',action='store_true');ap.add_argument('--ffprobe');args=ap.parse_args()
+    ap.add_argument('--source',action='store_true');ap.add_argument('--ffprobe');ap.add_argument('--registration-file');args=ap.parse_args()
     if args.source and (args.mode!='benchmark' or not args.ffprobe):raise ValueError('Source mode requires benchmark and explicit ffprobe')
     install=Path(args.install).resolve();out=Path(args.output).resolve()
-    if not install.is_relative_to(ROOT/'output')or not out.is_relative_to(ROOT/'output'):raise ValueError('Owned test directories required')
+    validate_scope(install,ROOT,args.registration_file)
+    if not out.is_relative_to(ROOT/'output'):raise ValueError('Owned evidence directory required')
     marker=json.loads((install/'isolated-package.json').read_text(encoding='utf-8'))
     assert marker['distribution_allowed']is False
     out.mkdir(parents=True,exist_ok=False);home=install/'isolated-data';exe=install/'AIRWorker.exe'
