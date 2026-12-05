@@ -558,6 +558,7 @@ def _u(text: str) -> str:
 
 
 def _fallback_publish_metadata(topic: str, upload_title: str, script: str, language: str) -> dict:
+    raise RuntimeError('Synthetic publish-metadata fallback is disabled')
     title = (upload_title or topic or "Untitled").strip()
     script_excerpt = re.sub(r"\s+", " ", (script or "")).strip()
     if len(script_excerpt) > 260:
@@ -801,9 +802,8 @@ def _validate_publish_metadata_quality(metadata: dict, topic: str, upload_title:
 
 
 def _normalize_publish_metadata(data: dict, topic: str, upload_title: str, script: str, language: str) -> dict:
-    fallback = _fallback_publish_metadata(topic, upload_title, script, language)
     if not isinstance(data, dict):
-        return fallback
+        raise ValueError("publish_metadata response must be an object")
 
     titles = data.get("titles")
     if not isinstance(titles, list):
@@ -813,7 +813,7 @@ def _normalize_publish_metadata(data: dict, topic: str, upload_title: str, scrip
     if primary_title and primary_title not in titles:
         titles.insert(0, primary_title)
     if not titles:
-        titles = fallback["titles"]
+        titles = [upload_title] if upload_title else []
 
     tags = data.get("tags")
     if not isinstance(tags, list):
@@ -822,14 +822,10 @@ def _normalize_publish_metadata(data: dict, topic: str, upload_title: str, scrip
     if not isinstance(hashtags, list):
         hashtags = []
 
-    description = _clean_metadata_description(str(data.get("description") or ""), fallback["description"])
+    description = _clean_metadata_description(str(data.get("description") or ""), "")
 
-    cleaned_tags = _clean_metadata_list(tags, fallback["tags"])[:15]
-    cleaned_hashtags = _clean_metadata_list(hashtags, fallback["hashtags"], hashtag=True)[:10]
-    if len(cleaned_tags) < 5:
-        cleaned_tags = _clean_metadata_list(cleaned_tags + list(fallback["tags"]), fallback["tags"])[:15]
-    if len(cleaned_hashtags) < 3:
-        cleaned_hashtags = _clean_metadata_list(cleaned_hashtags + list(fallback["hashtags"]), fallback["hashtags"], hashtag=True)[:10]
+    cleaned_tags = _clean_metadata_list(tags, [])[:15]
+    cleaned_hashtags = _clean_metadata_list(hashtags, [], hashtag=True)[:10]
 
     return {
         "titles": titles[:5],
@@ -912,9 +908,8 @@ SCRIPT EXCERPT:
                 last_error = str(qa_error)
         raise ValueError(last_error or "publish metadata quality check failed")
     except Exception as e:
-        fallback = _fallback_publish_metadata(topic, upload_title, script, language)
-        fallback["metadata_error"] = str(e)
-        return fallback
+        _reraise_if_provider_credit_exhausted(e)
+        raise RuntimeError(f"publish metadata generation failed; no substitute metadata was registered: {e}") from e
 
 
 def _build_prompt(
@@ -2640,6 +2635,7 @@ def _normalize_music_prompt_tasks(data: dict, payload: dict) -> list[dict]:
 
 
 def _fallback_music_prompt_tasks(payload: dict) -> list[dict]:
+    raise RuntimeError('Synthetic music prompt fallback is disabled')
     track_count = payload.get("track_count") or 10
     try:
         track_count = max(1, min(100, int(track_count)))
@@ -2676,6 +2672,8 @@ def _fallback_music_prompt_tasks(payload: dict) -> list[dict]:
 
 def _process_music_prompt_pack_generate(job: dict, job_id: str, job_log) -> tuple[str, dict]:
     payload = job.get("payload") or {}
+    job_store.transition(job_id, job_store.PREPARING, reason="validating music prompt mission payload")
+    write_state("preparing", job, 0, job_id)
     target_market = str(payload.get("target_market") or "th").strip().lower()
     playlist_concept = str(payload.get("playlist_concept") or "Relaxing Thai cafe music for work and study").strip()
     genre = str(payload.get("genre") or "lofi").strip()
@@ -2776,12 +2774,13 @@ Return JSON only:
         data = _extract_json(raw)
         tasks = _normalize_music_prompt_tasks(data, payload)
     except Exception as exc:
-        job_log.warning("Music prompt AI generation failed; using fallback prompts: %s", exc)
-        data = {"playlist_concept": playlist_concept, "trend_summary": "", "tracks": []}
-        tasks = _fallback_music_prompt_tasks(payload)
+        _reraise_if_provider_credit_exhausted(exc)
+        raise RuntimeError(f"Music prompt generation failed; no substitute tasks were registered: {exc}") from exc
 
     if not tasks:
-        tasks = _fallback_music_prompt_tasks(payload)
+        raise ValueError("Music prompt response has no usable tasks")
+    if len(tasks) != track_count:
+        raise ValueError(f"Music prompt response has {len(tasks)} of {track_count} requested tasks")
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     result_path = RESULTS_DIR / f"{job_id}.music_prompt_pack.json"
@@ -3053,6 +3052,7 @@ def _fallback_visual_direction_plan(
     image_style_key: str,
     image_style_directive: str,
 ) -> dict:
+    raise RuntimeError('Synthetic visual-direction fallback is disabled')
     return {
         "visual_bible_version": "fallback_v1",
         "overall_vision": f"Consistent longform visual sequence for {upload_title or topic}.",
@@ -3200,7 +3200,10 @@ def _validate_video_prompt_quality(media: dict, scene_label: str) -> None:
     if movement_count != 1:
         raise ValueError(f"video_prompt must contain exactly one approved camera movement for scene {scene_label}")
     video_lower = video_prompt.lower()
-    for required in ("no dialogue", "no narration", "no subtitles", "no captions", "no music", "no sound effects", "no audio"):
+    from services.video_prompt_contract import VIDEO_AUDIO_GUARDS, has_dialogue_audio_guard
+    if not has_dialogue_audio_guard(video_prompt):
+        raise ValueError(f"video_prompt missing negative motion guardrail 'no audible dialogue' (legacy 'no dialogue' also accepted) for scene {scene_label}")
+    for required in VIDEO_AUDIO_GUARDS:
         if required not in video_lower:
             raise ValueError(f"video_prompt missing negative motion guardrail '{required}' for scene {scene_label}")
     positive_audio_patterns = (
@@ -3245,24 +3248,19 @@ def _sanitize_video_prompt_text(video_prompt: str) -> str:
         return text
     text = re.sub(r"\bcamera moves\b", "the shot continues", text, flags=re.I)
     text = re.sub(r"\bcameras move\b", "the shot continues", text, flags=re.I)
-    required_guardrails = (
-        "no dialogue",
-        "no narration",
-        "no subtitles",
-        "no captions",
-        "no music",
-        "no sound effects",
-        "no audio",
-    )
+    from services.video_prompt_contract import VIDEO_AUDIO_GUARDS, has_dialogue_audio_guard, silent_video_prompt
+    required_guardrails = VIDEO_AUDIO_GUARDS
     missing_guardrails = [
         phrase for phrase in required_guardrails
         if phrase not in text.lower()
     ]
+    if not has_dialogue_audio_guard(text):
+        missing_guardrails.insert(0, 'no audible dialogue')
     if missing_guardrails:
         suffix = ", ".join(missing_guardrails)
         separator = "" if text.endswith((".", "!", "?")) else "."
         text = f"{text}{separator} {suffix}."
-    return text
+    return silent_video_prompt(text)
 
 
 def _align_generated_media_chunk(input_scenes: list[dict], generated_scenes: list[dict], chunk_label: str) -> list[dict]:
@@ -3970,6 +3968,7 @@ def _build_fallback_scene_plan(
     category: str = "",
 ) -> dict:
     """Create a deterministic scene plan when the AI planner returns no scenes."""
+    raise RuntimeError('Synthetic scene-plan fallback is disabled')
     target_duration = max(60, int(target_duration or 900))
     slots = []
     cursor = 0
@@ -4225,6 +4224,7 @@ def _fallback_narration_section(
     min_chars: int,
     language: str = "ko",
 ) -> str:
+    raise RuntimeError('Synthetic narration fallback is disabled')
     title = (upload_title or topic or "이번 이야기").strip()
     summary = str(scene.get("scene_summary") or scene.get("scene_situation") or title).strip()
     purpose = str(scene.get("scene_purpose") or "").strip()
@@ -5619,8 +5619,11 @@ def _repair_survival_story_scene_plan_repetition(structure: dict, topic: str, up
 
 
 def _requires_strict_scene_planner_success(job: dict) -> bool:
-    payload = job.get("payload") or {}
-    return bool(payload.get("require_scene_planner_success"))
+    """Mirror the active planner: every job requires real validated output.
+
+    This specifies a strict requirement; it never approves a generation result.
+    """
+    return True
 
 
 def _ensure_scene_section_target_length(
@@ -5849,12 +5852,10 @@ def _structure_story_content(structure: dict) -> dict:
 
 def _reraise_if_provider_credit_exhausted(exc: Exception) -> None:
     """Never turn an API balance failure into a local fallback artifact."""
-    try:
-        from services.ai_router import ProviderCreditExhaustedError
-    except ImportError:
-        return
+    from services.ai_router import ProviderCreditExhaustedError, raise_if_credit_exhausted
     if isinstance(exc, ProviderCreditExhaustedError):
         raise exc
+    raise_if_credit_exhausted("AI provider", exc)
 
 def _persist_generation_checkpoint(topic_queue_id, data, *, checkpoint_job_id=None, defer_ready_until_quality_gate=False):
     """Keep deferred replacements local; never overwrite the current approved topic."""
@@ -7403,6 +7404,7 @@ def _character_anchors_context(
 
 
 def _fallback_main_character(topic: str, upload_title: str, structure: dict, narrative_blueprint: dict | None = None) -> dict:
+    raise RuntimeError('Synthetic main-character fallback is disabled')
     blueprint = narrative_blueprint or {}
     protagonist = str(blueprint.get("protagonist") or "").strip()
     if not protagonist:
@@ -7464,8 +7466,12 @@ async def _generate_main_character_anchor(
         or (narrative_blueprint or {}).get("character_context")
     )
     if isinstance(predefined, dict) and (predefined.get("name") or predefined.get("display_name")):
-        fallback = _fallback_main_character(topic, upload_title, structure, narrative_blueprint)
-        character = {**fallback, **{k: v for k, v in predefined.items() if v not in (None, "", [])}}
+        character = {k: v for k, v in predefined.items() if v not in (None, "", [])}
+        character['name'] = character.get('name') or character.get('display_name')
+        missing = [key for key in ("name", "visual_dna_en", "wardrobe_en", "continuity_instruction")
+                   if not isinstance(character.get(key), str) or not character[key].strip()]
+        if missing:
+            raise ValueError(f"Predefined main character needs source preparation; missing fields: {missing}")
         character["source"] = "initial_planning_slot"
         character["created_at"] = time.time()
         job_log.info(f"Main character anchor pre-set from initial planning slot: {character.get('name')}")
@@ -7531,19 +7537,18 @@ Rules:
         data = _extract_json(raw)
         if not isinstance(data, dict):
             raise ValueError("main character response was not an object")
-        fallback = _fallback_main_character(topic, upload_title, structure, narrative_blueprint)
-        character = {**fallback, **{k: v for k, v in data.items() if v not in (None, "", [])}}
+        missing = [key for key in ("name", "visual_dna_en", "wardrobe_en", "continuity_instruction")
+                   if not isinstance(data.get(key), str) or not data[key].strip()]
+        if missing:
+            raise ValueError(f"Main character response missing required fields: {missing}")
+        character = {k: v for k, v in data.items() if v not in (None, "", [])}
         character["source"] = "worker_ai"
         character["created_at"] = time.time()
-        if not str(character.get("visual_dna_en") or "").strip():
-            character["visual_dna_en"] = fallback["visual_dna_en"]
         job_log.info(f"Main character anchor ready: {character.get('name') or 'protagonist'}")
         return character
     except Exception as e:
-        job_log.warning(f"Main character anchor generation failed; using fallback: {e}")
-        fallback = _fallback_main_character(topic, upload_title, structure, narrative_blueprint)
-        fallback["created_at"] = time.time()
-        return fallback
+        _reraise_if_provider_credit_exhausted(e)
+        raise RuntimeError(f"Main character anchor generation failed; no substitute identity was registered: {e}") from e
 
 
 async def _generate_supporting_character_anchors(
@@ -7658,6 +7663,7 @@ Rules:
 
 
 def _fallback_narrative_blueprint(topic: str, upload_title: str, structure: dict) -> dict:
+    raise RuntimeError('Synthetic narrative-blueprint fallback is disabled')
     scenes = structure.get("scenes") if isinstance(structure, dict) else []
     story_core = structure.get("story_core") if isinstance(structure, dict) and isinstance(structure.get("story_core"), dict) else {}
     scene_beats = []
@@ -7876,6 +7882,7 @@ Return ONLY JSON:
 
 
 def _fallback_script_quality_report(script: str, upload_title: str) -> dict:
+    raise RuntimeError('Synthetic script-QA fallback is disabled')
     text = script or ""
     issues = []
     score = 70
@@ -8208,6 +8215,7 @@ ORIGINAL SCRIPT:
 
 
 def _script_rescue_scene_text(scene: dict, fallback_idx: int) -> str:
+    raise RuntimeError('Synthetic scene rescue fallback is disabled')
     if not isinstance(scene, dict):
         return f"{fallback_idx}번째 장면에서 주인공은 앞선 선택의 결과를 직접 마주하고, 숨겨져 있던 단서 하나를 확인합니다."
     for key in (

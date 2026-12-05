@@ -1783,7 +1783,10 @@ def _validate_video_prompt(video_prompt: str, scene_order: int) -> None:
     lowered = text.lower()
     if sum(movement in lowered for movement in APPROVED_VIDEO_CAMERA_MOVEMENTS) != 1:
         raise CodexContentError(f"scene {scene_order} video_prompt requires exactly one approved camera movement")
-    for required in ("no dialogue", "no narration", "no subtitles", "no captions", "no music", "no sound effects", "no audio"):
+    from services.video_prompt_contract import VIDEO_AUDIO_GUARDS, has_dialogue_audio_guard
+    if not has_dialogue_audio_guard(text):
+        raise CodexContentError(f"scene {scene_order} video_prompt missing 'no audible dialogue' (legacy 'no dialogue' also accepted)")
+    for required in VIDEO_AUDIO_GUARDS:
         if required not in lowered:
             raise CodexContentError(f"scene {scene_order} video_prompt missing '{required}'")
 

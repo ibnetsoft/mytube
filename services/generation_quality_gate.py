@@ -11,6 +11,7 @@ from typing import Any
 
 from services.content_safety import finance_content_matches
 from services.quality_policy import active_quality_policy, normalize_quality_policy
+from services.video_prompt_contract import VIDEO_AUDIO_GUARDS, has_dialogue_audio_guard
 
 
 DEFAULT_MIN_SCRIPT_HANGUL = 1000
@@ -468,7 +469,9 @@ def validate_generation_package(
         movement_count = sum(1 for movement in APPROVED_VIDEO_CAMERA_MOVEMENTS if movement in video_lower)
         if media_policy["enabled"] and movement_count != media_policy["required_camera_movements"]:
             errors.append(f"scene {label} video_prompt must contain exactly one approved camera movement")
-        guardrails = ("no dialogue", "no narration", "no subtitles", "no captions", "no music", "no sound effects", "no audio")
+        guardrails = VIDEO_AUDIO_GUARDS
+        if media_policy["enabled"] and media_policy["require_video_guardrails"] and not has_dialogue_audio_guard(video_prompt):
+            errors.append(f"scene {label} video_prompt missing guardrail: no dialogue / no audible dialogue")
         for required in guardrails if media_policy["enabled"] and media_policy["require_video_guardrails"] else ():
             if required not in video_lower:
                 errors.append(f"scene {label} video_prompt missing guardrail: {required}")

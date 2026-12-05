@@ -95,6 +95,9 @@ def test_bad_topics_rejected(mutation):
 
 def test_api_job_persistence_and_restart(tmp_path, monkeypatch):
     import codex_content_runner
+    # This unit covers local persistence/restart; approved-guideline storage is
+    # a separate integration and must not contact a real service from this test.
+    monkeypatch.setattr('worker.script_guidelines.approved_guidelines', lambda *a: ([], ''))
     calls = []
     def stage(self, identity, name, context, task):
         calls.append(name)
@@ -120,6 +123,28 @@ def test_api_job_persistence_and_restart(tmp_path, monkeypatch):
     restarted = console.Jobs(tmp_path)
     assert restarted.rows[identity]['status'] == 'completed'
     restarted.pool.shutdown()
+
+
+def test_guideline_storage_failure_never_completes_a_source_topic_job(tmp_path, monkeypatch):
+    import codex_content_runner
+    from worker.script_worker_store import StoreUnavailable
+    def unavailable(*a): raise StoreUnavailable('fixture database unavailable')
+    monkeypatch.setattr('worker.script_guidelines.approved_guidelines', unavailable)
+    monkeypatch.setattr(codex_content_runner.CodexStagedContentRunner, '_stage',
+                        lambda *a: pytest.fail('Model must not run after guideline storage failure'))
+    monkeypatch.setattr(console, 'OUT', tmp_path)
+    jobs = console.Jobs(tmp_path)
+    monkeypatch.setattr(console, 'jobs', jobs)
+    console.write_json(tmp_path / 'sources' / (source()['id'] + '.json'), source())
+    client = TestClient(console.app, base_url=console.ORIGIN, headers={'X-Codex-Local': console.TOKEN})
+    response = client.post('/api/jobs', json={'mode': 'topics', 'category': '가족 사연', 'source_ids': [source()['id']]})
+    assert response.status_code == 200
+    identity = response.json()['id']
+    jobs.pool.shutdown(wait=True)
+    detail = client.get('/api/jobs/' + identity).json()
+    assert detail['job']['status'] == 'failed'
+    assert 'candidate_hash' not in detail['job']
+    assert client.post('/api/jobs/' + identity + '/approve', json={'candidate_hash': 'invalid'}).status_code == 409
 
 
 @pytest.mark.parametrize('stage,expected', [
