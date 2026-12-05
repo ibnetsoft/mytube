@@ -36,6 +36,8 @@
 
 **20초 이하/전체 12fps 이상 목표는 미달이다.** warm 중앙값 개선은 약 1.04초, 4.6%이며 3초의 안정적인 단축을 달성했다고 보고하지 않는다. 중앙값 기준 약 11.21fps다. 이전 단계의 단일 23.0초와 이번 control은 동일한 실행이 아니므로 보장된 개선량으로 직접 빼지 않는다. 1차 결과의 cold 악화도 표에서 제외하지 않았다. 두 차례로 종료했고 추가 엔진·무제한 최적화는 수행하지 않았다.
 
+표의 처리 시간은 **작업 제출부터 검증 완료 관측까지**이며 Manager 실행 전 대기는 포함하지 않는다. Manager 시작→역할 준비는 control cold 3.16초, 최종 선택 cold 3.11초로 별도 기록했다. 이를 더한 선택안 cold는 약25.73초다. D 신규 설치본도 Manager 준비4.00초가 별도여서 cold 제출27.15초와 합치면 약31.15초다. 목표 달성을 위해 초기화를 측정에서 없앤 것으로 해석하지 않는다.
+
 각 대응 작업의 처음/중간/끝 RGBA SHA는 control·1차·2차가 모두 일치했다. 전 프레임 화소 동일성의 주장은 아니며 실제 인코딩 파일 전체 디코딩과 ROI 검사를 별도로 수행했다. 2차 짧은 작업 Node RSS 약 201MiB, control 약 240–242MiB. 전체 프로세스 RAM이 아닌 Node 값이다.
 
 2차 warm 10초의 중첩 측정값은 runtime preflight 1.10s, Chromium 준비 1.48s, Canvas 2.88s, readback 6.46s, bridge 대기/전송 11.22s, encoder drain 0.10s, finalize 0.001s다. bridge/Canvas/readback/encoder는 서로 중첩하므로 합산하지 않는다. 큰 잔여 병목은 소프트웨어 Canvas readback 및 브라우저–Node–encoder 전달이다. 기존 CPU profile의 crypto·GC 비용을 줄였지만 이 경로 자체를 새 엔진으로 대체하지 않았다.

@@ -15672,6 +15672,13 @@
       "xfail": 0,
       "xpass": 0
     },
-    "node_passed": 277
+    "node_passed": 277,
+    "timing_boundary": {
+      "table": "submission to observed validated completion; excludes Manager launch-to-ready",
+      "selected_manager_cold_ready_seconds": 3.105210600013379,
+      "selected_cold_including_manager_seconds": 25.731,
+      "installed_D_manager_cold_ready_seconds": 4.002481200033799,
+      "installed_D_cold_including_manager_seconds_approx": 31.15
+    }
   }
 }
