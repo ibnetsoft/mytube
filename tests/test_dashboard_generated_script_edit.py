@@ -23,7 +23,7 @@ def test_generated_result_page_has_persistent_script_editor():
     assert "await loadGeneratedResults(resultId);" in source
 
 
-def test_generated_script_patch_endpoint_returns_saved_and_sync_status(monkeypatch):
+def test_generated_script_patch_endpoint_returns_saved_and_sync_status(monkeypatch, authenticated_dashboard):
     from worker import dashboard_app
 
     monkeypatch.setattr(
@@ -45,7 +45,7 @@ def test_generated_script_patch_endpoint_returns_saved_and_sync_status(monkeypat
         lambda topic_queue_id, script: {"status": "synced"},
     )
 
-    response = TestClient(dashboard_app.app).patch(
+    response = authenticated_dashboard(dashboard_app).patch(
         "/api/generated-results/final-1/script",
         json={"script": "  수정한 대본  "},
     )

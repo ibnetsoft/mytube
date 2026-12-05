@@ -137,7 +137,7 @@ def test_scene_length_accepts_bounded_twenty_percent_variance():
         hermes_worker._ensure_scene_section_target_length("가" * 57, {}, 72)
 
 
-def test_remote_script_result_omits_large_media_structure():
+def test_remote_script_result_preserves_current_central_handoff(monkeypatch):
     payload = {
         "topic_queue_id": "3290",
         "script": "완성 대본",
@@ -146,12 +146,19 @@ def test_remote_script_result_omits_large_media_structure():
         "supporting_characters": ["large generated anchors"],
     }
 
-    compact = hermes_worker._compact_remote_result_payload("script_generate", payload)
-
-    assert compact["script"] == "완성 대본"
-    assert compact["script_quality_report"]["verdict"] == "pass"
-    assert "structure" not in compact
-    assert "supporting_characters" not in compact
+    # AIR-0230's current web completion route chains metadata from this exact
+    # structure. The historical compactor assumed an already-persisted topic;
+    # that assumption would lose a deferred replacement (MOTION-007R2).
+    sent = []
+    monkeypatch.setattr(hermes_worker.central_client, 'complete_job', lambda *a, **kw: sent.append(kw['result_payload']))
+    monkeypatch.setattr(hermes_worker.job_store, 'mark_remote_acked', lambda _: None)
+    hermes_worker._report_remote_outcome({'source': 'central_server', 'job_id': 'owned-job',
+        'remote_job_id': 'owned-remote', 'lease_id': 'owned-lease'}, _FakeLog(), success=True, result_payload=payload)
+    assert len(sent) == 1
+    assert sent[0]['script'] == '완성 대본'
+    assert sent[0]['script_quality_report']['verdict'] == 'pass'
+    assert sent[0]['structure'] == payload['structure']
+    assert sent[0]['supporting_characters'] == payload['supporting_characters']
 
 
 def test_structured_rewrite_fails_when_rewrite_is_too_short():
@@ -703,8 +710,10 @@ def test_image_grid_generation_uses_small_batches_to_avoid_json_truncation():
     import inspect
 
     source = inspect.getsource(hermes_worker._generate_direct_image_grid_prompts)
-    assert "grid_batch_size = 1" in source
-    assert "grid_inputs[batch_start:batch_start + grid_batch_size]" in source
+    # The current generator preserves shot_design by recursively consuming one
+    # four-panel window, rather than the old grid_batch_size variable.
+    assert "for grid_number, (start_index, end_index) in enumerate(windows, start=1):" in source
+    assert "grid_scenes = [dict(scene) for scene in scenes[start_index:end_index]]" in source
     assert "for attempt in range(3)" in source
     assert "max_tokens=6000" in source
 

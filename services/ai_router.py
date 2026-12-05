@@ -23,6 +23,48 @@ UNAVAILABLE_GEMINI_MODELS = {
 }
 
 
+class ProviderCreditExhaustedError(RuntimeError):
+    """A provider rejected a request because its paid balance is unavailable.
+
+    This is deliberately distinct from ordinary provider errors.  Callers use
+    it to stop a job instead of silently changing the model/provider or
+    manufacturing a fallback result.
+    """
+
+    def __init__(self, provider: str, cause: Exception | str):
+        self.provider = str(provider or "AI provider")
+        self.cause = str(cause or "")
+        super().__init__(
+            f"{self.provider} API 크레딧 또는 잔액이 부족합니다. "
+            "충전 또는 결제 상태를 확인한 뒤 작업을 다시 실행하세요. "
+            f"(provider error: {self.cause[:500]})"
+        )
+
+
+def is_credit_exhaustion_error(exc: Exception | str) -> bool:
+    """Return true only for billing/credit exhaustion, never rate limits."""
+    message = str(exc or "").lower()
+    return (
+        " 402" in message
+        or "(402" in message
+        or "status=402" in message
+        or "status 402" in message
+        or "insufficient balance" in message
+        or "insufficient credit" in message
+        or "credit exhausted" in message
+        or "balance exhausted" in message
+        or "billing hard limit" in message
+        or "잔액 부족" in message
+        or "크레딧 부족" in message
+        or "余额不足" in message
+    )
+
+
+def raise_if_credit_exhausted(provider: str, exc: Exception) -> None:
+    if is_credit_exhaustion_error(exc):
+        raise ProviderCreditExhaustedError(provider, exc) from exc
+
+
 def _has_glm_key() -> bool:
     return bool((getattr(config, "GLM_API_KEY", "") or "").strip())
 
@@ -88,6 +130,8 @@ async def generate_text(
                 model=selected,
             )
         except Exception as exc:
+            if not fallback_model:
+                raise_if_credit_exhausted(provider, exc)
             selected_fallback = normalize_model(fallback_model) if fallback_model else fallback_text_model()
             fallback_provider = detect_provider(selected_fallback)
             print(f"[AI Router] Claude failed for {task_type}: {exc}")
@@ -141,6 +185,8 @@ async def generate_text(
                 project_id=project_id,
             )
         except Exception as exc:
+            if not fallback_model:
+                raise_if_credit_exhausted(provider, exc)
             selected_fallback = normalize_model(fallback_model) if fallback_model else fallback_text_model(exclude_provider="deepseek")
             if detect_provider(selected_fallback) == "deepseek":
                 selected_fallback = fallback_text_model(exclude_provider="deepseek")

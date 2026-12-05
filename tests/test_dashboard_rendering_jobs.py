@@ -59,8 +59,8 @@ def test_dashboard_hides_script_nav_in_render_only_profile():
     assert "filterJobsForWorkerProfile" in source
 
 
-def test_api_rendering_jobs_endpoint_returns_combined_queue_structure():
-    client = TestClient(dashboard_app.app)
+def test_api_rendering_jobs_endpoint_returns_combined_queue_structure(authenticated_dashboard):
+    client = authenticated_dashboard(dashboard_app)
     response = client.get('/api/rendering-jobs?limit=10')
     assert response.status_code == 200
     data = response.json()
@@ -72,7 +72,7 @@ def test_api_rendering_jobs_endpoint_returns_combined_queue_structure():
     assert isinstance(data['jobs'], list)
 
 
-def test_history_jobs_merges_remote_renders_and_deduplicates_local_mirrors(monkeypatch):
+def test_history_jobs_merges_remote_renders_and_deduplicates_local_mirrors(monkeypatch, authenticated_dashboard):
     local_job = {
         'job_id': 'local-1',
         'remote_job_id': 'remote-1',
@@ -105,7 +105,7 @@ def test_history_jobs_merges_remote_renders_and_deduplicates_local_mirrors(monke
         lambda limit=100: [remote_history, remote_duplicate],
     )
 
-    client = TestClient(dashboard_app.app)
+    client = authenticated_dashboard(dashboard_app)
     response = client.get('/api/history-jobs?limit=100')
 
     assert response.status_code == 200

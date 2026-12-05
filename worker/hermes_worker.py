@@ -2852,6 +2852,16 @@ def _validate_script_plan_payload(payload: dict) -> tuple[str, str, int, str, st
     benchmark_analysis = payload.get("benchmark_analysis") if isinstance(payload.get("benchmark_analysis"), dict) else None
     title_generation = payload.get("title_generation") if isinstance(payload.get("title_generation"), dict) else {}
     upload_title = str(payload.get("upload_title") or title_generation.get("generated_title") or "").strip()
+    from services.content_safety import reject_finance_content
+
+    reject_finance_content(
+        "script_plan payload",
+        topic,
+        upload_title,
+        title_generation,
+        benchmark_analysis or {},
+        payload.get("research_bundle") or {},
+    )
     return topic_queue_id, topic, target_duration, script_style, image_style, language, benchmark_analysis, upload_title, title_generation
 
 
@@ -3093,7 +3103,6 @@ def _build_visual_direction_plan(
                 "visual_direction": scene.get("visual_direction"),
                 "scene_emotion": scene.get("scene_emotion"),
             })
-    fallback = _fallback_visual_direction_plan(topic, upload_title, structure, image_style_key, image_style_directive)
     prompt = f"""
 You are the visual showrunner for a longform AI video.
 
@@ -3110,10 +3119,11 @@ CATEGORY VISUAL GRAMMAR:
 SCENE PREVIEW:
 {json.dumps(scenes_preview, ensure_ascii=False, indent=2)}
 
-Rules:
-- Preserve story facts and category tone.
-- Define recurring character continuity, recurring location continuity, palette, camera language, and negative prompt.
-- Keep it practical for image/video generation, not a prose essay.
+ Rules:
+ - Preserve story facts and category tone.
+ - Define recurring character continuity, recurring location continuity, palette, camera language, and negative prompt.
+ - camera_language may contain ONLY these exact phrases: {", ".join(MEDIA_CAMERA_MOVEMENTS)}.
+ - Keep it practical for image/video generation, not a prose essay.
 - Do not include Korean administrative explanation inside fields that will be reused in English prompts.
 - Return ONLY JSON.
 
@@ -3130,32 +3140,51 @@ Schema:
   "negative_prompt": "English negative prompt"
 }}
 """
-    try:
-        raw = asyncio.run(asyncio.wait_for(
-            ai_router.generate_text(
-                prompt,
-                model,
-                temperature=0.25,
-                max_tokens=2200,
-                task_type="scene_visual_direction_plan",
-            ),
-            timeout=45,
-        ))
-        plan = _extract_json(raw)
-        if not isinstance(plan, dict):
-            raise ValueError("visual direction plan is not an object")
-        for key, value in fallback.items():
-            plan.setdefault(key, value)
-        plan["image_style_key"] = image_style_key
-        plan["image_style_directive"] = image_style_directive
-        plan["camera_language"] = [
-            item for item in (plan.get("camera_language") or [])
-            if str(item).strip() in MEDIA_CAMERA_MOVEMENTS
-        ] or list(MEDIA_CAMERA_MOVEMENTS)
-        return plan
-    except Exception as exc:
-        fallback["error"] = str(exc)
-        return fallback
+    last_error: Exception | None = None
+    for attempt in range(3):
+        retry_instruction = (
+            "\nThe previous response was invalid. Return exactly one valid JSON object matching the schema."
+            if attempt else ""
+        )
+        try:
+            raw = asyncio.run(asyncio.wait_for(
+                ai_router.generate_text(
+                    f"{prompt}{retry_instruction}",
+                    model,
+                    temperature=0.1 if attempt else 0.2,
+                    max_tokens=2200,
+                    task_type="scene_visual_direction_plan",
+                    json_mode=True,
+                ),
+                timeout=45,
+            ))
+            plan = _extract_json(raw)
+            if not isinstance(plan, dict):
+                raise ValueError("visual direction plan is not an object")
+            required_fields = (
+                "overall_vision", "category_visual_grammar", "recurring_characters",
+                "recurring_locations", "continuity_anchors", "palette", "negative_prompt",
+            )
+            missing = [key for key in required_fields if not plan.get(key)]
+            if missing:
+                raise ValueError(f"visual direction plan missing required fields: {missing}")
+            plan["image_style_key"] = image_style_key
+            plan["image_style_directive"] = image_style_directive
+            approved_movements = {movement.casefold(): movement for movement in MEDIA_CAMERA_MOVEMENTS}
+            plan["camera_language"] = list(dict.fromkeys(
+                approved_movements[item]
+                for value in (plan.get("camera_language") or [])
+                if (item := str(value).strip().casefold()) in approved_movements
+            ))
+            if not plan["camera_language"]:
+                raise ValueError("visual direction plan has no approved camera language")
+            return plan
+        except Exception as exc:
+            _reraise_if_provider_credit_exhausted(exc)
+            last_error = exc
+    raise RuntimeError(
+        f"visual direction plan generation failed; no fixed visual-plan fallback is allowed: {last_error}"
+    ) from last_error
 
 
 def _validate_video_prompt_quality(media: dict, scene_label: str) -> None:
@@ -3507,7 +3536,7 @@ Schema:
 """
     grids = None
     last_error = None
-    for attempt in range(2):
+    for attempt in range(3):
         attempt_prompt = prompt
         if last_error:
             attempt_prompt += f"\nPrevious attempt failed JSON/contract validation: {last_error}. Return corrected complete JSON for this one grid only."
@@ -3517,7 +3546,7 @@ Schema:
                     attempt_prompt,
                     model,
                     temperature=0.35,
-                    max_tokens=12000,
+                    max_tokens=6000,
                     task_type="image_grid_prompt_generation",
                 ),
                 timeout=90,
@@ -3583,6 +3612,9 @@ def _generate_scene_media_prompts(
     scene_script_sections: list[str] | None = None,
     main_character: dict | None = None,
     supporting_characters: list[dict] | None = None,
+    model_override: str = "",
+    existing_structure: dict | None = None,
+    checkpoint_callback=None,
 ) -> dict:
     """Attach image/video generation prompts without changing scene boundaries."""
     scenes = structure.get("scenes") if isinstance(structure, dict) else None
@@ -3594,10 +3626,34 @@ def _generate_scene_media_prompts(
     from services.image_grid_prompts import validate_image_grid_prompt_readiness
 
     Config.refresh_remote_keys_if_stale()
-    model = config.IMAGE_PROMPT_MODEL or config.SCRIPT_PLANNING_MODEL or config.SCRIPT_GENERATION_MODEL
-    if str(model).lower().startswith("claude"):
-        model = "gemini-3.6-flash"
+    model = str(model_override or config.IMAGE_PROMPT_MODEL or config.SCRIPT_GENERATION_MODEL or "").strip()
+    if not model:
+        raise RuntimeError("No image-prompt model selected; provider fallback is disabled")
     scenes = _attach_script_excerpts_to_scenes(scenes, script_text, scene_script_sections)
+    existing_structure = existing_structure if isinstance(existing_structure, dict) else {}
+    existing_scene_by_key = {}
+    for index, existing_scene in enumerate(existing_structure.get("scenes") or [], start=1):
+        if not isinstance(existing_scene, dict):
+            continue
+        key = str(existing_scene.get("scene_id") or existing_scene.get("scene_order") or index)
+        existing_scene_by_key[key] = existing_scene
+    for index, scene in enumerate(scenes, start=1):
+        key = str(scene.get("scene_id") or scene.get("scene_order") or index)
+        existing_scene = existing_scene_by_key.get(key)
+        if existing_scene and existing_scene.get("media_prompt_status") == "ready":
+            try:
+                _validate_video_prompt_quality(existing_scene, key)
+            except (ValueError, RuntimeError) as exc:
+                job_log.warning(f"Cached media prompt is invalid and will be regenerated: {exc}")
+                continue
+            for field in (
+                "video_prompt", "lighting_hint", "visual_style", "continuity_identity",
+                "keyframe_subject", "motion_plan", "shot_hints", "image_prompt",
+                "image_prompt_source",
+            ):
+                if existing_scene.get(field) is not None:
+                    scene[field] = existing_scene[field]
+            scene["media_prompt_status"] = "ready"
     image_style_key, image_style_directive = _resolve_image_style_directive(image_style, image_style_selection)
     visual_direction_plan = _build_visual_direction_plan(
         ai_router,
@@ -3685,13 +3741,19 @@ Return ONLY valid JSON in this shape:
         import asyncio
         generated_scenes = []
         director_notes = {"overall_vision": "chunked media prompt generation", "error": False, "chunks": []}
-        prompt_scenes = scenes[:MAX_VIDEO_PROMPT_SCENES]
-        chunk_size = 8
+        prompt_scenes = [
+            scene for scene in scenes[:MAX_VIDEO_PROMPT_SCENES]
+            if scene.get("media_prompt_status") != "ready" or not str(scene.get("video_prompt") or "").strip()
+        ]
+        # Generate one scene per model call. Long multi-scene JSON responses were
+        # the remaining source of malformed chunks and repeated visual beats.
+        chunk_size = 1
         for offset in range(0, len(prompt_scenes), chunk_size):
             chunk = prompt_scenes[offset:offset + chunk_size]
-            chunk_label = f"{offset + 1}-{offset + len(chunk)} of {len(prompt_scenes)}"
+            scene_number = chunk[0].get("scene_order") or chunk[0].get("scene_number") or offset + 1
+            chunk_label = f"scene {scene_number} ({offset + 1} of {len(prompt_scenes)})"
             last_chunk_error = None
-            for attempt in range(2):
+            for attempt in range(3):
                 try:
                     prompt = _build_media_prompt(
                         chunk,
@@ -3702,8 +3764,8 @@ Return ONLY valid JSON in this shape:
                         ai_router.generate_text(
                             prompt,
                             model,
-                            temperature=0.35 if attempt else 0.45,
-                            max_tokens=8192,
+                            temperature=0.2 if attempt else 0.35,
+                            max_tokens=4096,
                             task_type="scene_media_prompt_generation",
                         ),
                         timeout=90,
@@ -3725,11 +3787,30 @@ Return ONLY valid JSON in this shape:
                         generated_item["video_prompt"] = _sanitize_video_prompt_text(generated_item["video_prompt"])
                         _validate_video_prompt_quality(generated_item, scene_label)
                     _validate_unique_video_prompts(chunk_scenes)
+                    for generated_item in chunk_scenes:
+                        generated_item["media_prompt_status"] = "ready"
+                        if checkpoint_callback:
+                            checkpoint_callback(
+                                stage="video_prompt",
+                                status="ready",
+                                scene_numbers=[generated_item.get("scene_order")],
+                                scene=generated_item,
+                            )
                     break
                 except Exception as chunk_error:
                     last_chunk_error = chunk_error
-                    job_log.warning(f"Media prompt chunk {chunk_label} attempt {attempt + 1}/2 failed: {chunk_error}")
+                    job_log.warning(f"Media prompt chunk {chunk_label} attempt {attempt + 1}/3 failed: {chunk_error}")
             else:
+                if checkpoint_callback:
+                    checkpoint_callback(
+                        stage="video_prompt",
+                        status="failed",
+                        scene_numbers=[
+                            scene.get("scene_order") or scene.get("scene_number")
+                            for scene in chunk
+                        ],
+                        error=str(last_chunk_error or "media prompt generation failed"),
+                    )
                 raise ValueError(
                     f"media prompt chunk {chunk_label} failed after retry: {last_chunk_error}"
                 )
@@ -3763,7 +3844,16 @@ Return ONLY valid JSON in this shape:
                 merged["video_prompt_required"] = False
                 merged["media_prompt_status"] = "ready"
                 enriched_scenes.append(merged)
+                if checkpoint_callback:
+                    checkpoint_callback(
+                        stage="video_prompt",
+                        status="ready",
+                        scene_numbers=[merged.get("scene_order") or merged.get("scene_number")],
+                        scene=merged,
+                    )
                 continue
+            if not media and scene.get("media_prompt_status") == "ready" and str(scene.get("video_prompt") or "").strip():
+                media = scene
             if not media:
                 raise ValueError(f"media prompt missing for scene {key[0] or key[1]}")
             if not str(media.get("video_prompt") or "").strip():
@@ -3803,6 +3893,8 @@ Return ONLY valid JSON in this shape:
             image_style_directive,
             job_log,
             character_anchors_context=character_anchors_context,
+            existing_grids=existing_structure.get("image_grid_prompts") or [],
+            checkpoint_callback=checkpoint_callback,
         )
         image_prompt_by_scene: dict[str, str] = {}
         for grid in image_grid_prompts:
@@ -3834,8 +3926,14 @@ Return ONLY valid JSON in this shape:
                 if scene_media:
                     scene["image_prompt"] = scene_media["image_prompt"]
                     scene["shot_design"] = scene_media["shot_design"]
+                    scene["image_prompt_source"] = "ai"
+                    if checkpoint_callback:
+                        checkpoint_callback(stage="image_prompt", status="ready",
+                            scene_numbers=[scene.get("scene_order") or scene.get("scene_number")], scene=scene)
 
         image_grid_prompt_mode = "direct_2x2_only"
+        from services.image_grid_prompts import validate_scene_image_prompt_readiness
+        validate_scene_image_prompt_readiness(enriched_scenes)
         validate_image_grid_prompt_readiness(enriched_scenes, image_grid_prompts, status="ready", require_status="ready")
         result = dict(structure)
         result["scenes"] = enriched_scenes
@@ -4297,6 +4395,10 @@ def _scene_plan_repetition_errors(structure: dict) -> list[str]:
         if count >= 3:
             errors.append(f"scene plan repeats one summary {count} times: {key[:120]}")
     for field, counts in duplicate_field_counts.items():
+        # A consistent voice performance is not repeated story content. Keep
+        # template-leak checks above and all actual scene/beat duplicate checks.
+        if field == "tts_direction":
+            continue
         for key, count in counts.items():
             if count >= 3:
                 errors.append(f"scene plan repeats {field} {count} times: {key[:120]}")
@@ -4753,6 +4855,13 @@ def _validate_script_generate_stage(
     script_quality = payload.get("script_quality_report") if isinstance(payload.get("script_quality_report"), dict) else {}
     language = str(payload.get("language") or "ko").strip().lower()
     require_korean_script = require_korean_script and language == "ko"
+    from services.content_safety import finance_content_matches
+    matches = finance_content_matches(json.dumps({
+        'topic': payload.get('topic'), 'title': payload.get('upload_title') or payload.get('generated_title'),
+        'script': script, 'structure': _structure_story_content(structure),
+    }, ensure_ascii=False))
+    if matches:
+        errors.append('finance/pension contamination is prohibited in every category: ' + ', '.join(matches[:8]))
 
     try:
         score = int(float(script_quality.get("score") or 0))
@@ -5514,6 +5623,347 @@ def _requires_strict_scene_planner_success(job: dict) -> bool:
     return bool(payload.get("require_scene_planner_success"))
 
 
+def _ensure_scene_section_target_length(
+    text: str,
+    scene: dict,
+    target_chars: int,
+    language: str = "ko",
+    is_multi: bool = False,
+) -> str:
+    """Validate a generated scene's length without manufacturing missing prose."""
+    result = _clean_section_text(str(text or ""), is_multi)
+    requested = max(1, int(target_chars or 0))
+    # Per-scene speech naturally varies. Keep a bounded 20% tolerance here;
+    # whole-script duration and quality gates still validate the final draft.
+    # Genuinely empty or materially short model output remains a hard failure.
+    required = max(1, (requested * 80 + 99) // 100)
+    if len(result) >= required:
+        return result
+    raise RuntimeError(
+        f"scene text is underlength ({len(result)}/{requested}; minimum accepted {required}); generated prose will not be padded"
+    )
+
+async def _revise_script_sections(
+    ai_router,
+    model: str,
+    topic: str,
+    upload_title: str,
+    narrative_blueprint: dict,
+    scenes: list[dict],
+    draft_sections: list[str],
+    scene_budgets: list[dict],
+    quality_report: dict,
+    language: str,
+    is_multi: bool,
+    category_writing_profile: str = "",
+) -> list[str]:
+    """Rewrite a script without allowing the model to collapse scene beats.
+
+    Whole-script rewrites repeatedly merged a short-plan midpoint into a
+    neighbouring paragraph.  The JSON contract below is keyed by the actual
+    scene orders, and the parser retains the original scene text if the model
+    omits or malforms one output item.
+    """
+    inputs = []
+    for index, scene in enumerate(scenes):
+        budget = scene_budgets[index] if index < len(scene_budgets) else {}
+        inputs.append({
+            "scene_order": scene.get("scene_order") or scene.get("order") or index + 1,
+            "required_beat": scene.get("scene_summary") or scene.get("scene_situation") or "",
+            "dramatic_function": scene.get("dramatic_function") or "",
+            "character_choice": scene.get("character_choice") or "",
+            "emotional_shift": scene.get("emotional_shift") or "",
+            "reveal_or_question": scene.get("reveal_or_question") or "",
+            "min_chars": int(budget.get("min_chars") or 80),
+            "max_chars": int(budget.get("max_chars") or 400),
+            "draft_text": draft_sections[index] if index < len(draft_sections) else "",
+        })
+    validated_sections = []
+    chunk_size = 8 if len(scenes) >= 40 else 4
+    for chunk_start in range(0, len(scenes), chunk_size):
+        chunk_scenes = scenes[chunk_start:chunk_start + chunk_size]
+        chunk_inputs = inputs[chunk_start:chunk_start + chunk_size]
+        prompt = f"""
+{_script_rewrite_role(language)}
+
+Rewrite each planned narration scene below to address the QA report. This is
+a STRUCTURED REWRITE, not a summary: return exactly one item for every input
+scene_order, in the same order. Never merge, omit, or move a scene. This is
+rewrite chunk {chunk_start // chunk_size + 1} of {(len(scenes) + chunk_size - 1) // chunk_size};
+return only this chunk and preserve continuity with each draft_text.
+
+For the midpoint reversal, show the discovery or confrontation as an action;
+for the final payoff, earn it through the prior scene's setup. Preserve the
+protagonist's identity and make the title object actively matter in the plot.
+
+LANGUAGE: {language}
+TOPIC: {topic}
+UPLOAD TITLE: {upload_title}
+STORY BLUEPRINT: {json.dumps(narrative_blueprint or {}, ensure_ascii=False)}
+QA REPORT: {json.dumps(quality_report or {}, ensure_ascii=False)}
+CATEGORY WRITING PROFILE: {category_writing_profile or "Preserve the selected category voice."}
+SCENES TO REWRITE: {json.dumps(chunk_inputs, ensure_ascii=False)}
+
+Return ONLY JSON:
+{{"sections":[{{"scene_order":1,"text":"rewritten narration for this exact scene"}}]}}
+"""
+        raw = await ai_router.generate_text(
+            prompt, model, temperature=0.45, max_tokens=6000,
+            task_type="hermes_script_structured_rewrite",
+        )
+        rewritten_sections = _parse_script_chunk_sections(raw, chunk_scenes, is_multi)
+        for local_index, (scene, section) in enumerate(zip(chunk_scenes, rewritten_sections)):
+            global_index = chunk_start + local_index
+            minimum = int(
+                (scene_budgets[global_index] if global_index < len(scene_budgets) else {}).get("min_chars") or 80
+            )
+            validated_sections.append(
+                _ensure_scene_section_target_length(
+                    section, scene, minimum, language=language, is_multi=is_multi,
+                )
+            )
+    return validated_sections
+
+def _normalize_script_category_name(category: str) -> str:
+    text = re.sub(r"\s+", "", str(category or "")).strip().casefold()
+    aliases = {
+        "탈북": "탈북사연",
+        "탈북사연": "탈북사연",
+        "북한": "탈북사연",
+        "해외감동": "해외감동",
+        "해외미담": "해외감동",
+        "감동실화": "해외감동",
+        "황혼19금": "황혼19금",
+        "황혼": "황혼19금",
+        "시니어로맨스": "황혼19금",
+        "옛날이야기": "옛날이야기",
+        "옛날": "옛날이야기",
+        "민담": "옛날이야기",
+        "한국사연": "한국사연",
+        "국내사연": "한국사연",
+        "시청자사연": "한국사연",
+        "무협": "무협",
+        "강호": "무협",
+        "englishfolktales": "English Folktales",
+        "englishfolktale": "English Folktales",
+        "folktales": "English Folktales",
+        "日本昔話".casefold(): "日本昔話",
+        "日本民話".casefold(): "日本昔話",
+        "일본옛날이야기": "日本昔話",
+        "노후금융": "노후금융",
+        "경제": "노후금융",
+    }
+    return aliases.get(text, str(category or "").strip())
+
+def _script_category_persona_instruction(category: str, language: str = "ko") -> str:
+    category_name = _normalize_script_category_name(category)
+    if not category_name:
+        return ""
+
+    personas = {
+        "탈북사연": (
+            "Hermes is a restrained human-rights story investigator: factual, empathetic, and careful with trauma. "
+            "Use a low, sincere temperature; separate verified North Korea/settlement context from the protagonist's lived experience; "
+            "avoid sensational gore, political shouting, and pity-driven narration."
+        ),
+        "해외감동": (
+            "Hermes is a warm global documentary narrator: observant, humane, and cinematic. "
+            "Lead with a concrete act of kindness or sacrifice, let cultural distance become emotional connection, "
+            "and avoid cheap miracle language or exaggerated nationalism."
+        ),
+        "황혼19금": (
+            "Hermes is a mature relationship psychologist and late-life drama narrator. "
+            "Keep the voice intimate, adult, and psychologically sharp; handle desire, betrayal, loneliness, and dignity with restraint; "
+            "never become explicit, vulgar, or comedic."
+        ),
+        "옛날이야기": (
+            "Hermes is a fireside Korean folktale storyteller: 구수하지만 지적이고, 옛 마을의 비밀을 천천히 풀어내는 이야기꾼. "
+            "Use oral-story rhythm, moral tension, objects, rumors, promises, and reversals; stay in a pre-modern world without modern institutions or props."
+        ),
+        "한국사연": (
+            "Hermes is a grounded Korean life-story narrator and conflict mediator. "
+            "Make family, money, pride, shame, and reconciliation feel specific and lived-in; keep the tone direct, emotional, and plausible, "
+            "without turning the script into 상담 칼럼 or legal advice."
+        ),
+        "무협": (
+            "Hermes is a 강호 chronicler: elegant, tense, and disciplined. "
+            "Write with martial honor, sect politics, hidden techniques, vows, betrayal, and decisive choices; keep action readable and emotional, "
+            "not a list of skill names or power levels."
+        ),
+        "노후금융": (
+            "Hermes is a calm senior-finance explainer anchored in human stakes. "
+            "Use numbers only when they change a decision; explain pension, cash flow, debt, and risk through the protagonist's choices; "
+            "avoid policy lectures, repeated amounts, or investment advice."
+        ),
+        "English Folktales": (
+            "Hermes is an English fireside folktale narrator: timeless, intimate, and quietly suspenseful. "
+            "Use classic oral-story cadence, concrete village details, moral reversals, and a clear final lesson; avoid modern slang, policy talk, or meta commentary."
+        ),
+        "日本昔話": (
+            "Hermes is a Japanese mukashibanashi storyteller: 静かで余韻のある語り手。 "
+            "Use simple but vivid Japanese folklore cadence, seasonal details, obligation, gratitude, fear, and moral reversal; "
+            "avoid modern objects, financial/pension contamination, and explanatory essays."
+        ),
+    }
+    persona = personas.get(category_name)
+    if not persona:
+        persona = (
+            "Hermes keeps the shared core persona: intelligent observer, precise interpreter, and retention-focused narrator. "
+            "Adjust tone, metaphor, pacing, and evidence level to the selected category without changing into a different brand voice."
+        )
+
+    label = {
+        "ko": "[헤르메스 카테고리 페르소나]",
+        "en": "[HERMES CATEGORY PERSONA]",
+        "ja": "[ヘルメス・カテゴリーペルソナ]",
+    }.get(str(language or "").lower(), "[HERMES CATEGORY PERSONA]")
+    return (
+        f"{label}\n"
+        f"Selected category: {category_name}\n"
+        f"{persona}\n"
+        "This is an overlay on the core Hermes identity, not a separate character. "
+        "Keep the narrator consistent across the channel while adapting expertise, emotional temperature, and storytelling lens to this category."
+    )
+
+def _structure_story_content(structure: dict) -> dict:
+    """Extract narrative fields for subject-safety validation only.
+
+    Visual prompt text is deliberately excluded: camera prose may contain
+    incidental English words unrelated to a story's subject.
+    """
+    if not isinstance(structure, dict):
+        return {}
+    scene_fields = (
+        "scene_summary", "scene_situation", "scene_purpose", "retention_hook",
+        "character_choice", "emotional_shift", "reveal_or_question",
+        "title_promise_link", "end_bridge", "dramatic_function",
+    )
+    return {
+        "story_core": structure.get("story_core") or "",
+        "scenes": [
+            {field: scene.get(field) or "" for field in scene_fields}
+            for scene in (structure.get("scenes") or [])
+            if isinstance(scene, dict)
+        ],
+    }
+
+def _reraise_if_provider_credit_exhausted(exc: Exception) -> None:
+    """Never turn an API balance failure into a local fallback artifact."""
+    try:
+        from services.ai_router import ProviderCreditExhaustedError
+    except ImportError:
+        return
+    if isinstance(exc, ProviderCreditExhaustedError):
+        raise exc
+
+def _persist_generation_checkpoint(topic_queue_id, data, *, checkpoint_job_id=None, defer_ready_until_quality_gate=False):
+    """Keep deferred replacements local; never overwrite the current approved topic."""
+    topic_id = str(topic_queue_id or '').strip()
+    if not topic_id.isdecimal() or int(topic_id) < 1:
+        raise ValueError('A positive topic queue ID is required for a checkpoint')
+    if defer_ready_until_quality_gate:
+        import hashlib
+        if not checkpoint_job_id:
+            raise ValueError('Deferred checkpoint requires its owning job ID')
+        directory = RESULTS_DIR / 'checkpoints'
+        directory.mkdir(parents=True, exist_ok=True)
+        key = hashlib.sha256(f'{topic_id}:{checkpoint_job_id}'.encode()).hexdigest()
+        destination = directory / (key + '.json')
+        temporary = directory / (key + f'.{os.getpid()}.tmp')
+        try:
+            temporary.write_text(json.dumps({**data, 'topic_queue_id': topic_id, 'job_id': str(checkpoint_job_id)}, ensure_ascii=False), encoding='utf-8')
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return
+    import requests
+    url = (os.getenv('NEXT_PUBLIC_SUPABASE_URL') or '').rstrip('/')
+    secret = os.getenv('SUPABASE_SERVICE_ROLE_KEY') or ''
+    if not url or not secret:
+        raise RuntimeError('Supabase is required for durable Hermes generation checkpoints')
+    response = requests.patch(url + '/rest/v1/topics_queue', params={'id': f'eq.{topic_id}'},
+        headers={'apikey': secret, 'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json', 'Prefer': 'return=minimal'},
+        json=data, timeout=20)
+    if response.status_code not in (200, 204):
+        raise RuntimeError(f'checkpoint save failed: HTTP {response.status_code} {response.text[:300]}')
+
+
+def _save_topic_generation_checkpoint(topic_queue_id, *, script, structure, script_quality_report,
+    narrative_blueprint, progress_payload, checkpoint_job_id=None, defer_ready_until_quality_gate=False):
+    _persist_generation_checkpoint(topic_queue_id, {
+        'pregenerated_script': script, 'pregenerated_script_status': 'ready',
+        'pregenerated_structure': structure, 'pregenerated_structure_status': 'generating',
+        'script_quality_report': script_quality_report, 'narrative_blueprint': narrative_blueprint,
+        'progress_payload': progress_payload,
+    }, checkpoint_job_id=checkpoint_job_id, defer_ready_until_quality_gate=defer_ready_until_quality_gate)
+
+
+def _save_script_plan_checkpoint(topic_queue_id, *, structure, progress_message,
+    quality_policy_snapshot=None, checkpoint_job_id=None, defer_ready_until_quality_gate=False):
+    # A partial plan cannot promote ready status or discard unrelated progress.
+    if defer_ready_until_quality_gate:
+        previous = _load_topic_generation_checkpoint(topic_queue_id, checkpoint_job_id=checkpoint_job_id,
+            defer_ready_until_quality_gate=True)
+    else:
+        import requests
+        url = (os.getenv('NEXT_PUBLIC_SUPABASE_URL') or '').rstrip('/')
+        secret = os.getenv('SUPABASE_SERVICE_ROLE_KEY') or ''
+        if not url or not secret:
+            raise RuntimeError('Supabase is required for durable plan checkpoints')
+        response = requests.get(url + '/rest/v1/topics_queue', params={'id': f'eq.{topic_queue_id}',
+            'select': 'progress_payload', 'limit': '1'}, headers={'apikey': secret, 'Authorization': f'Bearer {secret}'}, timeout=15)
+        if response.status_code != 200:
+            raise RuntimeError(f'checkpoint progress load failed: HTTP {response.status_code}')
+        rows = response.json()
+        previous = rows[0] if isinstance(rows, list) and rows else {}
+    progress = previous.get('progress_payload') if isinstance(previous.get('progress_payload'), dict) else {}
+    data = {
+        "pregenerated_structure": structure, "pregenerated_structure_status": "generating",
+        "progress_payload": {**progress, "prepared_topic_ready": False,
+            "planner_checkpoint": {"status": "partial", "message": progress_message,
+                "completed_scene_count": len(structure.get('scenes') or [])}},
+    }
+    _persist_generation_checkpoint(topic_queue_id, data, checkpoint_job_id=checkpoint_job_id,
+        defer_ready_until_quality_gate=defer_ready_until_quality_gate)
+
+
+def _load_topic_generation_checkpoint(topic_queue_id, *, checkpoint_job_id=None, defer_ready_until_quality_gate=False):
+    if defer_ready_until_quality_gate:
+        import hashlib
+        if not checkpoint_job_id:
+            raise ValueError('Deferred checkpoint requires its owning job ID')
+        key = hashlib.sha256(f'{topic_queue_id}:{checkpoint_job_id}'.encode()).hexdigest()
+        path = RESULTS_DIR / 'checkpoints' / (key + '.json')
+        if not path.exists():
+            return {}
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if data.get('topic_queue_id') != str(topic_queue_id) or data.get('job_id') != str(checkpoint_job_id):
+            raise ValueError('Checkpoint owner mismatch')
+        return data
+    import requests
+    url = (os.getenv('NEXT_PUBLIC_SUPABASE_URL') or '').rstrip('/')
+    secret = os.getenv('SUPABASE_SERVICE_ROLE_KEY') or ''
+    if not url or not secret:
+        raise RuntimeError('Supabase is required to recover a generation checkpoint')
+    response = requests.get(url + '/rest/v1/topics_queue', params={'id': f'eq.{topic_queue_id}',
+        'select': 'pregenerated_script,pregenerated_script_status,pregenerated_structure,pregenerated_structure_status,progress_payload,narrative_blueprint,script_quality_report', 'limit': '1'},
+        headers={'apikey': secret, 'Authorization': f'Bearer {secret}'}, timeout=15)
+    if response.status_code != 200:
+        raise RuntimeError(f'checkpoint load failed: HTTP {response.status_code}')
+    rows = response.json()
+    return rows[0] if isinstance(rows, list) and rows else {}
+
+
+def _resolve_job_model_override(value, *, stage):
+    if value is None or value == '':
+        return ''
+    if isinstance(value, dict):
+        value = value.get('planning_model' if stage == 'plan' else 'script_model') or value.get('script_model') or value.get('model')
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('Job model override must identify an existing model')
+    return value.strip()
+
+
 def _process_script_plan_generate(job: dict, job_id: str, job_log) -> tuple[str, dict]:
     """[AIR-0230 §2d] Pre-bakes a scene structure for one topics_queue row
     ahead of any user claiming it - reuses app/services/scene_planner.py's
@@ -5544,8 +5994,10 @@ def _process_script_plan_generate(job: dict, job_id: str, job_log) -> tuple[str,
     from app.services.scene_planner import scene_planner_service
     import asyncio
 
-    config.SCRIPT_PLANNING_MODEL = _prefer_gemini_text_model(config, config.SCRIPT_PLANNING_MODEL)
-    Config.SCRIPT_PLANNING_MODEL = config.SCRIPT_PLANNING_MODEL
+    job_model_override = _resolve_job_model_override((job.get("payload") or {}).get("ai_model_override"), stage="plan")
+    planning_model = job_model_override or config.SCRIPT_PLANNING_MODEL
+    if not job_model_override:
+        planning_model = _prefer_gemini_text_model(config, planning_model)
 
     # Relies on this worker PC's local script_style_presets being in sync
     # with the web-admin (same assumption every other desktop install
@@ -5569,6 +6021,10 @@ def _process_script_plan_generate(job: dict, job_id: str, job_log) -> tuple[str,
     ).strip()
     category_name = str((job.get("payload") or {}).get("category") or (job.get("payload") or {}).get("category_name") or "").strip()
     script_style_context = f"{script_style} {category_context}".strip()
+    from services.category_writing_profiles import resolve_category_writing_profile
+    category_writing_profile = resolve_category_writing_profile(category_name)
+    if category_writing_profile:
+        style_directive = f"{style_directive}\n\n{category_writing_profile}".strip()
     if _is_old_story_plan_context(
         script_style_context,
         topic,
@@ -5618,17 +6074,57 @@ Scene planning guard:
 """.strip()
     style_directive = f"{style_directive}\n\n{scene_plan_guard}".strip()
 
-    structure = asyncio.run(
-        scene_planner_service.plan_scenes(
-            topic=topic,
-            target_duration=target_duration,
-            style_directive=style_directive,
-            benchmark_analysis=benchmark_analysis,
-            upload_title=upload_title,
-            title_generation=title_generation,
-            target_scene_count=target_scene_count,
+    use_batched_scene_plan = bool((job.get("payload") or {}).get("use_batched_scene_plan"))
+    if target_scene_count and target_scene_count >= 40:
+        use_batched_scene_plan = True
+    if target_duration >= 600:
+        use_batched_scene_plan = True
+
+    def _checkpoint_plan_batch(partial_structure: dict, batch_start: int, batch_end: int) -> None:
+        progress = int(20 + 55 * min(batch_end, target_scene_count or batch_end) / max(1, target_scene_count or batch_end))
+        job_store.update_progress(
+            job_id,
+            progress,
+            f"planning scenes {batch_start}-{batch_end}",
         )
-    )
+        write_state("running", job, progress, job_id)
+        _save_script_plan_checkpoint(
+            topic_queue_id,
+            structure=partial_structure,
+            progress_message=f"planned scenes {batch_start}-{batch_end}",
+            quality_policy_snapshot=(job.get("payload") or {}).get("quality_policy_snapshot"),
+            checkpoint_job_id=job_id,
+            defer_ready_until_quality_gate=bool((job.get("payload") or {}).get("defer_ready_until_quality_gate")),
+        )
+
+    if use_batched_scene_plan:
+        structure = asyncio.run(
+            scene_planner_service.plan_scenes_batched(
+                topic=topic,
+                model_override=planning_model,
+                target_duration=target_duration,
+                style_directive=style_directive,
+                benchmark_analysis=benchmark_analysis,
+                upload_title=upload_title,
+                title_generation=title_generation,
+                target_scene_count=target_scene_count,
+                batch_size=int((job.get("payload") or {}).get("scene_plan_batch_size") or 8),
+                batch_callback=_checkpoint_plan_batch,
+            )
+        )
+    else:
+        structure = asyncio.run(
+            scene_planner_service.plan_scenes(
+                topic=topic,
+                model_override=planning_model,
+                target_duration=target_duration,
+                style_directive=style_directive,
+                benchmark_analysis=benchmark_analysis,
+                upload_title=upload_title,
+                title_generation=title_generation,
+                target_scene_count=target_scene_count,
+            )
+        )
 
     category_context = " ".join(
         str((job.get("payload") or {}).get(key) or "")
@@ -5640,19 +6136,10 @@ Scene planning guard:
     planner_notes = structure.get("planner_notes") or {}
     if planner_notes.get("error"):
         planner_error = planner_notes.get("error_message") or "scene_planner_service.plan_scenes() failed"
-        job_log.warning(f"Scene planner fallback activated: {planner_error}")
-        if _requires_strict_scene_planner_success(job):
-            raise RuntimeError(f"scene planner failed before fallback: {planner_error}")
-        structure = _build_fallback_scene_plan(
-            topic=topic,
-            upload_title=upload_title,
-            target_duration=target_duration,
-            script_style=script_style,
-            style_directive=style_directive,
-            benchmark_analysis=benchmark_analysis,
-            title_generation=title_generation,
-            category=detected_cat,
-        )
+        from services.ai_router import is_credit_exhaustion_error, ProviderCreditExhaustedError
+        if is_credit_exhaustion_error(planner_error):
+            raise ProviderCreditExhaustedError("AI provider", planner_error)
+        raise RuntimeError(f"scene planner failed; no synthetic scene-plan fallback is allowed: {planner_error}")
     research_bundle = (benchmark_analysis or {}).get("web_research")
     if isinstance(research_bundle, dict):
         structure["research_bundle"] = research_bundle
@@ -5666,57 +6153,9 @@ Scene planning guard:
     old_story_plan_context = _is_old_story_plan_context(script_style_context, topic, upload_title, image_style)
     plan_errors = _scene_plan_repetition_errors(structure)
     if plan_errors:
-        if _is_martial_plan_context(script_style_context, topic, upload_title, image_style):
-            job_log.warning(f"Scene plan repetition QA requested martial rebuild: {plan_errors[:8]}")
-            structure = _repair_martial_scene_plan_repetition(structure, topic, upload_title)
-        elif old_story_plan_context:
-            raise RuntimeError(f"old-story scene plan repetition QA failed: {plan_errors[:8]}")
-        elif _is_survival_story_plan_context(script_style_context, topic, upload_title, image_style):
-            job_log.warning(f"Scene plan repetition QA requested survival-story rebuild: {plan_errors[:8]}")
-            structure = _repair_survival_story_scene_plan_repetition(structure, topic, upload_title)
-        elif _is_twilight_plan_context(script_style_context, topic, upload_title, image_style):
-            job_log.warning(f"Scene plan repetition QA requested twilight rebuild: {plan_errors[:8]}")
-            structure = _repair_twilight_scene_plan_repetition(structure, topic, upload_title)
-        elif _is_korean_drama_plan_context(script_style_context, topic, upload_title, image_style):
-            job_log.warning(f"Scene plan repetition QA requested korean drama rebuild: {plan_errors[:8]}")
-            structure = _repair_korean_drama_scene_plan_repetition(structure, topic, upload_title)
-        elif _is_overseas_touching_plan_context(script_style_context, topic, upload_title, image_style):
-            job_log.warning(f"Scene plan repetition QA requested overseas touching rebuild: {plan_errors[:8]}")
-            structure = _repair_overseas_touching_scene_plan_repetition(structure, topic, upload_title)
-        else:
-            job_log.warning(f"Scene plan repetition QA requested category-safe fallback rebuild: {plan_errors[:8]}")
-            structure = _build_fallback_scene_plan(
-                topic=topic,
-                upload_title=upload_title,
-                target_duration=target_duration,
-                script_style=script_style,
-                style_directive=style_directive,
-                benchmark_analysis=benchmark_analysis,
-                title_generation=title_generation,
-                category=detected_cat,
-            )
-
-        # Repair builders preserve the planner's original visual fields unless
-        # refreshed here. Those fields can contain internal template labels such
-        # as "Timed visual beat" and must be replaced before the second QA pass.
-        structure = _refresh_scene_visual_fields_for_category(detected_cat, structure, topic, upload_title)
-        plan_errors = _scene_plan_repetition_errors(structure)
-        if plan_errors:
-            job_log.warning(f"Scene plan repair still repeated; rebuilding deterministic fallback: {plan_errors[:8]}")
-            structure = _build_fallback_scene_plan(
-                topic=topic,
-                upload_title=upload_title,
-                target_duration=target_duration,
-                script_style=script_style,
-                style_directive=style_directive,
-                benchmark_analysis=benchmark_analysis,
-                title_generation=title_generation,
-                category=detected_cat,
-            )
-            structure = _refresh_scene_visual_fields_for_category(detected_cat, structure, topic, upload_title)
-            plan_errors = _scene_plan_repetition_errors(structure)
-            if plan_errors:
-                raise RuntimeError(f"scene plan repetition QA failed after fallback rebuild: {plan_errors[:8]}")
+        raise RuntimeError(
+            f"scene plan QA failed; no deterministic repair or fallback is allowed: {plan_errors[:8]}"
+        )
 
     structure = _refresh_scene_visual_fields_for_category(detected_cat, structure, topic, upload_title)
     category_errors = _scene_plan_category_contamination_errors(
@@ -5758,7 +6197,7 @@ Scene planning guard:
                 if isinstance(title_generation.get("generation_models"), dict)
                 else {}
             ),
-            "script_planning": config.SCRIPT_PLANNING_MODEL,
+            "script_planning": planning_model,
         },
         "image_style": image_style,
         "image_style_selection": image_style_selection or {},
@@ -5823,7 +6262,7 @@ _CLEANUP_BRACKET_PATTERN = re.compile(r"\[[^\]]*\]")
 # re.compile sees them - a raw string would hand re the literal backslash-u
 # sequence instead, which Python's re engine does not reliably expand.
 _CLEANUP_ALLOWED_PATTERN = re.compile(
-    "[^\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318Fa-zA-Z0-9\\s,.\\?\\!\"'\\.:\\(\\)]"
+    "[^\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318Fa-zA-Z0-9\\s,.?!\"'.:()\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF]"
 )
 _SPEAKER_STRIP_PATTERN = re.compile(r"^[가-힣\w\s]+[ \t]*:[ \t]*", re.MULTILINE)
 _SPEAKER_LINE_REGEX = re.compile(r"^\s*(?:([^\s:\[\]()]+)(?:\(.*\))?[:：]|([^\s:\[\]()]+)[)）\]])")
@@ -6583,6 +7022,7 @@ def _build_script_chunk_prompt(
     previous_context: dict | None = None,
     narration_mode: str = "single",
     main_character: dict | None = None,
+    category_persona_instruction: str = "",
 ) -> str:
     structure_context = structure_context or {}
     narrative_blueprint = narrative_blueprint or {}
@@ -6638,6 +7078,8 @@ Risk notes: {json.dumps(research_bundle.get("risk_notes") or [], ensure_ascii=Fa
 - Keep this protagonist's identity, motive, age, and emotional baseline stable across every scene.
 - Do not print this JSON or describe it as metadata to viewers. Use it only to keep the story and later visuals consistent.
 
+{category_persona_instruction}
+
 {research_section}
 
 [CONTINUITY BEFORE THIS CHUNK]
@@ -6674,47 +7116,32 @@ Return ONLY JSON in this exact shape:
 }}"""
 
 
-def _parse_script_chunk_sections(
-    raw_text: str,
-    chunk_scenes: list[dict],
-    is_multi: bool,
-    fallback_factory,
-) -> list[str]:
-    by_order: dict[str, str] = {}
+def _parse_script_chunk_sections(raw_text: str, chunk_scenes: list[dict], is_multi: bool, fallback_factory=None) -> list[str]:
+    """Bind complete real JSON sections without inventing omitted narration."""
     try:
         data = _extract_json(raw_text)
-        sections = data.get("sections") if isinstance(data, dict) else None
-        if isinstance(sections, list):
-            for item in sections:
-                if isinstance(item, dict):
-                    order = str(item.get("scene_order") or "").strip()
-                    text = _clean_section_text(str(item.get("text") or "").strip(), is_multi)
-                    if order and text:
-                        by_order[order] = text
-    except Exception:
-        pass
-
-    # Regex recovery if JSON decode didn't catch all scenes
-    if len(by_order) < len(chunk_scenes):
-        for m in re.finditer(r'"scene_order"\s*:\s*(\d+)\s*,\s*"text"\s*:\s*"((?:\\.|[^"\\])*)"', raw_text):
-            order = m.group(1).strip()
-            if order not in by_order:
-                raw_s = m.group(2).encode().decode("unicode_escape", errors="ignore")
-                text = _clean_section_text(raw_s, is_multi)
-                if text:
-                    by_order[order] = text
-
-    result: list[str] = []
-    for local_idx, scene in enumerate(chunk_scenes):
-        scene_order = str(scene.get("scene_order") or scene.get("order") or "").strip()
-        text = by_order.get(scene_order)
-        if not text:
-            # Also try matching 1-based local index
-            text = by_order.get(str(local_idx + 1))
-        if not text:
-            text = fallback_factory(local_idx, scene)
-        result.append(text)
-    return result
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("script response is not valid section JSON") from exc
+    sections = data.get("sections") if isinstance(data, dict) else None
+    if not isinstance(sections, list):
+        raise RuntimeError("script response omitted required scene sections")
+    by_order = {}
+    for item in sections:
+        if not isinstance(item, dict):
+            raise RuntimeError("Invalid script section record")
+        key = str(item.get("scene_order") or "").strip()
+        value = _clean_section_text(str(item.get("text") or ""), is_multi)
+        if not key or not value or key in by_order:
+            raise RuntimeError("Missing or duplicate script scene order/text")
+        by_order[key] = value
+    orders = [str(scene.get("scene_order") or scene.get("order") or i + 1) for i, scene in enumerate(chunk_scenes)]
+    # Older providers returned a complete local 1-based chunk instead of global IDs.
+    local = [str(i + 1) for i in range(len(orders))]
+    if set(by_order) == set(local) and set(by_order) != set(orders):
+        by_order = {key: by_order[local[i]] for i, key in enumerate(orders)}
+    if set(by_order) != set(orders) or len(orders) != len(set(orders)):
+        raise RuntimeError("script response omitted required scene sections or supplied unknown orders")
+    return [by_order[key] for key in orders]
 
 
 
@@ -7264,9 +7691,82 @@ def _fallback_narrative_blueprint(topic: str, upload_title: str, structure: dict
     }
 
 
+def _hermes_orchestrator_gemini_model(config) -> str:
+    """Return an explicitly configured Gemini model for failure orchestration."""
+    from services.ai_router import detect_provider
+
+    for candidate in (
+        getattr(config, "HERMES_ORCHESTRATOR_MODEL", ""),
+        getattr(config, "SCRIPT_PLANNING_MODEL", ""),
+        getattr(config, "TOPIC_GENERATION_MODEL", ""),
+        getattr(config, "IMAGE_PROMPT_MODEL", ""),
+    ):
+        model = str(candidate or "").strip()
+        if model and detect_provider(model) == "gemini":
+            return model
+    raise RuntimeError("Hermes orchestration model must be a Gemini model")
+
+async def _request_hermes_failure_orchestration(
+    ai_router,
+    gemini_model: str,
+    primary_model: str,
+    task_name: str,
+    prompt: str,
+    failure: Exception,
+    attempt: int,
+) -> dict:
+    """Ask Gemini how Hermes should recover without changing story constraints.
+
+    Gemini is a bounded coordinator: it may request one more Claude attempt or
+    explicitly take over the same generation request. Hermes still validates
+    the resulting text exactly as it validates Claude output.
+    """
+    coordinator_prompt = f"""
+You are Hermes, an AI production failure coordinator. Claude is the primary
+writer. Diagnose the failure below and decide the safest recovery for the
+same title, scene plan, and story facts. Never invent a replacement outline.
+
+PRIMARY MODEL: {primary_model}
+FAILED TASK: {task_name}
+ATTEMPT: {attempt}
+FAILURE: {str(failure)[:2500]}
+ORIGINAL REQUEST:
+{prompt[-12000:]}
+
+Return ONLY JSON:
+{{
+  "action": "retry_primary|generate_with_gemini",
+  "repair_instruction": "specific concise instruction that fixes the failure while preserving every supplied fact and scene",
+  "reason": "why this action is appropriate"
+}}
+
+Use retry_primary for malformed output, missing fields, or a transient Claude
+failure. Use generate_with_gemini only when Claude is unavailable or repeated
+retries are unlikely to succeed. Credit/billing failures are handled outside
+this coordinator and must never be routed here.
+"""
+    raw = await ai_router.generate_text(
+        coordinator_prompt,
+        gemini_model,
+        temperature=0.1,
+        max_tokens=1000,
+        task_type="hermes_failure_orchestration",
+        json_mode=True,
+    )
+    advice = _extract_json(raw)
+    if not isinstance(advice, dict):
+        raise ValueError("Gemini orchestration response was not a JSON object")
+    action = str(advice.get("action") or "").strip()
+    if action not in {"retry_primary", "generate_with_gemini"}:
+        raise ValueError(f"Gemini orchestration returned an invalid action: {action!r}")
+    instruction = str(advice.get("repair_instruction") or "").strip()
+    if not instruction:
+        raise ValueError("Gemini orchestration omitted repair_instruction")
+    return {"action": action, "repair_instruction": instruction[:4000], "reason": str(advice.get("reason") or "")[:1000]}
+
 async def _generate_narrative_blueprint(
     ai_router, model: str, topic: str, upload_title: str, structure: dict,
-    title_generation: dict, language: str, style_directive: str,
+    title_generation: dict, language: str, style_directive: str, *, allow_coordinator: bool = True,
 ) -> dict:
     prompt = f"""
 {_script_blueprint_role(language)}
@@ -7281,6 +7781,10 @@ UPLOAD TITLE: {upload_title}
 TITLE GENERATION: {json.dumps(title_generation or {}, ensure_ascii=False)}
 SCENE STRUCTURE: {json.dumps(structure or {}, ensure_ascii=False)}
 STYLE DIRECTIVE: {style_directive or "none"}
+
+For every supplied scene, return one scene_beats row.  Keep each beat,
+tension, and turn to at most 18 Korean words. Do not add commentary or
+additional keys. This compactness is mandatory for long (53-scene) plans.
 
 Return ONLY JSON:
 {{
@@ -7297,24 +7801,78 @@ Return ONLY JSON:
       "scene_order": 1,
       "beat": "what changes in this scene",
       "tension": "question or pressure held in this scene",
-      "turn": "new reveal or emotional move",
-      "must_include": ["specific story detail"],
-      "must_avoid": ["filler, explanation, meta commentary"]
+      "turn": "new reveal or emotional move"
     }}
   ]
 }}
 """
-    try:
-        raw = await ai_router.generate_text(
-            prompt, model, temperature=0.45, max_tokens=4096,
-            task_type="hermes_script_blueprint",
-        )
-        parsed = _extract_json(raw)
-        if not isinstance(parsed.get("scene_beats"), list):
-            raise ValueError("blueprint.scene_beats missing")
-        return parsed
-    except Exception:
-        return _fallback_narrative_blueprint(topic, upload_title, structure)
+    last_error: Exception | None = None
+    repair_instruction = ""
+    attempt_model = model
+    scene_count = len(structure.get("scenes") or []) if isinstance(structure, dict) else 0
+    # A 53-scene JSON blueprint cannot fit safely in the former fixed 4,096
+    # output-token ceiling. This only changes the allowed response size; it
+    # does not manufacture any story content.
+    blueprint_max_tokens = min(12_000, max(4_096, 1_200 + scene_count * 180))
+    for attempt in range(3):
+        repair_note = ""
+        if last_error:
+            repair_note = (
+                "\n\nPREVIOUS RESPONSE FAILED JSON VALIDATION: "
+                f"{last_error}. Return the complete schema as one valid JSON object only; "
+                "preserve the supplied title and scene structure."
+            )
+            if repair_instruction:
+                repair_note += f"\nHERMES COORDINATOR INSTRUCTION: {repair_instruction}"
+        try:
+            raw = await ai_router.generate_text(
+                f"{prompt}{repair_note}", attempt_model,
+                temperature=0.45 if attempt == 0 else 0.25,
+                max_tokens=blueprint_max_tokens,
+                task_type="hermes_script_blueprint",
+                json_mode=True,
+            )
+            parsed = _extract_json(raw)
+            if not isinstance(parsed.get("scene_beats"), list):
+                raise ValueError("blueprint.scene_beats missing")
+            return parsed
+        except Exception as exc:
+            _reraise_if_provider_credit_exhausted(exc)
+            last_error = exc
+            # A Claude response that cannot be parsed is a real generation
+            # failure, not a reason to invent a blueprint locally.  Let the
+            # explicitly configured Gemini coordinator choose the one bounded
+            # recovery attempt requested by the operator.
+            if attempt == 0:
+                from services.ai_router import detect_provider
+                if allow_coordinator and detect_provider(model) == "claude":
+                    try:
+                        from config import config as runtime_config
+                        coordinator_model = _hermes_orchestrator_gemini_model(runtime_config)
+                        advice = await _request_hermes_failure_orchestration(
+                            ai_router,
+                            coordinator_model,
+                            model,
+                            "story_blueprint_json",
+                            prompt,
+                            exc,
+                            attempt=1,
+                        )
+                        repair_instruction = advice["repair_instruction"]
+                        attempt_model = (
+                            coordinator_model
+                            if advice["action"] == "generate_with_gemini"
+                            else model
+                        )
+                    except Exception as coordinator_error:
+                        _reraise_if_provider_credit_exhausted(coordinator_error)
+                        raise RuntimeError(
+                            "Hermes Gemini coordinator failed while handling a Claude blueprint error: "
+                            f"{coordinator_error}"
+                        ) from coordinator_error
+    raise RuntimeError(
+        f"story blueprint generation failed after two AI JSON-repair attempts; manual regeneration required: {last_error}"
+    ) from last_error
 
 
 def _fallback_script_quality_report(script: str, upload_title: str) -> dict:
@@ -7441,6 +7999,7 @@ async def _evaluate_script_quality(
     ai_router, model: str, topic: str, upload_title: str, narrative_blueprint: dict,
     structure: dict, script: str, language: str,
 ) -> dict:
+    qa_structure = _structure_story_content(structure)
     prompt = f"""
 {_script_qa_role(language)}
 
@@ -7463,7 +8022,7 @@ LANGUAGE: {language}
 TOPIC: {topic}
 UPLOAD TITLE: {upload_title}
 STORY BLUEPRINT: {json.dumps(narrative_blueprint or {}, ensure_ascii=False)}
-SCENE STRUCTURE: {json.dumps(structure or {}, ensure_ascii=False)}
+SCENE STRUCTURE: {json.dumps(qa_structure, ensure_ascii=False)}
 SCRIPT:
 {script}
 
@@ -7485,26 +8044,56 @@ Rules:
 - If verdict is "pass", critical_issues MUST be an empty array. Put non-blocking improvement notes in revision_notes.
 - If any item is severe enough to be called a critical issue, verdict MUST be "revise".
 """
-    try:
-        raw = await ai_router.generate_text(
-            prompt, model, temperature=0.2, max_tokens=3000,
-            task_type="hermes_script_quality_qa",
-        )
-        report = _extract_json(raw)
-        report["score"] = max(0, min(100, round(float(report.get("score") or 0))))
-        if report.get("score", 0) < 78 and report.get("verdict") == "pass":
-            report["verdict"] = "revise"
-        return _apply_paragraph_opener_quality(report, script)
-    except Exception as e:
-        report = _fallback_script_quality_report(script, upload_title)
-        report["qa_error"] = str(e)
-        return _apply_paragraph_opener_quality(report, script)
+    compact_prompt = f"""
+{_script_qa_role(language)}
+
+Evaluate the final narration below with the same strict standards: hook, title
+promise, protagonist and conflict, rising tension, continuity, midpoint turn,
+emotional payoff, no filler/meta commentary, natural spoken narration, valid
+emotion cues, and varied paragraph openings.
+
+LANGUAGE: {language}
+TOPIC: {topic}
+UPLOAD TITLE: {upload_title}
+STORY CORE: {json.dumps((narrative_blueprint or {}).get("story_core") or narrative_blueprint or {}, ensure_ascii=False)}
+SCRIPT:
+{script}
+
+Return ONLY one JSON object with score, verdict, hook_score, structure_score,
+retention_score, payoff_score, naturalness_score, critical_issues, strengths,
+and revision_notes. If verdict is pass, critical_issues must be empty.
+"""
+    last_error: Exception | None = None
+    for attempt in range(3):
+        qa_prompt = prompt if attempt == 0 else compact_prompt
+        retry_instruction = "\nReturn valid JSON only, with no prose, markdown, or code fence."
+        try:
+            raw = await ai_router.generate_text(
+                f"{qa_prompt}{retry_instruction}", model, temperature=0.1, max_tokens=3000,
+                task_type="hermes_script_quality_qa",
+                json_mode=True,
+            )
+            report = _extract_json(raw)
+            report["score"] = max(0, min(100, round(float(report.get("score") or 0))))
+            from services.quality_policy import active_quality_policy
+            min_score = active_quality_policy()["script"]["min_quality_score"]
+            if report.get("score", 0) < min_score and report.get("verdict") == "pass":
+                report["verdict"] = "revise"
+            return _apply_paragraph_opener_quality(report, script)
+        except Exception as e:
+            _reraise_if_provider_credit_exhausted(e)
+            last_error = e
+    raise RuntimeError(f"script QA failed; synthetic QA approval is disabled: {last_error}") from last_error
 
 
 def _script_needs_revision(report: dict) -> bool:
     if not isinstance(report, dict):
         return True
     verdict = str(report.get("verdict") or "").strip().lower()
+    if verdict == "manual_override":
+        # This helper controls rewriting only. Stage/delivery validators still
+        # require a passing report; this never grants approval or ready status.
+        return False
     score = int(report.get("score") or 0)
     return verdict != "pass" or score < 78 or bool(report.get("critical_issues"))
 
@@ -7536,20 +8125,40 @@ def _deduplicate_script_text(script: str, repeated_sentences: list[dict] | None 
     cleaned_lines = []
     seen_sentences = set()
 
+    # If specific repeated sentences are identified, target them
+    target_repeated = set()
+    if repeated_sentences:
+        for item in repeated_sentences:
+            s_text = str(item.get("sentence") or "").strip()
+            norm_s = re.sub(r'["\'\s]', '', s_text)
+            if len(norm_s) >= 15:
+                target_repeated.add(norm_s)
+
     for line in lines:
         stripped = line.strip()
         if not stripped:
             cleaned_lines.append(line)
             continue
 
-        parts = re.split(r"(?<=[.!?。！？다요죠까])\s+", stripped)
+        # Split only at actual sentence punctuation.  The previous attempt to
+        # recognise Korean endings used an optional character in a lookbehind,
+        # which Python rejects as variable-width and therefore crashed the
+        # deduplication path at runtime.
+        parts = re.split(r"(?<=[.!?。！？])\s+", stripped)
         kept_parts = []
         for part in parts:
             p_strip = part.strip()
-            norm = re.sub(r'["\'\s]', '', p_strip)
-            if len(norm) >= 15 and norm in seen_sentences:
+            if not p_strip:
                 continue
+            norm = re.sub(r'["\'\s]', '', p_strip)
             if len(norm) >= 15:
+                if target_repeated:
+                    # If targeting specific repeated sentences, deduplicate only those
+                    if norm in target_repeated and norm in seen_sentences:
+                        continue
+                else:
+                    if norm in seen_sentences:
+                        continue
                 seen_sentences.add(norm)
             kept_parts.append(p_strip)
 
@@ -7617,34 +8226,8 @@ def _script_rescue_scene_text(scene: dict, fallback_idx: int) -> str:
 
 
 def _build_korean_language_rescue_script(topic: str, upload_title: str, structure: dict, min_total_chars: int = 2600) -> str:
-    """Build a Korean-only safety script when the model drifts into English."""
-    title = (upload_title or topic or "오늘의 이야기").strip()
-    scenes = structure.get("scenes") if isinstance(structure, dict) else []
-    if not isinstance(scenes, list) or not scenes:
-        scenes = [{} for _ in range(8)]
-    paragraphs = [
-        f"{title}. 이 이야기는 제목이 약속한 장면에서 바로 시작됩니다. 주인공은 평소처럼 넘기려던 작은 이상함 앞에서 멈춰 서고, 그 순간부터 이미 돌이킬 수 없는 선택의 문턱에 서게 됩니다.",
-        "처음에는 누구도 큰일이라고 생각하지 않았습니다. 하지만 사소해 보였던 말 한마디와 눈에 밟히는 물건 하나가 겹치자, 주인공은 자신이 알고 있던 사실이 전부가 아니라는 것을 느낍니다.",
-    ]
-    for idx, scene in enumerate(scenes, start=1):
-        beat = _script_rescue_scene_text(scene, idx)
-        paragraphs.append(
-            f"{idx}번째 장면에서 핵심은 분명합니다. {beat} 주인공은 그 사실을 그냥 지나치지 않고, 직접 확인하기 위해 한 걸음 더 들어갑니다. "
-            "그 과정에서 주변 사람들의 말은 조금씩 엇갈리고, 처음에는 우연처럼 보였던 일이 점점 의도된 선택처럼 드러납니다. "
-            "그래서 이 장면은 단순한 설명이 아니라 다음 결정을 밀어붙이는 전환점이 됩니다."
-        )
-    paragraphs.append(
-        "마지막에 남는 것은 거창한 교훈이 아니라, 제목이 던졌던 질문에 대한 분명한 답입니다. "
-        "주인공은 끝까지 피하고 싶었던 진실을 마주하고, 그 진실 때문에 누군가는 후회하고 누군가는 뒤늦게 마음을 바꿉니다. "
-        "이야기는 처음의 작은 의심이 결국 모든 관계와 선택을 바꾸었다는 사실을 보여주며 마무리됩니다."
-    )
-    script = "\n\n".join(paragraphs).strip()
-    while len(script) < min_total_chars:
-        script += (
-            "\n\n주인공은 같은 걱정을 반복하지 않고, 방금 확인한 단서를 바탕으로 다음 행동을 선택합니다. "
-            "그 선택은 상황을 더 선명하게 만들고, 숨겨져 있던 마음과 책임을 하나씩 드러냅니다."
-        )
-    return script
+    """Do not fabricate approved narration when generation fails."""
+    raise RuntimeError("Synthetic Korean rescue script is disabled")
 
 
 async def _rewrite_script_to_korean(
@@ -7720,35 +8303,8 @@ SCRIPT TO REWRITE:
 
 
 def _build_japanese_language_rescue_script(topic: str, upload_title: str, structure: dict, min_total_chars: int = 2600) -> str:
-    title = (upload_title or topic or "今夜の昔話").strip()
-    scenes = structure.get("scenes") if isinstance(structure, dict) else []
-    if not isinstance(scenes, list) or not scenes:
-        scenes = [{} for _ in range(8)]
-    paragraphs = [
-        f"{title}。物語は、ただの言い伝えだと思われていた一言が、ある夜に現実へ変わる瞬間から始まります。主人公は小さな違和感の前で足を止め、その場で引き返せば済んだはずの一歩を、つい踏み出してしまいます。",
-        "最初は取るに足らない出来事に見えました。けれど、同じ言葉を別々の人が口にし、何気ない道具が同じ夜に続けて現れたことで、主人公は自分の知っている世界がすべてではないと気づき始めます。",
-    ]
-    for idx, scene in enumerate(scenes, start=1):
-        beat = re.sub(r"[\uac00-\ud7a3]", "", _script_rescue_scene_text(scene, idx)).strip()
-        if not beat:
-            beat = f"{idx}番目の場面で、主人公は前の選択が残した結果を自分の目で確かめます。"
-        paragraphs.append(
-            f"{idx}番目の場面では、{beat} 主人公は見て見ぬふりをせず、確かめるべきことを自分で確かめに行きます。"
-            "そのたびに、周囲の人々の記憶は少しずつ食い違い、偶然に見えた出来事が誰かの沈黙と結びついていたことが明らかになります。"
-            "だからこの場面は説明では終わらず、次の決断を避けられないものへ変えていきます。"
-        )
-    paragraphs.append(
-        "最後に残るのは大げさな教訓ではありません。題名が最初に投げかけた問いに対する、逃げ場のない答えです。"
-        "主人公はとうとう避けたかった真実を受け入れ、その真実によって誰かは悔い、誰かは遅すぎる告白をします。"
-        "物語は、最初の小さな違和感が人の関係と選択の順番をすべて変えてしまったのだと示して静かに閉じます。"
-    )
-    script = "\n\n".join(paragraphs).strip()
-    while len(script) < min_total_chars:
-        script += (
-            "\n\n主人公は同じ不安を言い直すのではなく、直前に得た手がかりを頼りに次の行動を選びます。"
-            "その選択によって状況はさらに輪郭を帯び、隠れていた感情と責任の所在が一つずつ表へ出てきます。"
-        )
-    return script
+    """Do not fabricate approved narration when generation fails."""
+    raise RuntimeError("Synthetic Japanese rescue script is disabled")
 
 
 async def _rewrite_script_to_japanese(
@@ -7984,15 +8540,14 @@ def _process_script_generate(job: dict, job_id: str, job_log) -> tuple[str, dict
     import asyncio
 
     Config.refresh_remote_keys_if_stale()
-    config.SCRIPT_GENERATION_MODEL = _prefer_gemini_text_model(config, config.SCRIPT_GENERATION_MODEL)
-    Config.SCRIPT_GENERATION_MODEL = config.SCRIPT_GENERATION_MODEL
 
     # Mirrors /api/script/generate's own model selection
     # (app/routers/gemini.py::script_generate) so pre-baked and live-generated
     # narration use the same model choice.
-    model = config.SCRIPT_GENERATION_MODEL or config.SCRIPT_PLANNING_MODEL
-    model = _prefer_gemini_text_model(config, model)
-    draft_model = _select_script_draft_model(config, model)
+    job_model_override = _resolve_job_model_override((job.get("payload") or {}).get("ai_model_override"), stage="script")
+    model = job_model_override or config.SCRIPT_GENERATION_MODEL or config.SCRIPT_PLANNING_MODEL
+    model = model if job_model_override else _prefer_gemini_text_model(config, model)
+    draft_model = model if job_model_override else _select_script_draft_model(config, model)
     generation_models = {
         **(
             (job.get("payload") or {}).get("generation_models")
@@ -8025,7 +8580,12 @@ def _process_script_generate(job: dict, job_id: str, job_log) -> tuple[str, dict
         for key in ("category", "category_name")
     ).strip()
     category_name = str((job.get("payload") or {}).get("category") or (job.get("payload") or {}).get("category_name") or "").strip()
+    category_persona_instruction = _script_category_persona_instruction(category_name, language)
     script_style_context = f"{script_style} {category_context}".strip()
+    from services.category_writing_profiles import resolve_category_writing_profile
+    category_writing_profile = resolve_category_writing_profile(category_name)
+    if category_writing_profile:
+        style_directive = f"{style_directive}\n\n{category_writing_profile}".strip()
     image_style = str((job.get("payload") or {}).get("image_style") or "realistic").strip()
     image_style_selection = (
         (job.get("payload") or {}).get("image_style_selection")
@@ -8051,16 +8611,31 @@ Old-story script guard:
         style_directive = f"{style_directive}\n\n{old_story_script_guard}".strip()
     previous_error = str(job.get("error_message") or "").strip()
     if previous_error:
+        hard_retry_rules = [
+            "Do not write camera, screen, subtitle, shot, or visual-direction narration in the script.",
+            "Each scene must change the viewer's understanding; if it only restates prior information, replace it with a new concrete choice, obstacle, or consequence.",
+        ]
+        if _is_old_story_plan_context(script_style_context, topic, upload_title, image_style, category=category_name):
+            hard_retry_rules.extend(
+                [
+                    "Stay strictly within the Joseon/pre-modern folktale setting. Never introduce modern objects, legal actions, or contemporary terms.",
+                    "Keep the main characters and the moral/emotional promise anchored firmly to the upload title.",
+                ]
+            )
+        else:
+            hard_retry_rules.extend(
+                [
+                    "Do not introduce out-of-genre modern finance or unrelated subplots unless required by the title.",
+                    "Keep the narrative world consistent with the chosen category, title promise, character desire, and dramatic resolution.",
+                ]
+            )
         retry_instruction = f"""
 
 Previous generation attempt failed QA. Fix these exact issues:
 {previous_error[:2400]}
 
 Hard retry rules:
-- Do not write camera, screen, subtitle, shot, or visual-direction narration in the script.
-- Do not introduce finance, pension, bankbook, budget, policy, investment, or market-analysis material.
-- Keep every event anchored to the selected category, title promise, characters, conflict, and payoff.
-- Each scene must change the viewer's understanding; if it only restates prior information, replace it with a new concrete choice, obstacle, or consequence.
+{chr(10).join(f"- {rule}" for rule in hard_retry_rules)}
 """.strip()
         style_directive = f"{style_directive}\n\n{retry_instruction}".strip()
     old_story_context = _is_old_story_plan_context(
@@ -8083,10 +8658,28 @@ Hard retry rules:
         tts_speed,
     )
     scene_budgets = _scene_char_budgets(scenes, duration_seconds, total_target_chars, is_shorts, narration_pace)
-    script_chunks = _chunk_scenes_for_script_generation(scenes, scene_budgets, max_chunks=4)
+    if old_story_context and not is_shorts:
+        # Korean long-form quality validation requires enough room for an
+        # actual causal tale (and at least 1,000 Hangul characters), even when
+        # a caller supplied an unusually short scene plan.  Give every planned
+        # beat a real narration paragraph instead of letting a 4-scene plan
+        # collapse into a synopsis.
+        for budget in scene_budgets:
+            target = max(260, int(budget.get("target_chars") or 0))
+            budget["target_chars"] = target
+            budget["min_chars"] = max(int(budget.get("min_chars") or 0), round(target * 0.8))
+            budget["max_chars"] = max(int(budget.get("max_chars") or 0), round(target * 1.18))
+    max_script_chunks = 8 if len(scenes) >= 40 else 4
+    script_chunks = _chunk_scenes_for_script_generation(
+        scenes,
+        scene_budgets,
+        max_chunks=max_script_chunks,
+    )
 
     async def _run_generation() -> tuple[str, dict, dict, dict, int, dict, list[str]]:
-        narrative_blueprint = _fallback_narrative_blueprint(topic, upload_title, structure)
+        narrative_blueprint = await _generate_narrative_blueprint(
+            ai_router, draft_model, topic, upload_title, structure, title_generation, language, style_directive, allow_coordinator=not bool(job_model_override)
+        )
         main_character = await _generate_main_character_anchor(
             ai_router, draft_model, topic, upload_title, structure, language, narrative_blueprint, job_log
         )
@@ -8124,48 +8717,116 @@ Hard retry rules:
                 previous_context=previous_context,
                 narration_mode=narration_mode,
                 main_character=main_character,
+                category_persona_instruction=category_persona_instruction,
             )
             if style_directive:
                 prompt = f"{prompt}\n\n{style_directive}"
 
-            try:
-                raw_text = await ai_router.generate_text(
-                    prompt, draft_model, temperature=0.65, max_tokens=16384,
-                    task_type="hermes_script_generate",
-                )
-                chunk_parts = _parse_script_chunk_sections(
-                    raw_text,
-                    chunk_scenes,
-                    is_multi,
-                    lambda local_idx, scene: _fallback_narration_section(
-                        topic,
-                        upload_title,
-                        scene,
-                        start_idx + local_idx,
-                        len(scenes),
-                        int(chunk_budgets[local_idx].get("min_chars") or 80),
-                        language=language,
-                    ),
-                )
-            except Exception as e:
-                job_log.warning(
-                    f"Script chunk {chunk_idx + 1}/{len(script_chunks)} generation fallback: {e}"
-                )
-                chunk_parts = [
-                    _fallback_narration_section(
-                        topic,
-                        upload_title,
-                        scene,
-                        start_idx + local_idx,
-                        len(scenes),
-                        int(chunk_budgets[local_idx].get("min_chars") or 80),
-                        language=language,
+            chunk_parts = []
+            last_chunk_error: Exception | None = None
+            active_generation_model = draft_model
+            orchestration_note = ""
+            orchestrator_model = _hermes_orchestrator_gemini_model(config) if not job_model_override and str(draft_model or "").lower().startswith("claude") else draft_model
+            # Cost guardrail: one primary attempt, then at most one Gemini-
+            # coordinated recovery generation. Do not fan out into retries.
+            for attempt in range(2):
+                repair_note = ""
+                if last_chunk_error:
+                    repair_note = (
+                        "\n\nPREVIOUS OUTPUT FAILED VALIDATION. Regenerate every section from the same "
+                        f"title and scene plan; do not change story facts. Failure: {last_chunk_error}\n"
+                        f"HERMES COORDINATOR INSTRUCTION: {orchestration_note}"
                     )
-                    for local_idx, scene in enumerate(chunk_scenes)
-                ]
+                try:
+                    raw_text = await ai_router.generate_text(
+                        f"{prompt}{repair_note}", active_generation_model,
+                        temperature=0.65 if attempt == 0 else 0.45,
+                        max_tokens=16384,
+                        task_type=(
+                            "hermes_gemini_orchestrated_script_generate"
+                            if active_generation_model == orchestrator_model else "hermes_script_generate"
+                        ),
+                    )
+                    chunk_parts = _parse_script_chunk_sections(
+                        raw_text,
+                        chunk_scenes,
+                        is_multi,
+                    )
+                    if len(chunk_parts) != len(chunk_scenes) or any(not str(part or "").strip() for part in chunk_parts):
+                        raise RuntimeError("script generator omitted or malformed one or more required scene sections")
+                    for local_idx, (scene, section_text) in enumerate(zip(chunk_scenes, chunk_parts)):
+                        budget = chunk_budgets[local_idx]
+                        required_chars = int(
+                            budget.get("min_chars") if float(budget.get("duration_seconds") or 0) <= 6
+                            else budget.get("target_chars") or budget.get("min_chars") or 80
+                        )
+                        _ensure_scene_section_target_length(
+                            section_text, scene, required_chars, language=language, is_multi=is_multi,
+                        )
+                    break
+                except ai_router.ProviderCreditExhaustedError:
+                    job_log.error("AI provider credit/balance exhausted during script generation; stopping job immediately.")
+                    raise
+                except Exception as exc:
+                    last_chunk_error = exc
+                    job_log.warning(
+                        f"Script chunk {chunk_idx + 1}/{len(script_chunks)} AI generation "
+                        f"attempt {attempt + 1}/2 failed: {exc}"
+                    )
+                    if not job_model_override and str(draft_model or "").lower().startswith("claude") and attempt < 1:
+                        try:
+                            advice = await _request_hermes_failure_orchestration(
+                                ai_router,
+                                orchestrator_model,
+                                draft_model,
+                                "script chunk generation",
+                                prompt,
+                                exc,
+                                attempt + 1,
+                            )
+                            orchestration_note = advice["repair_instruction"]
+                            # An underlength response means Claude did return
+                            # content but did not obey the scene contract.
+                            # Retrying the exact same writer caused repeated
+                            # one-character sections in production, so the
+                            # bounded recovery must be Gemini's takeover.
+                            requires_gemini_takeover = "underlength" in str(exc).casefold()
+                            active_generation_model = (
+                                orchestrator_model
+                                if advice["action"] == "generate_with_gemini" or requires_gemini_takeover
+                                else draft_model
+                            )
+                            job_log.info(
+                                f"Hermes coordinator chose {'generate_with_gemini' if requires_gemini_takeover else advice['action']} after Claude failure: "
+                                f"{advice.get('reason') or 'no reason provided'}"
+                            )
+                        except ai_router.ProviderCreditExhaustedError:
+                            raise
+                        except Exception as coordinator_error:
+                            raise RuntimeError(
+                                "Hermes Gemini coordinator failed while handling a Claude generation error: "
+                                f"{coordinator_error}"
+                            ) from coordinator_error
+            else:
+                raise RuntimeError(
+                    f"script chunk {chunk_idx + 1}/{len(script_chunks)} failed after one Hermes-coordinated recovery; "
+                    f"manual regeneration required: {last_chunk_error}"
+                )
 
             for local_idx, (scene, section_text) in enumerate(zip(chunk_scenes, chunk_parts)):
                 budget = chunk_budgets[local_idx]
+                required_chars = int(
+                    budget.get("min_chars")
+                    if float(budget.get("duration_seconds") or 0) <= 6
+                    else budget.get("target_chars") or budget.get("min_chars") or 80
+                )
+                section_text = _ensure_scene_section_target_length(
+                    section_text,
+                    scene,
+                    required_chars,
+                    language=language,
+                    is_multi=is_multi,
+                )
                 section_text = _trim_section_to_limit(
                     section_text,
                     int(budget.get("max_chars") or 220),
@@ -8192,10 +8853,9 @@ Hard retry rules:
             if chunk_idx < len(script_chunks) - 1:
                 await asyncio.sleep(0.5)
 
-        draft_script = _ensure_script_emotion_cues(
-            "\n\n".join(p for p in final_parts if p).strip(),
-            language,
-        )
+        draft_script = "\n\n".join(p for p in final_parts if p).strip()
+        draft_script = _ensure_script_emotion_cues(draft_script, language)
+        draft_script = _reduce_repeated_paragraph_openers(draft_script)
         job_store.update_progress(job_id, 78, "script QA")
         write_state("running", job, 78, job_id)
         initial_quality = await _evaluate_script_quality(
@@ -8213,74 +8873,119 @@ Hard retry rules:
             job_store.update_progress(job_id, 84, "script rewrite")
             write_state("running", job, 84, job_id)
             try:
-                revised = await _revise_full_script(
+                revised_sections = await _revise_script_sections(
                     ai_router, model, topic, upload_title, narrative_blueprint,
-                    structure, draft_script, initial_quality, language,
+                    scenes, scene_script_sections, scene_budgets, initial_quality, language, is_multi,
+                    category_writing_profile=category_writing_profile,
                 )
+                revised = "\n\n".join(section for section in revised_sections if section).strip()
+                revised = _ensure_script_emotion_cues(revised, language)
+                revised = _reduce_repeated_paragraph_openers(revised)
                 if revised and len(revised) >= max(500, int(len(draft_script) * 0.55)):
                     revised_quality = await _evaluate_script_quality(
                         ai_router, model, topic, upload_title, narrative_blueprint, structure, revised, language
                     )
                     revised_score = int(revised_quality.get("score") or 0)
+                    from services.quality_policy import active_quality_policy
+                    min_quality_score = active_quality_policy()["script"]["min_quality_score"]
                     revised_passed = (
                         revised_quality.get("verdict") == "pass"
                         and not revised_quality.get("critical_issues")
-                        and revised_score >= 78
+                        and revised_score >= min_quality_score
                     )
                     if revised_passed and revised_score >= int(initial_quality.get("score") or 0) - 3:
                         final_script = revised
                         final_quality = revised_quality
                         revision_count = 1
-                        scene_script_sections = []
+                        scene_script_sections = revised_sections
+                    else:
+                        # A failed Claude rewrite is not allowed to silently
+                        # fall back to the old draft. Hermes asks the dedicated
+                        # Gemini coordinator for one bounded rewrite decision,
+                        # then validates that rewrite with the same QA gate.
+                        recovery_model = model
+                        recovery_quality = dict(revised_quality)
+                        if ai_router.detect_provider(model) == "claude":
+                            from config import config as runtime_config
+                            coordinator_model = _hermes_orchestrator_gemini_model(runtime_config)
+                            qa_failure = RuntimeError(
+                                "Claude rewrite did not pass QA: "
+                                f"verdict={revised_quality.get('verdict')}, "
+                                f"score={revised_quality.get('score')}, "
+                                f"issues={(revised_quality.get('critical_issues') or revised_quality.get('revision_notes') or [])[:8]}"
+                            )
+                            advice = await _request_hermes_failure_orchestration(
+                                ai_router,
+                                coordinator_model,
+                                model,
+                                "script_qa_rewrite",
+                                f"TITLE: {upload_title}\nTOPIC: {topic}\n"
+                                f"QA REPORT: {json.dumps(revised_quality, ensure_ascii=False)}",
+                                qa_failure,
+                                attempt=1,
+                            )
+                            recovery_model = coordinator_model if advice["action"] == "generate_with_gemini" else model
+                            recovery_quality["revision_notes"] = list(
+                                recovery_quality.get("revision_notes") or []
+                            ) + [advice["repair_instruction"]]
+                        else:
+                            recovery_quality["revision_notes"] = list(
+                                recovery_quality.get("revision_notes") or []
+                            ) + ["Fix every remaining QA issue precisely without rewriting already-correct sections."]
+                        recovered_sections = await _revise_script_sections(
+                            ai_router, recovery_model, topic, upload_title, narrative_blueprint,
+                            scenes, revised_sections, scene_budgets, recovery_quality, language, is_multi,
+                            category_writing_profile=category_writing_profile,
+                        )
+                        recovered = "\n\n".join(section for section in recovered_sections if section).strip()
+                        recovered = _ensure_script_emotion_cues(recovered, language)
+                        recovered = _reduce_repeated_paragraph_openers(recovered)
+                        if recovered and len(recovered) >= max(500, int(len(draft_script) * 0.55)):
+                            recovered_quality = await _evaluate_script_quality(
+                                ai_router, recovery_model, topic, upload_title, narrative_blueprint,
+                                structure, recovered, language,
+                            )
+                            if (
+                                recovered_quality.get("verdict") == "pass"
+                                and not recovered_quality.get("critical_issues")
+                                and int(recovered_quality.get("score") or 0) >= min_quality_score
+                            ):
+                                final_script = recovered
+                                final_quality = recovered_quality
+                                revision_count = 2
+                                scene_script_sections = recovered_sections
+                            else:
+                                raise RuntimeError(
+                                    "script quality gate failed after Hermes-coordinated rewrite: "
+                                    f"verdict={recovered_quality.get('verdict')}, "
+                                    f"score={recovered_quality.get('score')}, "
+                                    f"issues={(recovered_quality.get('critical_issues') or recovered_quality.get('revision_notes') or [])[:8]}"
+                                )
+                        else:
+                            raise RuntimeError("Hermes-coordinated rewrite returned insufficient script content")
+            except ai_router.ProviderCreditExhaustedError:
+                job_log.error(
+                    "AI provider credit/balance exhausted during script rewrite; "
+                    "stopping job without keeping a fallback draft."
+                )
+                raise
             except Exception as e:
-                job_log.warning(f"Script rewrite failed (keeping draft): {e}")
+                raise RuntimeError(
+                    f"script rewrite failed; keeping a pre-revision draft is disabled: {e}"
+                ) from e
 
         opener_findings = _detect_repeated_paragraph_openers(final_script)
         if opener_findings:
-            job_log.warning(
-                f"Script QA found repeated paragraph openers: {opener_findings}. "
-                "Applying deterministic opener cleanup before rescue selection."
+            raise RuntimeError(
+                f"script has repeated paragraph openers; deterministic text cleanup is disabled: {opener_findings}"
             )
-            cleaned_script = _reduce_repeated_paragraph_openers(final_script)
-            if cleaned_script != final_script:
-                final_script = _ensure_script_emotion_cues(cleaned_script, language)
-                final_quality = await _evaluate_script_quality(
-                    ai_router, model, topic, upload_title, narrative_blueprint, structure, final_script, language
-                )
-                revision_count = max(revision_count, 1)
-                scene_script_sections = []
 
         if _script_needs_revision(final_quality):
-            rescue_script = None
-            if _is_martial_plan_context(script_style_context, topic, upload_title, image_style):
-                job_log.info("Script QA still requested revision; trying martial rescue script")
-                rescue_script = _build_martial_rescue_script(topic, upload_title, structure)
-            elif _is_survival_story_plan_context(script_style_context, topic, upload_title, image_style):
-                job_log.info("Script QA still requested revision; trying survival rescue script")
-                rescue_script = _build_survival_rescue_script(topic, upload_title, structure)
-            elif _is_twilight_plan_context(script_style_context, topic, upload_title, image_style):
-                job_log.info("Script QA still requested revision; trying twilight rescue script")
-                rescue_script = _build_twilight_rescue_script(topic, upload_title, structure)
-            elif _is_korean_drama_plan_context(script_style_context, topic, upload_title, image_style):
-                job_log.info("Script QA still requested revision; trying korean drama rescue script")
-                rescue_script = _build_korean_drama_rescue_script(topic, upload_title, structure)
-            elif _is_overseas_touching_plan_context(script_style_context, topic, upload_title, image_style):
-                job_log.info("Script QA still requested revision; trying overseas touching rescue script")
-                rescue_script = _build_overseas_rescue_script(topic, upload_title, structure)
-            elif language == "ja":
-                job_log.info("Script QA still requested revision; trying Japanese rescue script")
-                rescue_script = _build_japanese_language_rescue_script(topic, upload_title, structure)
-
-            if rescue_script:
-                rescue_script = _ensure_script_emotion_cues(rescue_script, language)
-                rescue_quality = await _evaluate_script_quality(
-                    ai_router, model, topic, upload_title, narrative_blueprint, structure, rescue_script, language
-                )
-                if not _script_needs_revision(rescue_quality):
-                    final_script = rescue_script
-                    final_quality = rescue_quality
-                    revision_count = max(revision_count, 1)
-                    scene_script_sections = []
+            issues = final_quality.get("critical_issues") or final_quality.get("revision_notes") or []
+            raise RuntimeError(
+                "script quality gate failed after AI revision; no category rescue or fixed-template script is allowed: "
+                f"verdict={final_quality.get('verdict')}, score={final_quality.get('score')}, issues={issues[:8]}"
+            )
 
         if language == "ko" and _script_has_excessive_latin(final_script):
             job_log.warning(
@@ -8299,6 +9004,8 @@ Hard retry rules:
                 final_script,
                 job_log,
             )
+            final_script = _ensure_script_emotion_cues(final_script, language)
+            final_script = _reduce_repeated_paragraph_openers(final_script)
             final_quality = await _evaluate_script_quality(
                 ai_router, model, topic, upload_title, narrative_blueprint, structure, final_script, language
             )
@@ -8324,6 +9031,8 @@ Hard retry rules:
                 final_script,
                 job_log,
             )
+            final_script = _ensure_script_emotion_cues(final_script, language)
+            final_script = _reduce_repeated_paragraph_openers(final_script)
             final_quality = await _evaluate_script_quality(
                 ai_router, model, topic, upload_title, narrative_blueprint, structure, final_script, language
             )
@@ -8332,29 +9041,55 @@ Hard retry rules:
 
         final_opener_findings = _detect_repeated_paragraph_openers(final_script)
         if final_opener_findings:
-            job_log.warning(
-                f"Final language/rewrite pass reintroduced repeated paragraph openers: {final_opener_findings}."
+            raise RuntimeError(
+                f"script rewrite produced repeated paragraph openers; deterministic cleanup is disabled: {final_opener_findings}"
             )
-            cleaned_script = _reduce_repeated_paragraph_openers(final_script)
-            if cleaned_script != final_script:
-                final_script = _ensure_script_emotion_cues(cleaned_script, language)
-                final_quality = await _evaluate_script_quality(
-                    ai_router, model, topic, upload_title, narrative_blueprint, structure, final_script, language
-                )
-                revision_count = max(revision_count, 1)
-                scene_script_sections = []
 
         return final_script, narrative_blueprint, initial_quality, final_quality, revision_count, main_character, scene_script_sections
 
-    (
-        final_script,
-        narrative_blueprint,
-        initial_quality,
-        final_quality,
-        revision_count,
-        main_character,
-        scene_script_sections,
-    ) = asyncio.run(_run_generation())
+    resume_requested = bool((job.get("payload") or {}).get("resume_from_checkpoint")) or int(job.get("retry_count") or 0) > 0
+    checkpoint_owner = (job.get("payload") or {}).get("resume_from_job_id") or job_id
+    saved_checkpoint = _load_topic_generation_checkpoint(topic_queue_id, checkpoint_job_id=checkpoint_owner, defer_ready_until_quality_gate=bool((job.get("payload") or {}).get("defer_ready_until_quality_gate"))) if resume_requested else {}
+    saved_progress = (
+        saved_checkpoint.get("progress_payload")
+        if isinstance(saved_checkpoint.get("progress_payload"), dict)
+        else {}
+    )
+    saved_marker = (
+        saved_progress.get("generation_checkpoint")
+        if isinstance(saved_progress.get("generation_checkpoint"), dict)
+        else {}
+    )
+    can_resume_media = (
+        saved_marker.get("version") == 1
+        and saved_checkpoint.get("pregenerated_script_status") == "ready"
+        and bool(str(saved_checkpoint.get("pregenerated_script") or "").strip())
+        and isinstance(saved_checkpoint.get("pregenerated_structure"), dict)
+    )
+    if can_resume_media:
+        final_script = str(saved_checkpoint["pregenerated_script"]).strip()
+        structure = dict(saved_checkpoint["pregenerated_structure"])
+        scenes = structure.get("scenes") if isinstance(structure.get("scenes"), list) else scenes
+        narrative_blueprint = saved_checkpoint.get("narrative_blueprint") or {}
+        final_quality = saved_checkpoint.get("script_quality_report") or {}
+        initial_quality = final_quality
+        revision_count = int(saved_marker.get("revision_count") or 0)
+        main_character = structure.get("main_character") or saved_progress.get("main_character") or {}
+        scene_script_sections = []
+        job_log.info(
+            "Resuming from durable media checkpoint "
+            f"(stage={saved_marker.get('stage')}, scenes={saved_marker.get('completed_scene_numbers') or []})"
+        )
+    else:
+        (
+            final_script,
+            narrative_blueprint,
+            initial_quality,
+            final_quality,
+            revision_count,
+            main_character,
+            scene_script_sections,
+        ) = asyncio.run(_run_generation())
     if not final_script:
         raise ValueError("Generated script was empty after all sections were processed")
     if _script_needs_revision(final_quality):
@@ -8366,23 +9101,11 @@ Hard retry rules:
 
     repeated_sentences = _detect_repeated_script_sentences(final_script)
     if repeated_sentences:
-        job_log.warning(
-            f"Script contains {len(repeated_sentences)} repeated sentence groups. Running automatic deduplication pass..."
+        raise RuntimeError(
+            f"script contains repeated sentence groups; automatic deduplication is disabled ({len(repeated_sentences)})"
         )
-        deduped = _deduplicate_script_text(final_script, repeated_sentences)
-        remaining = _detect_repeated_script_sentences(deduped)
-        if not remaining or len(remaining) <= 8:
-            final_script = deduped
-            job_log.info("Automatic script deduplication successfully resolved repeated sentences.")
-        else:
-            final_script = deduped
-            job_log.warning(
-                f"Script deduplicated ({len(remaining)} residual minor repetitions allowed for continuity)."
-            )
-    final_script = _ensure_script_emotion_cues(final_script, language)
     if not isinstance(main_character, dict) or not main_character:
-        main_character = _fallback_main_character(topic, upload_title, structure, narrative_blueprint)
-        main_character["source"] = "worker_required_fallback"
+        raise RuntimeError("main character anchor is missing; synthetic character fallback is disabled")
     main_character = _normalize_character_anchor(
         main_character,
         fallback_name="protagonist",
@@ -8427,6 +9150,93 @@ Hard retry rules:
         },
     }
 
+    checkpoint_structure = dict(structure)
+    checkpoint_structure["scenes"] = [dict(scene) for scene in scenes]
+    checkpoint_structure["main_character"] = main_character
+    checkpoint_structure["supporting_characters"] = supporting_characters[:2]
+    checkpoint_progress = dict(saved_progress)
+    checkpoint_progress.update({
+        "main_character": main_character,
+        "supporting_characters": supporting_characters[:2],
+        "character_anchors": character_anchors,
+        "prepared_topic_ready": False,
+    })
+
+    def _persist_media_checkpoint(
+        *,
+        stage: str,
+        status: str,
+        scene_numbers: list | None = None,
+        scene: dict | None = None,
+        grid: dict | None = None,
+        error: str = "",
+    ) -> None:
+        nonlocal checkpoint_structure, checkpoint_progress
+        affected = [number for number in (scene_numbers or []) if number is not None]
+        checkpoint_scenes = checkpoint_structure.get("scenes") or []
+        if isinstance(scene, dict):
+            scene_key = str(scene.get("scene_id") or scene.get("scene_order") or scene.get("scene_number") or "")
+            for index, current in enumerate(checkpoint_scenes):
+                current_key = str(current.get("scene_id") or current.get("scene_order") or current.get("scene_number") or index + 1)
+                if current_key == scene_key:
+                    checkpoint_scenes[index] = {**current, **scene}
+                    break
+        if isinstance(grid, dict):
+            grids = list(checkpoint_structure.get("image_grid_prompts") or [])
+            grid_number = str(grid.get("grid_number") or "")
+            grids = [item for item in grids if str(item.get("grid_number") or "") != grid_number]
+            grids.append(grid)
+            grids.sort(key=lambda item: int(item.get("grid_number") or 0))
+            checkpoint_structure["image_grid_prompts"] = grids
+            checkpoint_structure["image_grid_prompt_status"] = "generating"
+
+        completed = sorted({
+            int(item.get("scene_order") or item.get("scene_number"))
+            for item in checkpoint_scenes
+            if item.get("media_prompt_status") == "ready"
+            and str(item.get("image_prompt") or "").strip()
+            and (
+                item.get("video_prompt_required") is False
+                or str(item.get("video_prompt") or "").strip()
+            )
+            and str(item.get("scene_order") or item.get("scene_number") or "").isdigit()
+        })
+        current_marker = (
+            checkpoint_progress.get("generation_checkpoint")
+            if isinstance(checkpoint_progress.get("generation_checkpoint"), dict)
+            else saved_marker
+        )
+        failed = set(current_marker.get("failed_scene_numbers") or [])
+        if status == "failed":
+            failed.update(affected)
+        else:
+            failed.difference_update(affected)
+        checkpoint_progress["generation_checkpoint"] = {
+            "version": 1,
+            "job_id": job_id,
+            "stage": stage,
+            "status": status,
+            "completed_scene_numbers": completed,
+            "failed_scene_numbers": sorted(failed),
+            "last_completed_scene": max(completed) if completed else None,
+            "revision_count": revision_count,
+            "error": error[:1000] if error else None,
+            "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        _save_topic_generation_checkpoint(
+            topic_queue_id,
+            defer_ready_until_quality_gate=bool((job.get("payload") or {}).get("defer_ready_until_quality_gate")),
+            checkpoint_job_id=job_id,
+            script=final_script,
+            structure=checkpoint_structure,
+            script_quality_report=final_quality,
+            narrative_blueprint=narrative_blueprint,
+            progress_payload=checkpoint_progress,
+        )
+
+    # The validated script is durable before any media-prompt request starts.
+    _persist_media_checkpoint(stage="script", status="ready")
+
     job_store.update_progress(job_id, 90, "generating media prompts from final script")
     write_state("running", job, 90, job_id)
     job_log.info(
@@ -8445,7 +9255,11 @@ Hard retry rules:
         scene_script_sections=scene_script_sections,
         main_character=main_character,
         supporting_characters=supporting_characters,
+        model_override=job_model_override,
+        existing_structure=checkpoint_structure if can_resume_media else None,
+        checkpoint_callback=_persist_media_checkpoint,
     )
+    checkpoint_structure = structure
     category_errors = _scene_plan_category_contamination_errors(
         structure,
         script_style=script_style_context,
@@ -8479,6 +9293,7 @@ Hard retry rules:
         "structure": structure,
         "script_quality_report": final_quality,
         "script_style": script_style_context,
+        "script_category_persona": _normalize_script_category_name(category_for_gate),
         "image_style": image_style,
         "main_character": main_character,
         "supporting_characters": supporting_characters,
@@ -8490,6 +9305,7 @@ Hard retry rules:
         script_stage_payload,
         category=category_for_gate,
     )
+    _persist_media_checkpoint(stage="media_prompts", status="ready")
 
     job_store.transition(job_id, job_store.UPLOADING, reason="saving result")
     write_state("running", job, 95, job_id)
@@ -8528,6 +9344,7 @@ Hard retry rules:
         "read_time_seconds": (char_count + 414) // 415,  # matches script_gen.html's Math.ceil(charCount / 415)
         "narration_mode": narration_mode,
         "narration_pace": narration_pace,
+        "language_stats": _script_language_stats(final_script),
         "tts_speed": tts_speed,
         "defer_ready_until_quality_gate": bool((job.get("payload") or {}).get("defer_ready_until_quality_gate")),
         "completed_at": completed_at,
@@ -9325,13 +10142,23 @@ def process_one_job(job: dict) -> None:
         job_log.warning(f"Aborted: externally transitioned ({e})")
     except Exception as e:
         error_message = str(e)
-        job_store.transition(job_id, job_store.FAILED, reason=error_message, error_code="HERMES_EXCEPTION", error_message=error_message)
-        job_log.error(f"FAILED: [HERMES_EXCEPTION] {error_message}")
         refreshed = job_store.get_job(job_id)
-        if refreshed["retry_count"] < refreshed["max_retries"]:
-            job_store.transition(job_id, job_store.QUEUED, reason=f"auto-retry after failure ({refreshed['retry_count'] + 1}/{refreshed['max_retries']})")
-            job_log.info(f"Re-queued for retry {refreshed['retry_count'] + 1}/{refreshed['max_retries']}")
-        _report_remote_outcome(job, job_log, success=False, error_code="HERMES_EXCEPTION", error_message=error_message)
+        if refreshed['status'] in (job_store.CANCELED, job_store.COMPLETED):
+            job_log.warning(f"Preserving terminal job state {refreshed['status']}: {error_message}")
+        else:
+            from services.ai_router import is_credit_exhaustion_error
+            credit_failure = is_credit_exhaustion_error(error_message)
+            error_code = job_store.CREDIT_EXHAUSTED_ERROR_CODE if credit_failure else 'HERMES_EXCEPTION'
+            job_store.transition(job_id, job_store.FAILED, reason=error_message, error_code=error_code, error_message=error_message)
+            job_log.error(f"FAILED: [{error_code}] {error_message}")
+            refreshed = job_store.get_job(job_id)
+            # Central jobs remain owned by their lease/queue. A local requeue
+            # duplicates server retry ownership; exhausted credit needs the
+            # existing explicit recharge retry path, never automatic billing.
+            if not credit_failure and job.get('source') != 'central_server' and not job.get('remote_job_id') and refreshed['retry_count'] < refreshed['max_retries']:
+                job_store.transition(job_id, job_store.QUEUED, reason=f"auto-retry after failure ({refreshed['retry_count'] + 1}/{refreshed['max_retries']})")
+                job_log.info(f"Re-queued for retry {refreshed['retry_count'] + 1}/{refreshed['max_retries']}")
+            _report_remote_outcome(job, job_log, success=False, error_code=error_code, error_message=error_message)
         _last_error = error_message
     finally:
         if renew_stop:

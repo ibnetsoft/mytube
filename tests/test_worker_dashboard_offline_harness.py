@@ -12,8 +12,8 @@ if str(WORKER_DIR) not in sys.path:
 import dashboard_app  # noqa: E402
 
 
-def test_dashboard_offline_harness_endpoint_reports_pass():
-    client = TestClient(dashboard_app.app)
+def test_dashboard_offline_harness_endpoint_reports_pass(authenticated_dashboard):
+    client = authenticated_dashboard(dashboard_app)
 
     response = client.get("/api/autopilot/hermes/offline-harness?force=true")
 
@@ -24,7 +24,7 @@ def test_dashboard_offline_harness_endpoint_reports_pass():
     assert data["failed_count"] == 0
 
 
-def test_autopilot_start_blocks_before_worker_start_when_harness_fails(monkeypatch):
+def test_autopilot_start_blocks_before_worker_start_when_harness_fails(monkeypatch, authenticated_dashboard):
     def failing_harness(*, force=False):
         return {
             "status": "fail",
@@ -42,7 +42,7 @@ def test_autopilot_start_blocks_before_worker_start_when_harness_fails(monkeypat
         }
 
     monkeypatch.setattr(dashboard_app, "_run_hermes_offline_harness", failing_harness)
-    client = TestClient(dashboard_app.app)
+    client = authenticated_dashboard(dashboard_app)
 
     response = client.post("/api/autopilot/hermes/start", json={"settings": {"target_limit": 1}})
 
@@ -53,7 +53,7 @@ def test_autopilot_start_blocks_before_worker_start_when_harness_fails(monkeypat
     assert data["offline_harness"]["failed_count"] == 1
 
 
-def test_jobs_endpoint_includes_running_autopilot_internal_step(monkeypatch):
+def test_jobs_endpoint_includes_running_autopilot_internal_step(monkeypatch, authenticated_dashboard):
     monkeypatch.setattr(dashboard_app.job_store, "list_jobs", lambda status=None, limit=50: [])
     monkeypatch.setattr(
         dashboard_app.autopilot_manager,
@@ -65,7 +65,7 @@ def test_jobs_endpoint_includes_running_autopilot_internal_step(monkeypatch):
             "last_error": "",
         },
     )
-    client = TestClient(dashboard_app.app)
+    client = authenticated_dashboard(dashboard_app)
 
     response = client.get("/api/jobs?limit=10")
 

@@ -267,6 +267,7 @@ class ScenePlannerService:
         accumulated_knowledge: list = None,
         recent_titles: list = None,
         target_scene_count: int = None,
+        model_override: str = "",
     ) -> dict:
         style_section = f"\n{style_directive}\n" if style_directive else ""
         title_generation = title_generation if isinstance(title_generation, dict) else {}
@@ -409,7 +410,7 @@ JSON SCHEMA:
             # [FIX] AIR-0209 이전에는 대본 기획 단계가 ai_router를 통해 config.SCRIPT_PLANNING_MODEL
             # (어드민에서 Claude 등으로 설정 가능)을 사용했으나, scene_planner.py 도입 시 GeminiService가
             # 하드코딩되어 해당 설정이 무시되고 있었다. ai_router로 되돌려 모델 선택을 다시 존중한다.
-            planning_model = config.SCRIPT_PLANNING_MODEL or config.SCRIPT_GENERATION_MODEL
+            planning_model = model_override or config.SCRIPT_PLANNING_MODEL or config.SCRIPT_GENERATION_MODEL
             # [FIX] 기본 max_tokens(8192)로는 컷 단위로 장면 수가 늘어나는 스타일
             # (예: k_webtoon)에서 JSON이 중간에 잘려("Unterminated string") 기획이
             # 자주 실패했다(재현율 약 2/3). 씬 개수/문체에 따라 여유가 필요해 상향한다.
@@ -466,6 +467,7 @@ JSON SCHEMA:
         target_scene_count: int = None,
         batch_size: int = 8,
         batch_callback=None,
+        model_override: str = "",
     ) -> dict:
         """Plan long scene structures in small validated JSON batches.
 
@@ -479,7 +481,7 @@ JSON SCHEMA:
         target_scene_count = max(1, min(400, target_scene_count))
         batch_size = max(1, min(12, int(batch_size or 8)))
         pacing_slots = self._build_target_count_pacing_slots(int(target_duration or 60), target_scene_count)
-        planning_model = config.SCRIPT_PLANNING_MODEL or config.SCRIPT_GENERATION_MODEL
+        planning_model = model_override or config.SCRIPT_PLANNING_MODEL or config.SCRIPT_GENERATION_MODEL
         scenes: list[dict] = []
         title_promise = (title_generation.get("selected_angle") or title_generation.get("angle") or upload_title).strip()
 

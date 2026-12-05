@@ -12,12 +12,16 @@ from PIL import Image, ImageDraw, ImageFilter, ImageChops
 CONTRACT='wuxia_sword_aura/v1'
 
 def protection_mask(size,polygons,guard=3):
+    if type(guard) is not int or guard<0:
+        raise ValueError('Protection guard must be a nonnegative integer')
     mask=Image.new('L',size);draw=ImageDraw.Draw(mask)
     for polygon in polygons:
         if not isinstance(polygon,list) or len(polygon)<3 or any(not isinstance(p,list) or len(p)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=1 for v in p) for p in polygon):
             raise ValueError('Invalid sword aura protection polygon')
         draw.polygon([(round(x*(size[0]-1)),round(y*(size[1]-1))) for x,y in polygon],fill=255)
-    return mask.filter(ImageFilter.MaxFilter(guard*2+1))
+    # A 1x1 maximum is the identity. Avoid the native rank-filter radius-zero
+    # path, which crashes this Windows/Pillow runtime with integer division by zero.
+    return mask if guard==0 else mask.filter(ImageFilter.MaxFilter(guard*2+1))
 
 def validate_contract(loop):
     a=loop.get('sword_aura')

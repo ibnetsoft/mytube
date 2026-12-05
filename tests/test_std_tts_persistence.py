@@ -2,17 +2,24 @@ from pathlib import Path
 
 
 STD_PAGE = Path("auth-web/app/std/page.tsx").read_text(encoding="utf-8")
-STD_LOCAL_MEDIA = Path("auth-web/lib/stdLocalMedia.ts").read_text(encoding="utf-8")
+# The active web product uses authorized Storage/GCS audio, not the removed
+# browser-directory module. Keep persistence and ownership checks on that path.
+STD_AUDIO_CACHE = Path("auth-web/lib/stdSegmentAudioCache.ts").read_text(encoding="utf-8")
+STD_ASSET_READER = Path("auth-web/app/api/std/projects/[projectId]/assets/file/route.ts").read_text(encoding="utf-8")
+STD_AUDIO_ROUTE = Path("auth-web/app/api/std/projects/[projectId]/tts/audio/route.ts").read_text(encoding="utf-8")
 STD_TTS_KEY_ROUTE = Path("auth-web/app/api/std/tts-key/route.ts").read_text(encoding="utf-8")
-STD_TTS_GENERATE_ROUTE = Path("auth-web/app/api/std/projects/[projectId]/tts/generate/route.ts").read_text(encoding="utf-8")
+STD_TTS_GENERATE_WRAPPER = Path("auth-web/app/api/std/projects/[projectId]/tts/generate/route.ts").read_text(encoding="utf-8")
+STD_TTS_GENERATE_ROUTE = Path("auth-web/lib/stdTtsGenerate.ts").read_text(encoding="utf-8")
 STD_VOICES_ROUTE = Path("auth-web/app/api/std/voices/route.ts").read_text(encoding="utf-8")
 STD_GOOGLE_DRIVE = Path("auth-web/lib/stdGoogleDrive.ts").read_text(encoding="utf-8")
 
 
 def test_std_tts_page_restores_audio_and_exposes_worker_script_restore():
-    assert "['image', 'video', 'thumbnail', 'audio']" in STD_PAGE
+    assert "if (assetType === 'audio')" in STD_PAGE
     assert "let restoredAudioUrl = ''" in STD_PAGE
-    assert "setAudioResultUrl(restoredAudioUrl || audioPlaybackEndpoint(projectId, audioAsset) || '')" in STD_PAGE
+    import re
+    compact = re.sub(r"\s+", " ", STD_PAGE)
+    assert "setAudioResultUrl( sanitizeAssetUrl(directStorageUrl(audioAsset)) || restoredAudioUrl || audioPlaybackEndpoint(projectId, audioAsset) || '' )" in compact
     assert "const restoreOriginalWorkerScript = async () => {" in STD_PAGE
     assert "onClick={restoreOriginalWorkerScript}" in STD_PAGE
     assert "original_worker_script: projectScript," in STD_PAGE
@@ -27,20 +34,23 @@ def test_std_tts_page_displays_actual_audio_metadata_duration_after_generation()
     assert "selectedVoice.startsWith('google_') ? 330 : 420" in STD_PAGE
 
 
-def test_std_local_media_supports_audio_assets():
-    assert "assetType: 'image' | 'video' | 'thumbnail' | 'audio'" in STD_LOCAL_MEDIA
-    assert "['image', 'video', 'thumbnail', 'audio'].includes(assetType)" in STD_LOCAL_MEDIA
+def test_std_persistent_store_supports_audio_assets():
+    assert "export async function persistTtsAudio" in STD_AUDIO_CACHE
+    assert "uploadGcsBuffer({objectPath: path, buffer, contentType: 'audio/mpeg'})" in STD_AUDIO_CACHE
+    assert "if (assetType === 'audio')" in STD_PAGE
+    assert "export { GET } from '../../assets/file/route'" in STD_AUDIO_ROUTE
 
 
-def test_std_local_media_reuses_existing_folder_for_permission_reconnect():
-    assert "export async function reconnectStdLocalDirectory()" in STD_LOCAL_MEDIA
-    assert "const handle = await getRootHandle()" in STD_LOCAL_MEDIA
-    assert "return await selectStdLocalDirectory()" in STD_LOCAL_MEDIA
-    assert "? await reconnectStdLocalDirectory()" in STD_PAGE
-    assert "? '권한 재연결'" in STD_PAGE
+def test_std_audio_reconnect_uses_authenticated_existing_project_and_asset():
+    assert "await requireStdUser(req)" in STD_ASSET_READER
+    assert "query.eq('employee_email', employeeEmail)" in STD_ASSET_READER
+    assert "loadStdProject(params.projectId, auth.requester.email)" in STD_ASSET_READER
+    assert ".eq('project_id', project.id)" in STD_ASSET_READER
+    assert "Asset does not have a storage path" in STD_ASSET_READER
 
 
 def test_std_tts_routes_filter_masked_keys_and_retry_elevenlabs_fallbacks():
+    assert "export { POST } from '@/lib/stdTtsGenerate'" in STD_TTS_GENERATE_WRAPPER
     assert "getConfiguredElevenLabsKeys" in STD_TTS_KEY_ROUTE
     assert "getConfiguredElevenLabsKeys" in STD_TTS_GENERATE_ROUTE
     assert "FALLBACK_ELEVENLABS_MODEL_IDS = ['eleven_v3', 'eleven_multilingual_v2']" in STD_TTS_GENERATE_ROUTE
@@ -54,7 +64,7 @@ def test_std_tts_routes_filter_masked_keys_and_retry_elevenlabs_fallbacks():
     assert "const keySlot = typeof keyCandidate === 'string' ? keyIndex + 1 : keyCandidate.keySlot" in STD_TTS_GENERATE_ROUTE
     assert "elevenlabs_key_slots: elevenLabsTrace?.keySlots || []" in STD_TTS_GENERATE_ROUTE
     assert "[STD TTS] ElevenLabs generation trace" in STD_TTS_GENERATE_ROUTE
-    assert "ElevenLabs 키 ${usedKeySlots.join(', ')}번 사용" in STD_PAGE
+    assert "elevenlabs_model_ids: elevenLabsTrace?.modelIds || []" in STD_TTS_GENERATE_ROUTE
 
 
 def test_std_tts_failures_are_logged_with_chunk_and_key_context():
@@ -65,17 +75,19 @@ def test_std_tts_failures_are_logged_with_chunk_and_key_context():
     assert "elevenlabs_key_preflight: ttsDebug.keyInspections" in STD_TTS_GENERATE_ROUTE
 
 
-def test_std_tts_uses_inline_audio_when_drive_playback_auth_fails():
-    assert "MAX_INLINE_AUDIO_BYTES" in STD_TTS_GENERATE_ROUTE
-    assert "audio_url: inlineAudioUrl || audioUrl" in STD_TTS_GENERATE_ROUTE
+def test_std_tts_uses_persisted_audio_through_authorized_storage_reader():
+    assert "audio_url: audioUrl" in STD_TTS_GENERATE_ROUTE
     assert "persisted_audio_url: audioUrl" in STD_TTS_GENERATE_ROUTE
-    assert "for (let attempt = 0; attempt < 2; attempt += 1)" in STD_GOOGLE_DRIVE
-    assert "if (res.status !== 401) break" in STD_GOOGLE_DRIVE
+    assert "await persistTtsAudio" in STD_TTS_GENERATE_ROUTE
+    assert "assetStorageRef(asset.metadata)" in STD_ASSET_READER
+    assert "storage/v1/object/authenticated/" in STD_ASSET_READER
+    assert "downloadGcsObject" in STD_ASSET_READER
+    assert "cache: 'no-store'" in STD_ASSET_READER
 
 
 def test_std_tts_hides_custom_voices_unavailable_to_current_primary_key():
-    assert "const accessibleVoiceIds = new Set(apiVoices.map" in STD_VOICES_ROUTE
-    assert "customVoices.filter(voice => accessibleVoiceIds.has" in STD_VOICES_ROUTE
+    assert "const usableVoiceIds = new Set<string>()" in STD_VOICES_ROUTE
+    assert "customVoices.filter(voice => usableVoiceIds.has" in STD_VOICES_ROUTE
     assert "for (const cv of availableCustomVoices)" in STD_VOICES_ROUTE
     assert "for (const cv of customVoices)" not in STD_VOICES_ROUTE
     assert "voiceId: DEFAULT_ELEVENLABS_VOICE_ID" not in STD_TTS_GENERATE_ROUTE

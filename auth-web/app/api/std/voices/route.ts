@@ -347,7 +347,7 @@ export async function GET(req: Request) {
         : (hasRequiredTextFilter && hasConfiguredKeyResult ? [] : ELEVENLABS_PRESET_VOICES)
     const hasUsableElevenLabsKey = apiVoices.length > 0 || (!hasRequiredTextFilter && !hasConfiguredKeyResult)
     const availableCustomVoices = hasUsableElevenLabsKey
-        ? customVoices
+        ? customVoices.filter(voice => usableVoiceIds.has(voice.id))
         : []
 
     // Account-specific custom voices must disappear when the configured primary key changes.

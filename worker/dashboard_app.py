@@ -22,6 +22,7 @@ import httpx
 import job_store
 from fastapi import FastAPI, Header, HTTPException, Response, Body, UploadFile, File
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from local_api_token import verify_token
 from logging_setup import get_logger
 from notion_learning import _first_prop_by_type, _plain_text
@@ -58,9 +59,9 @@ def _token_from_cookie_or_header(
     cookie: str | None = Header(default=None, alias="Cookie"),
 ) -> str | None:
     """Extract bearer token from Authorization header *or* session cookie."""
-    if authorization and authorization.startswith("Bearer "):
+    if isinstance(authorization, str) and authorization.startswith("Bearer "):
         return authorization[len("Bearer "):]
-    if cookie:
+    if isinstance(cookie, str):
         for part in cookie.split(";"):
             part = part.strip()
             if part.startswith("dashboard_token="):
@@ -72,8 +73,20 @@ def require_auth(
     authorization: str | None = Header(default=None),
     cookie: str | None = Header(default=None, alias="Cookie"),
 ):
-    # 인증 해제: 바로 통과
-    pass
+    if not verify_token(_token_from_cookie_or_header(authorization, cookie)):
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization token")
+
+
+@app.middleware("http")
+async def authenticate_dashboard_api(request, call_next):
+    # Include mounted routers and media/status routes which do not call the
+    # helper themselves. Reuse the existing local DPAPI token and login cookie.
+    if request.url.path.startswith("/api/"):
+        try:
+            require_auth(request.headers.get("authorization"), request.headers.get("cookie"))
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------------------
@@ -438,7 +451,9 @@ def _submit_resume_job_from_pipeline(jobs: list[dict]) -> dict:
                 "title_generation": plan_data.get("title_generation") or plan_payload.get("title_generation"),
                 "learning_profile": plan_data.get("learning_profile") or plan_payload.get("learning_profile"),
                 "defer_ready_until_quality_gate": True,
-                "resume_from_job_id": plan_job.get("job_id"),
+                "resume_from_checkpoint": True,
+                "resume_from_job_id": next((j['job_id'] for j in reversed(jobs)
+                    if j.get('job_type') == 'script_generate' and j.get('status') in ('FAILED', 'CANCELED')), plan_job.get("job_id")),
             },
             priority=100,
             source="autopilot",
@@ -2269,6 +2284,18 @@ def api_resume_hermes_pipeline(
     }
 
 
+@app.post('/api/jobs/{job_id}/retry-credit-exhausted')
+def api_retry_credit_exhausted_job(job_id: str, authorization: str | None = Header(default=None),
+    cookie: str | None = Header(default=None, alias='Cookie')):
+    require_auth(authorization, cookie)
+    try:
+        return {'success': True, 'job': job_store.retry_after_credit_recharge(job_id)}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail='작업을 찾을 수 없습니다.') from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/logs")
 async def api_logs(
     process: str = "manager",
@@ -4045,7 +4072,7 @@ async def auth_login(body: dict, response: Response):
     response = Response(
         content='{"ok":true}',
         media_type="application/json",
-        headers={"Set-Cookie": f"dashboard_token={token}; Path=/; SameSite=Strict; Max-Age=604800"},
+        headers={"Set-Cookie": f"dashboard_token={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800"},
     )
     return response
 
@@ -7349,6 +7376,7 @@ async function showJobDetail(jobId) {
     html += `<div class="card" style="margin-top:16px"><div class="card-title">결과</div><div class="result-viewer">${escapeHtml(resultText)}</div></div>`;
   }
 
+  if (canRetryCreditExhausted(data)) html += `<button class="btn" onclick="retryCreditExhausted('${jobId}')">충전 후 재실행</button>`;
   html += `<div style="margin-top:16px">${canCancel(data.status) ? `<button class="btn btn-danger" onclick="cancelJob('${jobId}');closeModal()">작업 취소</button>` : ''}</div>`;
 
   el.innerHTML = html;
@@ -7690,6 +7718,16 @@ async function cancelJob(jobId) {
 }
 
 /* ── Cancel helper ── */
+function canRetryCreditExhausted(job) {
+  return job.status === 'FAILED' && job.error_code === 'HERMES_CREDIT_EXHAUSTED'
+    && job.source !== 'central_server' && !job.remote_job_id;
+}
+async function retryCreditExhausted(jobId) {
+  const result = await api('POST', `/api/jobs/${jobId}/retry-credit-exhausted`);
+  if (result && result.success) { closeModal(); refreshAll(); }
+  else showToast('재실행 조건을 확인해 주세요.');
+}
+
 function canCancel(status) {
   return ['QUEUED','CLAIMED','PREPARING','RENDERING','UPLOADING'].includes(status);
 }
