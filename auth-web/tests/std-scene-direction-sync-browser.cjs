@@ -26,7 +26,7 @@ const project = {id,title:'채팅 연출 동기화 테스트',status:'in_progres
         if(url.origin!==base)return route.abort()
         if(!url.pathname.startsWith('/api/')&&!url.pathname.startsWith('/fixture/'))return route.continue()
         if(url.pathname.startsWith('/fixture/'))return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>'})
-        if(request.method()!=='GET')writes++
+        if(request.method()!=='GET' && [api,api+'/scene-ae',api+'/scene-work',api+'/assets'].includes(url.pathname))writes++
         let body={success:true}
         if(url.pathname.endsWith('/me'))body={user:{id:'fixture',email:'fixture@example.invalid'}}
         else if(url.pathname.endsWith('/projects'))body={projects:[project]}
