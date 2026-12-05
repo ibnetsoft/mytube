@@ -4,7 +4,7 @@ The host Python is a QA controller only; child PATH contains Windows system tool
 and every actual render uses the installed frozen Python/Node/Chromium/FFmpeg.
 """
 from pathlib import Path
-import argparse, hashlib, json, os, shutil, socket, subprocess, time, urllib.request, urllib.error, zipfile
+import argparse, hashlib, json, os, shutil, socket, subprocess, sys, time, urllib.request, urllib.error, zipfile
 import win32crypt
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -17,14 +17,19 @@ def save(p,data):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--install',required=True);ap.add_argument('--output',required=True)
-    ap.add_argument('--mode',choices=['nvenc','cpu','lifecycle','roles'],required=True);args=ap.parse_args()
+    ap.add_argument('--mode',choices=['nvenc','cpu','lifecycle','roles','benchmark'],required=True)
+    ap.add_argument('--source',action='store_true');ap.add_argument('--ffprobe');args=ap.parse_args()
+    if args.source and (args.mode!='benchmark' or not args.ffprobe):raise ValueError('Source mode requires benchmark and explicit ffprobe')
     install=Path(args.install).resolve();out=Path(args.output).resolve()
     if not install.is_relative_to(ROOT/'output')or not out.is_relative_to(ROOT/'output'):raise ValueError('Owned test directories required')
     marker=json.loads((install/'isolated-package.json').read_text(encoding='utf-8'))
     assert marker['distribution_allowed']is False
     out.mkdir(parents=True,exist_ok=False);home=install/'isolated-data';exe=install/'AIRWorker.exe'
     env={k:v for k,v in os.environ.items()if not any(p in k.upper()for p in ['TOKEN','SECRET','API_KEY','PASSWORD','SUPABASE','DATABASE_URL','PYTHONPATH','PYTHONHOME'])}
-    env['PATH']=str(Path(os.environ['SystemRoot'])/'System32');env['PYTHONUTF8']='1'
+    if not args.source:env['PATH']=str(Path(os.environ['SystemRoot'])/'System32')
+    else:env['AIR_MOTION_FFPROBE']=str(Path(args.ffprobe).resolve())
+    env['PYTHONUTF8']='1'
+    command=[sys.executable,'-X','utf8',str(install/'worker/air_worker_entry.py')] if args.source else [str(exe)]
     if args.mode=='cpu':env['AIR_MOTION_TEST_NVENC_DEVICE']='99999'
     else:env.pop('AIR_MOTION_TEST_NVENC_DEVICE',None)
     if args.mode=='roles':
@@ -38,8 +43,8 @@ def main():
         save(out/'qa-result.json',result)
         if not result['passed']:raise AssertionError('An existing frozen role failed its import/dispatch check')
         return
-    result={'mode':args.mode,'distribution_allowed':False,'host_runtime_path_removed':True,'jobs':[]}
-    token=None;process=None;submitted_bodies={}
+    result={'mode':args.mode,'distribution_allowed':False,'host_runtime_path_removed':not args.source,'source_python':args.source,'jobs':[],'worker_starts':[]}
+    token=None;process=None;submitted_bodies={};submitted_at={};benchmark_started=time.monotonic()
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     base=f"http://127.0.0.1:{marker['local_api_port']}"
     def call(route,data=None,auth=True):
@@ -51,7 +56,8 @@ def main():
         for port in (marker['local_api_port'],marker['dashboard_port']):
             with socket.socket()as s:s.bind(('127.0.0.1',port))
         log=(out/f'manager-{time.time_ns()}.log').open('wb')
-        process=subprocess.Popen([str(exe),'--role','manager','--profile','full'],cwd=install,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW);log.close()
+        launch=time.monotonic()
+        process=subprocess.Popen([*command,'--role','manager','--profile','full'],cwd=install,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW);log.close()
         end=time.monotonic()+90
         while time.monotonic()<end:
             if process.poll()is not None:raise RuntimeError('Installed Manager exited '+str(process.returncode))
@@ -77,6 +83,7 @@ def main():
             if status.get('manager_alive')and roles.get('render_worker',{}).get('pid')and roles.get('local_api',{}).get('pid'):break
             time.sleep(.25)
         else:raise TimeoutError('Manager role status did not become ready')
+        result['worker_starts'].append({'launch_to_roles_ready_seconds':time.monotonic()-launch,'runtime_extraction':'not applicable: onedir/source, no self-extracting archive'})
         save(out/f'status-{time.time_ns()}.json',status)
     def stop():
         nonlocal process
@@ -100,8 +107,10 @@ def main():
             z.comment=('008A '+label+' '+str(time.time_ns())).encode();plan=json.loads(z.read('motion-input.json'))['plan']
         payload={'contract':'air_motion_job/v1','renderer':'air_worker_canvas_ffmpeg','project_id':plan['projectId'],'plan_sha256':plan['planHash'],'bundle_sha256':digest(target),'bundle':{'local_path':str(target)},'qualification':'technical_fixture'}
         body={'job_type':'render_air_motion','payload':payload}
-        jid=call('/jobs/submit',body)['job_id'];assert call('/jobs/submit',body)['job_id']==jid
+        began=time.monotonic();jid=call('/jobs/submit',body)['job_id'];submitted_at[jid]=began
         submitted_bodies[jid]=body
+        if args.mode=='benchmark':return jid,plan
+        assert call('/jobs/submit',body)['job_id']==jid
         # Wrong identity must be rejected before touching a job/asset.
         wrong={**payload,'contract':'incorrect'}
         try:call('/jobs/submit',{'job_type':'render_air_motion','payload':wrong})
@@ -131,7 +140,7 @@ def main():
             if job['status']in('FAILED','CANCELED'):raise RuntimeError('Job failed '+str(job))
             time.sleep(.5)
         else:raise TimeoutError('Native completion timed out')
-        receipt=job['payload']['native_result'];assert receipt['decode']['passed']and receipt['decode']['frame_count']==plan['ledger']['frameCount']
+        observed=time.monotonic();receipt=job['payload']['native_result'];assert receipt['decode']['passed']and receipt['decode']['frame_count']==plan['ledger']['frameCount']
         assert receipt['decode']['sync_offset_samples']==0
         output=Path(job['output_path']);assert output.resolve().is_relative_to(home)
         target=out/(label+'.mp4');shutil.copy2(output,target);assert digest(target)==receipt['mp4_sha256']
@@ -146,7 +155,8 @@ def main():
         if metrics.exists():shutil.copy2(metrics,out/(label+'-metrics.json'))
         rendered=directory(jid)/'render-result.json'
         if rendered.exists():shutil.copy2(rendered,out/(label+'-render-result.json'))
-        result['jobs'].append({'job_id':jid,'output':str(target),'sha256':digest(target),'receipt':receipt})
+        result['jobs'].append({'job_id':jid,'label':label,'output':str(target),'sha256':digest(target),'receipt':receipt,'submit_to_observed_complete_seconds':observed-submitted_at[jid],'server_job_seconds':job['completed_at']-job['created_at'],'profile':'cold'if not result['jobs'] else'warm'})
+        save(out/'progress.json',result)
         return job
     settings=home/'config/worker_settings.json';settings.parent.mkdir(parents=True,exist_ok=True)
     if not settings.exists():settings.write_text('{"test_preservation_sentinel":"008A-no-credentials"}',encoding='utf-8')
@@ -154,7 +164,10 @@ def main():
     try:
         start()
         ten=ROOT/'output/air-motion-006-20261204/input-a.zip';sixty=ROOT/'output/air-motion-006-20261204/input-b.zip'
-        if args.mode in ('nvenc','cpu'):
+        if args.mode=='benchmark':
+            for source,label in [(ten,'cold-10s'),(ten,'warm-10s'),(sixty,'warm-60s'),(ten,'sequence-10s-1'),(ten,'sequence-10s-2')]:
+                jid,plan=submit(source,label);complete(jid,plan,label)
+        elif args.mode in ('nvenc','cpu'):
             for source,label in [(ten,'native-10s')]+([(sixty,'native-60s')]if args.mode=='nvenc'else []):
                 jid,plan=submit(source,args.mode+'-'+label);complete(jid,plan,label)
         else:
@@ -191,6 +204,7 @@ def main():
         stop();start();stop();result['manager_restart']=True
         assert digest(settings)==before;result['settings_preserved']=True
         result['passed']=True
+        result['controller_total_seconds']=time.monotonic()-benchmark_started
     except Exception as e:
         result['passed']=False;result['error']=repr(e);raise
     finally:

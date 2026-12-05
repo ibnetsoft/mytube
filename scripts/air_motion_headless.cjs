@@ -48,7 +48,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
  const pcm=await fsp.readFile(pcmPath);if(pcm.length!==plan.audio.pcm.sampleCount*4||digest(pcm)!==plan.audio.pcm.sha256)throw Error('PCM bytes/sample count mismatch (mono f32le required)')
  const nonce=crypto.randomBytes(24).toString('hex'),prefix='/'+nonce,started=performance.now(),partial=output+'.partial.mp4'
  const stats={encoder,frameCount:plan.ledger.frameCount,preflightMs:started-callStarted,assetValidationMs:started-assetStarted,canvasMs:0,readbackMs:0,bridgeMs:0,blockedRequests:[],frameHashes:{},cpuStart:process.cpuUsage(),nodeRssPeak:process.memoryUsage().rss,ffmpegProgress:{},failures:[],afterEffectsLaunches:0,paidApiCalls:0}
- let processError,browser,ff,ffClosed,server,origin,aborted=false,done=false,stderr='',bundle,activeRequest=false,monitor,monitorBusy=false
+ let processError,browser,ff,ffClosed,server,origin,aborted=false,done=false,stderr='',bundle,activeRequest=false,monitor,monitorTask=Promise.resolve(),monitorBusy=false
  const abort=e=>{if(!aborted){aborted=true;processError=e;if(ff&&!done)ff.kill()}}
  const cancel=()=>{abort(signal.reason||Error('Render cancelled'));browser?.close().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true})
  const args=['-hide_banner','-nostdin','-loglevel','error','-f','rawvideo','-pixel_format','rgba','-video_size',`${plan.profile.width}x${plan.profile.height}`,'-framerate','24','-i','pipe:0','-f','f32le','-ar','48000','-ac','1','-i',path.resolve(pcmPath),'-map','0:v','-map','1:a','-vf','format=yuv420p','-c:v',encoder,...(encoder==='h264_nvenc'?['-preset','p4',...(nvencDevice===undefined?[]:['-gpu',String(nvencDevice)])]:['-preset','fast','-threads','4']),'-b:v','8M','-c:a','aac','-b:a','192k','-af',`apad=whole_len=${plan.ledger.outputSampleCount},atrim=end_sample=${plan.ledger.outputSampleCount}`,'-frames:v',String(plan.ledger.frameCount),'-video_track_timescale','24000','-movie_timescale','48000','-movflags','+faststart','-progress','pipe:3','-f','mp4',partial]
@@ -90,12 +90,12 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   stats.resources=[]
   const sample=async()=>{if(monitorBusy)return;monitorBusy=true;try{const info=await browser.processInfo(),ids=[process.pid,ff.pid,...info.processInfo.map(p=>p.id)]
     const script=`Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue | Select-Object Id,CPU,WorkingSet64 | ConvertTo-Json -Compress`
-    const readings=await new Promise(resolve=>{const ps=spawn('powershell',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true});let data='';ps.stdout.on('data',b=>data+=b);ps.on('error',()=>resolve([]));ps.on('close',()=>{try{resolve(JSON.parse(data))}catch{resolve([])}})})
+    const readings=await new Promise(resolve=>{const ps=spawn('powershell',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true});let data='';const timeout=setTimeout(()=>{if(ps.exitCode===null)ps.kill();resolve([])},2000);ps.stdout.on('data',b=>data+=b);ps.on('error',()=>{clearTimeout(timeout);resolve([])});ps.on('close',()=>{clearTimeout(timeout);try{resolve(JSON.parse(data))}catch{resolve([])}})})
     const gpu=await new Promise(resolve=>{const command=spawn('nvidia-smi',['--query-gpu=name,utilization.gpu,utilization.encoder,memory.used,memory.total','--format=csv,noheader,nounits'],{windowsHide:true});let data='';const timeout=setTimeout(()=>{command.kill();resolve(null)},2000);command.stdout.on('data',b=>data+=b);command.on('error',()=>{clearTimeout(timeout);resolve(null)});command.on('close',()=>{clearTimeout(timeout);resolve(data.trim()||null)})})
     const rows=Array.isArray(readings)?readings:[readings];stats.ownedWorkingSetPeak=Math.max(stats.ownedWorkingSetPeak||0,rows.reduce((n,p)=>n+Number(p?.WorkingSet64||0),0))
     appendResourceSample(stats,{atMs:performance.now()-started,processes:readings,deviceGpuCsv:gpu,chromeCpu:info.processInfo.map(p=>({id:p.id,type:p.type,cpuTime:p.cpuTime}))})
    }catch{}finally{monitorBusy=false}}
-  await sample();monitor=setInterval(sample,2000)
+  const scheduleSample=()=>{if(!monitorBusy)monitorTask=sample()};scheduleSample();monitor=setInterval(scheduleSample,2000)
   if(diagnostics){stats.security=await page.evaluate(async({origin,prefix})=>{const external=await fetch('https://example.com').then(()=>false,()=>true),outside=await fetch('/forbidden').then(r=>!r.ok,()=>true);const bad=await fetch(prefix+'/frame/99999',{method:'POST',body:new Uint8Array(4)}),short=await fetch(prefix+'/frame/0',{method:'POST',body:new Uint8Array(4)}),asset=await fetch(prefix+'/asset/undeclared'),nonce=await fetch('/wrong-nonce/plan');return {externalBlocked:external,outsideBlocked:outside,badSequenceRejected:bad.status===409,badLengthRejected:short.status===409,undeclaredAssetRejected:asset.status===404,wrongNonceRejected:nonce.status===404}}, {origin,prefix})
    const denied=await fetch(origin+prefix+'/frame/0',{method:'POST',headers:{Origin:'http://unauthorized.invalid'},body:Buffer.alloc(4)});stats.security.wrongOriginRejected=denied.status===403
   }
@@ -103,15 +103,15 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   const result=await page.evaluate(async({prefix,sampleFrames,overlap})=>{
    const plan=await(await fetch(prefix+'/plan')).json(),prepareStarted=performance.now(),renderer=await window.air.createMotionCanvasRenderer(plan,async a=>new Uint8Array(await(await fetch(prefix+'/asset/'+encodeURIComponent(a.id))).arrayBuffer())),rendererPreparationMs=performance.now()-prepareStarted
    const gl=document.createElement('canvas').getContext('webgl'),ext=gl?.getExtension('WEBGL_debug_renderer_info'),graphics=gl?{vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER)}:null
-   let canvasMs=0,readbackMs=0,bridgeMs=0,inFlight=null,producerPeak=1;const frameStates={},start=performance.now()
-   try{const ctx=renderer.canvas.getContext('2d',{willReadFrequently:true});for(let i=0;i<plan.ledger.frameCount;i++){
+   let canvasMs=0,readbackMs=0,bridgeMs=0,inFlight=null,producerPeak=1,ctxAttributes;const frameStates={},start=performance.now()
+   try{const ctx=renderer.canvas.getContext('2d',{willReadFrequently:true});ctxAttributes=ctx.getContextAttributes?.();for(let i=0;i<plan.ledger.frameCount;i++){
     let t=performance.now();const state=await renderer.drawFrame(i);if(sampleFrames.includes(i))frameStates[i]=state;canvasMs+=performance.now()-t
     t=performance.now();const rgba=ctx.getImageData(0,0,renderer.canvas.width,renderer.canvas.height).data;readbackMs+=performance.now()-t
     if(inFlight){producerPeak=2;await inFlight;inFlight=null}
     const sent=performance.now(),upload=fetch(prefix+'/frame/'+i,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:rgba}).then(response=>{if(!response.ok)throw Error('Frame rejected '+response.status);bridgeMs+=performance.now()-sent})
     if(overlap===2){inFlight=upload;upload.catch(()=>{})}else await upload
    }if(inFlight)await inFlight}finally{renderer.dispose()}
-   return {canvasMs,readbackMs,bridgeMs,graphics,frameStates,producerPeak,overlap,rendererPreparationMs,compositionStats:renderer.getStats?.(),frameLoopMs:performance.now()-start}
+   return {canvasMs,readbackMs,bridgeMs,graphics,canvasContextAttributes:ctxAttributes,graphicsProbeScope:"separate WebGL context; canvasContextAttributes describes the export canvas",frameStates,producerPeak,overlap,rendererPreparationMs,compositionStats:renderer.getStats?.(),frameLoopMs:performance.now()-start}
   },{prefix,sampleFrames,overlap},{timeoutMs:frameEvaluationTimeoutMs(plan.ledger.frameCount)})
   Object.assign(stats,result);if(bridge.next!==plan.ledger.frameCount)throw Error('Incomplete frame stream')
   const drainStarted=performance.now();ff.stdin.end();await ffDone;stats.encoderDrainMs=performance.now()-drainStarted;const finalizeStarted=performance.now();await fsp.rename(partial,output);stats.outputFinalizeMs=performance.now()-finalizeStarted
@@ -119,7 +119,7 @@ async function runRender({plan,assets,audioPath,pcmPath,output,ffmpeg,encoder='h
   stats.canvasFps=stats.frameCount/(stats.canvasMs/1000);stats.totalFps=stats.frameCount/(stats.totalMs/1000);stats.bridgeMBps=stats.bridgeBytes/1e6/(stats.bridgeMs/1000)
   return stats
  }catch(e){stats.stderr=stderr;stats.encoderFailure=processError?String(processError):null;stats.failures.push(String(e));e.renderStats=stats;throw e}
- finally{signal?.removeEventListener('abort',cancel);clearInterval(monitor);if(browser)await browser.close();if(ff&&!done)ff.kill();if(ffClosed)await ffClosed;if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
+ finally{signal?.removeEventListener('abort',cancel);clearInterval(monitor);await monitorTask;if(browser)await browser.close();if(ff&&!done)ff.kill();if(ffClosed)await ffClosed;if(server)await new Promise(resolve=>server.close(resolve));if(fs.existsSync(partial))await fsp.unlink(partial)}
 }
 module.exports={FrameBridge,runRender,resolveFfmpeg,appendResourceSample,frameEvaluationTimeoutMs}
 if(require.main===module){const file=process.argv[2];if(!file)throw Error('Supply a local JSON job with explicit asset/PCM paths');runRender(JSON.parse(fs.readFileSync(file,'utf8'))).then(r=>console.log(JSON.stringify(r,null,2))).catch(e=>{console.error(e,e.renderStats);process.exitCode=1})}

@@ -21,3 +21,11 @@ test('saved scene recording and existing preparation metadata compile through th
 })
 
 test('compiled source trust comes from server lease context, not a manifest approval flag',()=>{const {compiledInputAllowed:allowed}=require('../../scripts/air_motion_worker.cjs');assert(allowed('technical_fixture','technical_fixture',false));assert(!allowed('reviewed_sources','reviewed_sources',false));assert(allowed('reviewed_sources','reviewed_sources',true));assert(!allowed('technical_fixture','reviewed_sources',true))})
+
+test('combined validate/render rejects a recording mismatch before encoder or output',async t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{main}=require('../../scripts/air_motion_worker.cjs'),root=fs.mkdtempSync(path.join(os.tmpdir(),'air-recording-bind-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const plan=await core.compileMotionPlan(snapshot()),manifest=path.join(root,'input.json'),compiled=path.join(root,'compiled.json'),output=path.join(root,'output.mp4')
+ fs.writeFileSync(manifest,JSON.stringify({plan,qualification:'technical_fixture',assets:[],audio:{sha256:'f'.repeat(64)},pcm:{sha256:plan.audio.pcm.sha256}}))
+ await assert.rejects(()=>main({manifest,projectId:plan.projectId,planHash:plan.planHash,qualification:'technical_fixture',compiledPlan:compiled,output}),e=>/recording identity/.test(String(e))&&e.errorCode==='AIR_MOTION_ASSET_INVALID')
+ assert(!fs.existsSync(output));assert(!fs.existsSync(output+'.partial.mp4'));assert(!fs.existsSync(compiled))
+})

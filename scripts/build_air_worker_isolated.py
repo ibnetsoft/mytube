@@ -56,8 +56,29 @@ def clean_env(home):
     return env
 
 
-def snapshot(out):
+def snapshot(out,reuse=None):
     dest=out/'source';dest.mkdir()
+    if reuse is not None:
+        reuse=Path(reuse).resolve()
+        if not reuse.is_relative_to(ROOT/'output')or not(reuse/'packaging/windows/isolated_runtime_hook.py').is_file():
+            raise ValueError('Only an immutable prior isolated source snapshot may be reused')
+        # Link only byte-identical archived inputs, never the mutable checkout.
+        # New/changed inputs are independent copies. Generated files are excluded.
+        files=subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode().split('\0')
+        files+=subprocess.check_output(['git','ls-files','--others','--exclude-standard','-z'],cwd=ROOT).decode().split('\0')
+        linked=copied=0
+        for rel in sorted(set(files)):
+            p=PurePosixPath(rel)
+            if not rel or p.name.startswith('.env')or p.suffix in ('.db','.sqlite','.dpapi','.key')or p.name in ('.wallet_key','.token_balance'):continue
+            assert not p.is_absolute()and '..'not in p.parts
+            actual=ROOT/rel
+            if not actual.is_file():continue
+            target=dest/rel;target.parent.mkdir(parents=True,exist_ok=True);prior=reuse/rel
+            if prior.is_file()and prior.stat().st_size==actual.stat().st_size and sha(prior)==sha(actual):
+                os.link(prior,target);linked+=1
+            else:shutil.copy2(actual,target);copied+=1
+        write(out/'snapshot-reuse.json',{'prior':str(reuse),'linked_immutable_inputs':linked,'independent_copies':copied,'checkout_hardlinks':False})
+        return dest
     archive=out/'source-input.zip'
     subprocess.run(['git','archive','--format=zip','-o',str(archive),'HEAD'],cwd=ROOT,check=True)
     with zipfile.ZipFile(archive)as z:
@@ -97,7 +118,14 @@ def npm_runtime(source,target,notices):
         for f in p.iterdir():
             if f.is_file()and any(s in f.name.lower()for s in ['license','copying','notice']):
                 destination=notices/'npm'/name.replace('/','_')/f.name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(f,destination);texts.append(destination.relative_to(notices).as_posix())
-        inventory.append({'name':name,'version':data.get('version'),'license':data.get('license'),'notices':texts})
+        provenance='installed package'
+        if name=='@esbuild/win32-x64'and not texts:
+            parent=source/'esbuild';parent_data=json.loads((parent/'package.json').read_text(encoding='utf-8'))
+            if parent_data.get('version')!=data.get('version'):raise ValueError('esbuild binary/license version mismatch')
+            license_file=parent/'LICENSE.md'
+            if license_file.is_file():
+                destination=notices/'npm'/name.replace('/','_')/'esbuild-LICENSE.md';destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(license_file,destination);texts.append(destination.relative_to(notices).as_posix());provenance='same-version installed esbuild project LICENSE.md'
+        inventory.append({'name':name,'version':data.get('version'),'license':data.get('license'),'notices':texts,'notice_provenance':provenance})
     write(notices/'npm-inventory.json',inventory)
 
 
@@ -115,10 +143,14 @@ def python_notices(work,notices):
     for name in sorted(names):
         d=importlib.metadata.distribution(name);copied=[]
         for f in d.files or []:
-            if any(k in f.name.lower()for k in ['license','copying','notice'])and any(part.endswith(('.dist-info','.egg-info'))for part in f.parts):
+            if any(k in str(f).lower()for k in ['license','licence','copying','notice']):
                 file=d.locate_file(f)
                 if file.is_file():
-                    target=notices/'python'/name/Path(*f.parts[1:]);target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(file,target);copied.append(target.relative_to(notices).as_posix())
+                    # RECORD-listed package-local notices also carry bundled native
+                    # component terms (e.g. onnxruntime/PDFium), not just dist-info.
+                    relative=Path(*f.parts)
+                    if relative.is_absolute()or '..'in relative.parts:continue
+                    target=notices/'python'/name/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(file,target);copied.append(target.relative_to(notices).as_posix())
         inventory.append({'name':name,'version':d.version,'license':d.metadata.get('License-Expression')or d.metadata.get('License'),'notices':copied})
     write(notices/'python-inventory.json',inventory)
 
@@ -132,10 +164,11 @@ def main():
     parser.add_argument('--finish-frozen',action='store_true',help='Prepare runtimes and installer from a successful preserved isolated freeze')
     parser.add_argument('--refreeze',action='store_true',help='Incrementally rebuild only the owned source/work/dist paths after a validated isolated build')
     parser.add_argument('--installer-folder',default='installer')
+    parser.add_argument('--reuse-input-source',help='Reuse identical immutable inputs from a preserved prior isolated snapshot')
     args=parser.parse_args();out=Path(args.output).resolve()
     if not args.installer_folder.replace('-','').isalnum():raise ValueError('A single owned installer folder name is required')
     if not out.is_relative_to(ROOT/'output'):raise ValueError('Dedicated checkout output required')
-    if shutil.disk_usage(ROOT).free<(6 if args.refreeze or args.resume_runtime or args.finish_frozen else 16)*1024**3:raise OSError('Insufficient isolated build disk headroom')
+    if shutil.disk_usage(ROOT).free<(6 if args.refreeze or args.resume_runtime or args.finish_frozen else 7 if args.reuse_input_source else 16)*1024**3:raise OSError('Insufficient isolated build disk headroom')
     if args.resume_runtime or args.finish_frozen:
         frozen=json.loads((out/'freeze-result.json').read_text(encoding='utf-8'))
         if frozen['exit_code'] != 0 or not (out/'source/packaging/windows/isolated_runtime_hook.py').is_file():
@@ -149,16 +182,17 @@ def main():
         for rel in candidates:
             p=ROOT/rel
             if rel.split('/')[0]in ('worker','scripts','packaging','_dev','tests','auth-web')and p.is_file()and p.suffix in('.py','.cjs','.ts','.json','.spec','.iss'):
-                target=source/rel;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,target)
+                target=source/rel;target.parent.mkdir(parents=True,exist_ok=True);target.unlink(missing_ok=True);shutil.copy2(p,target)
     else:
-        out.mkdir(parents=True,exist_ok=False);source=snapshot(out)
+        out.mkdir(parents=True,exist_ok=False);source=snapshot(out,args.reuse_input_source)
     env=clean_env(out/'build-home')
     # Build children inherit this narrow network guard through Python startup.
     guard=out/'build-guard';guard.mkdir(exist_ok=True);(guard/'sitecustomize.py').write_text("import sys\ndef guard(event,args):\n if event in ('socket.connect','socket.getaddrinfo'):raise PermissionError('Offline isolated Worker build')\nsys.addaudithook(guard)\n",encoding='utf-8')
     env['PYTHONPATH']=str(guard)
-    probe=Path(args.ffprobe).resolve();vendor=source/'_dev/vendor/ffprobe';vendor.mkdir(parents=True,exist_ok=True);shutil.copy2(probe,vendor/'ffprobe.exe')
+    probe=Path(args.ffprobe).resolve();vendor=source/'_dev/vendor/ffprobe';vendor.mkdir(parents=True,exist_ok=True);(vendor/'ffprobe.exe').unlink(missing_ok=True);shutil.copy2(probe,vendor/'ffprobe.exe')
     license_file=probe.parent/'FFmpeg-LICENSE.txt'
-    if license_file.exists():shutil.copy2(license_file,vendor/'FFmpeg-LICENSE.txt')
+    if license_file.exists():
+        (vendor/'FFmpeg-LICENSE.txt').unlink(missing_ok=True);shutil.copy2(license_file,vendor/'FFmpeg-LICENSE.txt')
     build_log=out/'pyinstaller.log';started=time.monotonic()
     with build_log.open('w',encoding='utf-8')as log:
         result=subprocess.run([sys.executable,'-m','PyInstaller','--noconfirm',*([]if args.refreeze else ['--clean']),'--distpath',str(out/'dist'),'--workpath',str(out/'pyi-work'),str(source/'packaging/windows/AIRWorker_onedir.spec')],cwd=source,env=env,stdout=log,stderr=subprocess.STDOUT)
@@ -187,7 +221,7 @@ def finish_runtime(args,out,source,started,prepared=False):
         file=package/path
         version='CDP verification pending' if name=='chromium' else subprocess.check_output([str(file),'--version'if name=='node'else'-version'],stderr=subprocess.STDOUT,text=True).splitlines()[0]
         tools[name]={'path':path,'sha256':sha(file),'version':version}
-    manifest={'contract':'air_motion_runtime/v1','version':'0.0.8.5-test','distribution_allowed':False,'tools':tools}
+    manifest={'contract':'air_motion_runtime/v1','version':'0.0.8.6-test','distribution_allowed':False,'tools':tools}
     write(runtime/'motion-runtime.json',manifest)
     # Headless shell has no Windows VERSIONINFO resource. Query the actual owned
     # browser instead; the existing controller closes its browser/profile in finally.
@@ -198,7 +232,7 @@ def finish_runtime(args,out,source,started,prepared=False):
     if not match:raise RuntimeError('Cannot verify live Chromium version: '+agent)
     tools['chromium']['version']='Chromium headless '+match[1]
     write(runtime/'motion-runtime.json',manifest)
-    write(package/'isolated-package.json',{'contract':'air_worker_isolated_package/v1','version':'0.0.8.5','distribution_allowed':False,'local_api_port':43027,'dashboard_port':43028,'test_roles':['render_worker','local_api'],'auto_update':False})
+    write(package/'isolated-package.json',{'contract':'air_worker_isolated_package/v1','version':'0.0.8.6','distribution_allowed':False,'label':'TEST-ONLY / NOT-FOR-PRODUCTION','local_api_port':43027,'dashboard_port':43028,'test_roles':['render_worker','local_api'],'auto_update':False})
     preflight_roles(out,package)
     inventory=[{'path':p.relative_to(package).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)}for p in sorted(package.rglob('*'))if p.is_file() and p.name!='PACKAGE-SHA256.json']
     for f in inventory:validate_payload_file(package,f['path'])
@@ -208,7 +242,7 @@ def finish_runtime(args,out,source,started,prepared=False):
         result=subprocess.run([str(Path(args.iscc).resolve()),'/DPackageDir='+str(package),'/DOutputPath='+str(installer),str(source/'packaging/windows/AIRWorkerIsolated.iss')],cwd=source,stdout=log,stderr=subprocess.STDOUT)
     if result.returncode:raise RuntimeError('Isolated Inno build failed')
     exe=next(installer.glob('*.exe'))
-    write(out/'build-result.json',{'package':str(package),'installer':str(exe),'installer_sha256':sha(exe),'installer_bytes':exe.stat().st_size,'version':'0.0.8.5','distribution_allowed':False,'payload_files':len(inventory),'payload_bytes':sum(f['bytes']for f in inventory),'seconds':time.monotonic()-started})
+    write(out/'build-result.json',{'package':str(package),'installer':str(exe),'installer_sha256':sha(exe),'installer_bytes':exe.stat().st_size,'version':'0.0.8.6','distribution_allowed':False,'label':'TEST-ONLY / NOT-FOR-PRODUCTION','payload_files':len(inventory),'payload_bytes':sum(f['bytes']for f in inventory),'seconds':time.monotonic()-started})
     print('Built TEST ONLY installer:',exe,flush=True)
 
 

@@ -48,3 +48,32 @@ def test_changed_runtime_never_falls_back_to_installed_tool(tmp_path):
 def test_unknown_distribution_flag_is_rejected(tmp_path):
     data,save=package(tmp_path);data['distribution_allowed']=True;save()
     with pytest.raises(ValueError,match='Unapproved'):motion_runtime.load_runtime(tmp_path)
+
+
+def test_job_scope_hashes_once_and_denies_runtime_writes(tmp_path,monkeypatch):
+    import os
+    package(tmp_path);calls=[];original=motion_runtime.hashlib.file_digest
+    def counted(*a,**k):calls.append(1);return original(*a,**k)
+    monkeypatch.setattr(motion_runtime.hashlib,'file_digest',counted)
+    with motion_runtime.verified_runtime(tmp_path)as runtime:
+        if os.name=='nt':
+            for _ in range(5):
+                loaded=motion_runtime.load_runtime(tmp_path);loaded['tools']['node']='must not alter cached identity'
+            assert len(calls)==4
+            assert motion_runtime.load_runtime(tmp_path)['tools']['node']==runtime['tools']['node']
+            for target in (tmp_path/'runtime/motion-runtime.json',tmp_path/'runtime/node.exe'):
+                with pytest.raises(OSError):target.write_bytes(b'tampered')
+            with pytest.raises(OSError):(tmp_path/'runtime/node.exe').rename(tmp_path/'runtime/moved.exe')
+        else:
+            motion_runtime.load_runtime(tmp_path);assert len(calls)==8
+    (tmp_path/'runtime/node.exe').write_bytes(b'tampered after scope')
+    with pytest.raises(ValueError,match='SHA'):motion_runtime.load_runtime(tmp_path)
+
+
+def test_scope_releases_locks_on_error_and_cannot_escape_root(tmp_path):
+    package(tmp_path)
+    with pytest.raises(RuntimeError,match='cancel'):
+        with motion_runtime.verified_runtime(tmp_path):raise RuntimeError('cancel')
+    (tmp_path/'runtime/node.exe').write_bytes(b'changed')
+    with pytest.raises(ValueError,match='SHA'):
+        with motion_runtime.verified_runtime(tmp_path):raise AssertionError('must not enter')

@@ -28,9 +28,10 @@ def runtime_errors():
     except (OSError, ValueError, KeyError) as exc: return ['bundled runtime integrity: ' + str(exc)]
     for package in ('numpy','scipy','PIL','imageio_ffmpeg'):
         if importlib.util.find_spec(package)is None:errors.append(package)
-    try:
-        if not Path(ffmpeg()).is_file():errors.append('FFmpeg')
-    except ImportError:errors.append('FFmpeg')
+    if not bundled:
+        try:
+            if not Path(ffmpeg()).is_file():errors.append('FFmpeg')
+        except ImportError:errors.append('FFmpeg')
     if not(bundled or shutil.which('node')):errors.append('Node runtime')
     if not(ROOT/'auth-web/node_modules/typescript').is_dir():errors.append('existing Core runtime dependencies')
     if not bundled and not(Path(os.getenv('ProgramFiles','C:/Program Files'))/'Google/Chrome/Application/chrome.exe').is_file():errors.append('Headless Chrome')
@@ -72,12 +73,14 @@ def exclusive(directory):
 def payload(job):
     p=job.get('payload',{});p=p.get('metadata',{}).get('air_motion',p)
     if not enabled():raise PermissionDenied('Native renderer is restricted to isolated local tests')
-    if runtime_errors():raise ValueError('preparation_required: '+', '.join(runtime_errors()))
+    errors=runtime_errors()
+    if errors:raise ValueError('preparation_required: '+', '.join(errors))
     if job.get('job_type')!=JOB_TYPE or p.get('contract')!='air_motion_job/v1'or p.get('renderer')!=RENDERER or not p.get('project_id')or any(not re.fullmatch('[a-f0-9]{64}',str(p.get(k,'')))for k in ('plan_sha256','bundle_sha256')):raise ValueError('Invalid native job identity')
     if p.get('qualification')not in ('technical_fixture','reviewed_sources'):raise ValueError('Missing asset qualification')
     return p
 
-def unpack(job_input,directory):
+def unpack(job_input,directory,metrics=None):
+    metrics=metrics if metrics is not None else {};began=time.monotonic()
     bundle=job_input['bundle']
     if bool(bundle.get('local_path'))==bool(bundle.get('drive_file_id')):raise ValueError('Exactly one scoped input package is required')
     if bundle.get('local_path'):
@@ -87,7 +90,10 @@ def unpack(job_input,directory):
         from drive_adapter import download_input_package,DRIVE_FOLDER_ID
         if not os.getenv('AIR_MOTION_ISOLATED_DRIVE_FOLDER_ID')or os.environ['AIR_MOTION_ISOLATED_DRIVE_FOLDER_ID']!=DRIVE_FOLDER_ID:raise PermissionDenied('A separately configured isolated Drive folder is required; no production-folder fallback')
         source=download_input_package(bundle['drive_file_id'],directory/'download')
+    metrics['asset_download_seconds']=time.monotonic()-began if not bundle.get('local_path')else 0
+    sha_started=time.monotonic()
     if source.stat().st_size>500*1024**2 or digest(source)!=job_input['bundle_sha256']:raise ValueError('Bundle SHA/size mismatch')
+    metrics['bundle_sha_seconds']=time.monotonic()-sha_started;extract_started=time.monotonic()
     dest=directory/'input';dest.mkdir(exist_ok=True)
     with zipfile.ZipFile(source)as archive:
         infos=archive.infolist()
@@ -100,6 +106,7 @@ def unpack(job_input,directory):
             if not target.is_relative_to(dest.resolve())or target==dest.resolve()or '\\'in f.filename or ':'in f.filename or f.filename.casefold()in seen or any(part.endswith((' ','.'))or part.split('.')[0].upper()in ('CON','PRN','AUX','NUL',*[f'COM{i}'for i in range(1,10)],*[f'LPT{i}'for i in range(1,10)])for part in Path(f.filename).parts)or ((f.external_attr>>16)&0o170000)==0o120000 or f.is_dir():raise ValueError('Unsafe/duplicate archive member')
             seen.add(f.filename.casefold())
         archive.extractall(dest)
+    metrics['asset_extract_seconds']=time.monotonic()-extract_started
     manifest=dest/'motion-input.json';m=json.loads(manifest.read_text(encoding='utf-8'))
     if m.get('contract')!='air_motion_bundle/v1':raise ValueError('Unsupported native input bundle contract')
     def no_secrets(v):
@@ -114,19 +121,33 @@ def unpack(job_input,directory):
 def isolated_environment():
     # Node/Chromium receive no Worker, DB, BYOK or service-role credentials.
     allow={k.upper()for k in ('PATH','SystemRoot','WINDIR','TEMP','TMP','LOCALAPPDATA','APPDATA','USERPROFILE','ProgramFiles','ProgramFiles(x86)','PATHEXT','PYTHONIOENCODING','PYTHONUTF8')}
-    return {**{k:v for k,v in os.environ.items()if k.upper()in allow},'NODE_ENV':'test','NEXT_TELEMETRY_DISABLED':'1'}
+    return {**{k:v for k,v in os.environ.items()if k.upper()in allow},'NODE_ENV':'test','NEXT_TELEMETRY_DISABLED':'1',**({'AIR_MOTION_CHROMIUM_GPU':os.environ['AIR_MOTION_CHROMIUM_GPU']}if enabled()and os.environ.get('AIR_MOTION_CHROMIUM_GPU')else{})}
 
 def execute(job,directory,stage,cancel,*,test_nvenc_device=None):
+    from motion_runtime import verified_runtime
+    began=time.monotonic()
+    with verified_runtime()as runtime:
+        output,receipt,metrics=_execute(job,directory,stage,cancel,test_nvenc_device=test_nvenc_device)
+        metrics['runtime_validation_seconds']=runtime.get('verification_seconds',0)if runtime else 0
+        metrics['runtime_write_delete_pinned']=bool(runtime and os.name=='nt')
+        metrics['total_before_upload_seconds']=time.monotonic()-began
+        save(Path(directory)/'worker-metrics.json',metrics)
+        return output,receipt,metrics
+
+
+def _execute(job,directory,stage,cancel,*,test_nvenc_device=None):
     p=payload(job);directory=Path(directory);start=time.monotonic();metrics={}
     with exclusive(directory):
-        cancel();stage('asset_preparation',2);t=time.monotonic();manifest,m=unpack(p,directory);metrics['asset_prepare_seconds']=time.monotonic()-t
+        cancel();stage('asset_preparation',2);t=time.monotonic();manifest,m=unpack(p,directory,metrics);metrics['asset_prepare_seconds']=time.monotonic()-t
         plan=m.get('plan');base=manifest.parent
         if plan and(plan.get('projectId')!=p['project_id']or plan.get('planHash')!=p['plan_sha256']):raise ValueError('Package/project/Plan SHA mismatch')
         files=m.get('assets',[]);expected_files={'motion-input.json',m['audio']['file'],m['pcm']['file'],*(f['file']for f in files)}
         if any(x.relative_to(base).as_posix()not in expected_files for x in base.rglob('*')if x.is_file()):raise ValueError('Undeclared file in input package')
+        sha_started=time.monotonic()
         for f in [*files,m['audio']]:
             cancel();file=(base/f['file']).resolve()
             if not file.is_relative_to(base.resolve())or digest(file)!=f['sha256']:raise ValueError('Source asset SHA mismatch')
+        metrics['source_sha_seconds']=time.monotonic()-sha_started
         pcm=(base/m['pcm']['file']).resolve()
         if not pcm.is_relative_to(base.resolve()):raise ValueError('PCM path escaped job')
         expected_pcm=(plan or {}).get('audio',{}).get('pcm')or m.get('compile',{}).get('pcm',{})
@@ -143,13 +164,16 @@ def execute(job,directory,stage,cancel,*,test_nvenc_device=None):
         from motion_runtime import executable
         node=executable('node') or shutil.which('node')
         if not node:raise ValueError('preparation_required: existing Node runtime is required')
-        validation_config=directory/'validate.json';validation_result=directory/'validate-result.json';save(validation_config,{**args,'validateOnly':True});t=time.monotonic()
-        checked=subprocess.run([node,str(ROOT/'scripts/air_motion_worker.cjs'),str(validation_config),str(validation_result)],cwd=ROOT,env=isolated_environment(),capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=60)
-        if checked.returncode:raise ValueError('Plan validation failed: '+(validation_result.read_text(encoding='utf-8')if validation_result.exists()else 'Node initialization failed'))
-        metrics['plan_validation_wall_seconds']=time.monotonic()-t;plan=json.loads(compiled.read_text(encoding='utf-8'))
-        if digest(pcm)!=plan['audio']['pcm']['sha256']or pcm.stat().st_size!=plan['audio']['pcm']['sampleCount']*4 or m['audio']['sha256']!=plan['audio']['sha256']:raise ValueError('PCM/original recording identity differs from canonical Plan')
         cached=None
         if receipt_file.exists()and output.exists():
+            # A checkpoint needs canonical validation before reuse. Fresh jobs
+            # instead validate AND render in one Node invocation; the Node boundary
+            # checks manifest/recording identity before launching the encoder.
+            validation_config=directory/'validate.json';validation_result=directory/'validate-result.json';save(validation_config,{**args,'validateOnly':True});t=time.monotonic()
+            checked=subprocess.run([node,str(ROOT/'scripts/air_motion_worker.cjs'),str(validation_config),str(validation_result)],cwd=ROOT,env=isolated_environment(),capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=60)
+            if checked.returncode:raise ValueError('Plan validation failed: '+(validation_result.read_text(encoding='utf-8')if validation_result.exists()else 'Node initialization failed'))
+            metrics['plan_validation_wall_seconds']=time.monotonic()-t;plan=json.loads(compiled.read_text(encoding='utf-8'))
+            if digest(pcm)!=plan['audio']['pcm']['sha256']or pcm.stat().st_size!=plan['audio']['pcm']['sampleCount']*4 or m['audio']['sha256']!=plan['audio']['sha256']:raise ValueError('PCM/original recording identity differs from canonical Plan')
             cached=json.loads(receipt_file.read_text(encoding='utf-8'))
             if cached.get('contract')!='air_motion_output/v1'or cached.get('renderer')!=RENDERER or cached.get('renderer_version')!='air-motion-worker/0.1.0'or cached.get('project_id')!=p['project_id']or cached.get('pcm_sha256')!=plan['audio']['pcm']['sha256']or cached.get('plan_sha256')!=p['plan_sha256']or cached.get('mp4_sha256')!=digest(output)or cached.get('decode',{}).get('passed')is not True:raise ValueError('Completed checkpoint integrity mismatch')
         if not cached:
@@ -188,11 +212,16 @@ def execute(job,directory,stage,cancel,*,test_nvenc_device=None):
                 if child.returncode:
                     error_type=ValueError if result.get('error_code')in ('AIR_MOTION_PLAN_INVALID','AIR_MOTION_ASSET_INVALID','AIR_MOTION_PREPARATION_REQUIRED')else RuntimeError
                     error=error_type(json.dumps(result,ensure_ascii=False)[:5000]);error.native_code=result.get('error_code');raise error
-            metrics['render_seconds']=time.monotonic()-t;plan=json.loads(compiled.read_text(encoding='utf-8'));stage('video_verification',86);t=time.monotonic()
+            metrics['render_seconds']=time.monotonic()-t;plan=json.loads(compiled.read_text(encoding='utf-8'))
+            metrics['node_plan_validation_seconds']=result.get('planValidationMs',0)/1000
+            metrics['separate_validation_process']=False
+            if digest(pcm)!=plan['audio']['pcm']['sha256']or pcm.stat().st_size!=plan['audio']['pcm']['sampleCount']*4 or m['audio']['sha256']!=plan['audio']['sha256']:raise ValueError('PCM/original recording identity differs from canonical Plan')
+            stage('video_verification',86);t=time.monotonic()
             from air_motion_output import verify
             decoded=verify(output,plan,pcm,cancel);metrics['verification_seconds']=time.monotonic()-t
             cached={'contract':'air_motion_output/v1','project_id':p['project_id'],'job_identity':job.get('remote_job_id')or job['job_id'],'cuts':[{'scene_id':c['sceneId'],'cut_id':c['cutId'],'start':c['start'],'end':c['end']}for c in plan['cuts']],'source_assets':[{'id':a['id'],'sha256':a['sha256']}for a in plan['assets']],'plan_sha256':plan['planHash'],'pcm_sha256':plan['audio']['pcm']['sha256'],'renderer':RENDERER,'renderer_version':'air-motion-worker/0.1.0','compiler':plan['compiler'],'encoder':result['encoder'],'encoder_attempts':result['attempts'],'frame_count':decoded['frame_count'],'fps':'24/1','video_duration':decoded['video_duration'],'audio_presentation_duration':decoded['audio_presentation_duration'],'mp4_sha256':digest(output),'decode':{k:v for k,v in decoded.items()if k!='ffprobe'},'effects':{'state':'pending_actual_review'},'quality_review':{'state':'pending_actual_review','ae_receipt_used_as_output_approval':False},'render_metrics':result['stats']}
             cached['render_metrics']={k:result['stats'][k]for k in ['totalFps','totalMs','canvasMs','readbackMs','bridgeMs','chromiumReadyMs','nodeRssPeak','maxPendingFrames','producerPeak','compositionStats','graphics']}
+            cached['render_metrics'].update({k:result['stats'][k]for k in ['preflightMs','assetValidationMs','coreBundleMs','chromiumLaunchReadyMs','rendererPreparationMs','frameLoopMs','encoderLifetimeMs','encoderDrainMs','outputFinalizeMs','canvasContextAttributes','graphicsProbeScope','resources','ownedWorkingSetPeak']if k in result['stats']})
             save(directory/'ffprobe.json',decoded['ffprobe']);save(receipt_file,cached)
         cancel();metrics['reused_verified_output']=bool(cached and 'render_seconds'not in metrics);metrics['total_before_upload_seconds']=time.monotonic()-start;metrics['disk_bytes']=sum(f.stat().st_size for f in directory.rglob('*')if f.is_file());save(directory/'worker-metrics.json',metrics)
         return output,cached,metrics

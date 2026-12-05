@@ -2,9 +2,19 @@ param(
     [Parameter(Mandatory=$true)][string]$NewInstaller,
     [Parameter(Mandatory=$true)][string]$PreviousInstaller,
     [Parameter(Mandatory=$true)][string]$TestDirectory,
-    [Parameter(Mandatory=$true)][string]$EvidenceDirectory
+    [Parameter(Mandatory=$true)][string]$EvidenceDirectory,
+    [string]$NewVersion='0.0.8.6',
+    [string]$PreviousVersion='0.0.8.5'
 )
 $ErrorActionPreference = 'Stop'
+function Get-IsolatedSHA256([string]$Path) {
+    # Windows PowerShell may inherit a PS7-only PSModulePath from the controller.
+    # Keep the same SHA256 assertion without relying on cmdlet auto-discovery.
+    $stream = [IO.File]::OpenRead($Path)
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-','') }
+    finally { $algorithm.Dispose(); $stream.Dispose() }
+}
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $allowed = [IO.Path]::GetFullPath((Join-Path $workspace 'output')) + [IO.Path]::DirectorySeparatorChar
 $target = [IO.Path]::GetFullPath($TestDirectory)
@@ -28,13 +38,13 @@ if ($live.Count) { throw 'Stop the owned test Manager before installer cycle QA'
 if (Test-Path -LiteralPath $evidence) { throw 'Use a new evidence directory' }
 New-Item -ItemType Directory -Path $evidence | Out-Null
 $settings = Join-Path $target 'isolated-data/config/worker_settings.json'
-$before = (Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
+$before = Get-IsolatedSHA256 $settings
 $results = @()
 try {
     foreach ($step in @(
-        @{name='upgrade';installer=$NewInstaller;version='0.0.8.5'},
-        @{name='rollback';installer=$PreviousInstaller;version='0.0.8.4'},
-        @{name='restore-current';installer=$NewInstaller;version='0.0.8.5'}
+        @{name='upgrade';installer=$NewInstaller;version=$NewVersion},
+        @{name='rollback';installer=$PreviousInstaller;version=$PreviousVersion},
+        @{name='restore-current';installer=$NewInstaller;version=$NewVersion}
     )) {
         $log = Join-Path $evidence ($step.name + '.log')
         $args = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',('/DIR="' + $target + '"'),('/LOG="' + $log + '"'))
@@ -42,7 +52,7 @@ try {
         if ($setup.ExitCode -ne 0) { throw "Installer failed: $($step.name), exit=$($setup.ExitCode)" }
         $actual = (Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).version
         if ($actual -ne $step.version) { throw "Installed version mismatch: $actual" }
-        $after = (Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
+        $after = Get-IsolatedSHA256 $settings
         if ($after -ne $before) { throw 'Existing isolated settings changed' }
         $checkLog = Join-Path $evidence ($step.name + '-runtime.log')
         & (Join-Path $target 'AIRWorker.exe') --motion-runtime-check *> $checkLog

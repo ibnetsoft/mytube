@@ -13,7 +13,7 @@ export async function createMotionCanvasRenderer(plan:MotionPlan,resolve:(asset:
     canvas.getContext('2d',{willReadFrequently:true})
     const exportCanvas=(source:HTMLCanvasElement)=>{const c=document.createElement('canvas');c.width=source.width;c.height=source.height;c.getContext('2d',{willReadFrequently:true})!.drawImage(source,0,0);return c}
     const composite=document.createElement('canvas'),patches=new Map<string,{canvas:HTMLCanvasElement;validated:Set<string>}>()
-    const diagnostics={sourceDecodes:0,sourceCacheHits:0,patchDecodes:0,patchCacheHits:0,staticCompositeBuilds:0}
+    const diagnostics={sourceDecodes:0,sourceCacheHits:0,patchDecodes:0,patchCacheHits:0,staticCompositeBuilds:0,sourceDecodeMs:0,patchDecodeMs:0,roiValidationMs:0}
     let patchBytes=0
     const releasePatches=()=>{for(const p of patches.values())p.canvas.width=p.canvas.height=0;patches.clear();patchBytes=0}
     async function patchFor(overlay:ReturnType<typeof evaluateMotionFrame>['overlays'][number]) {
@@ -24,16 +24,16 @@ export async function createMotionCanvasRenderer(plan:MotionPlan,resolve:(asset:
             if(bytes.length<24||![137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)||asset.width*asset.height>16_000_000||await sha256(bytes)!==asset.sha256)throw Error('Prepared PNG hash/format/pixel limit mismatch')
             const incoming=asset.width*asset.height*4
             while(patches.size&&(patchBytes+incoming>128*1024*1024||patches.size>=32)){const id=patches.keys().next().value!,old=patches.get(id)!;patchBytes-=old.canvas.width*old.canvas.height*4;old.canvas.width=old.canvas.height=0;patches.delete(id)}
-            const loaded=await imageArtwork(new Blob([bytes.slice().buffer]))
+            const decodeStarted=performance.now();const loaded=await imageArtwork(new Blob([bytes.slice().buffer]))
             if(loaded.width!==asset.width||loaded.height!==asset.height)throw Error('Prepared PNG dimensions mismatch')
-            patch={canvas:exportCanvas(loaded.layers[0].canvas),validated:new Set()};loaded.layers[0].canvas.width=loaded.layers[0].canvas.height=0;patches.set(asset.id,patch);patchBytes+=asset.width*asset.height*4
+            patch={canvas:exportCanvas(loaded.layers[0].canvas),validated:new Set()};loaded.layers[0].canvas.width=loaded.layers[0].canvas.height=0;patches.set(asset.id,patch);patchBytes+=asset.width*asset.height*4;diagnostics.patchDecodeMs+=performance.now()-decodeStarted
         }else{diagnostics.patchCacheHits++;patches.delete(asset.id);patches.set(asset.id,patch)}
         const key=JSON.stringify([overlay.boxes,overlay.ambient])
         if(!patch.validated.has(key)){
-            const width=asset.width,height=asset.height,boxes=overlay.boxes.map(b=>overlay.ambient?[Math.ceil(b[0]*width),Math.ceil(b[1]*height),Math.floor(b[2]*width),Math.floor(b[3]*height)]:b.map((v,i)=>Math.round(v*(i%2?height:width))))
+            const roiStarted=performance.now();const width=asset.width,height=asset.height,boxes=overlay.boxes.map(b=>overlay.ambient?[Math.ceil(b[0]*width),Math.ceil(b[1]*height),Math.floor(b[2]*width),Math.floor(b[3]*height)]:b.map((v,i)=>Math.round(v*(i%2?height:width))))
             const pixels=patch.canvas.getContext('2d')!.getImageData(0,0,width,height).data
             for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(pixels[(y*width+x)*4+3]&&!boxes.some(b=>x>=b[0]&&x<b[2]&&y>=b[1]&&y<b[3]))throw Error('Prepared PNG alpha escaped source ROI / face mask')
-            patch.validated.add(key)
+            patch.validated.add(key);diagnostics.roiValidationMs+=performance.now()-roiStarted
         }
         while(patches.size>1&&(patchBytes>128*1024*1024||patches.size>32)){const id=patches.keys().next().value!,old=patches.get(id)!;patchBytes-=old.canvas.width*old.canvas.height*4;old.canvas.width=old.canvas.height=0;patches.delete(id)}
         return patch.canvas
@@ -48,12 +48,12 @@ export async function createMotionCanvasRenderer(plan:MotionPlan,resolve:(asset:
         const frame=evaluateMotionFrame(plan,index),asset=plan.assets.find(a=>a.id===frame.assetId)!
         if(current!==asset.id){art=artworks.get(asset.id);current=undefined;compositeSignature='';if(!art){diagnostics.sourceDecodes++;const bytes=(await resolve(asset)).slice()
             if(await sha256(bytes)!==asset.sha256)throw Error('Source bytes SHA256 mismatch')
-            art=asset.kind==='psd'?await readWebPsd(bytes.slice().buffer):await imageArtwork(new Blob([bytes.slice().buffer]))
+            const decodeStarted=performance.now();art=asset.kind==='psd'?await readWebPsd(bytes.slice().buffer):await imageArtwork(new Blob([bytes.slice().buffer]))
             if(art.width!==asset.width||art.height!==asset.height)throw Error('Source dimensions mismatch')
             if(artworkBytes(art)>256*1024*1024){releaseArtwork(art);throw Error('Source artwork exceeds 256 MiB export cache budget')}
             const original=art;art={...art,layers:art.layers.map(l=>({...l,canvas:exportCanvas(l.canvas),...(l.unmasked?{unmasked:exportCanvas(l.unmasked)}:{}),...(l.mask?{mask:exportCanvas(l.mask)}:{})}))};releaseArtwork(original)
             if(artworkBytes(art)>256*1024*1024){releaseArtwork(art);throw Error('Source artwork exceeds 256 MiB export cache budget')}
-            artworks.set(asset.id,art);while(artworks.size>2||[...artworks.values()].reduce((n,a)=>n+artworkBytes(a),0)>256*1024*1024){const key=artworks.keys().next().value!;releaseArtwork(artworks.get(key)!);artworks.delete(key)}
+            diagnostics.sourceDecodeMs+=performance.now()-decodeStarted;artworks.set(asset.id,art);while(artworks.size>2||[...artworks.values()].reduce((n,a)=>n+artworkBytes(a),0)>256*1024*1024){const key=artworks.keys().next().value!;releaseArtwork(artworks.get(key)!);artworks.delete(key)}
             }else{diagnostics.sourceCacheHits++;artworks.delete(asset.id);artworks.set(asset.id,art)}
             current=asset.id
         }
