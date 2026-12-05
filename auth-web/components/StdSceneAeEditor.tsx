@@ -53,6 +53,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const [nativeJobs, setNativeJobs] = useState<Record<number,any>>({})
     const nativePosting = useRef(new Set<number>())
     const nativeScope = useRef(0)
+    const nativeRevision = useRef(new Map<number,number>())
+    const nativeChecks = useRef(new Set<number>())
     const [nativeBusy, setNativeBusy] = useState<ReadonlySet<number>>(new Set())
     const nativeEndpoint='/api/std/projects/'+projectId+'/air-motion'
 
@@ -70,7 +72,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     }, [projectId])
 
     useEffect(()=>{
-        nativeScope.current++;nativePosting.current.clear();setNativeBusy(new Set());setNativeEnabled(false);setRenderers({});setNativeJobs({})
+        nativeScope.current++;nativePosting.current.clear();nativeRevision.current.clear();nativeChecks.current.clear();setNativeBusy(new Set());setNativeEnabled(false);setRenderers({});setNativeJobs({})
     },[projectId,headers])
 
     const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -165,23 +167,30 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         if(!active||!nativeEnabled)return
         return startVisiblePolling(async signal=>{
             for(const number of Object.keys(renderers).map(Number).filter(n=>renderers[n]==='air_motion')){
+                if(nativePosting.current.has(number)||nativeChecks.current.has(number))continue
+                const revision=nativeRevision.current.get(number)||0,scope=nativeScope.current
                 const res=await fetch(nativeEndpoint+'?action=status&scene='+number,{headers,signal,cache:'no-store'}),data=await res.json()
-                if(!signal?.aborted&&project.current===projectId)setNativeJobs(previous=>({...previous,[number]:res.ok?data.job:{state:'failed',error:data.error}}))
+                if(!signal?.aborted&&project.current===projectId&&scope===nativeScope.current&&revision===(nativeRevision.current.get(number)||0)&&!nativePosting.current.has(number)&&!nativeChecks.current.has(number))setNativeJobs(previous=>({...previous,[number]:res.ok?data.job:{state:'failed',error:data.error}}))
             }
             return 2000
         },2000)
     },[active,nativeEnabled,nativeEndpoint,headers,projectId,renderers])
     const nativeAction=async(number:number,action:string)=>{
         if(!nativeEnabled||nativePosting.current.has(number))return
+        if(['prepare','render','retry'].includes(action)&&['queued','preparing','rendering','verifying'].includes(nativeJobs[number]?.state))return
         const scope=nativeScope.current
+        nativeRevision.current.set(number,(nativeRevision.current.get(number)||0)+1);nativeChecks.current.delete(number)
         nativePosting.current.add(number);setNativeBusy(previous=>new Set(previous).add(number))
         if(['render','prepare','retry'].includes(action))setNativeJobs(previous=>({...previous,[number]:{state:'preparing'}}))
         try{
             const res=await fetch(nativeEndpoint,{method:'POST',headers,body:JSON.stringify({scene:number,action})}),data=await res.json()
             if(project.current!==projectId||scope!==nativeScope.current)return
+            // A preparation result is not a Worker job. Preserve its readiness/missing-assets
+            // evidence until the next explicit action, rather than replacing it with an older poll.
+            if(!res.ok||!data.job)nativeChecks.current.add(number)
             if(res.ok&&action==='apply'&&data.asset)onNativeApplied?.(number,data.asset,data.binding)
             setNativeJobs(previous=>({...previous,[number]:res.ok?(data.job||{state:data.state||'prepared'}):{state:data.state||'failed',error:data.error,missing:data.missing}}))
-        }catch{if(project.current===projectId&&scope===nativeScope.current)setNativeJobs(previous=>({...previous,[number]:{state:'failed',error:'Worker 작업 결과를 확인하지 못했습니다. 상태를 다시 확인해 주세요.'}}))}
+        }catch{if(project.current===projectId&&scope===nativeScope.current){nativeChecks.current.add(number);setNativeJobs(previous=>({...previous,[number]:{state:'failed',error:'Worker 작업 결과를 확인하지 못했습니다. 상태를 다시 확인해 주세요.'}}))}}
         finally{if(project.current===projectId&&scope===nativeScope.current){nativePosting.current.delete(number);setNativeBusy(previous=>{const next=new Set(previous);next.delete(number);return next})}}
     }
     const nativeClip=async(number:number)=>{
@@ -252,7 +261,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const editCaption = (change: Partial<EffectText>) => {
         if (captionTarget && captionItem) editEffectTexts(captionTarget.scene, captionItems.map((item, index) => index === captionTarget.index ? { ...item, ...change } : item))
     }
-    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>setRenderers(previous=>({...previous,[scene]:renderer})),action:nativeAction,clip:nativeClip}, projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>{nativeChecks.current.delete(scene);nativeRevision.current.set(scene,(nativeRevision.current.get(scene)||0)+1);setRenderers(previous=>({...previous,[scene]:renderer}))},action:nativeAction,clip:nativeClip}, projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
@@ -315,6 +324,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     useEffect(()=>{if(player?.clip.startsWith('native:'))return()=>URL.revokeObjectURL(player.url)},[player])
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
+    const nativeWorking=['queued','preparing','rendering','verifying'].includes(editor.native?.jobs[scene]?.state)
     const open = async () => {
         if (!job?.clip) return
         if (player?.clip === job.clip) { setPlayer(null); return }
@@ -326,13 +336,13 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     return <StdSceneEditorPreviewScope scene={scene}>
     <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
     {editor.native?.enabled&&<div className="flex w-full flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2" aria-label="씬 제작 방식">
-        <label>제작 방식 <select aria-label="제작 방식" value={editor.native.renderers[scene]||'ae'} disabled={editor.native.busy.has(scene)} onChange={event=>editor.native.select(scene,event.target.value as 'ae'|'air_motion')}>
+        <label>제작 방식 <select aria-label="제작 방식" value={editor.native.renderers[scene]||'ae'} disabled={editor.native.busy.has(scene)||nativeWorking} onChange={event=>editor.native.select(scene,event.target.value as 'ae'|'air_motion')}>
             <option value="ae">기존 After Effects</option><option value="air_motion">AIR Motion Engine · 격리 시험</option>
         </select></label>
         {editor.native.renderers[scene]==='air_motion'&&<>
             <span>기존 씬의 저장된 효과·원화·확정 음성을 사용합니다.</span>
-            <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'prepare')}>준비 자산 확인</button>
-            <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)||['queued','rendering','verifying'].includes(editor.native.jobs[scene]?.state)} onClick={()=>void editor.native.action(scene,'render')}>Motion 영상 제작</button>
+            <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)||nativeWorking} onClick={()=>void editor.native.action(scene,'prepare')}>준비 자산 확인</button>
+            <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)||nativeWorking} onClick={()=>void editor.native.action(scene,'render')}>Motion 영상 제작</button>
             {['queued','preparing','rendering','verifying'].includes(editor.native.jobs[scene]?.state)&&<button type="button" disabled={editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'cancel')}>Motion 작업 취소</button>}
             {['failed','canceled'].includes(editor.native.jobs[scene]?.state)&&<button type="button" disabled={editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'retry')}>실패·취소 재시도</button>}
             {editor.native.jobs[scene]?.output&&<><button type="button" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{setPlayer({clip:'native:'+scene,url:await editor.native.clip(scene)})}catch(e){setError(String(e))}finally{setBusy(false)}}}>Motion 결과 재생</button><button type="button" disabled={editor.native.busy.has(scene)} onClick={()=>void editor.native.action(scene,'apply')}>이 씬에 결과 적용</button></>}
