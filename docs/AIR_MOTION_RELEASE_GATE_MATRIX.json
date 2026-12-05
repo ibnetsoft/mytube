@@ -1,8 +1,8 @@
 {
   "contract": "air_motion_release_gates/v1",
   "date_kst": "2026-12-05",
-  "baseline_head": "4278a05c0fd6f19b21325563a897a815a0ad653b",
-  "implementation_commit": "882fb9a032e20d51a3bc4e3da5e5a82dc03b5e5a",
+  "baseline_head": "e2302a14014ba2b30aeb81fd3eff473458909bbc",
+  "implementation_commit": "27d9c9ba77328bd44247d83e59b98612ac10d259",
   "branch": "codex/air-motion-phase1",
   "release_approved": false,
   "motion008b_allowed": false,
@@ -11,182 +11,218 @@
     {
       "id": "new_regressions",
       "status": "PASS",
-      "evidence": "failure-set-comparison.json / node-final.tap",
-      "reason": "Python failure IDs remain exactly the prior 164; related Node 274 pass."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
+      "reason": "Same exact 164 Python failure IDs; related Node277 pass. No launch exclusion automatically approved.",
+      "evidence_reused": false
     },
     {
       "id": "full_python_suite",
       "status": "FAIL",
-      "evidence": "full-python-final/pytest-results.json",
-      "reason": "2383 collected: 2212 pass, 164 unique fail, 7 skip, 0 collection error. 165 failed reports include one additional subtest report."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/full-python-final-registered/pytest-results.json",
+      "reason": "2391 collected/executed: 2220 pass, 164 unique fail, 7 skip, 0 collection/setup/teardown errors; xfail/xpass0. 165 failed reports include one subtest.",
+      "evidence_reused": false
     },
     {
       "id": "python_failure_exclusion",
       "status": "REVIEW_REQUIRED",
-      "evidence": "python_failure_decisions",
-      "reason": "153 obsolete test contracts / 9 test environment / 2 independent candidates. CTO has not approved release exclusions. UNKNOWN=0 is not release approval."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/maintenance-candidates.json",
+      "reason": "153 obsolete contracts, 9 environment, 2 independent candidates. All retain CTO exclusion=false; UNKNOWN Python=0 is not release approval.",
+      "evidence_reused": false
     },
     {
       "id": "required34_original35",
       "status": "PASS",
-      "evidence": "required-and-original35.json",
-      "reason": "All exact prior 34 and 35 test IDs passed in the complete run."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/required-and-original35-final.json",
+      "reason": "Exact existing 34 and 35 IDs all pass within complete run.",
+      "evidence_reused": false
     },
     {
       "id": "node273_plus_new",
       "status": "PASS",
-      "evidence": "node-final.tap",
-      "reason": "274 passed, 0 fail, skip or cancel."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap",
+      "reason": "277 pass, zero failures/skips/cancel; prior274 + runtimeSHA1 + buffer-ownership2.",
+      "evidence_reused": false
     },
     {
       "id": "typescript_and_build",
       "status": "PASS",
-      "evidence": "web-regression.json",
-      "reason": "Both exit 0; dummy nonproduction environment. No web server launched."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/web-regression.json",
+      "reason": "typecheck/build exit0; no web-server launch",
+      "evidence_reused": false
     },
     {
       "id": "std_real_authenticated_ui",
       "status": "NOT_RUN",
-      "evidence": "std-ui-approval-status.json",
-      "reason": "Earlier launch denials and current command-bearing document save denial: specific reason UNKNOWN. No workaround. Mocked Worker UI does not replace it."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205\\std-ui-approval-status.json",
+      "reason": "Historical automatic launch and instruction-document denial reason UNKNOWN; neither retried nor relocated in closeout. No available formal override established.",
+      "evidence_reused": false
     },
     {
       "id": "worker_offline_ui",
       "status": "PASS",
-      "evidence": "worker-offline-ui/browser-ui.json",
-      "reason": "Actual HTML/JS; all network mocked; retry visibility and one POST verified."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205/worker-offline-ui/browser-ui.json",
+      "reason": "Actual HTML/JS; all network mocked; retry visibility and one POST verified.",
+      "evidence_reused": true
     },
     {
       "id": "std_pro_ae_contracts",
       "status": "PASS",
-      "evidence": "node-final.tap / full-python-final/pytest-results.json",
-      "reason": "Current supported contracts and permission boundaries passed; no production policy/token/model changes."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap / full-python-final-registered/pytest-results.json",
+      "reason": "Supported contracts and negative auth/ownership/SHA/HTTP409 tests pass. Actual STD UI and AE execution are separate NOT_RUN; policies/models unchanged.",
+      "evidence_reused": false
     },
     {
       "id": "ae_actual_execution",
       "status": "NOT_RUN",
-      "evidence": "task-scope.json",
-      "reason": "AE execution is prohibited in this task; contract checks are separate."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205/task-scope.json",
+      "reason": "AE execution is prohibited in this task; contract checks are separate.",
+      "evidence_reused": true
     },
     {
       "id": "installer_and_runtime",
       "status": "PASS",
-      "evidence": "build/build-result.json / new-install-result.json / install-cycle-final/qa-result.json",
-      "reason": "New private installation, upgrade, 0.0.8.5 rollback, restore 0.0.8.6, settings and runtime checks passed. Initial PowerShell hash-cmdlet preparation error retained; equivalent .NET SHA256 fixed and tested."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/build/build-result.json / new-install-result.json / install-cycle/qa-result.json",
+      "reason": "New registered D test install7, upgrade7, rollback6, restore7; runtime/settings checks pass. C disk-full failure and automatic rollback preserved, not counted success.",
+      "evidence_reused": false
     },
     {
       "id": "native_nvenc_cpu",
       "status": "PASS",
-      "evidence": "improved-installed/qa-result.json / installed-cpu/qa-result.json",
-      "reason": "Installed frozen Worker, system-only PATH, actual NVENC and failed-NVENC to libx264 fallback; full decode/AV checks passed."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/installed-benchmark/qa-result.json / installed-cpu/qa-result.json",
+      "reason": "Installed Worker10/60s native h264_nvenc and actual failed-NVENC to libx264 fallback with full decode; system-only PATH.",
+      "evidence_reused": false
     },
     {
       "id": "cancel_recover_receipt",
       "status": "PASS",
-      "evidence": "installed-lifecycle/qa-result.json",
-      "reason": "Actual frame cancellation, partial cleanup, owned render-role crash/recovery, one completion, Manager restart and settings preserved."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/installed-lifecycle/qa-result.json",
+      "reason": "Actual frame25 cancellation, partial cleanup, render-role crash/recovery, idempotent completion, Manager graceful stop/restart/settings preservation.",
+      "evidence_reused": false
     },
     {
       "id": "existing_worker_roles",
       "status": "PASS",
-      "evidence": "installed-roles/qa-result.json",
-      "reason": "All 9 role imports/dispatch passed; remote/AE/paid generation main functions were not executed."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/installed-roles/qa-result.json",
+      "reason": "9 role imports/dispatch pass; AE/remote/paid generation main functions not run.",
+      "evidence_reused": false
     },
     {
       "id": "decoded_effects",
       "status": "PASS",
-      "evidence": "decoded-effects/media-verification.json",
-      "reason": "Actual 10/60-second decoded ROI/frame/audio verification; technical fixtures, not artwork approval."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/decoded-effects/media-verification.json",
+      "reason": "240+1440 full decoded frames, ROI errors0, audio offset0 samples, 60s drift0; technical fixture only.",
+      "evidence_reused": false
     },
     {
       "id": "performance_24fps_pure",
       "status": "FAIL",
-      "evidence": "benchmark-comparison.json",
-      "reason": "Frame-loop and Core total are separately reported; no quality/resolution reduction."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/performance-comparison.json",
+      "reason": "Current measured Core pure FPS below24; readback/bridge remain. Do not add overlapping timings.",
+      "evidence_reused": false
     },
     {
       "id": "performance_12fps_end_to_end",
       "status": "FAIL",
-      "evidence": "benchmark-comparison.json",
-      "reason": "Includes submission validation and observed completion. Cold Manager startup is additionally reported, not hidden."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/performance-comparison.json",
+      "reason": "Exactly2 attempts. Matched warm short median22.46 ->21.42s (11.21fps);20s/12fps target NOT_MET. D qualification is separate drive/cache scope.",
+      "evidence_reused": false
     },
     {
       "id": "chromium_backend_diagnosis",
       "status": "PASS",
-      "evidence": "gpu-backend-verification.json",
-      "reason": "Browser-global development NVIDIA acceleration, installed default software and opt-in NVIDIA trial explicitly observed; NVENC is independent. Per-export Canvas GPU raster is not proven by global capability."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205/gpu-backend-verification.json",
+      "reason": "Browser-global development NVIDIA acceleration, installed default software and opt-in NVIDIA trial explicitly observed; NVENC is independent. Per-export Canvas GPU raster is not proven by global capability.",
+      "evidence_reused": true
     },
     {
       "id": "hardware_default_qualification",
       "status": "REVIEW_REQUIRED",
-      "evidence": "hardware-trial/render-result.json",
-      "reason": "Opt-in trial improved readback but sample RGBA hashes differ; default retained. This is not a qualified replacement renderer."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205/hardware-trial/render-result.json",
+      "reason": "Opt-in trial improved readback but sample RGBA hashes differ; default retained. This is not a qualified replacement renderer.",
+      "evidence_reused": true
     },
     {
       "id": "additional_resource_profile",
       "status": "PASS",
-      "evidence": "resource-summary.json / installed-resource-profile/qa-result.json",
-      "reason": "One separately observed 10s installed job passed; 50 external samples include up to 11 owned processes. Excluded from matched benchmark timing."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205/resource-summary.json / installed-resource-profile/qa-result.json",
+      "reason": "One separately observed 10s installed job passed; 50 external samples include up to 11 owned processes. Excluded from matched benchmark timing.",
+      "evidence_reused": true
     },
     {
       "id": "embedded_ram_telemetry",
       "status": "REVIEW_REQUIRED",
-      "evidence": "resource-summary.json",
-      "reason": "Both baseline and candidate embedded combined RAM sampler were empty. Zero is unavailable, not 0 MiB. Exact embedded sampler failure cause is unconfirmed; external observation does not fix product telemetry."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/telemetry-path-diagnostic.json",
+      "reason": "Strict PATH cannot spawn bare powershell (ENOENT); absolute OS executable exists. Optional telemetry P2 unmodified; empty RAM samples unavailable, not zero MiB.",
+      "evidence_reused": false
     },
     {
       "id": "runtime_and_asset_integrity",
       "status": "PASS",
-      "evidence": "payload-audit.json / target-second.log / node-final.tap",
-      "reason": "All packaged inventory hashes matched; per-job runtime verification pinned 4 executables and manifest with deny-write/delete handles; source/audio/PCM SHA and canonical validation retained."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/payload-audit.json / node-final.tap / tested-source-match.json",
+      "reason": "9060 payload hashes match; entire4 tools rehashed each job. Buffer ownership waits callback+drain; canonical/source/PCM/auth checks retained.",
+      "evidence_reused": false
     },
     {
       "id": "secret_scan",
       "status": "REVIEW_REQUIRED",
-      "evidence": "payload-audit.json / signature-review-final.json",
-      "reason": "No inherited operating secret value matched; raw vendor signature candidates remain explicitly reviewed, not automatically cleared."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/payload-audit.json / signature-review-final.json",
+      "reason": "Inherited secret matches0;9 raw vendor candidates all identical bytes/rules,parseable privatekeys0. Raw signature scan remains FAIL; no blanket security approval.",
+      "evidence_reused": false
     },
     {
       "id": "license_redistribution",
       "status": "BLOCKED",
-      "evidence": "license-review.json / installed licenses",
-      "reason": "FFmpeg/libx264 matching source/offer, existing frozen GPL/LGPL Python dependencies, MPL covered-source terms, actual Google headless provenance, font redistribution notices and four Python notice gaps require review. Notice presence alone is not redistribution compliance."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/payload-audit.json / build/dist/AIRWorker/licenses / license-closeout.json",
+      "reason": "Notice gaps now0 of10 npm/182 Python; branded Chrome, FFmpeg/libx264 corresponding-source/offer, GPL/LGPL/MPL/font and exact win10toast0.9 provenance still require review.",
+      "evidence_reused": false
     },
     {
       "id": "wuxia_visual_listening",
       "status": "REVIEW_REQUIRED",
-      "evidence": "prior R5 lipsync-review and preserved R7R media",
-      "reason": "Existing technical evidence reused. No new objective pixel defect confirmed; no new visual/listening approval claimed."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-007r5-20261205\\lipsync-review\\dialogue-qa.json",
+      "reason": "Existing technical evidence reused. No new objective pixel defect confirmed; no new visual/listening approval claimed.",
+      "evidence_reused": true
     },
     {
       "id": "real_dialogue_technical",
       "status": "PASS",
-      "evidence": "output/air-motion-007r5-20261205/lipsync-review/dialogue-qa.json",
-      "reason": "Reused saved Seojin/Dogyeom 203-frame evidence. Amplitude-based 3-pose, not phoneme recognition; final listening quality is separate."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-007r5-20261205\\lipsync-review\\dialogue-qa.json",
+      "reason": "Reused saved Seojin/Dogyeom 203-frame evidence. Amplitude-based 3-pose, not phoneme recognition; final listening quality is separate.",
+      "evidence_reused": true
     },
     {
       "id": "children_real_artwork",
       "status": "NOT_RUN",
-      "evidence": "output/air-motion-007r5-20261205/children-readiness.json",
-      "reason": "Approved same-source children artwork/recording/speaker/face patch bundle unavailable; no paid generation or TTS."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-007r5-20261205\\children-readiness.json",
+      "reason": "Approved same-source children artwork/recording/speaker/face patch bundle unavailable; no paid generation or TTS.",
+      "evidence_reused": true
     },
     {
       "id": "actual_long_dialogue",
       "status": "NOT_RUN",
-      "evidence": "prior 15-minute technical test",
-      "reason": "Preserved 21600-frame technical output uses about 4.59s original sound followed by silence; not real long-form dialogue success."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-007r2-20261205",
+      "reason": "Preserved 21600-frame technical output uses about 4.59s original sound followed by silence; not real long-form dialogue success.",
+      "evidence_reused": true
     },
     {
       "id": "preservation",
       "status": "PASS",
-      "evidence": "preservation.json",
-      "reason": "Prior media/reviews/installer and initial untracked hashes match; main HEAD unchanged. Only owned outputs losslessly compressed for disk headroom."
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/preservation.json / owned-processes-final.json",
+      "reason": "56 preservation comparisons including18initial untracked; main unchanged; no owned processes left. Lossless compression only; originals/installers retained.",
+      "evidence_reused": false
     },
     {
       "id": "release_and_008b",
       "status": "BLOCKED",
-      "evidence": "CTO decision required",
-      "reason": "No push, merge, production deployment/DB/queue/policy/operational Worker replacement or MOTION-008B."
+      "evidence": "closeout_summary",
+      "reason": "CTO release/exclusion/quality/legal/UI/performance decisions pending. No push/merge/deploy/prod DB/queue/policy/operational Worker replacement/008B.",
+      "evidence_reused": false
+    },
+    {
+      "id": "notice_windows_checkout",
+      "status": "PASS",
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\notice-windows-checkout.json",
+      "reason": "core.autocrlf=true checkout:5/5 mismatch before,0/5 after byte-preserving Git attributes. Installed runtime payload unchanged."
     }
   ],
   "python_failure_decisions": {
@@ -273,7 +309,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_admin_topic_visibility.py::test_codex_worker_admin_lists_repair_jobs_separately_from_normal_generation",
@@ -356,7 +394,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_ae_scene_preparation.py::test_supervisor_has_one_cross_platform_preparation_role",
@@ -439,7 +479,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_audio_storage_priority.py::test_storage_audio_never_attempts_drive",
@@ -524,7 +566,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_audio_storage_priority.py::test_storage_failure_without_drive_reports_failure",
@@ -609,7 +653,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_autopilot_pipeline.py::AutoPilotPipelineTests::test_queue_status_exposes_worker_and_active_project_state",
@@ -694,7 +740,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_category_writing_profiles.py::test_worker_applies_profile_to_plan_draft_and_rewrite",
@@ -777,7 +825,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_codex_content_runner.py::test_staged_runner_preserves_plan_script_media_dependency[None-None]",
@@ -859,7 +909,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_codex_content_runner.py::test_staged_runner_preserves_plan_script_media_dependency[None-02_script]",
@@ -941,7 +993,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_codex_content_runner.py::test_staged_runner_preserves_plan_script_media_dependency[None-02b_script_qa]",
@@ -1023,7 +1077,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_request_language_is_persisted[ko]",
@@ -1105,7 +1161,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_request_language_is_persisted[en]",
@@ -1187,7 +1245,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_request_language_is_persisted[ja]",
@@ -1269,7 +1329,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_request_language_is_persisted[es]",
@@ -1351,7 +1413,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_full_script_stages_use_selected_language[ko]",
@@ -1433,7 +1497,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_full_script_stages_use_selected_language[en]",
@@ -1515,7 +1581,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_full_script_stages_use_selected_language[ja]",
@@ -1597,7 +1665,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_content_language.py::test_full_script_stages_use_selected_language[es]",
@@ -1679,7 +1749,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_dashboard_pipeline_ui.py::test_cached_benchmark_still_submits_real_web_research_job",
@@ -1762,7 +1834,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_dashboard_pipeline_ui.py::test_hermes_title_generation_has_timeout_and_fallback",
@@ -1845,7 +1919,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_dashboard_pipeline_ui.py::test_server_restart_helper_matches_project_dashboard_processes",
@@ -1928,7 +2004,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_dashboard_rendering_jobs.py::test_worker_profiles_split_generation_and_rendering_roles",
@@ -2011,7 +2089,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_ec_supplemental_assets.py::test_submitted_ec_job_generates_reviews_publishes_and_reaches_renderer",
@@ -2092,7 +2172,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_ffmpeg_slideshow_service.py::test_ffmpeg_renderer_produces_exact_duration_and_progress",
@@ -2173,7 +2255,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_filmcraft_pipeline.py::test_filmcraft_cache_and_serial_scheduler_are_engine_specific",
@@ -2254,7 +2338,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_finish_user_topic_images.py::test_scene_state_source_request_preserves_unconfirmed_timing",
@@ -2335,7 +2421,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_manifest_prepare.py::test_gcs_manifest_downloads_config_and_assets_without_legacy_bucket_key",
@@ -2416,7 +2504,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_admin_render_queue_supports_direct_http_links",
@@ -2501,7 +2591,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_asset_complete_and_upload_routes_archive_to_gcs",
@@ -2586,7 +2678,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_asset_file_streaming_route_priority",
@@ -2671,7 +2765,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_asset_init_route_keeps_supabase_primary_and_gcs_secondary",
@@ -2756,7 +2852,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_direct_storage_url_and_fallback_hierarchy",
@@ -2841,7 +2939,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_project_detail_route_enriches_gcs_and_supabase_direct_cdn",
@@ -2926,7 +3026,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_remote_drive_worker_has_three_tier_storage",
@@ -3011,7 +3113,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_std_page_prioritizes_direct_cdn_urls",
@@ -3096,7 +3200,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_std_render_queue_generates_gcs_manifest_and_async_builder",
@@ -3181,7 +3287,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_gcs_storage_integration.py::TestGcsStorageIntegrationContract::test_tts_narration_and_segment_audio_archiving",
@@ -3266,7 +3374,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_google_drive_admin_config.py::test_worker_receives_admin_drive_token_and_root_through_bridge",
@@ -3351,7 +3461,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_google_drive_admin_config.py::test_submit_and_tts_use_current_drive_root_without_false_success",
@@ -3436,7 +3548,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_google_drive_oauth_reconnect.py::test_admin_settings_offers_drive_reconnect_instead_of_refresh_token_entry",
@@ -3519,7 +3633,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_grounded_script.py::test_grounded_stages_pin_astra",
@@ -3601,7 +3717,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_grounded_script.py::test_grounded_pipeline_mocked_no_paid_generation[False]",
@@ -3683,7 +3801,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_lipsync_video_worker.py::LipSyncWorkerTest::test_final_render_preserves_speed_and_refuses_wrong_duration",
@@ -3765,7 +3885,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_local_media_supervisor.py::test_no_overlapping_children_and_alternating_roles",
@@ -3848,7 +3970,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_local_media_supervisor.py::test_three_failures_block_role_and_render_pause_is_preserved",
@@ -3931,7 +4055,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_local_media_supervisor.py::test_region_jobs_use_separate_serialized_worker",
@@ -4014,7 +4140,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_local_media_supervisor.py::test_coordinate_role_does_not_import_ae_render_worker",
@@ -4097,7 +4225,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_local_media_supervisor.py::test_all_role_commands_resolve_to_tracked_entrypoints",
@@ -4180,7 +4310,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_local_media_supervisor.py::test_submitted_ae_waiting_project_is_polled_before_final_submission",
@@ -4263,7 +4395,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_longform_asset_readiness.py::test_sync_defaults_video_required_zone_to_first_12_scenes",
@@ -4345,7 +4479,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_media_requires_local_token_and_valid_local_mp4",
@@ -4428,7 +4564,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_approval_patches_only_selected_row_and_unblocks_scene[project-project-1-std_projects-project_payload]",
@@ -4511,7 +4649,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_approval_patches_only_selected_row_and_unblocks_scene[topic-topic-1-topics_queue-pregenerated_structure]",
@@ -4594,7 +4734,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_rejection_and_changed_media_never_approve",
@@ -4677,7 +4819,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_rejects_cross_origin_bad_identity_and_missing_note",
@@ -4760,7 +4904,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_rejects_mismatched_database_row",
@@ -4843,7 +4989,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_rpc_preserves_concurrent_unrelated_scene_change",
@@ -4926,7 +5074,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_review_rpc_rechecks_status_after_local_hash_verification",
@@ -5009,7 +5159,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_manga_console_review.py::test_gcs_scene_url_is_published_only_by_review_approval",
@@ -5092,7 +5244,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_motion_media_storage.py::test_short_video_imports_the_actual_last_frame_only_after_source_end",
@@ -5174,7 +5328,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_motion_studio.py::test_native_diagnostic_covers_all_current_effects_without_truncation",
@@ -5255,7 +5411,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_motion_video_review.py::test_video_review_receives_time_aligned_input_frames",
@@ -5336,7 +5494,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_music_hermes_admin_api.py::test_complete_route_chains_prompt_pack_after_music_trend_completion",
@@ -5418,7 +5578,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_native_worker_settings.py::test_new_jobs_inherit_defaults_but_preserve_explicit_fields",
@@ -5500,7 +5662,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_notion_learning_sync.py::test_worker_completion_mirrors_content_feedback_to_notion",
@@ -5582,7 +5746,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_notion_learning_sync.py::test_worker_settings_can_save_notion_env_values",
@@ -5664,7 +5830,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_project_music_integration.py::ProjectMusicIntegrationTest::test_get_music_plan_normalizes_track_count_from_saved_config",
@@ -5749,7 +5917,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_project_music_integration.py::ProjectMusicIntegrationTest::test_save_music_plan_persists_plan_and_updates_topic",
@@ -5834,7 +6004,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_project_music_integration.py::ProjectMusicStatusTest::test_generate_music_track_uses_selected_music_provider",
@@ -5919,7 +6091,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_project_music_integration.py::ProjectMusicStatusTest::test_music_render_playlist_queues_remote_drive_render",
@@ -6000,7 +6174,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_project_music_integration.py::ProjectMusicStatusTest::test_music_render_playlist_requires_thumbnail_and_metadata",
@@ -6081,7 +6257,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_quality_policy_registry.py::test_worker_policy_route_and_dashboard_are_wired",
@@ -6164,7 +6342,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_remote_drive_worker_progress.py::test_drive_downloads_retry_then_fall_back_to_supabase_storage",
@@ -6247,7 +6427,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_scene_asset_matcher.py::test_bulk_route_assigns_numbered_file_without_ai",
@@ -6332,7 +6514,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_scene_asset_review_ui.py::test_scene_asset_review_panel_is_rendered_from_scene_data",
@@ -6414,7 +6598,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_scene_crop_import_ui.py::test_scene_review_links_to_project_aware_crop_page",
@@ -6496,7 +6682,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_script_style_dynamic_integration.py::AutopilotPromptCaptureTests::test_manual_plan_absent_branch_directive_once",
@@ -6581,7 +6769,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_script_style_dynamic_integration.py::AliasAndDefaultPolicyEndToEndTests::test_db_failure_does_not_abort_autopilot_script_generation",
@@ -6666,7 +6856,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_sermon_chapters.py::test_media_queue_requires_current_approval_and_can_set_voice_after_draft",
@@ -6749,7 +6941,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_source_topics.py::test_summary_model_routing[02_topic_candidates-gpt-6-astra]",
@@ -6831,7 +7025,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_source_topics.py::test_summary_model_routing[02_script-gpt-6-astra]",
@@ -6913,7 +7109,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_source_topics.py::test_summary_model_routing[02_grounded_write-gpt-6-astra]",
@@ -6995,7 +7193,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_source_topics.py::test_summary_model_routing[02f_scene_visual_director-gpt-6-astra]",
@@ -7077,7 +7277,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_source_topics.py::test_summary_model_routing[02g_uploaded_video_scene_director-gpt-6-astra]",
@@ -7159,7 +7361,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_asset_upload_fallback.py::test_std_asset_upload_keeps_successful_local_file_when_drive_sync_fails",
@@ -7244,7 +7448,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_asset_upload_fallback.py::test_std_bulk_upload_reports_remote_and_local_results_separately",
@@ -7329,7 +7535,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_impersonation_authorization.py::test_std_impersonation_page_uses_a_real_session_token",
@@ -7412,7 +7620,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_media_console_noise.py::test_std_media_api_urls_are_not_rendered_directly_after_restore_failures",
@@ -7495,7 +7705,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_media_console_noise.py::test_subtitle_scene_cards_use_scene_visuals_before_stale_subtitle_media",
@@ -7578,7 +7790,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_media_console_noise.py::test_failed_drive_media_restore_does_not_emit_browser_404s",
@@ -7661,7 +7875,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_media_console_noise.py::test_failed_drive_audio_restore_does_not_fall_back_to_a_stale_tts_endpoint",
@@ -7744,7 +7960,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_media_console_noise.py::test_unlisted_cached_project_is_restored_without_a_failing_detail_request",
@@ -7827,7 +8045,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_project_list_compact_metadata.py::test_project_list_uses_compact_start_and_submission_dates",
@@ -7910,7 +8130,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_project_list_compact_metadata.py::test_same_topic_submission_is_shared_without_duplicate_rendering",
@@ -7993,7 +8215,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_project_list_compact_metadata.py::test_project_list_shows_a_compact_saved_thumbnail_first",
@@ -8076,7 +8300,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_project_submission_requirements.py::test_project_list_requires_video_for_the_intro_scenes_before_submit",
@@ -8158,7 +8384,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_project_submission_requirements.py::test_submission_claim_and_render_queue_deduplication_prevent_duplicate_jobs",
@@ -8240,7 +8468,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_render_drive_folder_contract.py::test_std_render_submission_keeps_project_files_in_one_drive_folder",
@@ -8325,7 +8555,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_render_drive_folder_contract.py::test_remote_render_outputs_use_manifest_project_folder_first",
@@ -8410,7 +8642,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_render_supabase_fallback.py::test_std_render_manifest_records_storage_fallback_locations",
@@ -8495,7 +8729,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_asset_direct_upload.py::test_dual_store_completion_is_idempotent_and_checks_project_persistence",
@@ -8580,7 +8816,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_asset_direct_upload.py::test_drive_archive_failure_does_not_block_a_storage_upload",
@@ -8665,7 +8903,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_asset_direct_upload.py::test_thumbnail_upload_uses_the_same_supabase_first_flow",
@@ -8750,7 +8990,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_media_hydration.py::test_project_scene_hydration_prefers_live_topic_supabase_media_before_drive_fallback",
@@ -8835,7 +9077,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_media_hydration.py::test_project_scene_hydration_prefers_supabase_video_before_drive_fallback",
@@ -8920,7 +9164,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_media_hydration.py::test_project_scene_hydration_prioritizes_the_uploaded_scene_asset",
@@ -9005,7 +9251,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_scene_media_hydration.py::test_media_restore_supports_legacy_assets_without_scene_number",
@@ -9090,7 +9338,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_sfx_library.py::test_sfx_library_request_includes_the_current_std_session_token",
@@ -9173,7 +9423,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_submit_feedback.py::test_project_submit_has_visible_pending_and_completion_feedback",
@@ -9256,7 +9508,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_submit_generated_scene_archives.py::test_render_queue_archives_generated_supabase_images_to_drive_with_asset_records",
@@ -9341,7 +9595,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_subtitle_mobile_layout.py::test_subtitle_workspace_uses_page_scroll_on_mobile_and_keeps_desktop_split_view",
@@ -9424,7 +9680,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_subtitle_mobile_layout.py::test_subtitle_cards_and_preview_do_not_clip_on_mobile",
@@ -9507,7 +9765,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_subtitle_section_controls.py::test_selected_scene_controls_live_in_the_style_toolbar_and_stay_disabled_until_selected",
@@ -9590,7 +9850,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_subtitle_section_controls.py::test_transition_name_is_not_repeated_below_the_scene_time",
@@ -9673,7 +9935,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_topic_cards.py::test_topic_cards_show_a_single_title_without_an_extra_start_button",
@@ -9756,7 +10020,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_topic_claim_locking.py::test_std_recommendations_exclude_assigned_rows_even_if_status_is_pending",
@@ -9837,7 +10103,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_topic_claim_locking.py::test_old_story_topics_receive_their_subtitle_style_defaults_on_claim",
@@ -9918,7 +10186,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_image_page_groups_all_configured_video_scenes_before_collapsed_body",
@@ -10001,7 +10271,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_image_page_explains_continuous_and_cut_video_workflows",
@@ -10084,7 +10356,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_existing_video_assets_are_preferred_over_scene_images",
@@ -10169,7 +10443,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_project_asset_stream_uses_drive_when_storage_copy_was_pruned",
@@ -10254,7 +10530,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_image_page_keeps_video_upload_available_when_a_scene_has_an_image",
@@ -10337,7 +10615,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_new_visual_uploads_are_saved_to_supabase_then_drive",
@@ -10422,7 +10702,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_video_media_priority.py::test_upload_init_keeps_storage_available_when_drive_is_unavailable",
@@ -10507,7 +10789,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_preview_returns_generated_audio_before_drive_persistence",
@@ -10590,7 +10874,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_preview_persists_the_same_audio_in_background",
@@ -10673,7 +10959,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_word_progress_is_shown_only_in_the_subtitle_editor",
@@ -10756,7 +11044,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_cached_preview_fetches_authenticated_audio_before_playback",
@@ -10839,7 +11129,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_cached_preview_regenerates_when_cached_drive_audio_fails",
@@ -10922,7 +11214,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_preview_deduplicates_requests_and_prefetches_upcoming_segments",
@@ -11005,7 +11299,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_subtitle_sync_retimes_saved_blocks_from_actual_audio_duration",
@@ -11088,7 +11384,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_final_tts_requires_dialogue_voice_different_from_narration",
@@ -11171,7 +11469,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_playback_syncs_the_current_scene_video",
@@ -11254,7 +11554,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_preview_falls_back_to_the_current_scene_media_when_subtitle_media_is_stale",
@@ -11337,7 +11639,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_vrew_preview_uses_scene_image_when_video_is_a_google_drive_view_link",
@@ -11420,7 +11724,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_elevenlabs_subscription_checks_use_a_short_server_cache",
@@ -11503,7 +11809,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_std_vrew_fast_preview.py::test_background_cache_omits_non_uuid_fallback_uploader_ids",
@@ -11586,7 +11894,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_submitted_video_coordinates.py::test_submission_extracts_analyzes_tracks_persists_and_reuses_without_codex",
@@ -11669,7 +11979,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_submitted_video_coordinates.py::test_cannot_reanalyze_after_direction_approval_or_reuse_changed_video",
@@ -11752,7 +12064,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_submitted_video_coordinates.py::test_corrupt_persisted_coordinates_are_not_used",
@@ -11835,7 +12149,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestFetchStoredTranslationsIgnoresAdminColumns::test_completed_status_with_filled_columns_returns_translation",
@@ -11917,7 +12233,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestFetchStoredTranslationsIgnoresAdminColumns::test_failed_status_with_null_columns_returns_empty",
@@ -11999,7 +12317,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestFetchStoredTranslationsIgnoresAdminColumns::test_ignores_translated_at_and_translation_status_columns",
@@ -12081,7 +12401,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestFetchStoredTranslationsIgnoresAdminColumns::test_pending_status_with_null_columns_returns_empty",
@@ -12163,7 +12485,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestTranslateEndpointWithTranslationStatus::test_all_three_languages_served_from_db_after_pipeline",
@@ -12258,7 +12582,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestTranslateEndpointWithTranslationStatus::test_completed_pipeline_serves_from_db_no_ai",
@@ -12340,7 +12666,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestTranslateEndpointWithTranslationStatus::test_failed_pipeline_uses_ai_fallback",
@@ -12422,7 +12750,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestTranslateEndpointWithTranslationStatus::test_mixed_completed_and_pending_topics",
@@ -12504,7 +12834,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestTranslateEndpointWithTranslationStatus::test_pending_pipeline_uses_ai_fallback",
@@ -12586,7 +12918,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_admin_pipeline.py::TestTranslateEndpointWithTranslationStatus::test_translation_status_not_in_response",
@@ -12668,7 +13002,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestFetchStoredTranslations::test_empty_topic_ids_returns_empty",
@@ -12750,7 +13086,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestFetchStoredTranslations::test_excludes_rows_with_null_translation",
@@ -12832,7 +13170,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestFetchStoredTranslations::test_returns_empty_on_network_error",
@@ -12914,7 +13254,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestFetchStoredTranslations::test_returns_empty_when_columns_absent",
@@ -12996,7 +13338,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestFetchStoredTranslations::test_returns_stored_translation_when_column_exists",
@@ -13078,7 +13422,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestFetchStoredTranslations::test_unsupported_lang_returns_empty",
@@ -13160,7 +13506,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestTranslateEndpointDbFirst::test_calls_ai_for_missing_translations_and_saves",
@@ -13242,7 +13590,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestTranslateEndpointDbFirst::test_degrades_gracefully_when_supabase_not_configured",
@@ -13324,7 +13674,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestTranslateEndpointDbFirst::test_partial_db_hit_only_calls_ai_for_missing",
@@ -13406,7 +13758,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestTranslateEndpointDbFirst::test_response_structure_matches_existing_contract",
@@ -13488,7 +13842,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestTranslateEndpointDbFirst::test_returns_stored_translation_without_ai_call",
@@ -13570,7 +13926,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_topic_translation_db.py::TestTranslateEndpointDbFirst::test_stored_takes_precedence_over_ai",
@@ -13652,7 +14010,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_worker_tts_speed_propagation.py::test_worker_speed_is_propagated_to_user_tts_path",
@@ -13734,7 +14094,9 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       },
       {
         "nodeid": "tests/test_worker_update_button.py::test_worker_update_button_calls_git_pull_api",
@@ -13817,11 +14179,13 @@
           "worker_impact": "이 분류는 위 실패 원인의 현재 Worker 실행·안정성 영향에 한정. native 종료/취소와 실제 출력은 별도 검사.",
           "security_impact": "인증/권한/자산 SHA 검증 제거 없음. 기존 R3 negative regression 및 자산 GET 경계 6개 유지."
         },
-        "cto_release_exclusion_approved": false
+        "cto_release_exclusion_approved": false,
+        "closeout_outcome": "FAIL",
+        "closeout_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\full-python-final-registered\\pytest-results.json"
       }
     ],
     "unknown": 0,
-    "basis": "R5 exact failure set and original R3B per-case executed baseline logs; no newly claimed baseline execution",
+    "basis": "Exact same 164 failure IDs; current full isolated run plus reused R3B executed baseline184-A/B/C evidence. No baseline rerun or new release exclusions.",
     "release_approved": false,
     "groups": [
       {
@@ -15242,12 +15606,16 @@
       }
     ],
     "statistics": {
-      "collected": 2383,
-      "passed": 2212,
+      "collected": 2391,
+      "executed_cases": 2391,
+      "passed": 2220,
       "failed": 164,
       "skipped": 7,
+      "collection_error_count": 0,
+      "setup_teardown_errors": 0,
       "failed_reports_including_subtests": 165,
-      "collection_error_count": 0
+      "xfail": 0,
+      "xpass": 0
     },
     "decision_counts": {
       "FIXED": 0,
@@ -15258,5 +15626,52 @@
       "UNKNOWN": 0
     }
   },
-  "benchmark_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205\\benchmark-comparison.json"
+  "benchmark_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\performance-comparison.json",
+  "packaging_metadata_commit": "2f9221a7a2731720a1037d31d54bf507c9794e69",
+  "closeout_summary": {
+    "A_technical_implementation": "LOCAL_TECHNICAL_VERIFIED",
+    "B_known_launch_P0_P1_unfixed_in_tested_scope": 0,
+    "B_scope_limit": "Does not certify unexecuted real STD UI or auto-exempt164existing failures",
+    "C_performance_target": "NOT_MET",
+    "D_std_real_ui": "NOT_RUN",
+    "D_historical_denial_reason": "UNKNOWN",
+    "E_work_quality": "USER_REVIEW_REQUIRED",
+    "E_children_real_artwork": "NOT_RUN_ASSET_BUNDLE_MISSING",
+    "F_license_and_security": "REVIEW_REQUIRED_DISTRIBUTION_BLOCKED",
+    "G_existing_failures": {
+      "D": 153,
+      "C": 9,
+      "E": 2,
+      "UNKNOWN": 0,
+      "cto_exclusion_approved": false
+    },
+    "H_release_blocked": true,
+    "performance_change_attempts": 2,
+    "installer": {
+      "package": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\build\\dist\\AIRWorker",
+      "installer": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\build\\installer\\AIRWorker-Isolated-008A-TEST-ONLY-0.0.8.7.exe",
+      "installer_sha256": "3aa2fbcae5f481213119f68a4a8990f68ea57f3ba2b5ff65ac58094b651f662d",
+      "installer_bytes": 891678715,
+      "version": "0.0.8.7",
+      "distribution_allowed": false,
+      "label": "TEST-ONLY / NOT-FOR-PRODUCTION",
+      "payload_files": 9060,
+      "payload_bytes": 2285858675,
+      "seconds": 494.57024329999695
+    },
+    "validation_drive": "D:/AIR-Motion-Isolated-Closeout-e2302a14/install",
+    "full_python_statistics": {
+      "collected": 2391,
+      "executed_cases": 2391,
+      "passed": 2220,
+      "failed": 164,
+      "skipped": 7,
+      "collection_error_count": 0,
+      "setup_teardown_errors": 0,
+      "failed_reports_including_subtests": 165,
+      "xfail": 0,
+      "xpass": 0
+    },
+    "node_passed": 277
+  }
 }
