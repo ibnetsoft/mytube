@@ -37,7 +37,11 @@ for label, folder, name in [('before_C', root, 'C-hair'), ('final_C', final, 'C-
     cap.release()
     result[label] = {'tested_frames': 240, 'probe_pixels_per_frame': len(xs), 'max_bright_gap_pixels': max(counts),
                      'frames_with_bright_gap': sum(v > 0 for v in counts), 'counts': counts}
-(root / 'hair-gap-negative-control.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+destination = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else root / 'hair-gap-negative-control.json'
+if not destination.is_relative_to(Path(__file__).resolve().parents[1] / 'output'):
+    raise ValueError('Dedicated checkout output scope required')
+destination.parent.mkdir(parents=True, exist_ok=True)
+destination.write_text(json.dumps(result, indent=2), encoding='utf-8')
 assert result['before_C']['max_bright_gap_pixels'] > 10, 'Negative control did not detect the observed defect'
 assert result['final_C']['max_bright_gap_pixels'] == 0
 assert result['final_E']['max_bright_gap_pixels'] == 0

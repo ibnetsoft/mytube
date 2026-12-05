@@ -11,6 +11,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(sys.argv[1]).resolve()
+REVIEW = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else OUT
+if not REVIEW.is_relative_to(Path(__file__).resolve().parents[1] / 'output'):
+    raise ValueError('Dedicated checkout output scope required')
+REVIEW.mkdir(parents=True, exist_ok=True)
 NAMES = ['A-blink', 'B-three-poses', 'C-hair', 'D-shoulder', 'E-combined']
 
 
@@ -94,7 +98,7 @@ for name in NAMES:
             region_contacts.append((name, i, Image.fromarray(rgb).crop((615, 485, 760, 675)) if name == 'C-hair'
                                     else Image.fromarray(rgb).crop((1185, 805, 1380, 945))))
         if name == 'E-combined' and i in [0, 25, 48, 120, 168, 216, 239]:
-            Image.fromarray(rgb).save(OUT / f'decoded-E-{i:03d}.png')
+            Image.fromarray(rgb).save(REVIEW / f'decoded-E-{i:03d}.png')
         count += 1
     assert not cap.read()[0]
     cap.release()
@@ -130,14 +134,14 @@ draw = ImageDraw.Draw(sheet)
 for index, (name, frame, image) in enumerate(contacts):
     x, y = index % 7 * 220, index // 7 * 225
     sheet.paste(image, (x, y + 30)); draw.text((x + 3, y + 4), name + ' / ' + str(frame), font=font, fill='white')
-sheet.save(OUT / 'decoded-faces-review.jpg', quality=96)
+sheet.save(REVIEW / 'decoded-faces-review.jpg', quality=96)
 sheet = Image.new('RGB', (7 * 220, 3 * 240), '#202020'); draw = ImageDraw.Draw(sheet)
 for index, (name, frame, image) in enumerate(region_contacts):
     image.thumbnail((215, 200)); x, y = index % 7 * 220, index // 7 * 240
     sheet.paste(image, (x, y + 30)); draw.text((x + 3, y + 4), name + ' / ' + str(frame), font=font, fill='white')
-sheet.save(OUT / 'decoded-regions-review.jpg', quality=96)
-(OUT / 'media-qa.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
-(OUT / 'benchmarks.json').write_text(json.dumps(benchmarks, indent=2), encoding='utf-8')
+sheet.save(REVIEW / 'decoded-regions-review.jpg', quality=96)
+(REVIEW / 'media-qa.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
+(REVIEW / 'benchmarks.json').write_text(json.dumps(benchmarks, indent=2), encoding='utf-8')
 assert all(not v['pose_mismatches'] for v in results.values()), 'Decoded face pose mismatch'
 assert all(max(v['roi_max_frame_mae'].values()) < 4 for v in results.values()), 'Decoded ROI fidelity error'
 for name, roles in [('C-hair', ['hair']), ('D-shoulder', ['cloth']), ('E-combined', ['hair', 'cloth'])]:
