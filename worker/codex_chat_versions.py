@@ -39,6 +39,11 @@ def versions(store, task):
     if (after_media.get('ai_chat_request_id') != task['id']
             or after_media['sha256'] != task['result']['sha256']):
         raise ValueError('수정 결과와 요청의 연결이 바뀌었습니다.')
+    if task.get('_attempt_id') and after_media.get('ai_chat_attempt_id') != task['_attempt_id']:
+        raise ValueError('수정 결과의 실행 회차가 바뀌었습니다.')
+    revision = task.get('receipt', {}).get('draft_revision')
+    if revision and after_media.get('source_draft_revision') != revision:
+        raise ValueError('수정 결과의 지시 연결이 바뀌었습니다.')
     before, before_media = asset(store, task, before_id)
     expected = task.get('_baseline', {}).get('sha256') or after_media.get('source_prior_sha256')
     if expected and expected != before_media['sha256']:
@@ -51,7 +56,9 @@ def comparison(store, task):
     pair = versions(store, task)
     row = scene(store, task)
     current = row.get('metadata') or {}
-    selected = next((key for key, (item, _) in pair.items() if item['id'] == current.get('video_asset_id')), 'other')
+    pointer = current.get('director_visual_preview') or {}
+    selected = next((key for key, (item, media) in pair.items() if item['id'] == current.get('video_asset_id')
+                     and pointer.get('asset_id') == item['id'] and pointer.get('sha256') == media['sha256']), 'other')
     marker = current.get('ai_chat_video_selection') or {}
     return {'revision': row['updated_at'], 'selected': selected,
             'can_restore': selected == 'after',
@@ -98,12 +105,13 @@ def select_version(store, task, version, expected_revision):
     metadata = row.get('metadata') or {}
     item, media = pair[version]
     pointer = metadata.get('director_visual_preview') or {}
-    if metadata.get('video_asset_id') == item['id'] and pointer.get('sha256') == media['sha256']:
+    if metadata.get('video_asset_id') == item['id'] and pointer.get('asset_id') == item['id'] and pointer.get('sha256') == media['sha256']:
         return comparison(store, task)  # A lost response / duplicate click is safe.
     if row['updated_at'] != expected_revision:
         raise ValueError('비교 후 씬이 변경되었습니다. 현재 버전을 다시 확인해 주세요.')
-    other = pair['after' if version == 'before' else 'before'][0]['id']
-    if metadata.get('video_asset_id') != other:
+    other_item, other_media = pair['after' if version == 'before' else 'before']
+    other = other_item['id']
+    if metadata.get('video_asset_id') != other or pointer.get('asset_id') != other or pointer.get('sha256') != other_media['sha256']:
         raise ValueError('다른 작업의 영상이 선택되어 있어 덮어쓰지 않았습니다.')
     if version == 'after' and (metadata.get('ai_chat_video_selection') or {}).get('request_id') != task['id']:
         raise ValueError('이 요청에서 되돌린 영상만 다시 적용할 수 있습니다.')

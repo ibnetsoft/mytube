@@ -67,8 +67,17 @@ def test_other_selected_video_and_unrelated_source_cannot_be_replaced(fixture):
     assert comparison(store,task)['selected']=='other'
     with pytest.raises(ValueError,match='다른 작업'):select_version(store,task,'before',store.row['updated_at'])
     store.row['metadata']['video_asset_id']=BEFORE
+    store.row['metadata']['director_visual_preview']={'asset_id':BEFORE,'sha256':'a'*64}
     assert not comparison(store,task)['can_reapply']
     with pytest.raises(ValueError,match='이 요청에서 되돌린'):select_version(store,task,'after',store.row['updated_at'])
+    assert not store.writes
+
+
+def test_inconsistent_preview_cannot_claim_or_replace_selected_media(fixture):
+    store,task=fixture
+    store.row['metadata']['director_visual_preview']['sha256']='c'*64
+    assert comparison(store,task)['selected']=='other'
+    with pytest.raises(ValueError,match='다른 작업'):select_version(store,task,'before',store.row['updated_at'])
     assert not store.writes
 
 
