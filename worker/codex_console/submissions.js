@@ -61,7 +61,7 @@
       field('등록 일시', row.created_at ? new Date(row.created_at).toLocaleString('ko-KR') : '미입력');
       field('승인 상태', {pending:'승인 대기',approved:'승인됨',rejected:'반려'}[row.status] || row.status);
       field('카테고리', brief.category);
-      field('분량', brief.duration_minutes == null ? '' : brief.duration_minutes + '분');
+      field('분량', brief.shorts_production ? brief.shorts_production.target_seconds + '초 · 쇼츠 9:16 · '+brief.shorts_production.structure : brief.duration_minutes == null ? '' : brief.duration_minutes + '분');
       field('입력 언어', languages[brief.input_language] || brief.input_language);
       field('대본 언어', languages[brief.language] || brief.language);
       translatedNodes.setting_country = field('배경 국가', brief.setting_country);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { topicUiText } from '@/lib/topicUiText'
 import Image from 'next/image'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
+import { SHORTS_STRUCTURES } from '@/lib/stdShortsProduction'
 
 const imageStyles = [
     { key: 'jidaigeki_cel', name: '일본 옛날이야기 · 시대극 애니메이션' },
@@ -29,6 +30,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const [images, setImages] = useState<{ name: string; data: string }[]>([])
     const [nonverbal, setNonverbal] = useState(false)
     const [documentary, setDocumentary] = useState(false)
+    const [shorts, setShorts] = useState(false)
     const [busy, setBusy] = useState(false)
     const [reading, setReading] = useState(false)
     const [error, setError] = useState('')
@@ -84,18 +86,25 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             const data = Object.fromEntries(new FormData(form).entries()); delete data.images
             const body = JSON.stringify({ ...data, language: documentary ? 'ja' : data.language,
                 production_mode: documentary ? 'standard' : data.production_mode,
-                ae_scene_delivery: 'gcs', input_language: locale, duration_minutes: Number(data.duration_minutes), character_images: images })
+                ae_scene_delivery: 'gcs', input_language: locale, duration_minutes: Number(data.duration_minutes), character_images: images,
+                ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:data.shorts_structure} } : {}) })
             if (submission.current.body !== body) submission.current = { key: crypto.randomUUID(), body }
             inFlight.current = true; setBusy(true); setError(''); setNotice('')
             try {
                 const res = await fetch('/api/std/topic-submissions', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': submission.current.key }, body })
                 const result = await res.json(); if (!res.ok) throw new Error(result.error)
-                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); submission.current = { key: '', body: '' }
+                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setShorts(false); submission.current = { key: '', body: '' }
                 setNotice(ui('토픽을 등록했습니다. 승인 대기 중입니다.')); await load()
             } catch (e) { setError(e instanceof Error ? e.message : '등록 실패') }
             finally { inFlight.current = false; setBusy(false) }
         }}>
             <fieldset disabled={busy} className="space-y-5">
+                <label className="block">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={shorts ? 'shorts' : 'longform'} onChange={e=>setShorts(e.target.value==='shorts')} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option></select></label>
+                {shorts && <div className="grid gap-4 rounded-lg border border-cyan-500/30 p-4 sm:grid-cols-2">
+                    <label>{ui('목표 길이 (초)')}<input aria-label="쇼츠 목표 길이" name="target_seconds" type="number" min={10} max={180} step={1} defaultValue={60} required className={input}/></label>
+                    <label>{ui('대본 구성')}<select name="shorts_structure" className={input}>{Object.entries(SHORTS_STRUCTURES).map(([key,label])=><option key={key} value={key}>{ui(label)}</option>)}</select></label>
+                    <p className="text-xs text-gray-400 sm:col-span-2">{ui('도입 훅 → 핵심 전개 → 결말로 구성합니다. 목표 길이는 기획값이며 실제 음성 길이는 녹음 후 확인합니다.')}</p>
+                </div>}
                 <p className="text-sm text-gray-400">{ui('입력 내용은 태국어·베트남어로 작성할 수 있습니다. 최종 대본은 선택한 대본 언어로 각색합니다.')}</p>
                 <label className="block">{ui('토픽 제목 *')}<input name="title" required maxLength={200} className={input} placeholder={ui('이야기의 제목')} /></label>
                 <label className="block">{ui('유튜브 URL')}<input name="youtube_url" type="url" maxLength={2048} className={input} placeholder="https://www.youtube.com/watch?v=..." /></label>
@@ -120,7 +129,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                         set('language','ja');set('setting_country',ui('일본'));set('production_mode','standard');set('era_region',ui('현대 일본 · 도쿄 근교 주거지역'))
                         const radio=form.querySelector<HTMLInputElement>('input[value="jp_domestic_watercolor"]');if(radio)radio.checked=true
                     }}><option value="" disabled>{categories.length ? ui('카테고리를 선택하세요') : ui('카테고리 불러오는 중…')}</option>{categories.map(category => <option key={category.id} value={category.name}>{ui(category.name)}</option>)}</select></label>
-                    <label>{ui('분량 (분)')}<input name="duration_minutes" type="number" required readOnly={documentary} min={1} max={nonverbal ? 10 : 60} defaultValue={15} className={input} /></label>
+                    {!shorts && <label>{ui('분량 (분)')}<input name="duration_minutes" type="number" required readOnly={documentary} min={1} max={nonverbal ? 10 : 60} defaultValue={15} className={input} /></label>}
                     <label>{ui(nonverbal ? '기획 설명 언어' : '대본 언어')}<select name="language" disabled={documentary} className={input} onChange={event => {
                         if (event.currentTarget.value !== 'ja') return
                         const form = event.currentTarget.form

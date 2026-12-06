@@ -1,0 +1,41 @@
+import { outputFormatForProject, normalizeOutputFormat } from './stdOutputFormat'
+
+export type ShortsStructure = 'story_turn' | 'problem_solution' | 'explain'
+export type ShortsProduction = { version: 1; target_seconds: number; structure: ShortsStructure }
+export const SHORTS_STRUCTURES = { story_turn: '사건·반전', problem_solution: '문제·해결', explain: '핵심 설명' }
+export function normalizeShortsProduction(raw: any): ShortsProduction {
+    if (raw?.version !== 1 || !Number.isInteger(raw.target_seconds) || raw.target_seconds < 10 || raw.target_seconds > 180
+        || !Object.hasOwn(SHORTS_STRUCTURES, raw.structure)) throw new Error('쇼츠 목표는 10~180초이며 대본 구성을 선택해야 합니다.')
+    return { version: 1, target_seconds: raw.target_seconds, structure: raw.structure }
+}
+export function isShortsProject(project: any) { return outputFormatForProject(project).mode === 'shorts' }
+export function shortsProductionForProject(project: any): ShortsProduction | null {
+    if (!isShortsProject(project)) return null
+    const payload = project?.project_payload || {}
+    const raw = payload.render_settings?.shorts_production || payload.structure?.shorts_production
+    return raw ? normalizeShortsProduction(raw) : null
+}
+export function shortsSubmissionSettings(input: any) {
+    if (!input.output_format) return {}
+    const output_format = normalizeOutputFormat(input.output_format)
+    if (output_format.mode !== 'shorts') return { output_format }
+    const shorts_production = normalizeShortsProduction(input.shorts_production)
+    return { output_format, shorts_production, duration_seconds: shorts_production.target_seconds }
+}
+export const PORTRAIT_COMPOSITION = 'Portrait 9:16 composition. One focal event per cut; keep the visible face, acting hand and essential prop/action result together inside the frame. Choose a motivated close or medium relationship shot instead of squeezing a wide ensemble into a narrow crop. Preserve identity, anatomy, prop state and spatial continuity. Reserve lower space for editable subtitles and keep essential information away from the far right edge. Prefer a fixed camera with brief readable gestures, gaze or facial changes; no running cycle or sliding posed characters. Do not use effects to replace causal action. No baked captions, UI, logos or text.'
+export function imagePromptForOutput(prompt: string, project: any) {
+    if (outputFormatForProject(project).aspect_ratio !== '9:16') return prompt
+    const body = prompt.replace(/^\[Portrait composition\][\s\S]*?\[Source prompt\]\s*/i, '')
+        .replace(/--ar\s+\d+\s*:\s*\d+/gi, '--ar 9:16').replace(/\b16:9\b/g, '9:16')
+    return `[Portrait composition]\n${PORTRAIT_COMPOSITION}\n\n[Source prompt]\n${body}`
+}
+export function selectedCoverAsset(project: any, assets: any[]) {
+    if (!isShortsProject(project)) return assets.find(a => String(a.asset_type).toLowerCase() === 'thumbnail')
+    const id = project.project_payload?.shorts_cover_design?.final_asset_id
+    return id ? assets.find(a => a.id === id) : undefined
+}
+export function shortsCoverDone(project: any) {
+    const design = project.project_payload?.shorts_cover_design
+    return Boolean(design?.contract === 'shorts-cover/v1' && design.final_asset_id && design.width === 1080 && design.height === 1920
+        && project.progress_payload?.shorts_cover_completed === true)
+}

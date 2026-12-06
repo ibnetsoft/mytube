@@ -98,6 +98,9 @@ import StdTemplateOverlay from '@/components/StdTemplateOverlay'
 import { templateOverlaySettings } from '@/lib/stdTemplateOverlay'
 import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/lib/stdOutputFormat'
 import StdOutputFormatControl from '@/components/StdOutputFormatControl'
+import StdShortsProductionPanel from '@/components/StdShortsProductionPanel'
+import StdShortsCoverEditor from '@/components/StdShortsCoverEditor'
+import { imagePromptForOutput } from '@/lib/stdShortsProduction'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -5007,6 +5010,7 @@ export default function StdPortalPage() {
         setSelectedSubIndex(0)
 
         const renderSettings = {
+            ...(selectedProject?.project?.project_payload?.structure?.render_settings?.output_format?.mode === 'shorts' ? selectedProject.project.project_payload.structure.render_settings : {}),
             ...(selectedProject?.project?.project_payload?.settings || {}),
             ...(selectedProject?.project?.project_payload?.render_settings || {}),
         }
@@ -9867,7 +9871,7 @@ export default function StdPortalPage() {
                         </div>
                     )}
                     {selectedProject && ['script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'template', 'render'].includes(currentNav) &&
-                        <StdOutputFormatControl key={selectedProject.project.id} project={selectedProject.project} locale={currentLocale}
+                        <StdOutputFormatControl key={`output-${selectedProject.project.id}`} project={selectedProject.project} locale={currentLocale}
                             disabled={generatingTts || Boolean(submittingProjectId) || subtitleSaveState === 'saving' || sceneAe.saving || sceneAeDraftCount > 0}
                             onSave={async (format: OutputFormat) => {
                                 const id = selectedProject.project.id
@@ -9895,6 +9899,10 @@ export default function StdPortalPage() {
                                     await persistVrewVoiceSubtitles(speechSubtitlesRef.current, { strict: true, renderSettings })
                                 }
                             }} />}
+                    {selectedProject && projectOutputFormat.mode === 'shorts' && ['script_plan','script_gen','image_gen','subtitle_vrew'].includes(currentNav) &&
+                        <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
+                    {selectedProject && currentNav === 'thumbnail' && projectOutputFormat.mode === 'shorts' &&
+                        <StdShortsCoverEditor key={`shorts-cover-${selectedProject.project.id}`} project={selectedProject.project} scenes={selectedProject.scenes} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,shorts_cover_design:data.shorts_cover_design},progress_payload:{...previous.project.progress_payload,shorts_cover_completed:data.shorts_cover_completed}}}:previous)}/>}
                     {/* [자막 생성 탭 (유저앱 subtitle_gen.html과 100% 동일 구현)] */}
                     {selectedProject && currentNav === 'image_gen' && <StdHorizontalWebtoonMode project={selectedProject.project} headers={authedJsonHeaders} onSaved={()=>openProject(selectedProject.project.id,undefined,undefined,true)}/>}
                     {selectedProject && isNonverbalProject(selectedProject.project) && ['script_plan','script_gen','tts','subtitle_vrew'].includes(currentNav) && <StdNonverbalPlan project={selectedProject.project} headers={authedJsonHeaders} locale={currentLocale} onApplied={() => void openProject(selectedProject.project.id, undefined, undefined, true)} />}
@@ -12115,7 +12123,7 @@ export default function StdPortalPage() {
                                                                         {ui('보기')}
                                                                     </a>
                                                                 ) : <span className="text-gray-500">{ui('이미지 없음')}</span>}
-                                                                <button type="button" className="ml-auto text-sky-300 hover:text-sky-200 disabled:text-gray-600" disabled={!String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim()} onClick={() => copyPromptText(String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim())} aria-label={`${ui('씬')} ${sNum} ${ui('이미지 프롬프트 복사')}`}>
+                                                                <button type="button" className="ml-auto text-sky-300 hover:text-sky-200 disabled:text-gray-600" disabled={!String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim()} onClick={() => copyPromptText(imagePromptForOutput(String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim(), selectedProject.project))} aria-label={`${ui('씬')} ${sNum} ${ui('이미지 프롬프트 복사')}`}>
                                                                     {ui('프롬프트 복사')}
                                                                 </button>
                                                                 {isMiddleVideo && <label className={`${isUploading ? 'pointer-events-none text-gray-500' : 'cursor-pointer text-amber-300 hover:text-amber-200'} transition-colors`}>
@@ -12646,7 +12654,7 @@ export default function StdPortalPage() {
                     )}
 
                     {/* [썸네일 탭 (유저앱 thumbnail.html과 100% 동일한 4단계 썸네일 제작 스튜디오)] */}
-                    {currentNav === 'thumbnail' && (
+                    {currentNav === 'thumbnail' && projectOutputFormat.mode !== 'shorts' && (
                         <div className="space-y-5 max-w-6xl mx-auto w-full flex flex-col h-full pb-10">
                             {/* 1단계: 제목 및 스타일 설정 (가로 와이드 3단 레이아웃) */}
                             <div className="bg-[#1c2027] border border-white/10 rounded-2xl p-3 sm:p-5 shadow-xl space-y-4">

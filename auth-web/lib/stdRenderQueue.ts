@@ -11,6 +11,7 @@ import { reviewedAeMouthAssets } from './stdAeMouth'
 import { comicSettingsForProject, isComicProject, isWebtoonVideoProject, selectComicMedia, comicSceneTimings } from './stdComic'
 import { motionForProject, motionOutputAspect, finalRenderMethod } from './stdMotionStudio'
 import { outputFormatForProject } from './stdOutputFormat'
+import { selectedCoverAsset } from './stdShortsProduction'
 import filmcraftFinalContract from './filmcraftNativeContract.json'
 import { assertRecordedSceneDirections } from './stdSceneExecution'
 import { subtitleGain } from './stdSpeechGain'
@@ -636,7 +637,7 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         : buildSceneTimingStarts(scenes, subtitles)
     const workerTts = isNonverbalProject(project) || narrationIdentity ? null : buildWorkerTtsPlan(project, subtitles)
 
-    const thumbnailAsset = activeAssets.find((asset: any) => String(asset.asset_type || '').toLowerCase() === 'thumbnail')
+    const thumbnailAsset = selectedCoverAsset(project, activeAssets)
     let thumbnailFilename: string | null = null
     const thumbnailStorage = thumbnailAsset ? storageSourceForAsset(thumbnailAsset) : null
     if (thumbnailStorage) {
@@ -649,6 +650,7 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
     }
 
     const renderSettings = {
+        ...(project.project_payload?.structure?.render_settings?.output_format?.mode === 'shorts' ? project.project_payload.structure.render_settings : {}),
         ...(project.project_payload?.settings || {}),
         ...(project.project_payload?.render_settings || {}),
         ...(project.project_payload?.render_settings?.output_format && project.project_payload.render_settings.motion ? { motion: motionForProject(project) } : {}),
@@ -802,7 +804,7 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
         : buildSceneTimingStarts(scenes, subtitles)
     const workerTts = isNonverbalProject(project) || recordedTiming ? null : buildWorkerTtsPlan(project, subtitles)
 
-    const thumbnailAsset = activeAssets.find((asset: any) => String(asset.asset_type || '').toLowerCase() === 'thumbnail')
+    const thumbnailAsset = selectedCoverAsset(project, activeAssets)
     let thumbnailFilename: string | null = null
     const thumbnailStorage = thumbnailAsset ? storageSourceForAsset(thumbnailAsset) : null
     if (thumbnailStorage) {
@@ -893,6 +895,7 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
     }
 
     const renderSettings = {
+        ...(project.project_payload?.structure?.render_settings?.output_format?.mode === 'shorts' ? project.project_payload.structure.render_settings : {}),
         ...projectRenderSettings,
         ...(project.project_payload?.render_settings?.output_format && project.project_payload.render_settings.motion ? { motion: motionForProject(project) } : {}),
         ...(isComicProject(project) ? {comic:comicSettingsForProject(project)} : {}),

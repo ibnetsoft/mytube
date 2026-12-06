@@ -610,7 +610,7 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
     if (projectPayloadPatch.render_settings) {
         const stored = project.project_payload?.render_settings || {}
         projectPayloadPatch.render_settings = { ...projectPayloadPatch.render_settings }
-        for (const key of ['output_format', 'output_format_history']) {
+        for (const key of ['output_format', 'output_format_history', 'shorts_production']) {
             if (stored[key] !== undefined) projectPayloadPatch.render_settings[key] = stored[key]
             else delete projectPayloadPatch.render_settings[key]
         }

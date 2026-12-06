@@ -98,9 +98,10 @@ def package(workflow, request, applied=None):
         if workflow['stages'][i].get('output'):structure[key]=workflow['stages'][i]['output']
     if len(workflow['stages']) > 4 and workflow['stages'][4].get('output'):
         structure['sfx_generation_plan'] = {**copy.deepcopy(workflow['stages'][4]['output']), 'contract':'elevenlabs_sfx_plan/v1', 'status':workflow['stages'][4]['status']}
-    return {'script':render_script(first),'structure':structure,'manual_workflow':workflow,
+    from worker.shorts_production import attach
+    return attach({'script':render_script(first),'structure':structure,'manual_workflow':workflow,
             'applied_guidelines':applied or [],'remaining':[],
-            'completion_scope':'manual_script_and_direction_plans_only'}
+            'completion_scope':'manual_script_and_direction_plans_only'}, request)
 
 TASKS = [
  '''Write the requested script only. Return {scenes:[{scene_id,title,visual_action,spoken_blocks:[{kind:narration|dialogue,speaker,text}]}],quality_notes:[]}. Use stable ASCII scene IDs in story order. Optional sfx:[string] and screen_text:[string] are nonspoken. visual_action is a concrete, unspoken account of what the audience sees. Spoken blocks contain only words to be voiced; dialogue needs a named speaker. Silent scenes use an empty spoken_blocks list. Follow confirmed language, genre, era and continuity. Improve story causality, character choices and episode payoff; avoid repetitive injuries, waiting and visible-action narration. Do not generate image prompts, video prompts, AE directions, music, publishing metadata or footage. Do not claim assets exist. There is no downstream automatic step.''',
@@ -132,14 +133,18 @@ def generate(index, request, workflow, identity, notify, runner=None):
              'approved_guidance':workflow.get('approved_guidance',''),'current_revision':workflow['revision'],'user_notes':workflow.get('feedback',''),'scene_image_prompt_drafts':workflow.get('scene_image_prompts',{}),'recorded_quality_findings':workflow.get('quality_control',{})}
     if index == 0:
         context['allowed_audio_tags'] = list(TAGS)
+    from worker.shorts_production import planning, stage_task, validate_script
+    shorts_plan = planning(request)
+    if shorts_plan: context['shorts_plan'] = shorts_plan
     notify(f'{index+1}/5 {LABELS[index]} 생성 중')
     from worker.generation_validation import validated_stage
     def validate_generated(value):
         validate(index, value, workflow)
         if index == 0:
             validate_manual_tags(value['scenes'], required=True)
+            if shorts_plan: validate_script(value, request)
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
-        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index],validate_generated)
+        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request),validate_generated)
     if index == 0:
         value['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
     notify(f'{index+1}/5 {LABELS[index]} 결과 검토 중')

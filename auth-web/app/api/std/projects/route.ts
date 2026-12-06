@@ -34,7 +34,7 @@ export async function GET(req: Request) {
 
     const { data, error } = await supabaseAdmin
         .from('std_projects')
-        .select('id,title,status,language,category_id,employee_email,topic_queue_id,assigned_duration_minutes,estimated_payout,drive_folder_id,created_at,updated_at,submitted_at,saved_render_version:progress_payload->latest_render_version,saved_thumbnail_design_url:project_payload->thumbnail_design->>thumbnail_url,saved_thumbnail_bg_url:project_payload->>thumbnail_bg_url,saved_thumbnail_design_bg_url:project_payload->thumbnail_design->>bg_url,saved_progress_thumbnail_bg_url:progress_payload->>thumbnail_bg_url,saved_source_thumbnail_bg_url:source_payload->>thumbnail_bg_url,source_titles:source_payload->title_translations,project_titles:project_payload->title_translations')
+        .select('id,title,status,language,category_id,employee_email,topic_queue_id,assigned_duration_minutes,estimated_payout,drive_folder_id,created_at,updated_at,submitted_at,saved_render_version:progress_payload->latest_render_version,saved_thumbnail_design_url:project_payload->thumbnail_design->>thumbnail_url,saved_thumbnail_bg_url:project_payload->>thumbnail_bg_url,saved_thumbnail_design_bg_url:project_payload->thumbnail_design->>bg_url,saved_progress_thumbnail_bg_url:progress_payload->>thumbnail_bg_url,saved_source_thumbnail_bg_url:source_payload->>thumbnail_bg_url,source_titles:source_payload->title_translations,project_titles:project_payload->title_translations,saved_output_mode:project_payload->render_settings->output_format->>mode,planned_output_mode:project_payload->structure->render_settings->output_format->>mode,saved_cover:project_payload->shorts_cover_design,saved_cover_completed:progress_payload->>shorts_cover_completed')
         .eq('employee_email', auth.requester.email)
         .is('list_deleted_at', null)
         .order('updated_at', { ascending: false })
@@ -122,6 +122,15 @@ async function buildProjectList(baseProjects: any[]) {
         throw error
     }
     const contextById = new Map(contexts.map(context => [context.id, context]))
+    for (const project of projects) {
+        project.saved_output_mode = project.saved_output_mode || project.planned_output_mode
+        if (project.saved_output_mode !== 'shorts') continue
+        const context = contextById.get(project.id)
+        if (context) contextById.set(project.id, { ...context, project_payload: { ...context.project_payload,
+            render_settings: { ...context.project_payload?.render_settings, output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'} },
+            shorts_cover_design: project.saved_cover }, progress_payload: { ...context.progress_payload,
+            shorts_cover_completed: project.saved_cover_completed === 'true' || project.saved_cover_completed === true } })
+    }
     if (projects.some(project => !contextById.has(project.id))) {
         throw new Error('Missing project status context')
     }

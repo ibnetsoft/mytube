@@ -58,13 +58,15 @@ def plan_package(stage, job_id, package):
                'character_anchors': package.get('structure', {}).get('character_anchors') or package.get('character_anchors')}
     if not isinstance(context['final_script'], str) or not context['final_script'].strip():
         raise ValueError('Final narration or action script is required before packaging')
+    output_format = (package.get('render_settings') or {}).get('output_format') or ((package.get('structure') or {}).get('render_settings') or {}).get('output_format')
+    if output_format and output_format.get('mode') == 'shorts': context['output_format'] = output_format
     fingerprint = hashlib.sha256(json.dumps(context, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     previous = package.get('publish_package') or {}
     if previous.get('version') == VERSION and previous.get('source_sha256') == fingerprint:
         validate(package)
         return package
     raw = validated_stage(lambda name, supplied, task: stage(job_id, name, supplied, task),
-                          '04_final_script_publish_package', context, TASK, validate)
+                          '04_final_script_publish_package', context, TASK + (' For output_format.mode=shorts replace the landscape thumbnail instruction with a portrait 9:16 cover, one focal event and short editable hook; no baked text.' if context.get('output_format',{}).get('mode') == 'shorts' else ''), validate)
     package.update({key: raw[key] for key in ('publish_metadata', 'thumbnail_hook_texts', 'thumbnail_image_prompt')})
     guard = 'no text, no letters, no words, no captions, no watermark'
     package['thumbnail_image_prompt'] = raw['thumbnail_image_prompt'].rstrip() + '\n' + guard

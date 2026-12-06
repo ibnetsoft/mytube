@@ -280,7 +280,9 @@ class StartRequest(BaseModel):
     category: str = Field(default='', max_length=80)
     category_id: str = Field(default='', max_length=16)
     duration_minutes: int = Field(default=15, ge=1, le=360)
-    duration_seconds: int | None = Field(default=None, ge=60, le=3600)
+    duration_seconds: int | None = Field(default=None, ge=1, le=3600)
+    output_format: dict | None = None
+    shorts_production: dict | None = None
     language: Literal['ko', 'en', 'ja', 'es'] = 'ko'
     setting_country: str = Field(default='', max_length=80)
     era_region: str = Field(default='현대 지방 소도시', max_length=120)
@@ -318,6 +320,14 @@ class StartRequest(BaseModel):
 
     @model_validator(mode='after')
     def validate_image_layer_scene_range(self):
+        from worker.shorts_production import is_shorts, profile
+        if is_shorts(self.model_dump()):
+            selected = profile(self.model_dump())
+            self.duration_seconds = selected['target_seconds']
+            self.duration_minutes = (self.duration_seconds + 59) // 60
+            self.manual_stages = self.production_mode != 'nonverbal_preschool'
+        elif self.duration_seconds is not None and self.duration_seconds < 60:
+            raise ValueError('일반 제작의 초 단위 길이는 60초 이상입니다.')
         if self.manual_stages and (self.mode != 'new' or self.production_mode == 'nonverbal_preschool'):
             raise ValueError('단계별 진행은 신규 대본 작업에서 사용하세요. 논버벌 전용 작업은 기존 흐름을 유지합니다.')
         if self.character_state_count and (self.mode != 'new' or self.production_mode != 'standard'):
@@ -871,6 +881,7 @@ def script_settings_save(value: dict):
 def health():
     from worker.generation_validation import PROFILE
     return {'service': 'codex-local-console', 'port': PORT, 'legacy_dashboard': False,
+            'shorts_production_version': 1,
             'generation_validation_profile': PROFILE,
             'effect_scope_version': 1,
             'script_web_delivery_version': 1,

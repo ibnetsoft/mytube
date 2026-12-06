@@ -33,6 +33,10 @@ def finalize_sfx(runner, identity, package, notify, snapshot=None):
 
 
 def produce(identity, request, snapshot, output, notify, sources=None):
+    from worker.shorts_production import prepare_request, attach, stage_task
+    request = prepare_request(request)
+    if request.get('production_mode') == 'nonverbal_preschool' and request.get('output_format', {}).get('mode') == 'shorts':
+        request = {**request, 'notes': request.get('notes', '') + stage_task(0, request) + stage_task(1, request)}
     from worker.script_guidelines import approved_guidelines
     from worker.script_worker_store import ScriptStore
     scope = dict(request)
@@ -49,7 +53,7 @@ def produce(identity, request, snapshot, output, notify, sources=None):
         from worker.script_manual_workflow import initial
         applied = [{k: row[k] for k in ('id','version','title','instruction')} for row in rows]
         return initial(identity, {**request, '_approved_guidance': instruction}, notify, applied)
-    package = _produce(identity, {**request, '_approved_guidance': instruction}, snapshot, output, notify, sources)
+    package = attach(_produce(identity, {**request, '_approved_guidance': instruction}, snapshot, output, notify, sources), request)
     if request.get('mode') in ('new', 'grounded'):
         from worker.elevenlabs_performance import annotate_new_package
         package = annotate_new_package(package, identity, notify)

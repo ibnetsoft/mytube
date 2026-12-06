@@ -1,0 +1,60 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),sharp=require('sharp')
+const load=require('./load-ts-module.cjs'), shorts=load('lib/stdShortsProduction.ts'), format=load('lib/stdOutputFormat.ts')
+const vertical={version:1,mode:'shorts',aspect_ratio:'9:16'},plan={version:1,target_seconds:35,structure:'problem_solution'}
+test('shorts opt-in retains exact seconds, portrait prompts and incrementally delivered settings; legacy stays unchanged',()=>{
+ const submit=load('lib/topicSubmission.ts'),base={title:'Story',story:'One event',category:'Story',duration_minutes:15,language:'ko',production_mode:'standard',setting_country:'한국',era_region:'현대',image_style:'실사'}
+ const legacy=submit.validateTopicSubmission(base);assert.equal(legacy.duration_minutes,15);assert(!('output_format'in legacy));assert(!('duration_seconds'in legacy))
+ const saved=submit.validateTopicSubmission({...base,output_format:vertical,shorts_production:plan,image_style:'sumi_e_ukiyo_e'})
+ assert.equal(saved.duration_seconds,35);assert.equal(saved.duration_minutes,1);assert.deepEqual(saved.shorts_production,plan)
+ for(const n of [9,181,35.5,NaN])assert.throws(()=>shorts.normalizeShortsProduction({...plan,target_seconds:n}))
+ const p={project_payload:{structure:{render_settings:{output_format:vertical},shorts_production:plan}}}
+ assert.deepEqual(format.outputFormatForProject(p),vertical);assert.deepEqual(shorts.shortsProductionForProject(p),plan)
+ const source='Medium two-shot --ar 16:9, 16:9 framing',prompt=shorts.imagePromptForOutput(source,p)
+ assert(prompt.includes('acting hand'));assert(!prompt.includes('16:9'));assert.equal(shorts.imagePromptForOutput(prompt,p),prompt);assert.equal(shorts.imagePromptForOutput(source,{}),source)
+ const assets=[{id:'old',asset_type:'thumbnail'},{id:'new',asset_type:'original'}]
+ p.project_payload.shorts_cover_design={contract:'shorts-cover/v1',width:1080,height:1920,final_asset_id:'new'};p.progress_payload={shorts_cover_completed:true}
+ assert.equal(shorts.selectedCoverAsset(p,assets).id,'new');assert(shorts.shortsCoverDone(p));assert.equal(shorts.selectedCoverAsset({},assets).id,'old')
+})
+function fixture(){
+ const state={logged:true,owner:true,conflict:false,writes:[],image:null,assets:[]}
+ const project={id:'fixture',status:'in_progress',updated_at:'before',submitted_at:null,project_payload:{script:'approved words',audio_url:'approved.wav',thumbnail_url:'old.jpg',thumbnail_design:{contract:'editable-background-v1'},render_settings:{output_format:vertical}},progress_payload:{thumbnail_completed:true}}
+ const db={from(table){let update,filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},is(k,v){filters.push([k,v]);return q},in(k,v){filters.push([k,v]);return q},update(v){update=v;return q},async maybeSingle(){
+  assert(filters.some(([k,v])=>k==='employee_email'&&v==='owner'))
+  if(!update)return {data:state.owner?structuredClone(project):null}
+  assert(filters.some(([k,v])=>k==='updated_at'&&v===project.updated_at));assert(filters.some(([k,v])=>k==='submitted_at'&&v===null))
+  if(state.conflict)return {data:null};state.writes.push(update);Object.assign(project,update);return {data:{id:project.id,updated_at:project.updated_at}}
+ },then(resolve,reject){assert.equal(table,'std_project_assets');assert(filters.some(([k,v])=>k==='project_id'&&v===project.id));return Promise.resolve({data:state.assets}).then(resolve,reject)}};return q}}
+ const deps={'next/server':{NextResponse:Response},crypto:require('crypto'),sharp,'@/lib/stdWeb':{requireStdUser:async()=>state.logged?{ok:true,requester:{email:'owner'}}:{response:Response.json({},{status:401})}},'@/lib/supabaseAdmin':{supabaseAdmin:db},'@/lib/stdShortsProduction':shorts,'@/lib/gcsStorage':{downloadGcsObject:async()=>state.image}}
+ const ex={};new Function('exports','require',ts.transpileModule(fs.readFileSync('app/api/std/projects/[projectId]/shorts-production/route.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(ex,key=>deps[key])
+ return {state,project,put:body=>ex.PUT(new Request('https://fixture.invalid',{method:'PUT',body:JSON.stringify(body)}),{params:{projectId:'fixture'}})}
+}
+test('owner plan edits preserve longform thumbnail, approved script and audio; auth, locks, stale versions and CAS protect writes',async()=>{
+ const f=fixture(),body={kind:'plan',base:null,plan};f.state.logged=false;assert.equal((await f.put(body)).status,401);f.state.logged=true;f.state.owner=false;assert.equal((await f.put(body)).status,404);f.state.owner=true
+ f.project.submitted_at='now';assert.equal((await f.put(body)).status,409);f.project.submitted_at=null
+ f.state.conflict=true;assert.equal((await f.put(body)).status,409);f.state.conflict=false
+ const old=structuredClone(f.project.project_payload);assert.equal((await f.put(body)).status,200)
+ for(const key of ['script','audio_url','thumbnail_url','thumbnail_design'])assert.deepEqual(f.project.project_payload[key],old[key])
+ assert.equal((await f.put(body)).status,409);assert.equal(f.state.writes.length,1)
+ f.project.project_payload.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'};assert.equal((await f.put({...body,base:plan})).status,409)
+})
+test('cover accepts verified project-owned 1080x1920 PNG, keeps revisions and never overwrites horizontal assets',async()=>{
+ const f=fixture(),ids=['12345678-1234-4234-8234-123456789abc','22345678-1234-4234-8234-123456789abc']
+ f.state.assets=ids.map(id=>({id,asset_type:'original',status:'uploaded',mime_type:'image/png',file_size:100,metadata:{gcs_bucket:'fixture',gcs_path:id}}))
+ const body={kind:'cover',base:null,design:{background_asset_id:ids[0],final_asset_id:ids[1],fit:'contain',focus_x:.5,focus_y:.5,text_layers:[]}}
+ f.state.image=await sharp({create:{width:1280,height:720,channels:3,background:'#123456'}}).png().toBuffer();assert.equal((await f.put(body)).status,400);assert.equal(f.state.writes.length,0)
+ f.state.image=await sharp({create:{width:1080,height:1920,channels:3,background:'#123456'}}).png().toBuffer()
+ const missing=f.state.assets.pop();assert.equal((await f.put(body)).status,400);f.state.assets.push(missing)
+ assert.equal((await f.put(body)).status,200);assert(shorts.shortsCoverDone(f.project));assert.equal(f.project.project_payload.thumbnail_url,'old.jpg');assert(f.project.progress_payload.thumbnail_completed)
+ const previous=f.project.project_payload.shorts_cover_design;assert.equal((await f.put(body)).status,409)
+ assert.equal((await f.put({...body,base:previous.revision})).status,200);assert.deepEqual(f.project.project_payload.shorts_cover_history,[previous])
+})
+test('portrait canvas keeps headline inside frame, supports focal crop/contain; legacy geometry remains exact',async()=>{
+ const {drawThumbnail}=load('lib/stdThumbnailRender.ts'),calls=[]
+ global.document={fonts:{load:async()=>{},ready:Promise.resolve()}}
+ const ctx={fillRect(){},drawImage:(...args)=>calls.push(args),save(){},restore(){},scale(){},measureText:t=>({width:t.length*20}),strokeText(){},fillText:(t,x,y)=>{assert(x>=t.length*10);assert(x<=480-t.length*10);assert(y>0)}}
+ const canvas={getContext:()=>ctx},image={naturalWidth:1920,naturalHeight:1080},layer={text:'Readable',fontFamily:'sans-serif',fontSize:28,x:0,y:0}
+ await drawThumbnail(canvas,image,[layer],'9:16',{fit:'cover',focus_x:0,focus_y:.5});assert.equal(canvas.width,1080);assert.equal(canvas.height,1920);assert(calls[0][1]===0)
+ await drawThumbnail(canvas,image,[],'9:16',{fit:'cover',focus_x:1,focus_y:.5});assert(calls[1][1]<0)
+ await drawThumbnail(canvas,image,[],'9:16',{fit:'contain',focus_x:.5,focus_y:.5});assert.equal(calls[2][3],1080);assert(calls[2][2]>0)
+ await drawThumbnail(canvas,image,[]);assert.equal(canvas.width,1280);assert.equal(canvas.height,720)
+})

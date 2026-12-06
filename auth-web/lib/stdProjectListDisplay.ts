@@ -10,6 +10,7 @@ export function stdProjectListDisplay(project: any, context: any = {}, assets: a
         .find(value => Array.isArray(value) && value.length) || []
     const scenePreview = scenes.map((scene: any) => persistentThumbnailUrl(scene.image_url)).find(Boolean)
     const candidates = [
+        project.saved_output_mode === 'shorts' ? project.saved_cover?.url : '',
         progress.thumbnail_url, payload.thumbnail_url,
         project.saved_thumbnail_design_url, payload.thumbnail_design?.thumbnail_url,
         thumbnail ? `/api/std/projects/${encodeURIComponent(project.id)}/assets/file?assetId=${encodeURIComponent(thumbnail.id)}` : '',

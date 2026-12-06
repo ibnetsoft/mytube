@@ -227,7 +227,9 @@ export async function POST(req: Request, { params }: { params: { topicId: string
                 thumbnail_hook_reasoning: topic.progress_payload?.thumbnail_hook_reasoning || '',
                 thumbnail_image_prompt: topic.progress_payload?.thumbnail_image_prompt || '',
                 ...thumbnail.project_payload,
-                render_settings: { ...outputSubtitleDefaults(outputFormat.aspect_ratio), ...subtitleDefaults, output_format: outputFormat, ae_scene_delivery: aeSceneDelivery, ...(isNonverbalProject(topic) ? { speech_enabled:false, subtitles_enabled:false, worker_tts_enabled:false } : {}) },
+                render_settings: { ...outputSubtitleDefaults(outputFormat.aspect_ratio), ...subtitleDefaults, output_format: outputFormat,
+                    ...(outputFormat.mode === 'shorts' && topic.pregenerated_structure?.shorts_production ? { shorts_production: topic.pregenerated_structure.shorts_production } : {}),
+                    ae_scene_delivery: aeSceneDelivery, ...(isNonverbalProject(topic) ? { speech_enabled:false, subtitles_enabled:false, worker_tts_enabled:false } : {}) },
             },
             progress_payload: {
                 scene_count: summary.scene_count,

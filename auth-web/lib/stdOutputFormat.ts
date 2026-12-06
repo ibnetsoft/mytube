@@ -15,6 +15,9 @@ export function outputFormatForProject(project: any, fallback: OutputAspect = '1
     const payload = project?.project_payload || {}
     const settings = payload.render_settings || {}
     if (settings.output_format) return normalizeOutputFormat(settings.output_format)
+    // Incremental script delivery stores new-production settings in structure.
+    const planned = payload.structure?.render_settings?.output_format
+    if (planned) return normalizeOutputFormat(planned)
     // Preserve legacy projects exactly: a disabled motion draft never changed
     // their output. Category labels/global preferences must not recast old work.
     const motion = settings.motion
