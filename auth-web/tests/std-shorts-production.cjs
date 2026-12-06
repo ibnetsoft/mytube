@@ -11,6 +11,17 @@ test('manual shorts narration excludes directing text and preserves a later web 
  p.project_payload.structure.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'}
  assert.equal(shorts.shortsSpokenScript(p),null);assert.equal(load('lib/stdPolicy.ts').isStdImageFirstProject(p),false)
 })
+test('narration-only manual shorts skip the legacy opening-video AE pass, retaining explicit work',()=>{
+ const postwork=load('lib/stdSubmittedVideoPostwork.ts')
+ const p={project_payload:{structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[]},subtitles:[{text:'설명',dialogue_kind:'narration'}]}}
+ const scenes=[{scene_number:3}],assets=[{asset_type:'video',scene_number:3,status:'uploaded'}]
+ assert.equal(postwork.hasSubmittedVideoPostwork(p,scenes,assets),false)
+ p.project_payload.subtitles[0].dialogue_kind='dialogue';assert.equal(postwork.hasSubmittedVideoPostwork(p,scenes,assets),true)
+ p.project_payload.subtitles[0].dialogue_kind='narration';p.project_payload.render_settings={motion:{version:1,enabled:true,aspect:'9:16',fps:24,production_method:'ae',scenes:{}}}
+ assert.equal(postwork.hasSubmittedVideoPostwork(p,scenes,assets),true)
+ delete p.project_payload.render_settings;p.project_payload.structure.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'}
+ assert.equal(postwork.hasSubmittedVideoPostwork(p,scenes,assets),true)
+})
 test('new manual shorts require only selected clips; old longform keeps its opening video policy',()=>{
  const policy=load('lib/stdPolicy.ts'),visual=load('lib/stdVisualStepStatus.ts')
  const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[1,2,3,4].map(n=>({scene_id:'S'+n,scene_number:n})),manual_image_prompts:{cuts:[1,2,3,4].map(n=>({cut_id:'C'+n,scene_id:'S'+n}))},manual_video_directions:{selections:[{cut_id:'C3',selected:true,video_prompt:'Fixed camera. Pick up the single pen.'}]}}

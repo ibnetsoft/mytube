@@ -1,4 +1,5 @@
 import { assetMatchesContentRevision, projectContentIdentity, renderAssetIdentity } from '@/lib/stdContentIdentity'
+import { shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
 import { isComicProject } from '@/lib/stdComic'
 import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { registerSceneEditorUpload } from '@/lib/stdSceneEditorUpload'
@@ -180,7 +181,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (sceneNumber != null) {
         const { data: sceneRow, error: sceneError } = await supabaseAdmin
             .from('std_project_scenes')
-            .select('id,scene_number')
+            .select(shortsSelectedVideoScenes(project) !== null ? 'id,scene_number,image_prompt,video_prompt' : 'id,scene_number')
             .eq('project_id', project.id)
             .eq('scene_number', sceneNumber)
             .maybeSingle()
@@ -229,7 +230,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             && sceneNumber != null && ['image', 'video'].includes(assetType)
         if (sceneNumber != null && !atomicVisual) {
             const planned = (project.project_payload?.structure?.scenes || project.project_payload?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === sceneNumber) || {}
-            renderAssetIdentity(project, { ...planned, scene_number: sceneNumber }, { asset_type: assetType, metadata: { content_identity: uploadIdentity } })
+            renderAssetIdentity(project, { ...planned, ...(shortsSelectedVideoScenes(project) !== null ? scene : {}), scene_number: sceneNumber }, { asset_type: assetType, metadata: { content_identity: uploadIdentity } })
         }
         if (uploadIdentity.script_sha256 !== projectContentIdentity(project).script_sha256)
             return NextResponse.json({ success: false, code: 'CONTENT_IDENTITY_MISMATCH', error: '업로드 중 대본 버전이 바뀌었습니다. 이전 파일을 현재 버전으로 자동 연결하지 않습니다.' }, { status: 409 })
