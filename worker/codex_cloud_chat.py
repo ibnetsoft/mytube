@@ -6,6 +6,8 @@ import logging
 import os
 import shutil
 import socket
+import sys
+from contextlib import nullcontext
 import threading
 import time
 import uuid
@@ -91,7 +93,7 @@ class CloudExecutor(LocalChat):
 
     def heartbeat(self,status='online'):
         self.store.request('POST','std_ai_chat_workers',params={'on_conflict':'id'},prefer='resolution=merge-duplicates',body={
-            'id':self.worker_id,'label':'이 컴퓨터의 통합워커','pid':os.getpid(),'heartbeat_at':datetime.now(timezone.utc).isoformat(),'status':status})
+            'id':self.worker_id,'label':'이 컴퓨터의 대본·이미지 워커' if self.worker_id.startswith('script-') else '이 컴퓨터의 통합워커','pid':os.getpid(),'heartbeat_at':datetime.now(timezone.utc).isoformat(),'status':status})
 
     def verify_owner(self):
         context=self.record.get('context')
@@ -124,6 +126,69 @@ class CloudExecutor(LocalChat):
             owner=self._owners.get(key)
             if owner and owner.active_count()==0:
                 owner.stopped=True;owner.close();self.task['_execution_stopped']=True;self.save()
+
+    def production(self):
+        identity=self.record['id'];attempt=self.record['attempt'];key=(identity,attempt)
+        self._active_key=key;self._running.add(key)
+        directory=self.root/identity/str(attempt)
+        directory.mkdir(parents=True,exist_ok=True)
+        def finish_owned():
+            owner=self._owners.get(key)
+            if owner and not owner.stopped and not owner.stop():raise ValueError(owner.blocked_reason or '작업 프로세스 종료를 확인하지 못했습니다.')
+            self.task['_execution_stopped']=True;self.save()
+        try:
+            self.check_cancel()
+            self.phase(identity,'working','대본워커에서 '+('대본을 생성하고 있습니다.' if self.record['mode']=='script_generate' else '실제 이미지를 생성하고 있습니다.'))
+            result=None
+            if self.record['mode']=='script_generate':
+                command=[sys.executable,'-u','-m','worker.codex_chat_production']
+                for event in self.stream(command,json.dumps(self.record,ensure_ascii=False)):
+                    self.check_cancel()
+                    if event.get('type')=='production.stage':self.phase(identity,'working',str(event['detail'])[:500])
+                    if event.get('type')=='production.result':result=event.get('result')
+                finish_owned();self.check_cancel()
+                if not result or result.get('request_id')!=identity or result.get('attempt')!=attempt or not result.get('script'):raise ValueError('대본 생성 결과를 확인하지 못했습니다.')
+                rows,_=self.store.request('GET','script_worker_jobs',params={'select':'id,status,candidate,job_record','id':'eq.'+result['job_id'],'limit':'1'})
+                candidate=rows[0].get('candidate',{}) if rows else {}
+                saved=candidate.get('action_script') or candidate.get('script')
+                if not rows or rows[0]['status']!='awaiting_approval' or rows[0]['job_record'].get('ai_chat_request_id')!=identity or saved!=result['script'] or hashlib.sha256(saved.encode()).hexdigest()!=result['sha256']:raise ValueError('저장된 대본 재조회가 생성 결과와 다릅니다.')
+                reply='대본 초안을 생성하고 저장했습니다. 아래 작업 카드에서 전체 대본을 확인할 수 있습니다.'
+            else:
+                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source
+                executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
+                command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
+                failed=False;native_calls=set()
+                for event in self.stream(command,image_prompt(self.record,directory,script_source(self))):
+                    self.check_cancel()
+                    if event.get('type')=='thread.started':self.task['_production_thread_id']=event.get('thread_id');self.save()
+                    if event.get('type') in ('turn.failed','error'):failed=True
+                    item=event.get('item') or {}
+                    if item.get('type')=='image_generation' and event.get('type')=='item.completed':native_calls.add(item.get('id'))
+                    if event.get('type')=='item.started' and item.get('type')=='image_generation':self.phase(identity,'working','기본 이미지 도구에서 생성 중입니다.')
+                finish_owned()
+                if failed:raise ValueError('기본 이미지 생성 실행에 실패했습니다.')
+                # The native event stream is independent evidence, not a model-written receipt.
+                manifest=json.loads((directory/'image-result.json').read_text(encoding='utf-8'))
+                native=verify_native_generation(self.task.get('_production_thread_id'),manifest.get('sha256'))
+                self.task['_native_image_receipt']=native;self.save()
+                result=register_image(self,directory)
+                reply='이미지 생성·파일 검증·저장소 등록을 확인했습니다. 새 이미지 후보를 아래에서 확인할 수 있습니다.'
+            self.check_cancel()
+            self.phase(identity,'completed','대본 초안 저장 완료' if self.record['mode']=='script_generate' else '새 이미지 후보 등록 완료',result=result,reply=reply,_reply_attempt=attempt,finished_at=time.time(),_execution_stopped=True)
+        finally:
+            self._running.discard(key)
+            owner=self._owners.get(key)
+            if owner and not owner.stopped:
+                if owner.stop():self.task['_execution_stopped']=True;self.save()
+            if self.record['mode']=='script_generate' and self.task.get('state')!='completed' and self.task.get('_execution_stopped'):
+                # Retain a partial candidate, but never leave a cancelled child marked running.
+                job_id=uuid.uuid5(uuid.UUID(identity),str(attempt)).hex
+                try:
+                    bundle=self.store.get(job_id)
+                    if bundle['job'].get('ai_chat_request_id')==identity and bundle['job']['status'] in ('running','queued'):
+                        bundle['job'].update(status='interrupted',stage='AI채팅 실행 종료 · 부분 결과 보존',updated_at=time.time())
+                        self.store.save(bundle)
+                except Exception:logging.warning('Script child termination record needs recovery (%s)',identity)
 
     def version(self):
         from worker.codex_chat_versions import cached_video,select_version
@@ -171,7 +236,8 @@ class CloudExecutor(LocalChat):
                     owner=self.owner_for(identity,attempt-1)
                     if owner and not owner.stop():raise ValueError(owner.blocked_reason or '이전 실행 종료를 확인하지 못했습니다.')
                     for field in ('_execution_stopped','_job_name','_reply_attempt','reply'):self.task.pop(field,None)
-                if self.record['mode']=='version':self.version()
+                if self.record['mode'] in ('script_generate','image_generate'):self.production()
+                elif self.record['mode']=='version':self.version()
                 else:self.question()
         except ChatCancelled:
             self.finish_cancel(identity,attempt)
@@ -190,22 +256,32 @@ class CloudExecutor(LocalChat):
 
 
 class CloudChatService:
-    def __init__(self,workspace,store=None,poll=3):
+    def __init__(self,workspace,store=None,poll=3,role='integrated',jobs=None):
         self.workspace=Path(workspace);self.store=store or ScriptStore();self.poll=poll;self.stop_event=threading.Event()
-        self.worker_id='integrated-'+hashlib.sha256((socket.gethostname()+str(self.workspace.resolve())).encode()).hexdigest()[:24]
+        if role not in ('integrated','script'):raise ValueError('Invalid chat worker role')
+        self.jobs=jobs
+        self.worker_id=role+'-'+hashlib.sha256((socket.gethostname()+str(self.workspace.resolve())).encode()).hexdigest()[:24]
         self.thread=threading.Thread(target=self.run,name='integrated-web-chat',daemon=True)
 
     def heartbeat(self,status='online'):
         self.store.request('POST','std_ai_chat_workers',params={'on_conflict':'id'},prefer='resolution=merge-duplicates',body={
-            'id':self.worker_id,'label':'이 컴퓨터의 통합워커','pid':os.getpid(),'heartbeat_at':datetime.now(timezone.utc).isoformat(),'status':status})
+            'id':self.worker_id,'label':'이 컴퓨터의 대본·이미지 워커' if self.worker_id.startswith('script-') else '이 컴퓨터의 통합워커','pid':os.getpid(),'heartbeat_at':datetime.now(timezone.utc).isoformat(),'status':status})
 
     def run(self):
         last_heartbeat=0
         while not self.stop_event.is_set():
             try:
                 if time.monotonic()-last_heartbeat>15:self.heartbeat();last_heartbeat=time.monotonic()
-                record,_=self.store.request('POST','rpc/std_ai_chat_claim',body={'p_worker':self.worker_id})
-                if record:CloudExecutor(record,self.workspace,self.worker_id,self.store,self.stop_event).execute()
+                record=None
+                with self.jobs.lock if self.jobs else nullcontext():
+                    if not self.jobs or not self.jobs.busy():
+                        record,_=self.store.request('POST','rpc/std_ai_chat_claim',body={'p_worker':self.worker_id})
+                        if record and self.jobs:self.jobs.inflight.add(record['id'])
+                if record:
+                    try:CloudExecutor(record,self.workspace,self.worker_id,self.store,self.stop_event).execute()
+                    finally:
+                        if self.jobs:
+                            with self.jobs.lock:self.jobs.inflight.discard(record['id'])
             except Exception:logging.exception('Integrated web chat queue unavailable')
             self.stop_event.wait(self.poll)
         try:self.heartbeat('stopped')
@@ -215,4 +291,4 @@ class CloudChatService:
     def stop(self):self.stop_event.set();self.thread.join(timeout=15)
 
 
-def start(workspace):return CloudChatService(workspace).start()
+def start(workspace,role='integrated',jobs=None):return CloudChatService(workspace,role=role,jobs=jobs).start()

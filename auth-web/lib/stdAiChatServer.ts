@@ -1,3 +1,4 @@
+import { validatedScriptSettings } from './stdAiChatProduction'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { requireStdUser } from './stdWeb'
 
@@ -44,7 +45,7 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     const [history,active,workers]=await Promise.all([
         ids.length?db.from('std_ai_chat_requests').select(columns).eq('owner_email',owner).in('id',ids):Promise.resolve({data:[],error:null}),
         db.from('std_ai_chat_requests').select(columns).eq('owner_email',owner).not('state','in','('+terminal.join(',')+')').limit(1),
-        workerIds.length?db.from('std_ai_chat_workers').select('label,heartbeat_at,status').in('id',workerIds).gte('heartbeat_at',new Date(Date.now()-90000).toISOString()).neq('status','stopped').limit(1):Promise.resolve({data:[],error:null}),
+        workerIds.length?db.from('std_ai_chat_workers').select('id,label,heartbeat_at,status').in('id',workerIds).gte('heartbeat_at',new Date(Date.now()-90000).toISOString()).neq('status','stopped').limit(50):Promise.resolve({data:[],error:null}),
     ])
     if(history.error||active.error||workers.error) throw new ChatError('작업 상태를 읽지 못했습니다.',503)
     const rows=new Map<string,any>([...(history.data||[]),...(active.data||[])].map((r:any)=>[r.id,r]))
@@ -53,17 +54,17 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     return {messages:[...(messages||[])].reverse().map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
         tasks:Object.fromEntries([...rows.values()].filter(r=>r.mode!=='version').map(r=>[r.id,task(r)])),
         actions:(actions.data||[]).map(r=>({...task(r),parent_request_id:r.parent_request_id})),
-        state:active.data?.length?'running':'idle',error:'',worker_online:Boolean(workers.data?.length),worker_paired:workerIds.length>0,
+        state:active.data?.length?'running':'idle',error:'',worker_online:Boolean(workers.data?.some((w:any)=>w.id.startsWith('integrated-'))),script_worker_online:Boolean(workers.data?.some((w:any)=>w.id.startsWith('script-'))),worker_paired:workerIds.length>0,
         older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null}
 }
 export async function enqueueChat(owner:string,body:any) {
-    if(!uuid.test(body?.request_id)||typeof body.message!=='string'||!body.message.trim()||body.message.length>12000||!['chat','scene_edit'].includes(body.mode)) throw new ChatError('올바르지 않은 채팅 요청입니다.',400)
+    if(!uuid.test(body?.request_id)||typeof body.message!=='string'||!body.message.trim()||body.message.length>12000||!['chat','scene_edit','script_generate','image_generate'].includes(body.mode)) throw new ChatError('올바르지 않은 채팅 요청입니다.',400)
     const previous=await db.from('std_ai_chat_requests').select('id,message,mode,context,receipt,state').eq('id',body.request_id).eq('owner_email',owner).maybeSingle()
     if(previous.error)throw new ChatError('기존 채팅 요청을 확인하지 못했습니다.',503)
     if(previous.data){
         const row=previous.data
         if(row.message!==body.message.trim()||row.mode!==body.mode||row.context?.project_id!==(body.context?.project_id)||row.context?.scene_number!==(body.context?.scene_number)
-            ||row.receipt?.draft_revision!==body.receipt?.draft_revision||row.receipt?.direction!==body.receipt?.direction)throw new ChatError('같은 요청 ID의 내용이 변경되었습니다.')
+            ||JSON.stringify(row.receipt?.settings)!==JSON.stringify(body.receipt?.settings)||row.receipt?.source_script_request_id!==body.receipt?.source_script_request_id||row.receipt?.source_scene_number!==body.receipt?.source_scene_number||row.receipt?.draft_revision!==body.receipt?.draft_revision||row.receipt?.direction!==body.receipt?.direction)throw new ChatError('같은 요청 ID의 내용이 변경되었습니다.')
         return {id:row.id,state:row.state}
     }
     let context=null,receipt=null
@@ -82,7 +83,25 @@ export async function enqueueChat(owner:string,body:any) {
             receipt={project_id:project.id,scene_number:number,draft_revision:draft.revision,direction:draft.direction,stage:'direction_saved'}
         }
     }else if(body.mode==='scene_edit') throw new ChatError('수정할 프로젝트와 씬을 선택해 주세요.')
+    if(body.mode==='script_generate'){
+        if(body.receipt?.contract!=='ai_chat_script_settings/v1'||body.receipt?.confirmed!==true)throw new ChatError('제작 설정을 확인하고 대본 생성 시작을 눌러 주세요.')
+        try{receipt={contract:'ai_chat_script_settings/v1',confirmed:true,settings:validatedScriptSettings(body.receipt.settings)}}catch(e){throw new ChatError(e instanceof Error?e.message:'제작 설정을 확인해 주세요.',400)}
+    }
+    if(body.mode==='image_generate'&&body.receipt?.source_script_request_id){
+        const source=await ownedChat(owner,body.receipt.source_script_request_id)
+        if(source.mode!=='script_generate'||source.state!=='completed'||!source.progress?.result?.sha256)throw new ChatError('완료된 내 대본 요청을 선택해 주세요.')
+        const scene=body.receipt.source_scene_number
+        if(!Number.isSafeInteger(scene)||scene<1||scene>999)throw new ChatError('대본의 이미지 대상 씬을 선택해 주세요.')
+        receipt={contract:'ai_chat_image_source/v1',source_script_request_id:source.id,source_scene_number:scene,source_script_sha256:source.progress.result.sha256}
+    }
     return rpc('std_ai_chat_enqueue',{p_owner:owner,p_id:body.request_id,p_message:body.message.trim(),p_mode:body.mode,p_context:context,p_receipt:receipt})
+}
+export async function imageArtifact(owner:string,id:string) {
+    const row=await ownedChat(owner,id,true)
+    if(row.mode!=='image_generate'||row.state!=='completed')throw new ChatError('완료된 이미지 요청을 선택해 주세요.')
+    const {data,error}=await db.from('std_ai_chat_artifacts').select('*').eq('request_id',id).eq('attempt',row.attempt).eq('owner_email',owner).maybeSingle()
+    if(error||!data||data.id!==row.progress?.result?.artifact_id||data.sha256!==row.progress?.result?.sha256)throw new ChatError('이미지 결과 연결을 확인하지 못했습니다.',404)
+    return data
 }
 export async function videoComparison(owner:string,id:string) {
     const row=await ownedChat(owner,id,true),runtime=row.runtime?.tasks?.[id]
@@ -114,6 +133,14 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
         }
         if(parts[0]==='requests'&&parts.length===3){
             const [,id,action]=parts
+            if(req.method==='GET'&&action==='image'){
+                const artifact=await imageArtifact(owner,id)
+                const {downloadGcsObject}=await import('./gcsStorage')
+                const {createHash}=await import('node:crypto')
+                const bytes=await downloadGcsObject({bucket:artifact.bucket,objectPath:artifact.object_path})
+                if(bytes.length!==artifact.file_size||createHash('sha256').update(bytes).digest('hex')!==artifact.sha256)throw new ChatError('이미지 파일 검증에 실패했습니다.',502)
+                return new Response(new Uint8Array(bytes),{headers:{...headers,'Content-Type':artifact.mime_type,'X-Content-SHA256':artifact.sha256,'Content-Disposition':'inline; filename="ai-chat-image.png"'}})
+            }
             if(req.method==='GET'&&['comparison','media'].includes(action)){
                 const {_media,_row,...comparison}=await videoComparison(owner,id)
                 if(action==='comparison')return Response.json(comparison,{headers})

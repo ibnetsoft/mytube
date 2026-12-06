@@ -1,0 +1,73 @@
+"""Owned child process using the existing local script worker production pipeline.
+The supervisor owns this complete Python -> Codex process tree for cancellation.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import time
+import uuid
+
+
+def emit(value):
+    print(json.dumps(value, ensure_ascii=False), flush=True)
+
+
+def script(request, root):
+    from worker.script_start_request import StartRequest
+    from worker.script_worker_store import ScriptStore
+    from worker.codex_local_workflow import produce
+    from worker.script_manual_workflow import digest, state_summary
+    settings=request['receipt']['settings']
+    if request['receipt'].get('confirmed') is not True:raise ValueError('Settings confirmation required')
+    settings={**settings,'mode':'new','settings_confirmed':True,'manual_stages':True,
+              'generate_publish_package':False,'generate_bgm_prompt':False,'web_brief':{'ai_chat_request':request['message'],'source':'ai_chat'}}
+    for key in ('image_layer_scene_start','image_layer_scene_end','character_state_scene_start','character_state_scene_end'):
+        if not settings.get(key):settings[key]=None
+    parsed=StartRequest.model_validate(settings)
+    identity=uuid.uuid5(uuid.UUID(request['id']),str(request['attempt'])).hex
+    directory=root/'output/codex-local-console'/identity
+    directory.mkdir(parents=True,exist_ok=True)
+    worker=os.getenv('AIR_SCRIPT_WORKER_ID') or hashlib.sha256((socket.gethostname()+str(root)).encode()).hexdigest()[:24]
+    store=ScriptStore()
+    now=time.time()
+    bundle={'job':{'id':identity,'worker_id':worker,'mode':'new','title':parsed.title,'status':'running','stage':'대본 생성 시작',
+                   'created_at':now,'updated_at':now,'published':False,'ai_chat_request_id':request['id'],'ai_chat_attempt':request['attempt'],
+                   'ai_chat_owner':request['owner_email']},'request':parsed.model_dump(),'source':{},'candidate':{},'references':[]}
+    def save(stage=None):
+        if stage:bundle['job'].update(stage=stage,updated_at=time.time())
+        revision=store.save(bundle);bundle['job']['storage_revision']=revision
+        for key,name in (('job','job'),('request','request'),('candidate','candidate')):
+            target=directory/(name+'.json');temp=target.with_suffix('.tmp')
+            temp.write_text(json.dumps(bundle[key],ensure_ascii=False),encoding='utf-8');temp.replace(target)
+        if stage:emit({'type':'production.stage','detail':stage})
+    save('대본워커 · 확정 설정으로 대본 생성')
+    try:
+        candidate=produce(identity,parsed.model_dump(),None,directory,lambda stage:save(stage))
+        script_text=candidate.get('action_script') or candidate.get('script')
+        if not isinstance(script_text,str) or not script_text.strip():raise ValueError('Generated script is empty')
+        bundle['candidate']=candidate
+        bundle['job'].update(status='awaiting_approval',candidate_hash=digest(candidate),manual_workflow=state_summary(candidate['manual_workflow']))
+        save('대본 초안 저장·검토 완료 · 다음 단계는 별도 요청')
+        (directory/'candidate.md').write_text(script_text,encoding='utf-8')
+        result={'contract':'ai_chat_script_result/v1','request_id':request['id'],'attempt':request['attempt'],
+                'job_id':identity,'script':script_text,'quality_notes':candidate.get('quality_notes',[]),'sha256':hashlib.sha256(script_text.encode()).hexdigest()}
+        emit({'type':'production.result','result':result})
+    except Exception:
+        bundle['job']['status']='failed'
+        save('대본 실행 또는 검증 실패 · 같은 요청으로 재시도 가능')
+        raise
+
+
+def main():
+    root=Path(__file__).resolve().parents[1]
+    sys.path.insert(0,str(root/'worker'))
+    from dotenv import load_dotenv
+    for path in (root/'.env',root/'.env.local',root/'auth-web/.env.local'):load_dotenv(path,override=False)
+    request=json.loads(sys.stdin.read())
+    if request.get('mode')!='script_generate':raise ValueError('Unsupported production mode')
+    script(request,root)
+
+if __name__=='__main__':main()

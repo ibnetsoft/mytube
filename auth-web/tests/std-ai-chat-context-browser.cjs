@@ -48,6 +48,7 @@ const project = { id, title: '문맥 연결 테스트', status: 'in_progress', s
             return route.fulfill({ json: body })
         })
         await page.goto(base + '/std?tab=subtitle_vrew&projectId=' + id, { waitUntil: 'domcontentloaded', timeout: 90000 })
+        await page.getByText(/^연결됨 /).waitFor({timeout:60000})
         await page.getByRole('button', { name: 'AI채팅', exact: true }).waitFor({ timeout: 60000 })
         const pending = context.waitForEvent('page')
         await page.getByRole('button', { name: 'AI채팅', exact: true }).click()

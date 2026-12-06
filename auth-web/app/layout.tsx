@@ -17,6 +17,8 @@ export const metadata: Metadata = {
   },
 };
 
+import { StdAiChatProvider } from "@/components/StdAiChat";
+
 import { LanguageProvider } from "@/lib/LanguageContext";
 
 export default function RootLayout({
@@ -28,7 +30,7 @@ export default function RootLayout({
     <html lang="ko">
       <body className={inter.className} suppressHydrationWarning>
         <LanguageProvider>
-          {children}
+          <StdAiChatProvider>{children}</StdAiChatProvider>
         </LanguageProvider>
       </body>
     </html>

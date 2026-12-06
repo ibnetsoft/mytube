@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { MessageCircle } from 'lucide-react'
 import type { AiChatContext } from '@/lib/stdAiChatContext'
 
@@ -8,23 +9,24 @@ const LABELS: Record<string, string> = { ko: 'AI채팅', en: 'AI Chat', vi: 'Cha
 
 // Only project context and saved direction receipts cross the same-origin bridge.
 // Execution credentials stay on the integrated worker.
-export function useStdAiChat(context: AiChatContext | null, saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>, headers?:Record<string,string>) {
+type ChatSource = { footer?:boolean; context: AiChatContext | null; saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>; headers?: Record<string,string> }
+function useChatBridge(getSource: () => ChatSource) {
     const popup = useRef<Window | null>(null)
     const bridge = useRef('')
-    const current = useRef({ context, saveInstruction, headers })
-    current.current = { context, saveInstruction, headers }
+    const current = useRef(getSource)
+    current.current = getSource
     const operations = useRef(new Map<string, { fingerprint: string; result: Promise<unknown> }>())
     const [open, setOpen] = useState(false)
     const [blocked, setBlocked] = useState(false)
     useEffect(() => {
         if (!open) return
-        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current.context,
-            impersonate_email:current.current.headers?.['x-impersonate-email']||'' }, window.location.origin)
+        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current().context,
+            impersonate_email:current.current().headers?.['x-impersonate-email']||'' }, window.location.origin)
         const receive = async (event: MessageEvent) => {
             if (event.origin !== window.location.origin || event.source !== popup.current || event.data?.bridge !== bridge.current) return
             const data = event.data
             if (data.type === 'air:chat:media-selected') {
-                if (data.project_id === current.current.context?.project_id && Number.isSafeInteger(data.scene_number))
+                if (data.project_id === current.current().context?.project_id && Number.isSafeInteger(data.scene_number))
                     window.dispatchEvent(new CustomEvent('std:scene-media-selected', { detail: { projectId: data.project_id } }))
                 publish(); return
             }
@@ -37,12 +39,12 @@ export function useStdAiChat(context: AiChatContext | null, saveInstruction: (sc
             if (!operation) {
                 if (operations.current.size >= 100) operations.current.delete(operations.current.keys().next().value!)
                 const result = (async () => {
-                    const snapshot = current.current.context
+                    const snapshot = current.current().context
                     if (JSON.stringify([snapshot?.project_id ?? null, snapshot?.scene_number ?? null]) !== JSON.stringify(data.target))
                         throw Error('웹에서 선택한 프로젝트나 씬이 바뀌었습니다. 대상을 확인하고 다시 보내 주세요.')
                     if (data.mode === 'scene_edit') {
                         if (!snapshot?.can_edit || !snapshot.scene_number) throw Error('웹 연출 화면에서 수정할 씬을 선택해 주세요.')
-                        const receipt = await current.current.saveInstruction(snapshot.scene_number, data.message, snapshot.direction)
+                        const receipt = await current.current().saveInstruction(snapshot.scene_number, data.message, snapshot.direction)
                         return { context: snapshot, receipt }
                     }
                     return { context: snapshot, receipt: null }
@@ -86,6 +88,36 @@ export function useStdAiChat(context: AiChatContext | null, saveInstruction: (sc
         next.focus()
     }
     return { open, openChat, blocked }
+}
+
+type Controller = ReturnType<typeof useChatBridge> & { register: (source: {current:ChatSource}) => () => void }
+const ChatController = createContext<Controller | null>(null)
+const emptySource: ChatSource = { context:null, saveInstruction:async()=>{throw Error('연출 화면에서 씬을 선택해 주세요.')} }
+
+export function StdAiChatProvider({children}:{children:React.ReactNode}) {
+    const registration = useRef<{current:ChatSource}|null>(null)
+    const control = useChatBridge(() => registration.current?.current || emptySource)
+    const pathname = usePathname()
+    const [hasFooter,setHasFooter]=useState(false)
+    const [ready,setReady]=useState(false)
+    useEffect(()=>setReady(true),[])
+    const [register] = useState(() => (source:{current:ChatSource}) => {
+        registration.current=source;setHasFooter(Boolean(source.current.footer))
+        return () => { if(registration.current===source){registration.current=null;setHasFooter(false)} }
+    })
+    return <ChatController.Provider value={{...control,register}}>{children}
+        {ready&&pathname!=='/std/ai-chat'&&<div className={'fixed bottom-4 right-4 z-[100] rounded-lg bg-slate-950 p-1 shadow-xl'+(pathname==='/std'&&hasFooter?' md:hidden':'')}><StdAiChatButton locale="ko" open={control.open} onClick={control.openChat}/>{control.blocked&&<p role="alert" className="max-w-52 p-2 text-xs text-amber-200">팝업을 허용하고 다시 눌러 주세요.</p>}</div>}
+    </ChatController.Provider>
+}
+
+export function useStdAiChat(context:AiChatContext|null, saveInstruction:ChatSource['saveInstruction'], headers?:Record<string,string>,footer=true) {
+    const control=useContext(ChatController)
+    if(!control)throw Error('AI채팅 공통 연결을 찾지 못했습니다.')
+    const source=useRef<ChatSource>({context,saveInstruction,headers})
+    source.current={context,saveInstruction,headers,footer}
+    const register=control.register
+    useEffect(()=>register(source),[register,footer])
+    return control
 }
 
 export function StdAiChatButton({ locale, open, onClick }: { locale: string; open: boolean; onClick: () => void }) {

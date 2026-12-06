@@ -22,6 +22,7 @@ assert(['localhost','127.0.0.1'].includes(new URL(base).hostname))
  })
  try{
   await page.goto(base+'/std?tab=topics',{waitUntil:'domcontentloaded'})
+  await page.getByText(/^연결됨 /).waitFor({timeout:60000})
   const button=page.getByRole('button',{name:'AI채팅',exact:true});await button.waitFor({timeout:60000})
   const opening=context.waitForEvent('page');await button.click();const popup=await opening
   await popup.waitForURL(base+'/std/ai-chat#**');await popup.getByRole('textbox',{name:'메시지',exact:true}).waitFor()
