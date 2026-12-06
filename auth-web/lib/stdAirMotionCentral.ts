@@ -7,6 +7,7 @@ import {assetStorageRef} from './stdAssetStorage'
 import {SceneMotionError, type SceneMotionLocal} from './stdAirMotionScene'
 import {assertMotionStagingArchive,assertMotionStagingEnvironment} from './airMotionStaging'
 import {motionStorageBucket,MOTION_STORAGE_BUCKETS} from './airMotionStorage'
+import {verifyNarrationExcerptPcm} from './stdAirMotionNarrationExcerpt'
 
 const sha=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex')
 const bucket=motionStorageBucket(), MAX_FILE=150*1024**2, MAX_BUNDLE=256*1024**2
@@ -121,7 +122,12 @@ export function createSceneMotionCentral(db:any,cleanupOnly=false):SceneMotionLo
   if(q.error){const again=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(again.error||canonical(again.data?.metadata?.air_motion)!==canonical(input)||again.data?.email!==p.project.employee_email)throw new SceneMotionError('중앙 작업 접수 결과를 확인하지 못했습니다. 같은 요청으로 복구해 주세요.',503)}
   return jobId
  }
- return {mode:'central',files,bundle,submit,capability:async()=>{
+ return {mode:'central',files,bundle,submit,verifyExcerpt:async(project,records,parent,child,start,end)=>{
+  await requireMotionPilotOwner(db,project.id,project.employee_email)
+  const map=refs(project.id,records),full=recordingWavePcm(await checked(project.id,map.get(parent.id))),part=recordingWavePcm(await checked(project.id,map.get(child.id)))
+  if(!full||!part)throw new SceneMotionError('전체 녹음과 씬 발췌의 검증된 48kHz mono WAV가 필요합니다.')
+  verifyNarrationExcerptPcm(full,part,start,end)
+ },capability:async()=>{
   await requirePrivateMotionStorage(db)
   const store=await import('./gcsStorage');if(!await store.isGcsConfiguredAsync())throw new SceneMotionError('기존 최종 제작용 GCS archive 설정이 필요합니다.',503);assertMotionStagingArchive(store.gcsBucketName())
   const q=await db.from('worker_tokens').select('worker_id,worker_group,capabilities,allowed_job_types,revoked_at,expires_at').eq('worker_group','air-worker');if(q.error)throw new SceneMotionError('Worker 권한 capability를 읽지 못했습니다.',503)

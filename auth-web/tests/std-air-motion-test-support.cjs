@@ -6,7 +6,7 @@ function memoryDb(tables){
  if(mode==='insert'){const values=Array.isArray(value)?value:[value];if(table==='std_project_assets'&&values.some(v=>v.file_name==null))error={code:'23502',message:'file_name is required'};else if(values.some(v=>state[table].some(x=>x.id===v.id)))error={code:'23505'};else{data=values.map(v=>({...clone(v),created_at:v.created_at||new Date().toISOString()}));state[table].push(...data);writes.push({table,mode,ids:data.map(v=>v.id)})}}
  else if(mode==='upsert'){const values=Array.isArray(value)?value:[value];data=values.map(v=>{const prior=state[table].find(x=>conflict.split(',').every(k=>x[k]===v[k]));if(prior){Object.assign(prior,clone(v));return prior}const added=clone(v);state[table].push(added);return added});writes.push({table,mode,ids:data.map(v=>v[conflict])})}
  else if(mode==='update'){data.forEach(v=>Object.assign(v,clone(value)));writes.push({table,mode,ids:data.map(v=>v.id)})}
- for(const [k,asc]of ordering.slice().reverse())data.sort((a,b)=>String(a[k]).localeCompare(String(b[k]))*(asc?1:-1));if(bounds)data=data.slice(bounds[0],bounds[1]+1)
+ for(const [k,asc]of ordering.slice().reverse())data.sort((a,b)=>(typeof a[k]==='number'&&typeof b[k]==='number'?a[k]-b[k]:String(a[k]).localeCompare(String(b[k])))*(asc?1:-1));if(bounds)data=data.slice(bounds[0],bounds[1]+1)
  if(one&&data.length!==1&&!error)error={message:'Expected one row'};result={data:clone(one||maybe?data[0]||null:data),error}}
  return Promise.resolve(result).then(resolve,reject)}catch(e){return Promise.reject(e).then(resolve,reject)}}};return q}}
 }

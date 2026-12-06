@@ -3,14 +3,15 @@ import {requireMotionPilotOwner,assertMotionPilotFrames} from './airMotionPilot'
 import { connectPreparedMotion, admitMotionJob, assertMotionOutput } from './airMotionWorker'
 import { canonical } from './airMotionPlan'
 import { frameAt } from './airMotionClock'
-import { validateSceneRecording } from './stdSceneRecordingContract'
+import { validateSceneRecording, needsSceneRecording } from './stdSceneRecordingContract'
+import {narrationExcerpt} from './stdAirMotionNarrationExcerpt'
 import { sceneAeEditingEnabled } from './stdSceneAeEditing'
 import { loadStdProjectAssets } from './stdProjectAssets'
 import { nativeSceneSourceSelection, nativeSceneAudioSelection } from './stdSceneMedia'
 import {motionStorageBucket} from './airMotionStorage'
 
 export class SceneMotionError extends Error { constructor(message:string,public status=409,public missing:any[]=[]){super(message)} }
-export type SceneMotionLocal={mode?:'central';read?:(path:string)=>Promise<Buffer>;playback?:(path:string)=>Promise<string>;capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string;storage?:{gcs_bucket:string;gcs_path:string;storage_provider:'gcs'}}>}
+export type SceneMotionLocal={mode?:'central';verifyExcerpt?:(project:any,assets:any[],parent:any,child:any,startSample:number,endSample:number)=>Promise<void>;read?:(path:string)=>Promise<Buffer>;playback?:(path:string)=>Promise<string>;capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string;storage?:{gcs_bucket:string;gcs_path:string;storage_provider:'gcs'}}>}
 const KIND='air_motion_scene_job'
 function selectionHash(project:any,scene:any,assets:any[]){const {air_motion_result:_,air_motion_dispatch:__,...metadata}=scene.metadata||{};return createHash('sha256').update(canonical({project:project.project_payload,scene:{id:scene.id,scene_number:scene.scene_number,metadata},assets:assets.filter(a=>![KIND,'air_motion_scene_video'].includes(a.metadata?.kind)).map(a=>({id:a.id,metadata:a.metadata})).sort((a,b)=>a.id.localeCompare(b.id))})).digest('hex')}
 const stableId=(key:string)=>{const h=createHash('sha256').update(key).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
@@ -122,16 +123,28 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    return {job:view(row)}
   }
   if(!['prepare','render','retry'].includes(action))throw new SceneMotionError('지원하지 않는 작업입니다.',400)
-  const assets=await rows(projectId),recordings=assets.filter((a:any)=>a.metadata?.contract==='scene_editor_recording/v1'&&Object.keys(a.metadata.scene_clocks||{}).length===1&&a.metadata.scene_clocks[String(n)])
-  const audio=recordings[0]
-  if(!audio)throw new SceneMotionError('선택한 씬의 확정 저장 음성이 필요합니다.',409,[{scene:n,asset:'saved_scene_recording',prepare:'기존 씬 음성 저장으로 이 씬의 확정 녹음을 저장해 주세요. 신규 TTS는 호출하지 않습니다.'}])
-  const recording={audio,timeline:audio.metadata.row_timeline,clocks:audio.metadata.scene_clocks},scope=new Set<number>([n])
-  validateSceneRecording(project,scope,recording)
+  const assets=await rows(projectId),scope=new Set<number>([n])
   const scenes=await db.from('std_project_scenes').select('*').eq('project_id',projectId).order('scene_number');if(scenes.error)throw new SceneMotionError('씬 시간표를 읽지 못했습니다.',503)
   const sourceScenes=scenes.data.map((s:any)=>{const {air_motion_result:_,air_motion_dispatch:__,...metadata}=s.metadata||{};return {...s,metadata}})
-  const original=await freeze(project,sourceScenes,assets,scope,recording,nativePsdSources(projectId,assets,scope,sourceScenes)),frozen=nativeFrozenSnapshot(original),media=await local.files(project,assets,audio,frozen.ordered.map((s:any)=>s.source.id))
+  const psds=nativePsdSources(projectId,assets,scope,sourceScenes)
+  let original:any,audio:any,projectOrigin:number|null=null
+  if(needsSceneRecording(project,assets)){
+   audio=assets.find((a:any)=>a.metadata?.contract==='scene_editor_recording/v1'&&Object.keys(a.metadata.scene_clocks||{}).length===1&&a.metadata.scene_clocks[String(n)])
+   if(!audio)throw new SceneMotionError('선택한 씬의 확정 저장 음성이 필요합니다.',409,[{scene:n,asset:'saved_scene_recording',prepare:'기존 씬 음성 저장으로 이 씬의 확정 녹음을 저장해 주세요. 신규 TTS는 호출하지 않습니다.'}])
+   const recording={audio,timeline:audio.metadata.row_timeline,clocks:audio.metadata.scene_clocks};validateSceneRecording(project,scope,recording)
+   original=await freeze(project,sourceScenes,assets,scope,recording,psds)
+  }else{
+   // The full path performs the existing script/voice/timeline validations first.
+   // Never clear the full selection or retry a conflict as a scene-only request.
+   const full=await freeze(project,sourceScenes,assets,scope,undefined,psds)
+   const excerpt=narrationExcerpt(project,assets,full,n)
+   if(!local.verifyExcerpt)throw new SceneMotionError('이 실행 환경은 전체 녹음 발췌의 샘플 검증을 지원하지 않습니다.')
+   await local.verifyExcerpt(project,assets,excerpt.parent,excerpt.child,excerpt.startSample,excerpt.endSample)
+   original=excerpt.frozen;audio=excerpt.child;projectOrigin=excerpt.projectOrigin
+  }
+  const frozen=nativeFrozenSnapshot(original),media=await local.files(project,assets,audio,frozen.ordered.map((s:any)=>s.source.id))
   const missingSources=frozen.ordered.filter((s:any)=>!media.dimensions[s.source.id]).map((s:any)=>({scene:s.number,asset:s.source.id,prepare:'기준 원화의 SHA가 같은 격리 로컬 사본을 준비해 주세요.'}));if(missingSources.length)throw new SceneMotionError('기준 원화 준비가 필요합니다.',409,missingSources)
-  const compile={projectId,frozen,scope:{kind:'scene_excerpt' as const,projectOrigin:null},dimensions:media.dimensions,pcm:media.pcm,validation:{project,scenes:sourceScenes,assets}}
+  const compile={projectId,frozen,scope:{kind:'scene_excerpt' as const,projectOrigin},dimensions:media.dimensions,pcm:media.pcm,validation:{project,scenes:sourceScenes,assets}}
   // Reverse selection check: a selected hair/cloth plan must not disappear when its handoff is absent.
   for(const s of frozen.ordered){
    const selected=assets.filter((a:any)=>a.project_id===projectId&&Number(a.scene_number)===s.number&&['uploaded','assigned'].includes(a.status)&&a.metadata?.kind==='region_motion_plan'&&a.metadata.enabled===true)
