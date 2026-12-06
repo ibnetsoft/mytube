@@ -20,18 +20,20 @@ export function parseMotionPilot(value:unknown):MotionPilot {
  if(p.worker_ids.some((id:any)=>typeof id!=='string'||! /^[A-Za-z0-9_-]{1,100}$/.test(id))||new Set(p.worker_ids).size!==p.worker_ids.length||p.enabled&&(!p.accounts.length||!p.worker_ids.length))throw new MotionPilotError('Invalid Motion pilot Worker scope')
  return p
 }
-export async function motionPilot(db:any):Promise<MotionPilot|null>{
- if(process.env.AIR_MOTION_CENTRAL_ENABLED!=='1')return null
+export const MOTION_PILOT_MAX_FRAMES=60*24
+export function assertMotionPilotFrames(frames:number){if(!Number.isSafeInteger(frames)||frames<1||frames>MOTION_PILOT_MAX_FRAMES)throw new MotionPilotError('초기 Motion 파일럿은 최대 60초입니다.',409)}
+export async function motionPilot(db:any,allowDisabled=false):Promise<MotionPilot|null>{
+ if(!allowDisabled&&process.env.AIR_MOTION_CENTRAL_ENABLED!=='1')return null
  try{
   const q=await db.from('global_settings').select('value').eq('key',MOTION_PILOT_KEY).maybeSingle()
   if(q.error||!q.data)return null
-  const p=parseMotionPilot(q.data.value);return p.enabled?p:null
+  const p=parseMotionPilot(q.data.value);return p.enabled||allowDisabled?p:null
  }catch{return null} // Failed policy reads revoke Native; legacy AE remains available.
 }
-export async function motionPilotWorkerAllowed(db:any,workerId:string){const p=await motionPilot(db);return !!p?.worker_ids.includes(workerId)}
-export async function requireMotionPilotOwner(db:any,projectId:string,email:string,userId?:string){
+export async function motionPilotWorkerAllowed(db:any,workerId:string,allowDisabled=false){const p=await motionPilot(db,allowDisabled);return !!p?.worker_ids.includes(workerId)}
+export async function requireMotionPilotOwner(db:any,projectId:string,email:string,userId?:string,allowDisabled=false){
  if(typeof email!=='string'||email.trim().toLowerCase()!==MOTION_PILOT_EMAIL||!uuid(projectId))throw new MotionPilotError('승인된 시험 계정과 전용 프로젝트에서만 사용할 수 있습니다.')
- const p=await motionPilot(db)
+ const p=await motionPilot(db,allowDisabled)
  if(!p)throw new MotionPilotError('Motion Engine 시험 기능이 비활성화되어 있습니다.')
  const q=await db.from('profiles').select('id,email,is_approved').eq('email',email).maybeSingle()
  const profile=q.data,account=!q.error&&profile&&profile.is_approved!==false&&p.accounts.find(a=>a.user_id===profile.id&&a.project_ids.includes(projectId))
@@ -42,10 +44,11 @@ export async function requireMotionPilotOwner(db:any,projectId:string,email:stri
 }
 /** No changes to air_motion_job/v1 or the 0.0.8.8 Worker payload. Scope is
  * server queue metadata and is rechecked against current owner/settings. */
-export async function requireMotionPilotQueue(db:any,row:any,workerId?:string){
+export async function requireMotionPilotQueue(db:any,row:any,workerId?:string,allowDisabled=false){
  const project=row?.metadata?.air_motion?.project_id,scope=row?.metadata?.air_motion_pilot
  if(row?.job_type!=='render_air_motion'||row.metadata.std_web_project_id!==project||!exact(scope,['contract','user_id','project_id'])||scope.contract!=='air_motion_pilot/v1'||scope.project_id!==project)throw new MotionPilotError('Unscoped Native pilot job')
- if(workerId!==undefined&&!await motionPilotWorkerAllowed(db,workerId))throw new MotionPilotError('Worker is outside the approved Motion pilot')
- const current=await requireMotionPilotOwner(db,project,row.email,scope.user_id)
+ assertMotionPilotFrames(row.metadata.air_motion_expected?.frame_count)
+ if(workerId!==undefined&&!await motionPilotWorkerAllowed(db,workerId,allowDisabled))throw new MotionPilotError('Worker is outside the approved Motion pilot')
+ const current=await requireMotionPilotOwner(db,project,row.email,scope.user_id,allowDisabled)
  return current
 }

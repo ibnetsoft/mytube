@@ -76,6 +76,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
     if (!asset) return NextResponse.json({ success: false, error: 'Asset not found' }, { status: 404 })
 
     if(asset.metadata?.kind==='air_motion_scene_video'&&asset.metadata.transport==='central'){
+        try{await(await import('@/lib/airMotionPilotSession')).requireMotionPilotSession(req,auth.requester)}catch{return NextResponse.json({error:'native_session_required'},{status:401})}
         const m=asset.metadata
         if(m.output_verified!==true||m.sha256!==m.receipt?.mp4_sha256||m.gcs_path!==`std-projects/${project.id}/air-motion/verified/${m.receipt?.job_identity}/${m.sha256}.mp4`)return NextResponse.json({error:'invalid_native_archive'},{status:409})
         // Completed media remains readable through the existing owned GCS path,

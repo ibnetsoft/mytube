@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import {requireMotionPilotOwner} from './airMotionPilot'
+import {requireMotionPilotOwner,assertMotionPilotFrames} from './airMotionPilot'
 import { connectPreparedMotion, admitMotionJob, assertMotionOutput } from './airMotionWorker'
 import { canonical } from './airMotionPlan'
 import { frameAt } from './airMotionClock'
@@ -78,7 +78,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
  function view(row:any){return row?{id:row.id,state:row.metadata.state,progress:row.metadata.progress||0,error:row.metadata.error||null,output:row.metadata.output_verified===true?row.metadata.video_asset_id||null:null}:null}
  async function handle({projectId,email,scene,action,assetId}: {projectId:string;email:string;scene?:number;action:string;assetId?:string}){
   const project=await owned(projectId,email)
-  const pilot=local.mode==='central'?await requireMotionPilotOwner(db,projectId,email):null
+  const pilot=local.mode==='central'?await requireMotionPilotOwner(db,projectId,email,undefined,['cancel','status'].includes(action)):null
   if(action==='options')return {enabled:true,renderer:'air_worker_canvas_ffmpeg',transport:local.mode||'isolated',capability:await local.capability()}
   if(!Number.isSafeInteger(scene)||scene!<1)throw new SceneMotionError('씬 번호를 확인해 주세요.',400)
   if(['prepare','render','retry','apply'].includes(action)){
@@ -141,7 +141,9 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
   }
   const connected=await connectPreparedMotion(compile,assets)
   if(connected.state!=='prepared')throw new SceneMotionError('선택한 효과의 준비 자산이 필요합니다.',409,connected.missing)
-  const plan=connected.plan,capability=await local.capability(),supported=capability.air_motion
+  const plan=connected.plan
+  if(local.mode==='central'){assertMotionPilotFrames(plan.ledger.frameCount);if(plan.audio.pcm.sampleCount>60*48000)throw new SceneMotionError('초기 Motion 파일럿은 음성 포함 최대 60초입니다.')}
+  const capability=await local.capability(),supported=capability.air_motion
   if(!supported||!supported.compilers?.includes(plan.compiler)||plan.requiredFeatures.some((f:string)=>!supported.features?.includes(f)))throw new SceneMotionError('이 작업을 지원하는 AIR Worker capability가 없습니다.')
   if(plan.requiredFeatures.includes('technical-fixture-only'))throw new SceneMotionError('기술 fixture Plan으로 사용자 제작을 대신할 수 없습니다.')
   if(action==='prepare')return {state:'prepared',plan,requiredFeatures:plan.requiredFeatures}

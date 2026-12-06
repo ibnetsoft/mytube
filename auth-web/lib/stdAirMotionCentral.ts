@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {requireMotionPilotOwner,requireMotionPilotQueue,motionPilotWorkerAllowed} from './airMotionPilot'
+import {requireMotionPilotOwner,requireMotionPilotQueue,motionPilotWorkerAllowed,assertMotionPilotFrames} from './airMotionPilot'
 import {canonical} from './airMotionPlan'
 import {AIR_MOTION_JOB, admitMotionJob, assertMotionJobInput, assertMotionOutput, connectPreparedMotion, supportsCentralMotion} from './airMotionWorker'
 import {createStoredZip} from './stdStoredZip'
@@ -46,7 +46,7 @@ export function recordingWavePcm(data:Buffer):Buffer|null {
 
 /** No queue, credentials or runtime of its own: adapt the existing render queue
  * and private asset storage to the existing scene service and AIR Worker. */
-export function createSceneMotionCentral(db:any):SceneMotionLocal {
+export function createSceneMotionCentral(db:any,cleanupOnly=false):SceneMotionLocal {
  assertMotionStagingEnvironment()
  const prepared=new Map<string,{plan:any;compile:any;project:any}>(), buffers=new Map<string,Buffer>()
  async function download(path:string,max=MAX_FILE){const q=await db.storage.from(bucket).download(path);if(q.error||!q.data)throw new SceneMotionError('준비 자산을 읽지 못했습니다.',409,[{asset:path,prepare:'기존 준비 파일을 프로젝트 전용 비공개 저장소에 연결해 주세요.'}]);if(q.data.size>max)throw new SceneMotionError('준비 자산이 너무 큽니다.');return Buffer.from(await q.data.arrayBuffer())}
@@ -74,7 +74,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
    else{const sharp=(await import('sharp')).default;const p=await sharp(b,{limitInputPixels:64*1024**2}).metadata();if(!p.width||!p.height)throw new SceneMotionError('원화 크기를 확인해 주세요.');dimensions[sourceId]={width:p.width,height:p.height}}}
   return {dimensions,pcm:{sampleRate:48000,sampleCount:pcm.length/4,sha256:sha(pcm)}}
  }
- async function row(jobId:string){const q=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(q.error||!q.data)throw new SceneMotionError('중앙 Worker 작업을 읽지 못했습니다.',503);if(q.data.job_type!==AIR_MOTION_JOB)throw new SceneMotionError('다른 종류의 Worker 작업입니다.');await requireMotionPilotQueue(db,q.data);return q.data}
+ async function row(jobId:string){const q=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(q.error||!q.data)throw new SceneMotionError('중앙 Worker 작업을 읽지 못했습니다.',503);if(q.data.job_type!==AIR_MOTION_JOB)throw new SceneMotionError('다른 종류의 Worker 작업입니다.');await requireMotionPilotQueue(db,q.data,undefined,cleanupOnly);return q.data}
  async function bundle(plan:any,compile:any,records:any[],retryOf?:string){
   const map=refs(plan.projectId,records),entries:{path:string;data:Buffer}[]=[],assets=[];const seen=new Set<string>()
   for(const a of plan.assets){const ref=map.get(a.id);if(ref?.sha256!==a.sha256)throw new SceneMotionError('준비 파일과 Plan SHA가 다릅니다.');const path=`assets/${a.sha256}.${a.kind==='psd'?'psd':'png'}`;if(!seen.has(path)){entries.push({path,data:await checked(plan.projectId,ref)});seen.add(path)}assets.push({id:a.id,sha256:a.sha256,file:path})}
@@ -103,6 +103,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
  async function submit(input:any){
   const p=prepared.get(input.plan_sha256);if(!p)throw new SceneMotionError('현재 서버가 검증한 Plan이 필요합니다.');await admitMotionJob(input,p.plan,p.project.id)
   const pilot=await requireMotionPilotOwner(db,p.project.id,p.project.employee_email)
+  assertMotionPilotFrames(p.plan.ledger.frameCount)
   const n=p.compile.frozen.ordered[0].number,jobId=id(canonical([input.project_id,n,input.plan_sha256,input.bundle_sha256]))
   const prior=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(prior.error)throw new SceneMotionError('기존 작업 확인 실패',503)
   if(prior.data){await requireMotionPilotQueue(db,prior.data);if(canonical(prior.data.metadata?.air_motion)!==canonical(input)||prior.data.email!==p.project.employee_email)throw new SceneMotionError('기존 작업 identity가 다릅니다.');return jobId}
@@ -115,7 +116,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
   const reserved=await db.from('std_project_scenes').update({metadata:{...scene.data.metadata,air_motion_dispatch:{queue_id:jobId,plan_sha256:input.plan_sha256}},updated_at}).eq('id',scene.data.id).eq('project_id',input.project_id).eq('updated_at',scene.data.updated_at).select('id').maybeSingle()
   if(reserved.error||!reserved.data)throw new SceneMotionError('다른 제작 요청 또는 씬 변경이 먼저 저장되었습니다.')
   const metadata={air_motion_pilot:pilot,std_web_project_id:p.project.id,scene_number:n,air_motion:input,air_motion_expected:{source_assets:p.plan.assets.map((a:any)=>({id:a.id,sha256:a.sha256})),cuts:p.plan.cuts.map((c:any)=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:p.plan.audio.pcm.sha256,frame_count:p.plan.ledger.frameCount}}
-  const q=await db.from('remote_render_queue').insert({id:jobId,project_id:1900000000,project_name:p.project.title||'STD scene',email:p.project.employee_email,job_type:AIR_MOTION_JOB,worker_group:'air-worker',status:'pending',priority:100,progress:0,asset_file_id:jobId,asset_file_name:'motion-input.zip',render_mode:'air_worker_canvas_ffmpeg',metadata})
+  const q=await db.from('remote_render_queue').insert({id:jobId,project_id:1900000000,project_name:p.project.title||'STD scene',email:p.project.employee_email,job_type:AIR_MOTION_JOB,worker_group:'air-worker',status:'pending',priority:-100,progress:0,asset_file_id:jobId,asset_file_name:'motion-input.zip',render_mode:'air_worker_canvas_ffmpeg',metadata})
   if(q.error){const again=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(again.error||canonical(again.data?.metadata?.air_motion)!==canonical(input)||again.data?.email!==p.project.employee_email)throw new SceneMotionError('중앙 작업 접수 결과를 확인하지 못했습니다. 같은 요청으로 복구해 주세요.',503)}
   return jobId
  }
@@ -127,7 +128,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
   if(!active)throw new SceneMotionError('중앙 Native 전달 capability가 승인된 Worker를 준비해 주세요.');return {air_motion:active.capabilities.air_motion}
  },job:async jobId=>{const r=await row(jobId),status=r.status==='completed'?(r.metadata.air_motion_output?'COMPLETED':'UPLOADING'):({pending:'QUEUED',rendering:r.worker_status||'RENDERING',failed:'FAILED',canceled:'CANCELED'} as any)[r.status];if(!status)throw new SceneMotionError('지원하지 않는 중앙 작업 상태입니다.');return {job_id:r.id,status,progress:r.progress,error_message:r.error_message,progress_message:r.message,payload:{...r.metadata.air_motion,native_result:r.metadata.air_motion_output},output_path:r.result_reference}},
  cancel:async jobId=>{const r=await row(jobId);if(['pending','rendering'].includes(r.status)){const q=await db.from('remote_render_queue').update({status:'canceled',worker_status:'CANCELED',message:'Canceled by project owner'}).eq('id',r.id).eq('status',r.status).select('id');if(q.error)throw new SceneMotionError('작업 취소 결과를 확인하지 못했습니다.',503)}},
- verify:async(job,input)=>{assertMotionOutput(job.payload.native_result,input);const r=await row(job.job_id),receipt=job.payload.native_result;if(receipt.job_identity!==r.id||r.result_reference!==motionResultPath(input.project_id,r.id,r.lease_id))throw new SceneMotionError('중앙 출력 작업·lease 경로가 다릅니다.');const data=await download(r.result_reference,500*1024**2),digest=sha(data);if(digest!==receipt.mp4_sha256)throw new SceneMotionError('실제 MP4 SHA가 다릅니다.');return {sha256:digest,path:r.result_reference,storage:await archiveCentralMotionOutput(input.project_id,r.id,digest,data)}},
+ verify:async(job,input)=>{await requireMotionPilotQueue(db,await row(job.job_id));assertMotionOutput(job.payload.native_result,input);const r=await row(job.job_id),receipt=job.payload.native_result;if(receipt.job_identity!==r.id||r.result_reference!==motionResultPath(input.project_id,r.id,r.lease_id))throw new SceneMotionError('중앙 출력 작업·lease 경로가 다릅니다.');const data=await download(r.result_reference,500*1024**2),digest=sha(data);if(digest!==receipt.mp4_sha256)throw new SceneMotionError('실제 MP4 SHA가 다릅니다.');return {sha256:digest,path:r.result_reference,storage:await archiveCentralMotionOutput(input.project_id,r.id,digest,data)}},
  playback:async path=>{const q=await db.storage.from(bucket).createSignedUrl(path,60);if(q.error||!q.data?.signedUrl)throw new SceneMotionError('영상 재생 서명을 만들지 못했습니다.',503);return q.data.signedUrl},read:async path=>download(path,500*1024**2)}
 }
 

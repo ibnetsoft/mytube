@@ -45,6 +45,10 @@ export async function POST(req: NextRequest) {
     }
     allowedJobTypes=narrowMotionJobTypes(allowedJobTypes,worker.capabilities,bodyResult.body?.capabilities,req.url)
     if(allowedJobTypes.includes(AIR_MOTION_JOB)&&centralAirMotion()&&!await motionPilotWorkerAllowed(supabaseAdmin,worker.worker_id))allowedJobTypes=allowedJobTypes.filter(t=>t!==AIR_MOTION_JOB)
+    if(allowedJobTypes.includes(AIR_MOTION_JOB)&&centralAirMotion()){
+        const legacy=await supabaseAdmin.from('remote_render_queue').select('id').eq('job_type','render_video').in('status',['pending','rendering']).range(0,0)
+        if(legacy.error||legacy.data?.length)allowedJobTypes=allowedJobTypes.filter(t=>t!==AIR_MOTION_JOB)
+    }
     if(!allowedJobTypes.length)return NextResponse.json({job:null})
 
     // [AIR-0230] Hermes/topic_* jobs live in remote_hermes_queue + their own
@@ -60,7 +64,7 @@ export async function POST(req: NextRequest) {
             p_allowed_job_types: allowedJobTypes,
             p_worker_group: worker.worker_group,
             p_lease_ttl_seconds: LEASE_TTL_SECONDS,
-            ...(hermes ? {} : { p_max_concurrent_jobs: MAX_CONCURRENT_RENDER_JOBS }),
+            ...(hermes ? {} : { p_max_concurrent_jobs: allowedJobTypes.includes(AIR_MOTION_JOB)?1:MAX_CONCURRENT_RENDER_JOBS }),
         }
     )
 

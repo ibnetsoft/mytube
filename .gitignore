@@ -106,3 +106,6 @@ rebuild_*_log.txt
 /.pytest_*/
 /_dev/artifacts/
 **/.tmp-debug.ts
+
+# Local wallet secret; never store in Git or release artifacts.
+/.wallet_key

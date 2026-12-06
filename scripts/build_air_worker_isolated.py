@@ -21,6 +21,15 @@ ROOT=Path(__file__).resolve().parents[1]
 TEST_VERSION='0.0.8.8'
 
 
+def complete_ffmpeg_license(notices, source):
+    # -L is a short build notice, not the full GPL. Supply the exact text at
+    # the filename already promised by THIRD_PARTY_NOTICES, also for repacks.
+    text=Path(source)/'packaging/windows/motion-notices/GPL-3.0.txt'
+    if sha(text)!='3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986':
+        raise ValueError('Pinned GPL-3.0 license text SHA mismatch')
+    shutil.copy2(text,Path(notices)/'FFmpeg-LICENSE.txt')
+
+
 def validate_output(out, external=False, resume=False):
     out=Path(out).resolve()
     if out.is_relative_to(ROOT/'output'):return out
@@ -44,7 +53,7 @@ def write(path,value):
 
 def validate_payload_file(package,relative):
     p=Path(relative)
-    if p.name.startswith('.env')or p.suffix in ('.sqlite','.dpapi'):
+    if p.name.startswith('.env')or p.suffix in ('.sqlite','.dpapi','.key')or p.name in ('.wallet_key','.token_balance'):
         raise ValueError('State/credential file in pristine payload: '+relative)
     if p.suffix=='.db':
         # pykakasi ships immutable transliteration dictionaries with a .db suffix;
@@ -317,6 +326,7 @@ def prepare_runtime(args,out,source,package,runtime):
         if p.exists():shutil.copy2(p,notices/'Python-LICENSE.txt')
     (notices/'FFmpeg-actual-license.txt').write_bytes(subprocess.check_output([str(ffmpeg),'-hide_banner','-L'],stderr=subprocess.STDOUT))
     (notices/'FFmpeg-buildconf.txt').write_bytes(subprocess.check_output([str(ffmpeg),'-buildconf'],stderr=subprocess.STDOUT))
+    complete_ffmpeg_license(notices,source)
     shutil.copy2(source/'packaging/windows/THIRD_PARTY_NOTICES.md',notices/'prior-worker-notices.md')
     block={'distribution_allowed':False,'required_review':['FFmpeg actual GPLv3 build and complete matching sources/source offer','libx264 GPL terms and codec patent review','Chromium headless runtime provenance, component notices and ABOUT/terms','Existing frozen GPL/LGPL Python dependencies: integration/source/relinking review','MPL covered-source notices and availability; no whole-product license inference','Font redistribution/embedding terms and notices','win10toast exact release license provenance; supplemental upstream notice is not approval','unsigned isolated installer, no production/update approval']}
     write(notices/'DISTRIBUTION-BLOCKERS.json',block)
@@ -359,6 +369,7 @@ def reuse_frozen(args,out):
     runtime=json.loads((package/'runtime/motion-runtime.json').read_text(encoding='utf-8'));runtime['version']=TEST_VERSION+'-test';write(package/'runtime/motion-runtime.json',runtime)
     marker['version']=TEST_VERSION;write(package/'isolated-package.json',marker)
     python_notices(build/'pyi-work',package/'licenses',source/'packaging/windows/motion-notices')
+    complete_ffmpeg_license(package/'licenses',source)
     blockers=json.loads((package/'licenses/DISTRIBUTION-BLOCKERS.json').read_text(encoding='utf-8'));blockers['required_review']+=['Frozen Python GPL/LGPL integration/source/relinking obligations','MPL covered-source notices','Font redistribution/embedding rights','win10toast exact 0.9 provenance remains REVIEW_REQUIRED'];write(package/'licenses/DISTRIBUTION-BLOCKERS.json',blockers)
     write(out/'freeze-result.json',{'exit_code':0,'mode':'verified-existing-frozen-python','source':str(prior),'python_sources_verified':len(checked),'dependencies_verified':len(previous),'worker_exe_sha256':sha(package/'AIRWorker.exe'),'seconds':0,'new_python_freeze':False})
     preflight_roles(out,package)

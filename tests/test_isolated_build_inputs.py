@@ -9,6 +9,30 @@ spec=importlib.util.spec_from_file_location('isolated_builder',Path(__file__).re
 builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
 
 
+def test_actual_ffmpeg_notice_is_not_a_substitute_for_the_full_gpl(tmp_path):
+    notices=tmp_path/'licenses';notices.mkdir()
+    (notices/'FFmpeg-actual-license.txt').write_text('short build notice')
+    source=Path(__file__).resolve().parents[1]
+    builder.complete_ffmpeg_license(notices,source)
+    actual=notices/'FFmpeg-LICENSE.txt'
+    assert actual.stat().st_size>30000
+    assert 'END OF TERMS AND CONDITIONS' in actual.read_text(encoding='utf-8')
+    assert (notices/'FFmpeg-actual-license.txt').read_text()=='short build notice'
+
+
+def test_full_gpl_text_tampering_is_rejected_before_copy(tmp_path):
+    source=tmp_path/'source';text=source/'packaging/windows/motion-notices/GPL-3.0.txt'
+    text.parent.mkdir(parents=True);text.write_text('not the license')
+    notices=tmp_path/'licenses';notices.mkdir()
+    with pytest.raises(ValueError,match='GPL-3.0'):builder.complete_ffmpeg_license(notices,source)
+    assert not(notices/'FFmpeg-LICENSE.txt').exists()
+
+
+@pytest.mark.parametrize('relative',['.wallet_key','nested/.wallet_key','nested/private.key'])
+def test_final_payload_cannot_contain_local_private_keys(tmp_path,relative):
+    with pytest.raises(ValueError,match='credential'):builder.validate_payload_file(tmp_path,relative)
+
+
 def test_reused_snapshot_never_links_mutable_checkout(tmp_path,monkeypatch):
     monkeypatch.setattr(builder,'ROOT',tmp_path)
     prior=tmp_path/'output/old/source';out=tmp_path/'output/new';out.mkdir(parents=True)

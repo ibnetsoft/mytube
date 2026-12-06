@@ -2,6 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex')
 async function centralFixture(out, tokenId='bridgeToken1', secretEncoding='hex'){
  const fixture=await dialogueFixture(path.join(out,'fixture'));fixture.project.employee_email='ejsh0519@naver.com'
+ process.env.DESKTOP_SESSION_SECRET='local-pilot-test-key-32-bytes-never-operational'
  const owner={id:'b1111111-1111-4111-a111-111111111111',email:fixture.project.employee_email,is_approved:true},pilot={contract:'air_motion_pilot/v1',enabled:true,accounts:[{user_id:owner.id,project_ids:[fixture.project.id]}],worker_ids:['bridge-worker']}
  const objects=new Map(),prefix=`std-projects/${fixture.project.id}/prepared/`
  for(const asset of fixture.assets){
@@ -34,11 +35,12 @@ async function centralFixture(out, tokenId='bridgeToken1', secretEncoding='hex')
  }
  const gcs={gcsBucketName:()=> 'isolated-gcs',isGcsConfiguredAsync:async()=>true,uploadGcsBuffer:async({objectPath,data,buffer})=>{gcsObjects.set(objectPath,Buffer.from(data||buffer));return {bucket:'isolated-gcs',path:objectPath}},downloadGcsObject:async({bucket,objectPath})=>{if(bucket!=='isolated-gcs'||!gcsObjects.has(objectPath))throw Object.assign(Error('Owned GCS fixture not found'),{code:404});return gcsObjects.get(objectPath)},createGcsSignedReadUrl:async()=>origin+'/unused-gcs-signed-reference'}
  let requester={email:fixture.project.employee_email,user:{id:owner.id},profile:owner}
- const cache=new Map(),mocks={'@/lib/supabaseAdmin':{supabaseAdmin:db},'./supabaseAdmin':{supabaseAdmin:db},'./gcsStorage':gcs,'@/lib/gcsStorage':gcs,'@/lib/stdWeb':{requireStdUser:async req=>req.headers.get('Authorization')==='Bearer bridge-owner-test'?{ok:true,requester}:{ok:false,response:new Response('',{status:401})}}}
+ const cache=new Map(),mocks={'@supabase/supabase-js':{createClient:()=>({auth:{getUser:async()=>({data:{user:null},error:{message:'invalid synthetic token'}})}})},'@/lib/supabaseAdmin':{supabaseAdmin:db},'./supabaseAdmin':{supabaseAdmin:db},'./gcsStorage':gcs,'@/lib/gcsStorage':gcs,'@/lib/stdWeb':{requireStdUser:async req=>req.headers.get('Authorization')==='Bearer bridge-owner-test'?{ok:true,requester}:{ok:false,response:new Response('',{status:401})}}}
  function evaluate(file){const full=path.resolve(file);if(cache.has(full))return cache.get(full);const out={};cache.set(full,out);const code=ts.transpileModule(fs.readFileSync(full,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;new Function('exports','require',code)(out,name=>{if(mocks[name])return mocks[name];if(name.startsWith('@/'))return evaluate(name.slice(2)+'.ts');if(name.startsWith('.')){const p=path.resolve(path.dirname(full),name),found=['','.ts','.cjs','.json'].map(x=>p+x).find(p=>fs.existsSync(p)&&fs.statSync(p).isFile());if(!found)throw Error('Missing '+name);return /\.(cjs|json)$/.test(found)?require(found):evaluate(found)}return require(name)});return out}
  const native=evaluate('app/api/std/projects/[projectId]/air-motion/route.ts'),auth=evaluate('lib/workerAuth.ts'),claims=evaluate('app/api/worker-central/jobs/claim/route.ts')
+ const pilotProof=evaluate('lib/airMotionPilotSession.ts').issueMotionPilotSession(owner.id,owner.email,'bridge-owner-test')
  const params={projectId:fixture.project.id},endpoint='http://127.0.0.1/api/std/projects/'+fixture.project.id+'/air-motion'
- const scene=(action,method='POST',token='bridge-owner-test')=>native[method](new Request(endpoint+(method==='GET'?'?action='+action+'&scene=8':''),{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify({action,scene:8})}:{})}),{params})
- return {fixture,owner,pilot,setRequester:value=>{requester=value},db,objects,gcs,gcsObjects,signs,raw,capability,rpcCalls,completions,native,auth,claims,evaluate,scene,setOrigin:value=>{origin=value},sha}
+ const scene=(action,method='POST',token='bridge-owner-test')=>native[method](new Request(endpoint+(method==='GET'?'?action='+action+'&scene=8':''),{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Cookie:'air_motion_pilot_session='+pilotProof},...(method==='POST'?{body:JSON.stringify({action,scene:8})}:{})}),{params})
+ return {fixture,owner,pilot,pilotProof,setRequester:value=>{requester=value},db,objects,gcs,gcsObjects,signs,raw,capability,rpcCalls,completions,native,auth,claims,evaluate,scene,setOrigin:value=>{origin=value},sha}
 }
 module.exports={centralFixture}

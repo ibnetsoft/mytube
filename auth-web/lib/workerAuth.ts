@@ -222,8 +222,8 @@ export async function reportJobOutcome(
         if(found.data?.job_type===AIR_MOTION_JOB){
             nativeJob=found.data
             const central=!!nativeJob.metadata?.air_motion?.bundle?.storage_path
-            if(central){try{await requireMotionPilotQueue(supabaseAdmin,nativeJob,auth.worker.worker_id)}catch{return NextResponse.json({error:'native_pilot_scope_conflict'},{status:409})}}
-            if(!(central?centralAirMotion()&&supportsCentralMotion(auth.worker.capabilities):isolatedAirMotion(req.url)&&supportsAirMotion(auth.worker.capabilities))||!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||nativeJob.worker_id!==auth.worker.worker_id||nativeJob.worker_instance_id!==worker_instance_id||nativeJob.lease_id!==lease_id)return NextResponse.json({error:'native_lease_or_capability_conflict'},{status:409})
+            if(central){try{await requireMotionPilotQueue(supabaseAdmin,nativeJob,auth.worker.worker_id,!success)}catch{return NextResponse.json({error:'native_pilot_scope_conflict'},{status:409})}}
+            if(!(central?(!success||centralAirMotion())&&supportsCentralMotion(auth.worker.capabilities):isolatedAirMotion(req.url)&&supportsAirMotion(auth.worker.capabilities))||!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||nativeJob.worker_id!==auth.worker.worker_id||nativeJob.worker_instance_id!==worker_instance_id||nativeJob.lease_id!==lease_id)return NextResponse.json({error:'native_lease_or_capability_conflict'},{status:409})
             const expiry=Date.parse(nativeJob.lease_expires_at||'')
             if(nativeJob.status==='rendering'&&(!Number.isFinite(expiry)||expiry<=Date.now()))return NextResponse.json({error:'native_lease_expired'},{status:409})
             try{const input=assertMotionJobInput(nativeJob.metadata?.air_motion);if(success){assertMotionOutput(result_payload,input);if(central)await(await import('./stdAirMotionCentral')).verifyCentralMotionOutcome(supabaseAdmin,nativeJob,result_payload,output_ref)}}catch(error:any){return NextResponse.json({error:error?.status===503?'native_output_storage_retry':'invalid_native_receipt'},{status:error?.status===503?503:409})}

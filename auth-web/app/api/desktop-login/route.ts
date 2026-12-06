@@ -1,3 +1,4 @@
+import {issueMotionPilotSession,PILOT_SESSION_COOKIE} from '@/lib/airMotionPilotSession'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { fetchDesktopProfileSnapshot, signDesktopSessionToken } from '@/lib/desktopSession'
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
         // fallback logic which always ended up on pin_code in practice.
         const { data: pinRow, error } = await supabaseAdmin
             .from('profiles')
-            .select('pin_code')
+            .select('id,pin_code')
             .eq('email', normalizedEmail)
             .maybeSingle()
 
@@ -65,7 +66,8 @@ export async function POST(req: Request) {
 
         const wallet = await ensureStage1WalletForUser(snapshot.profile.id)
 
-        return NextResponse.json({
+        const primaryToken=signDesktopSessionToken(normalizedEmail)
+        const response=NextResponse.json({
             success: true,
             preferred_language: snapshot.profile.preferred_language,
             membership: snapshot.profile.membership,
@@ -84,8 +86,11 @@ export async function POST(req: Request) {
             // resume a session later (app relaunch, cookie-restored login)
             // without resending the password or the local backend needing
             // SUPABASE_SERVICE_ROLE_KEY. See lib/desktopSession.ts.
-            session_token: signDesktopSessionToken(normalizedEmail),
+            session_token: primaryToken,
         })
+        const proof=pinRow.id===snapshot.profile.id?issueMotionPilotSession(snapshot.profile.id,normalizedEmail,primaryToken):null
+        if(proof)response.cookies.set(PILOT_SESSION_COOKIE,proof,{httpOnly:true,secure:new URL(req.url).protocol==='https:',sameSite:'strict',path:'/api/std',maxAge:8*60*60})
+        return response
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }

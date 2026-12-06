@@ -1,5 +1,6 @@
+import {requireMotionPilotSession} from '@/lib/airMotionPilotSession'
 import {NextResponse} from 'next/server'
-import {requireMotionPilotOwner,MotionPilotError} from '@/lib/airMotionPilot'
+import {requireMotionPilotOwner,MotionPilotError,motionPilot} from '@/lib/airMotionPilot'
 import {supabaseAdmin as db} from '@/lib/supabaseAdmin'
 import {requireStdUser} from '@/lib/stdWeb'
 import {loadStdProjectAssets} from '@/lib/stdProjectAssets'
@@ -44,16 +45,18 @@ async function sceneRequest(req:Request,params:{projectId:string},body:any){
     const {createSceneMotionService,SceneMotionError}=await import('@/lib/stdAirMotionScene')
     const reply=(value:any,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
     try{
-        const central=centralAirMotion()
+        const cleanupOnly=['cancel','status'].includes(body.action)
+        const central=centralAirMotion()||(cleanupOnly&&!!await motionPilot(db,true))
         const config=central?null:await isolatedSceneConfig(req.url) // Isolated mode retains its existing quarantine.
         const origin=req.headers.get('origin');if(origin&&origin!==new URL(req.url).origin)return reply({error:'origin_mismatch'},403)
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
         if(central){
             const u=new URL(req.url)
             if(req.headers.has('x-impersonate-email')||u.searchParams.has('impersonate')||u.searchParams.has('email'))throw new MotionPilotError('시험 기능은 해당 계정으로 직접 로그인한 경우에만 사용할 수 있습니다.')
-            await requireMotionPilotOwner(db,params.projectId,auth.requester.email,auth.requester.user.id)
+            await requireMotionPilotOwner(db,params.projectId,auth.requester.email,auth.requester.user.id,cleanupOnly)
+            await requireMotionPilotSession(req,auth.requester)
         }
-        const transport=central?(await import('@/lib/stdAirMotionCentral')).createSceneMotionCentral(db):createSceneMotionLocal(config!)
+        const transport=central?(await import('@/lib/stdAirMotionCentral')).createSceneMotionCentral(db,cleanupOnly):createSceneMotionLocal(config!)
         const service=createSceneMotionService(db,transport,freezeMotionCuts)
         const result=await service.handle({projectId:params.projectId,email:auth.requester.email,scene:body.scene,action:body.action,assetId:body.assetId})
         if(body.action==='result'){
