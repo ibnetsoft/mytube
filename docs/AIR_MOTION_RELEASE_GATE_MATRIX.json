@@ -1,8 +1,8 @@
 {
   "contract": "air_motion_release_gates/v1",
   "date_kst": "2026-12-06",
-  "baseline_head": "2b84e565ed62e150765861765b7689ceec87ee09",
-  "implementation_commit": "58f464ccc10fae9b7265f2f98b9f8a5796c122b8",
+  "baseline_head": "74cf8b5b43379ada810fa08a95409adc4ec368b6",
+  "implementation_commit": "89b148cc923c81cae7ce2c3b22a1a903ee13cc9f",
   "branch": "codex/air-motion-phase1",
   "release_approved": false,
   "motion008b_allowed": false,
@@ -10,52 +10,62 @@
   "gates": [
     {
       "id": "new_regressions",
-      "status": "PASS",
+      "status": "PASS_SCOPED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
-      "reason": "Current scoped regression Node357 and Python43 incl required34 PASS; TypeScript/build PASS. Not a full-system zero-failure claim.",
+      "reason": "Current Node366 PASS; selected Python59 PASS; selected existing161 FAIL unchanged; no full-system zero-failure claim.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
       "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
-      "pilot_evidence": "D:\\AIR-Motion-Staging-002-20261206\\VALIDATION_SUMMARY.json"
+      "pilot_evidence": "D:\\AIR-Motion-Staging-002-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "PASS",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "full_python_suite",
       "status": "FAIL",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/full-python-final-registered/pytest-results.json",
-      "reason": "Prior full-system failure retained. Previous164 exact rerun was3pass161fail; selected141 pass this phase,161 not rerun. No derived whole-system totals or waiver.",
+      "reason": "Retained historical whole suite. This phase exact161 + related regressions: 220 unique selected,59 PASS/161 FAIL/0skip/0collection errors. Not a new whole-system total.",
       "evidence_reused": false,
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "FAIL",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "python_failure_exclusion",
-      "status": "REVIEW_REQUIRED",
+      "status": "CTO_REVIEW_REQUIRED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/maintenance-candidates.json",
-      "reason": "Remaining161: D150/C9/E2 from retained analysis. Exact current failures preserved. No launch exclusion approved.",
-      "evidence_reused": false,
-      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
-      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
-    },
-    {
-      "id": "required34_original35",
-      "status": "PASS",
-      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/required-and-original35-final.json",
-      "reason": "Required34 and previous related43 are included in selected141 PASS. Original35 separate historical evidence retained, not presented as a new separate run.",
+      "reason": "161/161 classified in26 roots: D150/C9/E2; all reused pre-motion/motion006/motion007r3 FAIL evidence and current same failed IDs. No exemption or P0/P1 waiver granted.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "previous_status": "REVIEW_REQUIRED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
+    },
+    {
+      "id": "required34_original35",
+      "status": "PASS_SCOPED",
+      "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/required-and-original35-final.json",
+      "reason": "Required34 included in current59 (related43 + outbox5 + packaging11). Original35 prior evidence retained, no claim of fresh independent35 run.",
+      "evidence_reused": false,
+      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "PASS",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "node273_plus_new",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap",
-      "reason": "Current Node357 = prior342 + server pilot14 + UI non-exposure1; zero fail/skip/cancel. Previous main-combined counts are historical, not this change tested against a merged branch.",
+      "reason": "Current branch366 PASS (prior357 +9). Latest main isolated379PASS/2server-dependent testsFAIL, explicit separate result.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "PASS",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "typescript_and_build",
@@ -69,9 +79,11 @@
       "id": "std_real_authenticated_ui",
       "status": "BLOCKED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205\\std-ui-approval-status.json",
-      "reason": "Historical STD server and instruction-write rejection UNKNOWN. No formal override available; no retry or equivalent server. Component/API tests are not actual login UAT.",
+      "reason": "Actual designatedaccount login/project/render/playback NOT_RUN; denied STD server not retried or bypassed. New main2 browser tests attempted and got connectionrefused3027; those are2FAIL, notPASS.",
       "evidence_reused": false,
-      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json"
+      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
+      "previous_status": "BLOCKED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "worker_offline_ui",
@@ -115,12 +127,14 @@
     },
     {
       "id": "cancel_recover_receipt",
-      "status": "PASS",
+      "status": "PASS_LOCAL",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/installed-lifecycle/qa-result.json",
-      "reason": "Actual installed central cancel; owned render crash -> failure outbox -> user retry -> completion; pending completion survives Manager restart without rerender; local cancel/recovery also passes.",
+      "reason": "6 actual888 cases incl disable/revoke cleanup, exact lease receipt and pendingoutbox replay without rerender; localowned protocol fixture not operatingqueue.",
       "evidence_reused": false,
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "PASS",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "existing_worker_roles",
@@ -189,20 +203,24 @@
     },
     {
       "id": "secret_scan",
-      "status": "REVIEW_REQUIRED",
+      "status": "P0_BLOCKED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/payload-audit.json / signature-review-final.json",
-      "reason": "Inherited DEEPSEEK_API_KEY value matches0; raw vendor signatures9 remain FAIL, identical previous payload SHA. No blanket secret/security approval.",
+      "reason": "Existing tracked .wallet_key is a real-shape32byte private key, already in origin history. User says use UNKNOWN. Removed from current index/ignored, original and quarantined copies preserved. Not revoked/history-purged. Push/external review containing secret blocked pending incident disposition.",
       "evidence_reused": false,
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "REVIEW_REQUIRED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "license_redistribution",
       "status": "BLOCKED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/payload-audit.json / build/dist/AIRWorker/licenses / license-closeout.json",
-      "reason": "Actual package npm10/Python182 missing notice0; FFmpegGPLv3/libx264 corresponding source and other component provenance/redistribution reviews remain. Exact blockers packaged.",
+      "reason": "Actual888 missing fullGPL notice (606byte ffmpeg-L only). Source fresh/repack builder now supplies pinned fullGPL35149bytes;5testsPASS; currentinstaller unchanged. Corresponding source/re-distribution/patent/frozenPython/vendor terms REVIEW_REQUIRED.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "BLOCKED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "wuxia_visual_listening",
@@ -236,19 +254,23 @@
       "id": "preservation",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/preservation.json / owned-processes-final.json",
-      "reason": "Local main and initial23 untracked review documents preserved; original media preserved; large new artifacts D:; no denied deletion retried.",
+      "reason": "Initial25 untrackeddocs preserved bySHA; localmain unchanged; originalwallet unchanged/ignored; priorassets/videos/installers preserved; no operatingactions.",
       "evidence_reused": false,
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "PASS",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "release_and_008b",
       "status": "BLOCKED",
       "evidence": "closeout_summary",
-      "reason": "Actual sole-account login/shared-infrastructure UAT, general Worker production connection/packaging and emergency queue reconciliation,161 CTO decision, licensing/security/quality/performance and existing2 UI merge conflicts remain. No production release/008B.",
+      "reason": "No push/PR/merge/deploy/DBapply/queue/Workerreplacement/featureactivation. Open walletincident + schemahardening + Workerproductionqualification + loginUAT + licenses + CTO161classification/quality approvals.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "BLOCKED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "notice_windows_checkout",
@@ -258,12 +280,14 @@
     },
     {
       "id": "rc_origin_main_compatibility",
-      "status": "PASS_IN_SOURCE_SNAPSHOT_WITH_MANUAL_RESOLUTION",
+      "status": "PASS_SCOPED_UI_BLOCKED",
       "evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\integration-resolution-proof.json",
-      "reason": "Latest ls-remote cdcb4c77 unchanged; integrated-source Node358/typecheck/build PASS. Actual merge-tree still has2 UI conflicts; no branch/main merge.",
+      "reason": "origin/main f512b2767fc8fbf6479a4e189624f6ba3e0830c1; real detached worktree virtual integration;2 UI conflicts resolved only there. Node379 PASS/2 FAIL connection refused3027; type/buildPASS; new main Python5PASS. Actual main/branch not merged.",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
       "evidence_reused": false,
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "previous_status": "PASS_IN_SOURCE_SNAPSHOT_WITH_MANUAL_RESOLUTION",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     },
     {
       "id": "rc_schema_job_name",
@@ -296,7 +320,10 @@
     {
       "id": "bridge_authenticated_ui",
       "status": "BLOCKED",
-      "reason": "Historical STD server approval rejection UNKNOWN was not retried or bypassed. Video/component tests do not equal real STD login UAT."
+      "reason": "No actual STD login UAT; local installed/API/component evidence cannot substitute.",
+      "previous_status": "BLOCKED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
     },
     {
       "id": "staging_environment_separation",
@@ -321,35 +348,71 @@
     },
     {
       "id": "shared_pilot_single_account",
-      "status": "PASS_IN_LOCAL_TESTS",
-      "reason": "Only ejsh0519@naver.com with matching authenticated profile ID, explicitly scoped owned project and approved Worker. No implicit admin access. Existing global_settings master/default OFF.",
-      "evidence": "D:\\AIR-Motion-Staging-002-20261206\\node-final.log"
+      "status": "PASS_LOCAL_IMMUTABLE_SESSION",
+      "reason": "Pinned email plus server verified immutable subject/config/project owner. Email-only legacy STD token insufficient; signed UID proof or real GoTrue subject required. Same account synthetic fixtures, not actual login.",
+      "evidence": "D:\\AIR-Motion-Staging-002-20261206\\node-final.log",
+      "previous_status": "PASS_IN_LOCAL_TESTS",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
     },
     {
       "id": "shared_pilot_schema",
-      "status": "SOURCE_COMPATIBLE_LIVE_NOT_RUN",
-      "reason": "Existing tables/JSON metadata and RPC contracts reused; no migration/production writes. Actual schema/RLS/IAM check not executed."
+      "status": "LOCAL_SQL_PASS_OPERATING_APPLY_REQUIRED",
+      "reason": "New RLS/tableACL/RPC named-role revocation migration; local PostgreSQL/WASM10 checks inclanon/auth denied and service role AE/native path. LiveACLs unknown, no operating DB change. Existing direct client inventory/read-only preflight and explicit DB approval required.",
+      "previous_status": "SOURCE_COMPATIBLE_LIVE_NOT_RUN",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
     },
     {
       "id": "shared_pilot_installed_888_protocol",
       "status": "PASS_LOCAL",
-      "reason": "Installed0.0.8.8 claimed/rendered/uploaded real1080p24fps203frame MP4, receipt/apply/private playback verified. Auth/DB/Storage are owned adapters.",
-      "evidence": "D:\\AIR-Motion-Staging-002-20261206\\installed-native\\verification.json"
+      "reason": "Actual installed Manager+render Worker: NVENC/CPU/cancel/disabledcancel/recovery/outbox restart all6 PASS with source Python renderer and hostruntime fallback absent.",
+      "evidence": "D:\\AIR-Motion-Staging-002-20261206\\installed-native\\verification.json",
+      "previous_status": "PASS_LOCAL",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
     },
     {
       "id": "shared_pilot_worker_production_connection",
       "status": "ENGINEERING_AND_APPROVAL_REQUIRED",
-      "reason": "Current0.0.8.8 TEST-ONLY package deliberately rejects production origins/same database ref. Protection not bypassed. Validate the existing general Worker packaging/configuration before operating connection; no separate product/server."
+      "reason": "888 is TEST-ONLY/NOT-FOR-PRODUCTION and intentionally rejects operatingorigins. No guard bypass. Approved normalexistingWorker packaging/runtimequalification required; soleWorkerproduct retained.",
+      "previous_status": "ENGINEERING_AND_APPROVAL_REQUIRED",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
     },
     {
       "id": "shared_pilot_auth_uat",
       "status": "NOT_RUN",
-      "reason": "Actual login of sole account and14step shared-infrastructure UAT requires authorized deployment/configuration; no server-denial bypass."
+      "reason": "Actual ejsh0519 authenticated operatingUI and real project/WorkerID verification require authorized environment.",
+      "previous_status": "NOT_RUN",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
     },
     {
       "id": "shared_pilot_emergency_reconciliation",
-      "status": "NOT_RUN",
-      "reason": "Policy revocation/lease409/output denial tested at API layer; actual operating stop delay, pending row/outbox/partial cleanup must be verified. Prefer cancel-before-disable for normal shutdown."
+      "status": "PASS_LOCAL_LIVE_NOT_RUN",
+      "reason": "Installed888 observed25frames then both gates disabled; ownercancel allowed, actual leaseabort/no full orpartialoutput; failedoutcome exactleaseackable; successreceipt remains denied. Operating latency/state recovery UAT still required.",
+      "previous_status": "NOT_RUN",
+      "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+      "evidence_reused": false
+    },
+    {
+      "id": "pilot_duration_concurrency_ae",
+      "status": "PASS_LOCAL",
+      "reason": "Max1440frames/60s PCM + Native atomicclaim max1 + pending/renderingAE yield; no preemption SLA. Request cannot widen caps.",
+      "evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
+    },
+    {
+      "id": "pilot_direct_database_security",
+      "status": "OPERATING_CHANGE_REQUIRED",
+      "reason": "Serveronly settings/queue/RPC security migration tested locally but notlive applied. Audit olddirectclients first; never restore anon browser queue access forrollback.",
+      "evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
+    },
+    {
+      "id": "pilot_legacy_wallet_incident",
+      "status": "P0_BLOCKED",
+      "reason": "User cannot confirm historical wallet use; key remains potentiallyexposed inGit history. Originalpreserved; needs owner security disposition/rotationifused, not a new productionfeature. Do not publishrawdiff.",
+      "evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206"
     }
   ],
   "python_failure_decisions": {
@@ -368,7 +431,7 @@
     },
     "pre_motion_fail_count": 164,
     "release_exclusions_approved": false,
-    "current_disposition_evidence": "D:/AIR-Motion-RC-001-Evidence-20261206/PYTHON_164_FINAL_DISPOSITION.json",
+    "current_disposition_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206\\FAILURE_MATRIX.json",
     "preservation": "Exact original decisions preserved in the immutable Git commit/blob and original failure matrices; no failed test or decision removed or waived."
   },
   "benchmark_evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205\\performance-comparison.json",
@@ -424,7 +487,8 @@
       "selected_cold_including_manager_seconds": 25.731,
       "installed_D_manager_cold_ready_seconds": 4.002481200033799,
       "installed_D_cold_including_manager_seconds_approx": 31.15
-    }
+    },
+    "superseded_by_current_release_review": "pilot_release_001; historical scope-only zeroP0 does not cover current wallet/securityDB findings"
   },
   "rc_001": {
     "baseline_head": "fa98146457e8f3de413a0f624f5f18e4968390a9",
@@ -552,5 +616,55 @@
     ],
     "evidence_root": "D:\\AIR-Motion-Staging-002-20261206",
     "production_release_approved": false
+  },
+  "previous_pilot_implementation_commit": "58f464ccc10fae9b7265f2f98b9f8a5796c122b8",
+  "pilot_release_001": {
+    "implementation_commit": "89b148cc923c81cae7ce2c3b22a1a903ee13cc9f",
+    "origin_main": "f512b2767fc8fbf6479a4e189624f6ba3e0830c1",
+    "actual_main_merged": false,
+    "report": "docs/AIR_MOTION_PILOT_RELEASE_001_REPORT.md",
+    "evidence_root": "D:\\AIR-Motion-Pilot-Release-001-20261206",
+    "feature_default": "OFF",
+    "allowed_email": "ejsh0519@naver.com",
+    "identity": "server verified immutable ID, server policy UID and ownership; live UUID not obtained in this localphase",
+    "limits": {
+      "max_seconds": 60,
+      "native_max_concurrent": 1,
+      "native_priority": -100,
+      "ae_queue_yield": true
+    },
+    "node_current": {
+      "passed": 366,
+      "failed": 0
+    },
+    "node_latest_main": {
+      "passed": 379,
+      "failed": 2,
+      "reason": "STD serverconnectionrefused3027"
+    },
+    "python_selected_current": {
+      "collected_unique": 220,
+      "passed": 59,
+      "failed": 161,
+      "skipped": 0,
+      "collection_errors": 0,
+      "whole_system": false
+    },
+    "python_latest_main_added": {
+      "passed": 5,
+      "failed": 0
+    },
+    "sql_local_checks": 10,
+    "worker_installed_cases": 6,
+    "operating_DB_changed": false,
+    "push_ready": false,
+    "pr_created": false,
+    "secret_incident": "P0_OPEN_USE_UNKNOWN",
+    "licenses": "BLOCKED",
+    "release_exclusions_approved": false,
+    "distribution_allowed": false,
+    "quality_user_approved": false,
+    "std_authenticated_ui": "BLOCKED_NOT_RUN",
+    "motion008b_allowed": false
   }
 }
