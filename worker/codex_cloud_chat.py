@@ -62,6 +62,10 @@ class CloudExecutor(LocalChat):
         except Exception:
             # A lost acknowledgement never grants a new execution lease.
             logging.warning('Web chat progress publication deferred (%s)',self.record['id'])
+            owner=self._owners.get((self.record['id'],self.record['attempt']))
+            if task.get('_job_name') and owner is not None and owner.process is None:
+                # Do not start a process whose ownership receipt was not acknowledged.
+                self.lost_lease=True
 
     def check_cancel(self):
         if self.lost_lease or self.service_stop.is_set() or time.monotonic()-self.last_contact>65:

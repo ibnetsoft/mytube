@@ -68,3 +68,17 @@ def test_fresh_retry_does_not_reuse_old_stop_or_reply_evidence(tmp_path,monkeypa
     monkeypatch.setattr(executor,'stream',stream);executor.execute()
     assert executor.task['state']=='cancelled'
     assert not any(p['p_reply']=='old response' for p in store.publications)
+
+
+def test_unacknowledged_process_ownership_cannot_start_execution(tmp_path):
+    from worker.codex_chat_process import ChatCancelled
+    import pytest
+    row=record();store=Store(row)
+    def unavailable(*args,**kwargs):raise RuntimeError('Database disconnected')
+    store.request=unavailable
+    executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
+    class PendingOwner:process=None
+    executor._owners[(ID,1)]=PendingOwner();executor.task['_job_name']='new-process-ownership'
+    executor.save()
+    with pytest.raises(ChatCancelled):executor.check_cancel()
+    executor.pool.shutdown()
