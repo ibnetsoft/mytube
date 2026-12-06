@@ -354,7 +354,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             console.error('[STD AssetUpload] legacy sync failed:', syncError?.message)
         }
 
-        if (replacedVideos.length) {
+        if (replacedVideos.length && shortsSelectedVideoScenes(project) === null) {
             try {
                 await cleanupReplacedSceneVideos(project.id, replacedVideos, asset)
             } catch (cleanupError: any) {
