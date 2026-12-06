@@ -12,7 +12,7 @@
       "id": "new_regressions",
       "status": "PASS_SCOPED_SECURITY_OPEN",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
-      "reason": "Node372/current and420/knownmain83 +2output PASS; Python81PASS incl required34/related59; realSQL19PASS. Does not waive161historical failures or open credential incidents.",
+      "reason": "Incident scoped Node374 and Python91 PASS incl prior372/81 and required34; typecheck/build PASS. P0 credential exposure,161historical Python failures, license and UAT remain blocked.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
@@ -20,7 +20,8 @@
       "pilot_evidence": "D:\\AIR-Motion-Staging-002-20261206\\VALIDATION_SUMMARY.json",
       "previous_status": "PASS",
       "pilot_release_evidence": "D:\\AIR-Motion-Pilot-Release-001-20261206",
-      "security_clearance_evidence": "D:\\AIR-Motion-Security-Clearance-001-20261206"
+      "security_clearance_evidence": "D:\\AIR-Motion-Security-Clearance-001-20261206",
+      "incident_evidence": "D:\\AIR-Security-Incident-001-20261206"
     },
     {
       "id": "full_python_suite",
@@ -456,6 +457,18 @@
       "status": "BLOCKED",
       "reason": "Redacted PR material prepared. Publichistory P0 notcleared; no actualPR orpush.",
       "evidence": "D:\\AIR-Motion-Security-Clearance-001-20261206"
+    },
+    {
+      "id": "security_incident_legacy_privileged_credential",
+      "status": "BLOCKED_P0",
+      "reason": "Current legacy service_role value matches public historical credential; matching-claim successful requests recently observed. Legacy API and JWT trust revocation require approval; no leaked-key access probe performed.",
+      "evidence": "D:\\AIR-Security-Incident-001-20261206\\LEGACY_KEY_ADMIN_COMPARISON.json"
+    },
+    {
+      "id": "security_incident_wallet_and_provider_scope",
+      "status": "BLOCKED_SECURITY_REVIEW",
+      "reason": "Exposed root EVM key,4plainDB custodial wallets and historical ElevenLabs secret require owner remediation. Limited queried balances0 do not clear compromise risk.",
+      "evidence": "C:\\Projects\\air-motion-phase1\\docs\\AIR_SECURITY_INCIDENT_001_REPORT.md"
     }
   ],
   "python_failure_decisions": {
@@ -749,5 +762,40 @@
     "push_ready": false,
     "release_approved": false,
     "evidence": "D:\\AIR-Motion-Security-Clearance-001-20261206"
+  },
+  "security_incident_001": {
+    "date_kst": "2026-12-06",
+    "baseline": "0a325aa3bce5d89d479b6d6c0b2a0919af0f4607",
+    "implementation_commit": "763ed08d1e3da2a6b2c094b8c6d5ba9a6050f813",
+    "clearance_granted": false,
+    "legacy_admin_value_matches_exposed": true,
+    "legacy_recent_acceptance_observed": true,
+    "legacy_enabled_toggle_direct_read": "UNKNOWN",
+    "leaked_key_used_as_auth": false,
+    "root_wallet_balance_scope": "BSC_ETH_NATIVE_USDT_AND_DEFAULT_AIR_ZERO_ONLY",
+    "root_wallet_linked_in_checked_operating_tables": false,
+    "custodial_plain_db_wallet_count": 4,
+    "custodial_keys_read": false,
+    "additional_provider_key_in_history": true,
+    "central_current_elevenlabs_same_as_historical": false,
+    "local_current_elevenlabs_same_as_historical": true,
+    "node_pass": 374,
+    "python_related_pass": 91,
+    "required34_included": true,
+    "whole_python161": "UNRESOLVED_REUSED_NOT_WAIVED",
+    "typecheck": "PASS",
+    "web_build": "PASS",
+    "operating_reads": "AUTHORIZED_MANAGEMENT_READ_ONLY",
+    "operating_mutations": false,
+    "key_rotation_or_revoke": false,
+    "asset_transfer_or_sign": false,
+    "new_installer_or_reinstall": false,
+    "push_or_pr": false,
+    "license": "PRIOR_REVIEW_REQUIRED_UNCHANGED",
+    "remote_main_snapshot": "d5507446d4eb6ca87ca13ece5927c4b2d4e514d9",
+    "evidence": "D:\\AIR-Security-Incident-001-20261206",
+    "central_elevenlabs_pool_same_as_historical": false,
+    "central_elevenlabs_pool_compared": 2,
+    "operating_native_activation_performed": false
   }
 }
