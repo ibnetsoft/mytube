@@ -67,3 +67,34 @@ def test_missing_marker_cannot_unlock_a_test_runtime(tmp_path,monkeypatch):
     (tmp_path/'runtime').mkdir();(tmp_path/'runtime/motion-runtime.json').write_text('{}')
     monkeypatch.setattr(isolated_package,'_ACTIVE',None)
     with pytest.raises(RuntimeError,match='marker missing'):isolated_package.activate(tmp_path)
+
+
+def ordinary_marker(root):
+    import hashlib
+    (root/'runtime').mkdir()
+    runtime=root/'runtime/motion-runtime.json';runtime.write_text('{}')
+    (root/'air-worker-package.json').write_text(json.dumps({'contract':'air_worker_pilot_package/v1','mode':'internal_pilot','distribution_allowed':False,'runtime_sha256':hashlib.sha256(runtime.read_bytes()).hexdigest()}))
+
+def test_separately_frozen_ordinary_runtime_keeps_existing_roles(tmp_path,monkeypatch):
+    ordinary_marker(tmp_path)
+    monkeypatch.setattr(isolated_package,'_ACTIVE',None)
+    monkeypatch.setattr(sys,'_air_worker_ordinary_build',True,raising=False)
+    monkeypatch.setattr(sys,'_air_worker_isolated_build',False,raising=False)
+    assert isolated_package.activate(tmp_path) is None
+    roles=('render_worker','hermes_worker','local_api')
+    assert isolated_package.selected_roles(roles) is roles
+
+def test_source_or_isolated_build_cannot_forge_ordinary_package(tmp_path,monkeypatch):
+    ordinary_marker(tmp_path)
+    monkeypatch.setattr(isolated_package,'_ACTIVE',None)
+    with pytest.raises(RuntimeError,match='marker missing'):isolated_package.activate(tmp_path)
+    monkeypatch.setattr(sys,'_air_worker_ordinary_build',True,raising=False)
+    monkeypatch.setattr(sys,'_air_worker_isolated_build',True,raising=False)
+    with pytest.raises(RuntimeError,match='marker missing'):isolated_package.activate(tmp_path)
+
+def test_ordinary_runtime_manifest_tampering_stays_blocked(tmp_path,monkeypatch):
+    ordinary_marker(tmp_path)
+    monkeypatch.setattr(isolated_package,'_ACTIVE',None)
+    monkeypatch.setattr(sys,'_air_worker_ordinary_build',True,raising=False)
+    (tmp_path/'runtime/motion-runtime.json').write_text('{"changed":true}')
+    with pytest.raises(RuntimeError,match='marker missing'):isolated_package.activate(tmp_path)

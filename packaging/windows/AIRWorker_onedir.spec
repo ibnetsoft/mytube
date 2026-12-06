@@ -158,7 +158,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[os.path.join(SPECPATH, 'isolated_runtime_hook.py')] if os.getenv('AIR_WORKER_ISOLATED_BUILD') == '1' else [],
+    runtime_hooks=[os.path.join(SPECPATH, 'isolated_runtime_hook.py' if os.getenv('AIR_WORKER_ISOLATED_BUILD') == '1' else 'ordinary_runtime_hook.py')],
     excludes=[
         "auth-web",
         "saas-frontend",

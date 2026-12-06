@@ -21,8 +21,25 @@ def activate(root=None):
     root = Path(root or (Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1])).resolve()
     marker = root / 'isolated-package.json'
     if not marker.exists():
-        if getattr(sys, '_air_worker_isolated_build', False) or (root/'runtime/motion-runtime.json').exists():
+        if getattr(sys, '_air_worker_isolated_build', False):
             raise RuntimeError('Isolated package marker missing; execution refused')
+        runtime = root/'runtime/motion-runtime.json'
+        if runtime.exists():
+            ordinary = root/'air-worker-package.json'
+            try:
+                data = json.loads(ordinary.read_text(encoding='utf-8'))
+                valid = (getattr(sys, '_air_worker_ordinary_build', False) is True
+                    and data.get('contract') == 'air_worker_pilot_package/v1'
+                    and data.get('mode') == 'internal_pilot'
+                    and data.get('distribution_allowed') is False
+                    and data.get('runtime_sha256') == hashlib.sha256(runtime.read_bytes()).hexdigest())
+            except (OSError, ValueError):
+                valid = False
+            if not valid:
+                raise RuntimeError('Isolated package marker missing; execution refused')
+            # Only a separately frozen ordinary Worker can use this manifest.
+            # The immutable isolated hook above always wins, even with a forged
+            # ordinary marker. Runtime tools are still SHA-pinned per job.
         return None
     data = json.loads(marker.read_text(encoding='utf-8'))
     if data.get('contract') != 'air_worker_isolated_package/v1' or data.get('distribution_allowed') is not False:

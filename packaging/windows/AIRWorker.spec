@@ -165,7 +165,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[os.path.join(SPECPATH, 'ordinary_runtime_hook.py')],
     excludes=[
         "auth-web",
         "saas-frontend",

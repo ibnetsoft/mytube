@@ -131,7 +131,8 @@ def assert_safe_pyinstaller_inputs(*tables) -> None:
 
     Does not execute a packaged module, extract archives or mutate inputs. The
     installed-payload audit is still required: this is an additional build gate.
-    Strong vendor key candidates also require review; do not waive them here.
+    Vendor literals require exact source and candidate fingerprints reviewed
+    against public upstream; changed files and every other secret remain blocked.
     """
     privileged = {'supabase_privileged_jwt', 'supabase_secret_key',
                   'wallet_private_key', 'private_key_pem', 'worker_token',
@@ -162,5 +163,13 @@ def assert_safe_pyinstaller_inputs(*tables) -> None:
             except (OSError, ValueError, zipfile.BadZipFile):
                 raise ValueError('Cannot inspect distribution input: ' + label) from None
             if findings:
-                kinds = ', '.join(sorted({f['kind'] for f in findings}))
-                raise ValueError('Server credential in distribution (' + kinds + '): ' + label)
+                # Reviewed third-party public client constants, never an allowlist
+                # for a directory, provider prefix or arbitrary credential value.
+                policy = json.loads(Path(__file__).with_name('air_motion_public_vendor_literals.json').read_text(encoding='utf-8'))
+                reviewed = policy.get('modules', {}).get(destination, {})
+                if reviewed and hashlib.sha256(file.read_bytes()).hexdigest() == reviewed.get('sha256'):
+                    findings = [f for f in findings if not (
+                        f['kind'] == 'provider_api_key' and f['fingerprint'] in reviewed.get('provider_fingerprints', []))]
+                if findings:
+                    kinds = ', '.join(sorted({f['kind'] for f in findings}))
+                    raise ValueError('Server credential in distribution (' + kinds + '): ' + label)

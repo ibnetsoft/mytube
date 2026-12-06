@@ -176,3 +176,10 @@ def test_pyinstaller_namespace_sentinel_has_no_file_payload(tmp_path):
         guard.assert_safe_pyinstaller_inputs([('payload', '-', 'DATA')])
     with pytest.raises(ValueError, match='readable file'):
         guard.assert_safe_pyinstaller_inputs([('module', str(tmp_path / 'missing.py'), 'PYMODULE')])
+
+
+def test_vendor_source_change_cannot_inherit_public_literal_review(tmp_path):
+    source = tmp_path / 'cybrary.py'
+    source.write_text('API_KEY = ' + repr('AIza' + 'a1' * 17 + 'a'))
+    with pytest.raises(ValueError, match='provider_api_key'):
+        guard.assert_safe_pyinstaller_inputs([('yt_dlp.extractor.cybrary', str(source), 'PYMODULE')])

@@ -1,0 +1,42 @@
+{
+  "contract": "public_vendor_literals/v1",
+  "review": "Exact public client constants compared locally with upstream source; no AIR Studio credentials are permitted. Changed files require a fresh review.",
+  "modules": {
+    "yt_dlp.extractor.wrestleuniverse": {
+      "sha256": "1b1377fa93c211f4a9a32871a0047827ca6fb787e20fd63f06043e72a1e26f8c",
+      "provider_fingerprints": [
+        "59cc5d9d53527dbf"
+      ],
+      "upstream": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/wrestleuniverse.py"
+    },
+    "yt_dlp.extractor.stacommu": {
+      "sha256": "e8defd529946c9dc13804cec33b42e58f52feaf8b33c9cf2f0662fddf2706a5b",
+      "provider_fingerprints": [
+        "0db06e29a12203ad",
+        "b8f8095592c71259"
+      ],
+      "upstream": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/stacommu.py"
+    },
+    "yt_dlp.extractor.shahid": {
+      "sha256": "f82c1f065f6aa3dd5ce8ee3491d4c49f245d1e7ba921b8cc0cc9c8658a634fbd",
+      "provider_fingerprints": [
+        "c07e90a202ad09f6"
+      ],
+      "upstream": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/shahid.py"
+    },
+    "yt_dlp.extractor.googledrive": {
+      "sha256": "eab7f09b822c3adac19f9a65ac60c70a1f3a8ef2d6aac41a82ac3315aacd055b",
+      "provider_fingerprints": [
+        "f5800ea77725791d"
+      ],
+      "upstream": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/googledrive.py"
+    },
+    "yt_dlp.extractor.cybrary": {
+      "sha256": "a12957ab0d90ce1bb75b2eeeb73127f86ade083e61eca27f283718cac31399aa",
+      "provider_fingerprints": [
+        "bfbb2460d8711c90"
+      ],
+      "upstream": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/cybrary.py"
+    }
+  }
+}
