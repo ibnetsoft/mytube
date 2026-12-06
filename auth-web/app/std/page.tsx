@@ -1,4 +1,5 @@
 'use client'
+import { stdRenderDisplay } from '@/lib/stdRenderVersion'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
 import { mergeSceneDirectionState } from '@/lib/stdSceneDirectionSync'
 import { StdSceneEditorPreviewProvider, StdSceneEditorPreviewHost, StdSceneEditorPreviewToolbar } from '@/components/StdSceneEditorPreview'
@@ -1384,10 +1385,6 @@ export default function StdPortalPage() {
     const [renderUseSubtitles, setRenderUseSubtitles] = useState(true)
     const [renderTarget, setRenderTarget] = useState<'gcs_api' | 'local'>('gcs_api')
     const [isRendering, setIsRendering] = useState(false)
-    const [renderProgress, setRenderProgress] = useState(0)
-    const [renderLogList, setRenderLogList] = useState<string[]>([
-        '대기 중 - 렌더링 시작 버튼을 누르면 작업이 진행됩니다.'
-    ])
     const renderVersions = currentNav === 'render' && selectedProject
         ? (selectedProject.render_history || []).map(render => {
             const metadata = render.metadata || {}
@@ -1401,6 +1398,7 @@ export default function StdPortalPage() {
     const latestPlayableRender = [...renderVersions].sort((left, right) => right.render_version - left.render_version)
         .find(render => render.url)
     const renderedVideoUrl = latestPlayableRender?.url || ''
+    const { progress: renderProgress, logs: renderLogList } = stdRenderDisplay(renderVersions)
 
     const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>('basic')
     const [settingName, setSettingName] = useState('김호')

@@ -32,3 +32,14 @@ export function attachStdRenderPlaybackAssets(rows: any[], assets: any[]) {
 export function nextStdRenderVersion(rows: any[]): number {
     return Math.max(0, ...normalizeStdRenderHistory(rows).map(stdRenderVersionOf)) + 1
 }
+
+/** Display the latest saved job, even when a previous version is playable. */
+export function stdRenderDisplay(rows: any[]) {
+    const latest = [...normalizeStdRenderHistory(rows)].sort((a, b) => b.render_version - a.render_version)[0]
+    if (!latest) return { progress: 0, logs: ['대기 중 - 렌더링 시작 버튼을 누르면 작업이 진행됩니다.'] }
+    const complete = latest.status === 'completed'
+    const progress = complete ? 100 : Math.min(99, Math.max(0, Number(latest.progress) || 0))
+    const label = complete ? '렌더링 완료' : latest.status === 'failed' ? '렌더링 실패'
+        : latest.status === 'rendering' ? '렌더링 중' : latest.status === 'canceled' ? '렌더링 취소' : '렌더링 대기 중'
+    return { progress, logs: [`v${latest.render_version} · ${label}`, ...(latest.message ? [String(latest.message)] : [])] }
+}
