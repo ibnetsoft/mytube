@@ -82,7 +82,8 @@ begin
  if p_action='cancel' then
   if r.state='cancelled' then return jsonb_build_object('id',p_id,'state',r.state); end if;
   if r.state not in ('queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending') then return jsonb_build_object('error','state'); end if;
-  update public.std_ai_chat_requests set cancel_requested=true,state=case when r.lease_token is null and r.state='queued' then 'cancelled' else 'cancelling' end,updated_at=clock_timestamp() where id=p_id returning * into r;
+  update public.std_ai_chat_requests set cancel_requested=true,state=case when r.lease_token is null and r.state='queued' then 'cancelled' when r.state='cancel_pending' then 'cancel_pending' else 'cancelling' end,
+   lease_token=case when r.state='cancel_pending' then null else lease_token end,updated_at=clock_timestamp() where id=p_id returning * into r;
  elsif p_action='retry' then
   if r.state not in ('failed','interrupted','result_failed') then return jsonb_build_object('error','state'); end if;
   if exists(select 1 from public.std_ai_chat_requests where thread_id=r.thread_id and state in ('queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending')) then return jsonb_build_object('error','busy'); end if;
@@ -97,10 +98,11 @@ returns jsonb language plpgsql security invoker set search_path='' as $$
 declare r public.std_ai_chat_requests%rowtype; t public.std_ai_chat_threads%rowtype;
 begin
  -- Lease expiry never silently starts another copy of a potentially live process.
- update public.std_ai_chat_requests set state=case when cancel_requested then 'cancel_pending' else 'interrupted' end,updated_at=clock_timestamp()
+ update public.std_ai_chat_requests set state=case when cancel_requested then 'cancel_pending' else 'interrupted' end,
+  lease_token=case when cancel_requested then null else lease_token end,updated_at=clock_timestamp()
  where lease_expires_at<clock_timestamp() and state in ('checking','working','reviewing','awaiting_result','cancelling');
  select * into r from public.std_ai_chat_requests q where (state='queued' and not cancel_requested and lease_token is null
-  and exists(select 1 from public.std_ai_chat_worker_owners a where a.worker_id=p_worker and a.owner_email=q.owner_email and a.enabled)) or (state='cancel_pending' and worker_id=p_worker)
+  and exists(select 1 from public.std_ai_chat_worker_owners a where a.worker_id=p_worker and a.owner_email=q.owner_email and a.enabled)) or (state='cancel_pending' and worker_id=p_worker and lease_token is null)
  order by created_at,id for update skip locked limit 1;
  if not found then return null; end if;
  update public.std_ai_chat_requests set state=case when r.cancel_requested then 'cancelling' else 'checking' end,worker_id=p_worker,lease_token=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '90 seconds',updated_at=clock_timestamp() where id=r.id returning * into r;

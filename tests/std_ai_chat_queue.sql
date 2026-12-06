@@ -25,6 +25,11 @@ begin
  assert not exists(select 1 from public.std_ai_chat_messages where request_id=rid and role='assistant');
  perform public.std_ai_chat_publish(rid,'fixture-worker',old_token,1,'cancelled','{}','{}',null,null);
  assert not public.std_ai_chat_publish(rid,'fixture-worker',old_token,1,'completed','{}','{}','late completion',null);
+ update public.std_ai_chat_requests set state='cancel_pending' where std_ai_chat_requests.id=rid;
+ assert public.std_ai_chat_claim('fixture-worker') is null; -- No endless recovery loop or queue starvation.
+ perform public.std_ai_chat_control(owner,rid,1,'cancel');
+ other:=public.std_ai_chat_claim('fixture-worker');assert other->>'id'=rid::text;
+ perform public.std_ai_chat_publish(rid,'fixture-worker',(other->>'lease_token')::uuid,1,'cancelled','{}','{}',null,null);
  update public.std_ai_chat_requests set state='failed' where std_ai_chat_requests.id=rid;
  perform public.std_ai_chat_control(owner,rid,1,'retry');perform public.std_ai_chat_control(owner,rid,1,'retry');
  assert (select attempt from public.std_ai_chat_requests where std_ai_chat_requests.id=rid)=2;
