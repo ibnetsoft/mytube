@@ -984,7 +984,8 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
                 return NextResponse.json({ success: true, prepared: prepared.prepared,
                     segment_reuse: { reused: prepared.reused, generated: prepared.generated } })
             }
-            const assembled = await assembleStoredNarration(voiceSegments, narrationIo, { allowGenerate: !assembleOnly })
+            const assembled = await assembleStoredNarration(voiceSegments, narrationIo, { allowGenerate: !assembleOnly,
+                ...(shortsSelectedVideoScenes(project) !== null ? {spokenGapSeconds:.17} : {}) })
             audioBuffer = assembled.audioBuffer
             subtitleTimeline = assembled.timeline
             segmentReuse = { reused: assembled.reused, generated: assembled.generated }
