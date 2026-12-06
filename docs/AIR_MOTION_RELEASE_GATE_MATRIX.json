@@ -1,8 +1,8 @@
 {
   "contract": "air_motion_release_gates/v1",
   "date_kst": "2026-12-06",
-  "baseline_head": "9098d79a29edad5b7c514ca67546a0f12c16a607",
-  "implementation_commit": "88c6012d0d5e99e09aff38ec671316650c5f9d86",
+  "baseline_head": "2b84e565ed62e150765861765b7689ceec87ee09",
+  "implementation_commit": "58f464ccc10fae9b7265f2f98b9f8a5796c122b8",
   "branch": "codex/air-motion-phase1",
   "release_approved": false,
   "motion008b_allowed": false,
@@ -12,11 +12,12 @@
       "id": "new_regressions",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
-      "reason": "Current Node342; isolated-main358; selected Python141 PASS including required34/previous43. Not a full-system zero-failure claim.",
+      "reason": "Current scoped regression Node357 and Python43 incl required34 PASS; TypeScript/build PASS. Not a full-system zero-failure claim.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
-      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
+      "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
+      "pilot_evidence": "D:\\AIR-Motion-Staging-002-20261206\\VALIDATION_SUMMARY.json"
     },
     {
       "id": "full_python_suite",
@@ -50,7 +51,7 @@
       "id": "node273_plus_new",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap",
-      "reason": "Current342 and combined-main358 PASS; previous338/354 scopes retained; zero fail/skip/cancel.",
+      "reason": "Current Node357 = prior342 + server pilot14 + UI non-exposure1; zero fail/skip/cancel. Previous main-combined counts are historical, not this change tested against a merged branch.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
@@ -244,7 +245,7 @@
       "id": "release_and_008b",
       "status": "BLOCKED",
       "evidence": "closeout_summary",
-      "reason": "Actual cloud isolated DB/Auth/Storage/IAM/login UAT, existing161 CTO failure decisions, quality, licensing/security and production performance remain. No release/deploy/008B.",
+      "reason": "Actual sole-account login/shared-infrastructure UAT, general Worker production connection/packaging and emergency queue reconciliation,161 CTO decision, licensing/security/quality/performance and existing2 UI merge conflicts remain. No production release/008B.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json"
@@ -281,8 +282,9 @@
     },
     {
       "id": "bridge_real_cloud_staging",
-      "status": "NOT_RUN",
-      "reason": "Real PostgreSQL RPCs, Supabase Auth/Storage and GCS IAM/network staging were not used. Docker daemon unavailable. Memory adapters are clearly separated from actual Worker/MP4 execution."
+      "status": "SUPERSEDED_BY_SHARED_INFRASTRUCTURE_PILOT",
+      "reason": "CTO changed the approach: no separate projects/server; use the existing infrastructure with sole-account/project/Worker server policy. No production activation or deployment performed.",
+      "previous_staging_status": "NOT_RUN"
     },
     {
       "id": "bridge_worker_package",
@@ -298,21 +300,56 @@
     },
     {
       "id": "staging_environment_separation",
-      "status": "PASS_IN_OFFLINE_TESTS",
-      "reason": "Explicit DB/bucket/origin validation before privileged client and transfer; actual RLS/IAM not executed.",
-      "evidence": "D:\\AIR-Motion-Staging-001-20261206\\STAGING_CONNECTION_PLAN.json"
+      "status": "SUPERSEDED_BY_SHARED_INFRASTRUCTURE_PILOT",
+      "reason": "CTO changed the approach: no separate projects/server; use the existing infrastructure with sole-account/project/Worker server policy. No production activation or deployment performed.",
+      "evidence": "D:\\AIR-Motion-Staging-001-20261206\\STAGING_CONNECTION_PLAN.json",
+      "previous_staging_status": "PASS_IN_OFFLINE_TESTS"
     },
     {
       "id": "staging_existing_cloud",
-      "status": "BLOCKED",
-      "reason": "Existing mytube Preview shares production Supabase URL; known project/branch access PermissionDenied. No isolated DB verified; never used operating keys to bypass.",
-      "evidence": "D:\\AIR-Motion-Staging-001-20261206\\STAGING_CONNECTION_PLAN.json"
+      "status": "SUPERSEDED_BY_SHARED_INFRASTRUCTURE_PILOT",
+      "reason": "CTO changed the approach: no separate projects/server; use the existing infrastructure with sole-account/project/Worker server policy. No production activation or deployment performed.",
+      "evidence": "D:\\AIR-Motion-Staging-001-20261206\\STAGING_CONNECTION_PLAN.json",
+      "previous_staging_status": "BLOCKED"
     },
     {
       "id": "staging_cloud_login_uat",
+      "status": "SUPERSEDED_BY_SHARED_INFRASTRUCTURE_PILOT",
+      "reason": "CTO changed the approach: no separate projects/server; use the existing infrastructure with sole-account/project/Worker server policy. No production activation or deployment performed.",
+      "evidence": "D:\\AIR-Motion-Staging-001-20261206\\STAGING_CONNECTION_PLAN.json",
+      "previous_staging_status": "NOT_RUN"
+    },
+    {
+      "id": "shared_pilot_single_account",
+      "status": "PASS_IN_LOCAL_TESTS",
+      "reason": "Only ejsh0519@naver.com with matching authenticated profile ID, explicitly scoped owned project and approved Worker. No implicit admin access. Existing global_settings master/default OFF.",
+      "evidence": "D:\\AIR-Motion-Staging-002-20261206\\node-final.log"
+    },
+    {
+      "id": "shared_pilot_schema",
+      "status": "SOURCE_COMPATIBLE_LIVE_NOT_RUN",
+      "reason": "Existing tables/JSON metadata and RPC contracts reused; no migration/production writes. Actual schema/RLS/IAM check not executed."
+    },
+    {
+      "id": "shared_pilot_installed_888_protocol",
+      "status": "PASS_LOCAL",
+      "reason": "Installed0.0.8.8 claimed/rendered/uploaded real1080p24fps203frame MP4, receipt/apply/private playback verified. Auth/DB/Storage are owned adapters.",
+      "evidence": "D:\\AIR-Motion-Staging-002-20261206\\installed-native\\verification.json"
+    },
+    {
+      "id": "shared_pilot_worker_production_connection",
+      "status": "ENGINEERING_AND_APPROVAL_REQUIRED",
+      "reason": "Current0.0.8.8 TEST-ONLY package deliberately rejects production origins/same database ref. Protection not bypassed. Validate the existing general Worker packaging/configuration before operating connection; no separate product/server."
+    },
+    {
+      "id": "shared_pilot_auth_uat",
       "status": "NOT_RUN",
-      "reason": "Needs confirmed separate DB/storage/identity and explicit resource/deploy/execution approval. No resource or deployment created.",
-      "evidence": "D:\\AIR-Motion-Staging-001-20261206\\STAGING_CONNECTION_PLAN.json"
+      "reason": "Actual login of sole account and14step shared-infrastructure UAT requires authorized deployment/configuration; no server-denial bypass."
+    },
+    {
+      "id": "shared_pilot_emergency_reconciliation",
+      "status": "NOT_RUN",
+      "reason": "Policy revocation/lease409/output denial tested at API layer; actual operating stop delay, pending row/outbox/partial cleanup must be verified. Prefer cancel-before-disable for normal shutdown."
     }
   ],
   "python_failure_decisions": {
@@ -485,5 +522,35 @@
     "operating_worker_replaced": false,
     "release_approved": false,
     "motion008b_allowed": false
+  },
+  "previous_internal_pilot_baseline": {
+    "baseline_head": "9098d79a29edad5b7c514ca67546a0f12c16a607",
+    "implementation_commit": "88c6012d0d5e99e09aff38ec671316650c5f9d86"
+  },
+  "shared_infrastructure_pilot": {
+    "sole_account": "ejsh0519@naver.com",
+    "implementation_commit": "58f464ccc10fae9b7265f2f98b9f8a5796c122b8",
+    "default_enabled": false,
+    "setting_key": "global_settings.air_motion_pilot",
+    "max_accounts": 1,
+    "project_scope": "explicit owned project UUID list",
+    "worker_scope": "existing approved token/capability plus explicit Worker ID list",
+    "no_new_resources": true,
+    "production_setting_written": false,
+    "worker_replaced": false,
+    "existing_trial_version": "0.0.8.8",
+    "native_payload_contract_unchanged": true,
+    "node_pass": 357,
+    "related_python_pass": 43,
+    "python161_release_exclusions_approved": false,
+    "actual_login_uat": "NOT_RUN",
+    "engineering_remaining": [
+      "general Worker production connection/packaging qualification",
+      "actual shared DB/RLS/IAM/auth UAT",
+      "emergency live queue/outbox reconciliation",
+      "existing main UI conflict integration"
+    ],
+    "evidence_root": "D:\\AIR-Motion-Staging-002-20261206",
+    "production_release_approved": false
   }
 }
