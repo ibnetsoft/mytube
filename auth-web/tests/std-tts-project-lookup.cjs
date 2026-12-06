@@ -52,6 +52,7 @@ function harness(replies) {
     const dependencies = {
         exports,
         supabaseAdmin,
+        shortsRenderSettingsForNewTopic: require('./load-ts-module.cjs')('lib/stdShortsProduction.ts').shortsRenderSettingsForNewTopic,
         UUID_RE: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
         requireStdUser: async () => ({ ok: true, requester: { email: ownerEmail } }),
         NextResponse: { json: (body, init) => Response.json(body, init) },
@@ -210,4 +211,31 @@ test('recovering a topic read provisions once and calls synthesis once', async (
     assert.equal(h.calls.filter(call => call.operation === 'update').length, 1)
     assert.equal(h.providerCalls.length, 1)
     assert.equal(h.providerCalls[0].project, project)
+})
+
+test('numeric-topic recovery receives the same Shorts defaults as normal claim, without a corrective update', async () => {
+    const plan = { version: 1, target_seconds: 45, structure: 'problem_solution' }
+    const topic = { id: 123, generated_title: 'Fixture', categories: { video_type: 'shorts' },
+        pregenerated_structure: { scenes: [] }, progress_payload: { shorts_production: plan } }
+    const h = harness([ok(null), ok(null), ok(topic), record => ok({ id: projectId, ...record.payload }), ok(null)])
+    assert.equal((await h.post('proj-123')).response.status, 200)
+    const settings = h.providerCalls[0].project.project_payload.render_settings
+    const normal = await require('./std-shorts-new-claim.cjs').claim('shorts', {}, t => {
+        t.pregenerated_structure = topic.pregenerated_structure
+        t.categories = topic.categories
+        t.progress_payload = topic.progress_payload
+    })
+    const { ae_scene_delivery, ...normalSettings } = normal.project.project_payload.render_settings
+    assert.deepEqual(settings, normalSettings)
+    assert.equal(settings.subtitle_font_size, '8')
+    assert.deepEqual(settings.shorts_production, plan)
+    assert.equal(h.calls.filter(call => call.table === 'std_projects' && call.operation === 'insert').length, 1)
+    assert.equal(h.calls.filter(call => call.table === 'std_projects' && call.operation === 'update').length, 0)
+})
+
+test('numeric-topic longform recovery retains its legacy payload without portrait settings', async () => {
+    const topic = { id: 123, generated_title: 'Fixture', pregenerated_structure: { scenes: [] } }
+    const h = harness([ok(null), ok(null), ok(topic), record => ok({ id: projectId, ...record.payload }), ok(null)])
+    assert.equal((await h.post('proj-123')).response.status, 200)
+    assert.equal(Object.hasOwn(h.providerCalls[0].project.project_payload, 'render_settings'), false)
 })

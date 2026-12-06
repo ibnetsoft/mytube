@@ -17,7 +17,7 @@ import { protectCharacterReferenceUrls } from '@/lib/stdCharacterProtection'
 import { parseClaimAeSceneDelivery, resolveClaimAeSceneDelivery } from '@/lib/stdAeSceneDelivery'
 import { isAvailablePendingTopic } from '@/lib/stdTopicEligibility'
 import { outputFormatForTopic, outputSubtitleDefaults } from '@/lib/stdOutputFormat'
-import { shortsSubtitleSettingsForNewTopic } from '@/lib/stdShortsProduction'
+import { shortsRenderSettingsForNewTopic } from '@/lib/stdShortsProduction'
 
 export const dynamic = 'force-dynamic'
 
@@ -154,6 +154,16 @@ export async function POST(req: Request, { params }: { params: { topicId: string
         return NextResponse.json({ success: false, error: 'Topic is not ready for STD web claim' }, { status: 409 })
     }
 
+    // Resolve new-project defaults before claiming the topic. Explicit prepared
+    // settings win; no existing project is migrated when it is reopened.
+    let outputFormat, shortsRenderSettings
+    try {
+        outputFormat = outputFormatForTopic(topic)
+        shortsRenderSettings = shortsRenderSettingsForNewTopic(topic)
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 400 })
+    }
+
     const imageGridPrompts = buildStdImageGridPrompts(topic)
     const aeSceneDelivery = resolveClaimAeSceneDelivery(topic.pregenerated_structure, requestedDelivery)
     const projectStructure = { ...(topic.pregenerated_structure || {}), ae_scene_delivery: aeSceneDelivery }
@@ -187,7 +197,6 @@ export async function POST(req: Request, { params }: { params: { topicId: string
 
     const summary = normalizeTopicSummary(topic)
     const subtitleDefaults = defaultSubtitleRenderSettings(topic)
-    const outputFormat = outputFormatForTopic(topic)
     const thumbnail = topicThumbnailPayloads(topic)
     const { data: project, error: projectError } = await supabaseAdmin
         .from('std_projects')
@@ -228,8 +237,7 @@ export async function POST(req: Request, { params }: { params: { topicId: string
                 thumbnail_hook_reasoning: topic.progress_payload?.thumbnail_hook_reasoning || '',
                 thumbnail_image_prompt: topic.progress_payload?.thumbnail_image_prompt || '',
                 ...thumbnail.project_payload,
-                render_settings: { ...outputSubtitleDefaults(outputFormat.aspect_ratio), ...subtitleDefaults, ...shortsSubtitleSettingsForNewTopic(topic), output_format: outputFormat,
-                    ...(outputFormat.mode === 'shorts' && topic.pregenerated_structure?.shorts_production ? { shorts_production: topic.pregenerated_structure.shorts_production } : {}),
+                render_settings: { ...outputSubtitleDefaults(outputFormat.aspect_ratio), ...subtitleDefaults, ...shortsRenderSettings, output_format: outputFormat,
                     ae_scene_delivery: aeSceneDelivery, ...(isNonverbalProject(topic) ? { speech_enabled:false, subtitles_enabled:false, worker_tts_enabled:false } : {}) },
             },
             progress_payload: {

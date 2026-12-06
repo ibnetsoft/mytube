@@ -1,4 +1,4 @@
-import { outputFormatForProject, normalizeOutputFormat } from './stdOutputFormat'
+import { outputFormatForProject, outputFormatForTopic, outputSubtitleDefaults, normalizeOutputFormat } from './stdOutputFormat'
 
 export type ShortsStructure = 'story_turn' | 'problem_solution' | 'explain'
 export type ShortsProduction = { version: 1; target_seconds: number; structure: ShortsStructure }
@@ -9,19 +9,34 @@ export function normalizeShortsProduction(raw: any): ShortsProduction {
     return { version: 1, target_seconds: raw.target_seconds, structure: raw.structure }
 }
 export function isShortsProject(project: any) { return outputFormatForProject(project).mode === 'shorts' }
-/** Initial claim only: retain the prepared manual Shorts subtitle style. */
+/** Initial claim only: every new Shorts entry path shares the same defaults. */
 export function shortsSubtitleSettingsForNewTopic(topic: any): Record<string, any> {
     const structure = topic?.pregenerated_structure || {}
-    if (structure.manual_workflow_contract !== 'script_manual_workflow/v1'
-        || !isShortsProject({ project_payload: { structure } })) return {}
-    const planned = structure.render_settings || {}
+    if (outputFormatForTopic(topic).mode !== 'shorts') return {}
+    const planned = { ...topic?.progress_payload?.render_settings, ...structure.render_settings }
     const keys = ['subtitle_font_family', 'subtitle_font_size', 'subtitle_text_color',
         'subtitle_stroke_color', 'subtitle_stroke_width', 'subtitle_line_spacing',
         'subtitle_max_chars', 'subtitle_pos_y', 'subtitle_bg_enabled', 'subtitle_bg_color',
-        'subtitle_bg_opacity', 'subtitle_bg_padding', 'subtitle_bg_offset']
+        'subtitle_bg_opacity', 'subtitle_bg_padding', 'subtitle_bg_offset', 'subtitle_bg_v_offset']
     return { subtitle_font_size: '8', ...Object.fromEntries(keys
         .filter(key => planned[key] !== undefined && planned[key] !== null)
         .map(key => [key, planned[key]])) }
+}
+/** Retain the confirmed plan wherever the preparation worker delivered it. */
+export function shortsProductionForNewTopic(topic: any): ShortsProduction | null {
+    if (outputFormatForTopic(topic).mode !== 'shorts') return null
+    const structure = topic?.pregenerated_structure || {}
+    const raw = structure.shorts_production ?? structure.render_settings?.shorts_production
+        ?? topic?.progress_payload?.render_settings?.shorts_production ?? topic?.progress_payload?.shorts_production
+    return raw == null ? null : normalizeShortsProduction(raw)
+}
+/** New-project creation and numeric-topic recovery use the same portrait settings. */
+export function shortsRenderSettingsForNewTopic(topic: any): Record<string, any> | null {
+    const output_format = outputFormatForTopic(topic)
+    if (output_format.mode !== 'shorts') return null
+    const shorts_production = shortsProductionForNewTopic(topic)
+    return { ...outputSubtitleDefaults(output_format.aspect_ratio), ...shortsSubtitleSettingsForNewTopic(topic), output_format,
+        ...(shorts_production ? { shorts_production } : {}) }
 }
 /** New manual shorts have explicitly selected clips, not 18 opening videos. */
 export function shortsSelectedVideoScenes(project: any): number[] | null {
