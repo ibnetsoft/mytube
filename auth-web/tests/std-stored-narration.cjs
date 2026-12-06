@@ -9,6 +9,14 @@ const mp3 = load('auth-web/lib/stdJoinMp3.ts')
 let finalizations = 0
 const { assembleStoredNarration, prepareStoredNarration } = load('auth-web/lib/stdStoredNarration.ts', { './stdNarrationMp3': { finalizeNarrationMp3: async buffers => { finalizations++; return { audioBuffer: mp3.joinMp3Segments(buffers), durations: buffers.map(() => 1) } } } })
 ;(async () => {
+    let active=0, maximum=0
+    await prepareStoredNarration(['one','two','three'].map(text=>({text,voiceId:'voice'})),async(s,i,cacheOnly)=>{
+        if(cacheOnly)return null
+        active++;maximum=Math.max(maximum,active)
+        await new Promise(resolve=>setTimeout(resolve,5));active--
+        return {asset:s.text,cached:false}
+    },{generationConcurrency:1})
+    assert.equal(maximum,1,'Shorts preparation never exceeds a single provider request')
     const saved = new Map([['first', Buffer.from('A')], ['last', Buffer.from('C')]])
     let generated = 0, fail = true
     const segments = ['first', 'missing', 'last', 'missing'].map(text => ({ text, voiceId: 'voice' }))

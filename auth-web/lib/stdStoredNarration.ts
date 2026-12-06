@@ -22,7 +22,7 @@ const segmentIdentity = (s: Segment) => JSON.stringify([s.voiceId, s.direction |
 /** Prepare asset references only. Audio bytes and MP3 work belong to the final join. */
 export async function prepareStoredNarration(segments: Segment[], resolve: (
     segment: Segment, index: number, cacheOnly: boolean,
-) => Promise<Resolved | null>) {
+) => Promise<Resolved | null>, options: { generationConcurrency?: number } = {}) {
     const deadline = Date.now() + 270_000
     const assets: (Resolved | null)[] = Array(segments.length).fill(null)
     const lookups = new Map<string, Promise<Resolved | null>>()
@@ -40,7 +40,7 @@ export async function prepareStoredNarration(segments: Segment[], resolve: (
         if (assets[index]) reused++
     })
     const missing = segments.map((_, index) => index).filter(index => !assets[index])
-    await boundedWork(missing.length, 4, async position => {
+    await boundedWork(missing.length, options.generationConcurrency === 1 ? 1 : 4, async position => {
         checkTime()
         const index = missing[position], segment = segments[index], key = segmentIdentity(segment)
         let task = generatedAssets.get(key)

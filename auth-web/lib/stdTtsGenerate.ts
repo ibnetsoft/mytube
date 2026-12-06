@@ -12,6 +12,7 @@ import { completedScriptTtsProgress } from '@/lib/stdTtsCompletion'
 import { createHash, randomUUID } from 'crypto'
 import { segmentAudioKey, legacySegmentMatches, persistSegmentAudio, persistTtsAudio } from '@/lib/stdSegmentAudioCache'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
 import { requireStdUser } from '@/lib/stdWeb'
 import {
     driveFileLink, downloadStdDriveFile,
@@ -978,7 +979,8 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
             }
             if (prepareOnly) {
                 stage = 'prepare_segment_references'
-                const prepared = await prepareStoredNarration(voiceSegments, narrationIo.resolve)
+                const prepared = await prepareStoredNarration(voiceSegments, narrationIo.resolve,
+                    { generationConcurrency: shortsSelectedVideoScenes(project) !== null ? 1 : 4 })
                 return NextResponse.json({ success: true, prepared: prepared.prepared,
                     segment_reuse: { reused: prepared.reused, generated: prepared.generated } })
             }
