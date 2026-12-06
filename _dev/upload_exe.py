@@ -22,8 +22,8 @@ def main():
     try:
         print("Checking/Creating 'downloads' bucket...")
         bucket = httpx.post(
-            f"{supabase_url}/storage/v1/bucket", 
-            headers=headers, 
+            f"{supabase_url}/storage/v1/bucket",
+            headers=headers,
             json={"id": "downloads", "name": "downloads", "public": True},
             timeout=10.0, follow_redirects=False
         )
