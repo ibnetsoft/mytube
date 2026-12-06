@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from worker.codex_local_chat import LocalChat
+from worker.codex_local_chat import standalone_environment
 from worker.codex_chat_result import verify_result, manifest_path
 
 IDENTITY = '11111111-1111-4111-a111-111111111111'
@@ -31,6 +32,30 @@ def test_scene_request_reads_metadata_duration_and_excludes_script_estimates():
     assert LocalChat.verify_scene_request(context,receipt,store)['duration_seconds']==12.3
     store.basis='estimated_before_recording'
     assert LocalChat.verify_scene_request(context,receipt,store)['duration_seconds'] is None
+
+
+def test_standalone_cli_keeps_configuration_without_desktop_turn_identity(monkeypatch):
+    for key in ['CODEX_WINDOWS_REGISTERED_CORE','CODEX_APP_TOOLS_PIPE_PATH','CODEX_THREAD_ID','BROWSER_USE_ACCESS_PIPE_PATH']:
+        monkeypatch.setenv(key,'borrowed-desktop-turn')
+    monkeypatch.setenv('CODEX_HOME','configured-home')
+    monkeypatch.setenv('SUPABASE_SERVICE_ROLE_KEY','local-test-credential')
+    env=standalone_environment()
+    assert env['CODEX_HOME']=='configured-home' and env['SUPABASE_SERVICE_ROLE_KEY']=='local-test-credential'
+    assert not any(env.get(key) for key in ['CODEX_WINDOWS_REGISTERED_CORE','CODEX_APP_TOOLS_PIPE_PATH','CODEX_THREAD_ID','BROWSER_USE_ACCESS_PIPE_PATH'])
+
+
+def test_failed_production_tool_without_result_can_retry_same_request(tmp_path,monkeypatch):
+    chat=LocalChat(tmp_path,tmp_path,Pool());request(chat)
+    monkeypatch.setattr(chat,'verify_scene_request',lambda *args:{})
+    def stream(command,prompt):
+        assert 'workspace-write' in command and 'sandbox_workspace_write.network_access=true' in command
+        yield {'type':'item.completed','item':{'type':'mcp_tool_call','status':'failed'}}
+        yield {'type':'item.completed','item':{'type':'agent_message','text':'도구 실행 실패로 실제 파일을 만들지 못했습니다.'}}
+    monkeypatch.setattr(chat,'stream',stream)
+    fn,*args=chat.pool.call;fn(*args)
+    task=chat.snapshot()['tasks'][IDENTITY]
+    assert task['state']=='failed' and '실제 파일' in task['reply']
+    assert chat.retry(IDENTITY,1)['tasks'][IDENTITY]['attempt']==2
 
 
 def request(chat):
