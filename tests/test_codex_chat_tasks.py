@@ -19,6 +19,20 @@ class Pool:
     def submit(self, *args): self.call = args
 
 
+def test_scene_request_reads_metadata_duration_and_excludes_script_estimates():
+    class Store:
+        basis='recording_bound'
+        def request(self,method,table,*,params):
+            assert method=='GET' and table=='std_project_scenes'
+            assert 'duration_seconds:metadata->duration_seconds' in params['select']
+            assert params['limit']=='1' and params['scene_number']=='eq.7'
+            return [{'draft':{'revision':REVISION,'direction':'saved'},'duration_seconds':12.3,'timing_basis':self.basis}],1
+    store=Store();context={'project_id':PROJECT,'scene_number':7};receipt={'draft_revision':REVISION,'direction':'saved'}
+    assert LocalChat.verify_scene_request(context,receipt,store)['duration_seconds']==12.3
+    store.basis='estimated_before_recording'
+    assert LocalChat.verify_scene_request(context,receipt,store)['duration_seconds'] is None
+
+
 def request(chat):
     return chat.send('손 동작 수정', mode='scene_edit', request_id=IDENTITY,
                      context={'project_id': PROJECT, 'project_title': 'Fixture', 'scene_number': 7},

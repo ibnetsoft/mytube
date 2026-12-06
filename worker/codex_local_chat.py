@@ -349,13 +349,17 @@ class LocalChat:
         from worker.script_worker_store import ScriptStore
         store=store or ScriptStore()
         rows,_=store.request('GET','std_project_scenes',params={
-            'select':'scene_number,draft:metadata->scene_ae_draft,video_asset_id:metadata->>video_asset_id,duration_seconds',
+            'select':'scene_number,draft:metadata->scene_ae_draft,video_asset_id:metadata->>video_asset_id,duration_seconds:metadata->duration_seconds,timing_basis:metadata->>timing_basis',
             'project_id':'eq.'+context['project_id'], 'scene_number':'eq.'+str(context['scene_number']), 'limit':'1'})
         current=(rows[0].get('draft') or {}) if rows else {}
         if (current.get('revision')!=receipt.get('draft_revision')
                 or current.get('direction')!=receipt.get('direction')):
             raise ValueError('대기 중 웹의 씬 지시가 바뀌었습니다. 현재 지시를 보존하고 이 수정 요청을 중단했습니다.')
-        return rows[0]
+        baseline=dict(rows[0])
+        # Script estimates precede the locked recording/editor clock.
+        if str(baseline.get('timing_basis') or '').startswith('estimated'):
+            baseline['duration_seconds']=None
+        return baseline
 
     @staticmethod
     def request_prompt(message,context=None,mode='chat',receipt=None):
