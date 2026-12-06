@@ -701,7 +701,11 @@ def stop_subtitle_translations():
 async def local_boundary(request: Request, call_next):
     if request.headers.get('host') != f'127.0.0.1:{PORT}':
         return JSONResponse({'error': 'Loopback host required'}, status_code=403)
-    if request.headers.get('sec-fetch-site') == 'cross-site':
+    # The web app may open only the chat landing page as a top-level popup.
+    chat_navigation = (request.method == 'GET' and request.url.path == '/chat'
+                       and request.headers.get('sec-fetch-mode') == 'navigate'
+                       and request.headers.get('sec-fetch-dest') == 'document')
+    if request.headers.get('sec-fetch-site') == 'cross-site' and not chat_navigation:
         return JSONResponse({'error': 'Cross-site request denied'}, status_code=403)
     origin = request.headers.get('origin')
     if origin and origin != ORIGIN:
@@ -727,9 +731,14 @@ def index():
     return HTMLResponse((ASSETS / 'index.html').read_text(encoding='utf-8').replace('__LOCAL_TOKEN__', TOKEN))
 
 
+@app.get('/chat')
+def chat_popup():
+    return HTMLResponse((ASSETS / 'chat-popup.html').read_text(encoding='utf-8').replace('__LOCAL_TOKEN__', TOKEN))
+
+
 @app.get('/assets/{name}')
 def asset(name: str):
-    if name not in ('app.js', 'style.css', 'grounded.js', 'topics.js', 'management.js', 'refresh.js', 'submissions.js', 'guidelines.js', 'settings.js', 'settings-review.js', 'settings-review.css', 'manual-stages.js', 'modern_japan_watercolor.json'):
+    if name not in ('chat-popup.js', 'chat-popup.css', 'app.js', 'style.css', 'grounded.js', 'topics.js', 'management.js', 'refresh.js', 'submissions.js', 'guidelines.js', 'settings.js', 'settings-review.js', 'settings-review.css', 'manual-stages.js', 'modern_japan_watercolor.json'):
         raise HTTPException(404)
     return FileResponse(ASSETS / name)
 

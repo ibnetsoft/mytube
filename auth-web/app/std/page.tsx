@@ -73,6 +73,7 @@ import StdTtsNotice, { TtsNotice, ttsNoticeCopy } from '@/components/StdTtsNotic
 import { acknowledgeTtsNotice } from '@/lib/stdTtsNoticeAcknowledgement'
 import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/components/StdSubmissionNotice'
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
+import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
 import { localizedProjectTitle, localizedTopicTitle, topicSourceTitle } from '@/lib/stdTopicTitle'
@@ -1095,6 +1096,7 @@ export default function StdPortalPage() {
             || 'topics'
     })
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat()
     const [mobileSubtitlePanelOpen, setMobileSubtitlePanelOpen] = useState(false)
 
     useEffect(() => {
@@ -9157,6 +9159,9 @@ export default function StdPortalPage() {
             {subtitleNavigationBusy && <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label={ui('변경사항 저장 중')} aria-busy="true" tabIndex={-1} ref={navigationBusyPanelRef} onKeyDown={event => { if (event.key === 'Tab') event.preventDefault() }}>
                 <div role="status" aria-live="polite" className="rounded-xl border border-white/20 bg-[#1c2027] p-6 text-sm text-white">{ui('변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.')}</div>
             </div>}
+            {aiChatBlocked && <div role="alert" className="fixed bottom-4 right-4 z-[100] rounded-xl border border-amber-400/50 bg-[#1c2431] p-4 text-sm text-white">
+                <a href="http://127.0.0.1:3003/chat" target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">{ui('AI채팅 팝업 열기')}</a>
+            </div>}
             <StdBackgroundTts projectId={selectedProject?.project?.id || ''} projectTitle={selectedProject?.project?.title || ''}
                 headers={authedJsonHeaders} locale={currentLocale} refreshKey={ttsJobRefreshKey}
                 onBusy={setBackgroundTtsActive} onNotice={setTtsNotice}
@@ -9708,6 +9713,7 @@ export default function StdPortalPage() {
                             <div className="p-3 border-t border-white/5 text-[11px] text-gray-400 flex items-center gap-1.5 font-mono">
                                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                                 <span>{ui("연결됨")} {STD_BUILD_LABEL}</span>
+                                <StdAiChatButton locale={currentLocale} open={aiChatOpen} onClick={() => { openAiChat(); setMobileMenuOpen(false) }} />
                             </div>
                         </aside>
                     </div>
@@ -9805,6 +9811,7 @@ export default function StdPortalPage() {
                     <div className="p-3 border-t border-white/5 text-[11px] text-gray-400 flex items-center gap-1.5 font-mono">
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                         <span>{ui("연결됨")} {STD_BUILD_LABEL}</span>
+                        <StdAiChatButton locale={currentLocale} open={aiChatOpen} onClick={() => { openAiChat(); setMobileMenuOpen(false) }} />
                     </div>
                 </StdCollapsibleSidebar>
 
