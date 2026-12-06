@@ -15,6 +15,7 @@ import { calculateLongformPayoutByScenes } from './stdPayoutPolicy'
 import { imageStyleLabelForPrompt, resolveCategoryImageStyle } from './categoryImageStyles'
 import { STD_REQUIRED_CLIP_SCENE_END, isStdVideoPromptScene, stdRequiredVideoSceneCount } from './stdPolicy'
 import { savedStdVisualStepStatus } from './stdVisualStepStatus'
+import { shortsVideoPromptForScene } from './stdShortsProduction'
 
 const getAuthClient = () => createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -295,7 +296,7 @@ export function buildStdScenes(topic: any) {
             const sceneNumber = Number(scene?.scene_order || scene?.scene_number || index + 1)
             const normalizedSceneNumber = Number.isFinite(sceneNumber) ? sceneNumber : index + 1
             const requiresVideoPrompt = isStdVideoPromptScene(normalizedSceneNumber, topic)
-            const videoPrompt = requiresVideoPrompt ? sceneVideoPrompt(scene) : ''
+            const videoPrompt = requiresVideoPrompt ? firstText(scene?.video_prompt, shortsVideoPromptForScene(topic,normalizedSceneNumber), sceneVideoPrompt(scene)) : ''
             const sceneText = firstText(
                 partitioned[index],
                 scene?.script_excerpt,

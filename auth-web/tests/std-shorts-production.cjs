@@ -3,9 +3,10 @@ const load=require('./load-ts-module.cjs'), shorts=load('lib/stdShortsProduction
 const vertical={version:1,mode:'shorts',aspect_ratio:'9:16'},plan={version:1,target_seconds:35,structure:'problem_solution'}
 test('new manual shorts require only selected clips; old longform keeps its opening video policy',()=>{
  const policy=load('lib/stdPolicy.ts'),visual=load('lib/stdVisualStepStatus.ts')
- const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[1,2,3,4].map(n=>({scene_id:'S'+n,scene_number:n})),manual_image_prompts:{cuts:[1,2,3,4].map(n=>({cut_id:'C'+n,scene_id:'S'+n}))},manual_video_directions:{selections:[{cut_id:'C3',selected:true}]}}
+ const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[1,2,3,4].map(n=>({scene_id:'S'+n,scene_number:n})),manual_image_prompts:{cuts:[1,2,3,4].map(n=>({cut_id:'C'+n,scene_id:'S'+n}))},manual_video_directions:{selections:[{cut_id:'C3',selected:true,video_prompt:'Fixed camera. Pick up the single pen.'}]}}
  const p={project_payload:{structure}},before=JSON.stringify(p)
  assert.equal(policy.stdRequiredVideoSceneCount(p),0);assert.deepEqual(shorts.shortsSelectedVideoScenes(p),[3])
+ assert.equal(shorts.shortsVideoPromptForScene(p,3),'Fixed camera. Pick up the single pen.');assert.equal(shorts.shortsVideoPromptForScene(p,2),'')
  for(let n=1;n<=4;n++)assert.equal(policy.isStdVideoPromptScene(n,p),n===3)
  const assets=[1,2,3,4].map(n=>({id:String(n),scene_number:n,asset_type:'image',status:'uploaded',metadata:{gcs_path:'image'+n}}))
  assert.equal(visual.savedStdVisualStepStatus(p,assets).isVideoStepDone,false)

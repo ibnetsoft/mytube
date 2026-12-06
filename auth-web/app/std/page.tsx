@@ -100,7 +100,7 @@ import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/l
 import StdOutputFormatControl from '@/components/StdOutputFormatControl'
 import StdShortsProductionPanel from '@/components/StdShortsProductionPanel'
 import StdShortsCoverEditor from '@/components/StdShortsCoverEditor'
-import { imagePromptForOutput } from '@/lib/stdShortsProduction'
+import { imagePromptForOutput, shortsVideoPromptForScene } from '@/lib/stdShortsProduction'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -2567,6 +2567,8 @@ export default function StdPortalPage() {
         const sceneIndex = Math.max(0, (selectedProject?.scenes || []).findIndex((item: any, index: number) => Number(item.scene_number || item.scene_order || index + 1) === num))
         const spec = sceneVideoGeneration(selectedProject?.project, sceneIndex)
         if (explicit) return videoPromptWithRatio(explicit, spec)
+        const plannedShortsPrompt = shortsVideoPromptForScene(selectedProject?.project, num)
+        if (plannedShortsPrompt) return videoPromptWithRatio(plannedShortsPrompt, spec)
         const visualPrompt = String(scene?.image_prompt || scene?.metadata?.image_prompt || scene?.prompt || '').trim()
         const scriptContext = cleanScriptContextText(scene?.scene_text || scene?.script_excerpt || scene?.scene_summary || '')
         return videoPromptWithRatio([

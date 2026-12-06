@@ -19,6 +19,13 @@ export function shortsSelectedVideoScenes(project: any): number[] | null {
     return (structure.scenes || []).flatMap((s:any,i:number)=>sceneIds.has(s.scene_id) ? [Number(s.scene_number || s.scene_order || i+1)] : [])
         .filter((n:number)=>Number.isSafeInteger(n)&&n>0)
 }
+export function shortsVideoPromptForScene(project:any, number:number): string {
+    if (shortsSelectedVideoScenes(project)?.includes(number) !== true) return ''
+    const structure=project.project_payload?.structure || project.pregenerated_structure || project.structure || {}
+    const scene=(structure.scenes||[]).find((s:any,i:number)=>Number(s.scene_number||s.scene_order||i+1)===number)
+    const cut=(structure.manual_image_prompts?.cuts||[]).find((c:any)=>c.scene_id===scene?.scene_id)
+    return String((structure.manual_video_directions?.selections||[]).find((s:any)=>s.cut_id===cut?.cut_id&&s.selected===true)?.video_prompt||'').trim()
+}
 export function shortsProductionForProject(project: any): ShortsProduction | null {
     if (!isShortsProject(project)) return null
     const payload = project?.project_payload || {}
