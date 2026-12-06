@@ -62,6 +62,10 @@ def script(request, root):
 
 
 def main():
+    # Windows worker pipes must preserve Korean/Japanese requests and generated text.
+    sys.stdin.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     root=Path(__file__).resolve().parents[1]
     sys.path.insert(0,str(root/'worker'))
     from dotenv import load_dotenv
