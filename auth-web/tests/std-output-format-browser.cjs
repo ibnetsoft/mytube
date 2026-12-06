@@ -2,7 +2,8 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const { chromium, expect } = require('@playwright/test')
 const load = require('./load-ts-module.cjs')
 const origin = process.env.STD_TEST_ORIGIN || 'http://127.0.0.1:3037'
-assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Use an isolated local fixture')
+assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)
+    || (process.env.STD_OUTPUT_DEPLOYED_FIXTURE === '1' && origin === 'https://studio.airing.work'), 'Use an isolated fixture on the local server or the verified production domain')
 const id = 'aaae30c0-f932-4054-8f26-d783be50f890', endpoint = '/api/std/projects/' + id
 const rows = [{ id:'row1',scene_number:1,text:'세로 화면에서도 긴 자막과 원본 음성의 시간은 그대로 유지됩니다.', start_num:0,end_num:4,start_time:'0',end_time:'4',voice_id:'approved-voice' }]
 const scenes = [{ id:'scene1',scene_number:1,scene_title:'Scene 1',scene_text:rows[0].text,image_url:'/fixture/source.svg',duration_seconds:4,metadata:{} }]
