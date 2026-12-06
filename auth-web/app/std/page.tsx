@@ -2035,6 +2035,8 @@ export default function StdPortalPage() {
         setProjectsRefreshKey(value => value + 1)
     }
 
+    useEffect(()=>{const registered=()=>{forceProjectListRefreshRef.current=true;projectListGenerationRef.current++;setProjectsRefreshKey(value=>value+1)};window.addEventListener('std:project-registered',registered);return()=>window.removeEventListener('std:project-registered',registered)},[])
+
     useEffect(() => {
         if (!topicProjectOpen || !token || projectsRefreshing) return
         let lastRefresh = 0

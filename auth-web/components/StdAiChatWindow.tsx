@@ -1,6 +1,7 @@
 'use client'
 
 import {useCallback,useEffect,useRef,useState} from 'react'
+import {StdAiChatDelivery} from '@/components/StdAiChatDelivery'
 import {supabase} from '@/lib/supabaseClient'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
@@ -123,6 +124,7 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
         {(task.reply||task.timeline?.length>0||task.result?.review_notes)&&<details className="mt-3 text-xs"><summary>진행 기록과 작업 응답</summary><ol className="my-2 space-y-1 text-slate-400">{task.timeline?.map((e:any,i:number)=><li key={i}>{new Date(e.at*1000).toLocaleTimeString('ko-KR')} · {e.detail}</li>)}</ol>{task.reply&&<p className="whitespace-pre-wrap break-words">{task.reply}</p>}{task.result?.review_notes&&<div className="mt-3 border-t border-white/15 pt-2"><strong>출력 검토 메모</strong><p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{task.result.review_notes}</p></div>}</details>}
         {task.state==='completed'&&task.mode==='image_generate'&&task.result?.artifact_id&&<GeneratedImage task={task}/>}
         {task.state==='completed'&&task.result?.script&&<details className="mt-3 text-xs"><summary>생성된 대본 전체 보기</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans">{task.result.script}</pre></details>}
+        <StdAiChatDelivery task={task} api={api} onChange={onChange} onRegistered={delivery=>onSelected({...task,context:{project_id:delivery.project_id,scene_number:delivery.scene_number||1},project_registered:true})}/>
         {error&&<p role="alert" className="mt-2 text-xs text-amber-200">{error}</p>}
     </article>
 }
@@ -141,7 +143,7 @@ export function StdAiChatWindow(){
     const merge=useCallback((next:any,older=false)=>setData((old:any)=>({...next,messages:[...new Map((older?[...next.messages,...old.messages]:[...old.messages,...next.messages]).map((m:any)=>[m.seq,m])).values()].sort((a:any,b:any)=>a.seq-b.seq),tasks:{...old.tasks,...next.tasks},
         older_cursor:older?next.older_cursor:old.older_cursor===null?null:old.older_cursor||next.older_cursor,
         actions:[...new Map([...(old.actions||[]),...next.actions].map((a:any)=>[a.id,a])).values()].sort((a:any,b:any)=>b.created_at-a.created_at)})),[])
-    const selected=useCallback((task:Task)=>{if(source.current&&!source.current.closed)source.current.postMessage({type:'air:chat:media-selected',bridge:bridge.current,project_id:task.context?.project_id,scene_number:task.context?.scene_number},location.origin)},[])
+    const selected=useCallback((task:Task)=>{if(source.current&&!source.current.closed)source.current.postMessage({type:task.project_registered?'air:chat:project-registered':'air:chat:media-selected',bridge:bridge.current,project_id:task.context?.project_id,scene_number:task.context?.scene_number},location.origin)},[])
     useEffect(()=>{
         document.title='AI채팅 · AIR STUDIO';bridge.current=new URLSearchParams(location.hash.slice(1)).get('bridge')||''
         setText(localStorage.getItem('std-ai-chat-draft')||'')

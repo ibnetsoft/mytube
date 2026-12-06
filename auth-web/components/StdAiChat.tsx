@@ -41,6 +41,11 @@ function useChatBridge(getSource: () => ChatSource) {
                 }catch(error){if(destination===popup.current&&nonce===bridge.current&&authScope===JSON.stringify(current.current().headers||{}))destination?.postMessage({type:'air:chat:scene-command-result',bridge:nonce,id:data.id,error:error instanceof Error?error.message:'씬 실행 실패'},event.origin)}
                 return
             }
+            if (data.type === 'air:chat:project-registered'&&typeof data.project_id==='string'){
+                window.dispatchEvent(new CustomEvent('std:project-registered',{detail:{projectId:data.project_id}}))
+                window.dispatchEvent(new CustomEvent('std:scene-media-selected',{detail:{projectId:data.project_id}}))
+                publish();return
+            }
             if (data.type === 'air:chat:media-selected') {
                 if (data.project_id === current.current().context?.project_id && Number.isSafeInteger(data.scene_number))
                     window.dispatchEvent(new CustomEvent('std:scene-media-selected', { detail: { projectId: data.project_id } }))

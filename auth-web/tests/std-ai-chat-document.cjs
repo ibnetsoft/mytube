@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict')
+const {chatProjectDocument}=require('../../scripts/std_web_runtime.cjs').load('stdAiChatDocument')
+const scene=(spoken_blocks,visual_action='화면 전용 설명')=>({spoken_blocks,visual_action})
+const make=scenes=>({manual_workflow:{stages:[{output:{scenes}}]}})
+const document=chatProjectDocument(make([
+ scene([{kind:'narration',text:'비가 그쳤습니다.'},{kind:'dialogue',speaker:'서연',text:'내일 다시 만나요.'}]),
+ scene([]),scene([{kind:'dialogue',speaker:'민준',text:'うん、また明日。'}]),
+]),{duration_minutes:1})
+assert.equal(document.script,'비가 그쳤습니다.\n내일 다시 만나요.\n\n\n\nうん、また明日。')
+assert(!document.script.includes('화면 전용 설명'))
+assert(!document.script.includes('서연'))
+assert.equal(document.subtitles.find(s=>s.text==='내일 다시 만나요.').dialogue_speaker,'서연')
+assert.equal(document.subtitles.find(s=>s.text==='うん、また明日。').editor_speaker.name,'민준')
+assert(document.subtitles.every(s=>s.timing_source==='ai_chat_planned'&&s.end_num>s.start_num))
+assert.equal(document.scene_durations.length,3)
+assert.equal(document.scene_durations.reduce((a,b)=>a+b,0),60)
+assert(document.scene_durations[1]>0)
+assert.equal(document.subtitles.at(-1).end_num,60)
+assert.throws(()=>chatProjectDocument(make([scene([{kind:'dialogue',text:'이름 없는 발화'}])]),{}))
+assert.throws(()=>chatProjectDocument(make([scene([{kind:'visual',text:'화면 지시'}])]),{}))
+console.log('PASS: audible-only script/subtitles, canonical speaker metadata, silent scene, planned timing, invalid speech rejection')
