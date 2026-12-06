@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {canonical} from './airMotionPlan'
-import {AIR_MOTION_JOB, admitMotionJob, assertMotionJobInput, assertMotionOutput, supportsCentralMotion} from './airMotionWorker'
+import {AIR_MOTION_JOB, admitMotionJob, assertMotionJobInput, assertMotionOutput, connectPreparedMotion, supportsCentralMotion} from './airMotionWorker'
 import {createStoredZip} from './stdStoredZip'
 import {assetStorageRef} from './stdAssetStorage'
 import {SceneMotionError, type SceneMotionLocal} from './stdAirMotionScene'
@@ -78,8 +78,15 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
   if(!pcm||sha(pcm)!==plan.audio.pcm.sha256||voice?.sha256!==plan.audio.sha256)throw new SceneMotionError('서버 준비 음성과 Plan이 다릅니다.')
   entries.push({path:'audio/recording',data:await checked(plan.projectId,voice)})
   // No PCM file is shipped: the existing Worker independently decodes the original.
-  const inputRecords=records.filter(a=>!['air_motion_scene_job','air_motion_scene_video'].includes(a.metadata?.kind))
+  const sourceIds=new Set([...plan.assets.map((a:any)=>a.id),plan.audio.assetId]);let removedLease=false
+  const inputRecords=records.filter(a=>!['air_motion_scene_job','air_motion_scene_video'].includes(a.metadata?.kind)).map(a=>{
+   // Existing preparation Workers retain their coordination lease after completion.
+   // Keep the database record intact; never ship that lease to a render Worker.
+   if(sourceIds.has(a.id)||!Object.prototype.hasOwnProperty.call(a.metadata||{},'worker_token'))return a
+   const {worker_token,...metadata}=a.metadata;removedLease=true;return {...a,metadata}
+  })
   const stableCompile={...compile,validation:{...compile.validation,scenes:compile.validation.scenes.map(({updated_at,...s}:any)=>s),assets:inputRecords}}
+  if(removedLease){const rebuilt=await connectPreparedMotion(stableCompile,inputRecords);if(rebuilt.state!=='prepared'||rebuilt.plan.planHash!==plan.planHash)throw new SceneMotionError('준비 lease를 제외한 source-bound handoff를 다시 확인해 주세요.')}
   const manifest={...(retryOf?{retry_of:retryOf}:{}),contract:'air_motion_bundle/v1',qualification:'reviewed_sources',compile:stableCompile,preparationRecords:inputRecords,assets,audio:{file:'audio/recording',sha256:voice.sha256},pcm:{file:'audio/decoded.f32le',sha256:sha(pcm)}}
   const noSecrets=(v:any):void=>{if(typeof v==='string'&&/^https?:/i.test(v)){const u=new URL(v);if(u.username||u.password||[...u.searchParams.keys()].some(k=>/token|signature|credential|api.key/i.test(k)))throw new SceneMotionError('서명 URL·인증 정보가 포함된 입력은 전달하지 않습니다.')}if(v&&typeof v==='object'){if(Object.keys(v).some(k=>/(^|_)(token|secret|password|authorization|api_key|service_role)($|_)/i.test(k)))throw new SceneMotionError('인증 정보가 포함된 입력은 전달하지 않습니다.');Object.values(v).forEach(noSecrets)}};noSecrets(manifest)
   const text=Buffer.from(JSON.stringify(manifest));if(text.length>8*1024**2)throw new SceneMotionError('준비 manifest가 너무 큽니다.');entries.push({path:'motion-input.json',data:text})

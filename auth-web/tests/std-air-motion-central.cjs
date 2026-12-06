@@ -37,3 +37,15 @@ test('verified scene playback survives admission being disabled and still reject
  kit.db.state.std_project_assets.push(asset);const route=kit.evaluate('app/api/std/projects/[projectId]/assets/file/route.ts'),before=process.env.AIR_MOTION_CENTRAL_ENABLED;delete process.env.AIR_MOTION_CENTRAL_ENABLED
  try{const call=()=>route.GET(new Request(`http://127.0.0.1/api/std/projects/${project.id}/assets/file?assetId=${asset.id}&delivery=url`,{headers:{Authorization:'Bearer bridge-owner-test'}}),{params:{projectId:project.id}});let r=await call();assert.equal(r.status,200);assert.ok((await r.json()).url);asset.metadata.gcs_path='another-project/private.mp4';r=await call();assert.equal(r.status,409)}finally{process.env.AIR_MOTION_CENTRAL_ENABLED=before}
 })
+
+test('completed preparation leases stay on original records and never enter the rendering bundle',async()=>{
+ const other=await centralFixture(path.join(process.env.AIR_MOTION_BRIDGE_TEST_OUTPUT||os.tmpdir(),'prep-leases-'+process.pid)),handoff=other.db.state.std_project_assets.find(a=>a.metadata.kind==='air_motion_prepared')
+ assert.ok(handoff);handoff.metadata.worker_token='DO_NOT_EXPORT_HANDOFF_LEASE_003'
+ const prior={id:'coordinate-preparation-history',project_id:other.fixture.project.id,scene_number:8,asset_type:'other',status:'uploaded',metadata:{kind:'ae_speaker_coordinates',state:'ready',worker_token:'DO_NOT_EXPORT_COORDINATE_LEASE_003',results:[]}}
+ other.db.state.std_project_assets.push(prior)
+ const prepared=await other.scene('prepare');assert.equal(prepared.status,200,JSON.stringify(await prepared.clone().json()))
+ const response=await other.scene('render'),data=await response.json();assert.equal(response.status,200,JSON.stringify(data));assert.equal(other.db.state.remote_render_queue.length,1)
+ for(const [key,bytes]of other.objects)if(key.endsWith('.zip')){assert.equal(bytes.includes(Buffer.from('DO_NOT_EXPORT_HANDOFF_LEASE_003')),false);assert.equal(bytes.includes(Buffer.from('DO_NOT_EXPORT_COORDINATE_LEASE_003')),false)}
+ assert.equal(handoff.metadata.worker_token,'DO_NOT_EXPORT_HANDOFF_LEASE_003');assert.equal(prior.metadata.worker_token,'DO_NOT_EXPORT_COORDINATE_LEASE_003')
+ assert.equal(other.db.state.remote_render_queue[0].metadata.air_motion.plan_sha256,(await prepared.json()).plan.planHash)
+})
