@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import StdThumbnailPreview from './StdThumbnailPreview'
 import { renderThumbnailFile, type ThumbnailLayer, type CoverFrame } from '@/lib/stdThumbnailRender'
+import { imagePromptForOutput } from '@/lib/stdShortsProduction'
 
 export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{project:any;scenes:any[];headers:Record<string,string>;onSaved:(value:any)=>void}) {
     const saved=project.project_payload?.shorts_cover_design
@@ -21,10 +22,13 @@ export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{p
         return data.asset
     }
     const first=layers[0]
+    const sourcePrompt=project.project_payload?.thumbnail_image_prompt||project.progress_payload?.thumbnail_image_prompt||''
+    const coverPrompt=sourcePrompt?imagePromptForOutput(sourcePrompt,project)+'\nCover background: one focal face/action, clear mobile hierarchy and space for a short editable headline. No baked text.':''
     const change=(value:Partial<ThumbnailLayer>)=>setLayers(old=>[{...old[0],...value},...old.slice(1)])
     return <section className="space-y-4 rounded-xl border border-cyan-500/30 bg-[#191e27] p-5 text-gray-100">
         <div><h1 className="text-xl font-bold">쇼츠 세로 커버 · 1080×1920</h1><p className="mt-1 text-xs text-gray-400">가로 썸네일과 별도 저장합니다. 커버 배경·문구·구도를 편집하고 최종 PNG를 확인하세요.</p></div>
         <div className="grid gap-5 lg:grid-cols-2"><fieldset disabled={locked||busy} className="space-y-4">
+            {coverPrompt&&<details><summary className="cursor-pointer">세로 커버 배경 프롬프트</summary><textarea aria-label="세로 커버 배경 프롬프트" readOnly value={coverPrompt} rows={5} className="mt-2 w-full rounded bg-slate-900 p-2 text-xs"/><button type="button" className="mt-1 underline" onClick={async()=>{try{await navigator.clipboard.writeText(coverPrompt);setMessage('세로 커버 배경 프롬프트를 복사했습니다.')}catch{setError('프롬프트를 선택해 직접 복사해 주세요.')}}}>커버 프롬프트 복사</button></details>}
             <label className="block">배경 씬<select aria-label="커버 배경 씬" value={scenes.some(s=>s.image_url===background)?background:''} onChange={e=>{if(e.target.value)setBackground(e.target.value)}} className="mt-1 w-full rounded bg-slate-900 p-2"><option value="">저장된 배경 / 업로드</option>{scenes.filter(s=>s.image_url).map(s=><option key={s.scene_number} value={s.image_url}>씬 {s.scene_number} · {s.scene_title}</option>)}</select></label>
             <label className="block">배경 이미지 업로드<input aria-label="커버 배경 업로드" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>10_000_000){setError('10MB 이하 이미지를 선택하세요.');return}if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);objectUrl.current=URL.createObjectURL(file);setBackground(objectUrl.current)}}/></label>
             <label className="block">커버 문구<textarea aria-label="커버 문구" maxLength={120} value={first?.text||''} onChange={e=>change({text:e.target.value})} className="mt-1 w-full rounded bg-slate-900 p-2"/></label>

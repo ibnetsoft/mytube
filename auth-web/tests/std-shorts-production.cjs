@@ -14,6 +14,9 @@ test('shorts opt-in retains exact seconds, portrait prompts and incrementally de
  const assets=[{id:'old',asset_type:'thumbnail'},{id:'new',asset_type:'original'}]
  p.project_payload.shorts_cover_design={contract:'shorts-cover/v1',width:1080,height:1920,final_asset_id:'new'};p.progress_payload={shorts_cover_completed:true}
  assert.equal(shorts.selectedCoverAsset(p,assets).id,'new');assert(shorts.shortsCoverDone(p));assert.equal(shorts.selectedCoverAsset({},assets).id,'old')
+ const status=load('lib/stdOutputStepStatus.ts').savedStdOutputStepStatus
+ assert.equal(status({project_payload:{render_settings:{output_format:vertical},thumbnail_url:'old.jpg'},progress_payload:{thumbnail_completed:true}}).isThumbnailDone,false)
+ assert.equal(status(p).isThumbnailDone,true)
 })
 function fixture(){
  const state={logged:true,owner:true,conflict:false,writes:[],image:null,assets:[]}

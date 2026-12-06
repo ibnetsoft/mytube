@@ -331,7 +331,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         // registered above. The editor saves the design separately; rewriting
         // the entire project here is redundant and can time out on large jobs.
         const thumbnailBackground = assetType === 'original' && /^thumbnail_background_\d+\./.test(String(asset.file_name || ''))
-        if (sceneNumber == null && (['sfx', 'bgm', 'thumbnail'].includes(assetType) || thumbnailBackground)) {
+        const shortsCoverImage = assetType === 'original' && /^shorts_cover_(?:background|final)_\d+\./.test(String(asset.file_name || ''))
+        if (sceneNumber == null && (['sfx', 'bgm', 'thumbnail'].includes(assetType) || thumbnailBackground || shortsCoverImage)) {
             return NextResponse.json({ success: true, asset })
         }
 

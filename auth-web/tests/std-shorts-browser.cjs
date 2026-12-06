@@ -3,7 +3,7 @@ const {chromium,expect}=require('@playwright/test'),load=require('./load-ts-modu
 const origin=process.env.STD_TEST_ORIGIN||'http://127.0.0.1:3037'
 assert(['127.0.0.1','localhost'].includes(new URL(origin).hostname)||(process.env.STD_OUTPUT_DEPLOYED_FIXTURE==='1'&&origin==='https://studio.airing.work'))
 const id='aaae30c0-f932-4054-8f26-d783be50f890',endpoint='/api/std/projects/'+id
-const project={id,title:'쇼츠 커버 검증',employee_email:'fixture@example.invalid',status:'in_progress',submitted_at:null,updated_at:'before',project_payload:{script:'approved words',thumbnail_url:'/fixture/old.jpg',thumbnail_design:{contract:'editable-background-v1'},render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}}},progress_payload:{thumbnail_completed:true}}
+const project={id,title:'쇼츠 커버 검증',employee_email:'fixture@example.invalid',status:'in_progress',submitted_at:null,updated_at:'before',project_payload:{script:'approved words',thumbnail_image_prompt:'A readable face and acting hand in the source composition, --ar 16:9, no text.',thumbnail_url:'/fixture/old.jpg',thumbnail_design:{contract:'editable-background-v1'},render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}}},progress_payload:{thumbnail_completed:true}}
 const scenes=[{id:'scene1',scene_number:1,scene_title:'One event',image_url:'/fixture/source.png',metadata:{}}],assets=[],files=new Map(),uploads=[],submissions=[]
 let sequence=0
 const db={from(table){let update;const q={select(){return q},eq(){return q},is(){return q},in(){return q},update(v){update=v;return q},async maybeSingle(){if(update)Object.assign(project,update);return {data:structuredClone(project)}},then(resolve,reject){return Promise.resolve({data:assets}).then(resolve,reject)}};return q}}
@@ -54,6 +54,8 @@ async function main(){
   await page.goto(origin+'/std?tab=thumbnail&projectId='+id,{waitUntil:'domcontentloaded'})
   const preview=page.locator('[data-cover-aspect="9:16"]'),canvas=preview.locator('canvas')
   await expect(preview).toBeVisible({timeout:60000});await expect(canvas).toHaveAttribute('width','1080');await expect(canvas).toHaveAttribute('height','1920')
+  await page.getByText('세로 커버 배경 프롬프트',{exact:true}).click()
+  const coverPrompt=await page.getByRole('textbox',{name:'세로 커버 배경 프롬프트',exact:true}).inputValue();assert(coverPrompt.includes('9:16'));assert(!coverPrompt.includes('16:9'))
   await page.getByLabel('커버 문구',{exact:true}).fill('세로 커버의 핵심 한 줄')
   await page.getByLabel('커버 화면 맞춤').selectOption('contain')
   await page.getByRole('button',{name:'세로 커버 저장',exact:true}).click()
