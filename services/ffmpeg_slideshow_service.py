@@ -274,6 +274,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 # Subtitle blocks are authored as single lines in the editor.
                 # Preserve explicit breaks only; libass must not reflow them.
                 lines = str(subtitle.get("text") or '').splitlines() or ['']
+                if height > width and settings.get('subtitle_portrait_wrap') is True:
+                    lines = _wrap_ass_lines(subtitle.get('text') or '', layout_font, width * .9 - 2 * pad_x)
                 box_width = max(layout_font.getlength(line) for line in lines) + 2 * pad_x
                 spacing = _float_setting(settings, ("subtitle_line_spacing", "lineSpacing", "line_spacing_ratio", "line_spacing"), 0.1)
                 line_height = font_size * max(0.5, 1 + spacing)

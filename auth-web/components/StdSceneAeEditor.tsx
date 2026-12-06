@@ -100,6 +100,15 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         }
     }, [endpoint, headers, projectId])
 
+    useEffect(() => {
+        if (!active || !projectId) return
+        const selected = (event: Event) => {
+            if ((event as CustomEvent).detail?.projectId === projectId) void refresh().catch(() => {})
+        }
+        window.addEventListener('std:scene-media-selected', selected)
+        return () => window.removeEventListener('std:scene-media-selected', selected)
+    }, [active, projectId, refresh])
+
     const activeJobs = useMemo(() => Object.values(status).some(job => job.state === 'processing' || job.state === 'queued'), [status])
     useEffect(() => {
         if (active && projectId) return startVisiblePolling(refresh, 3000)

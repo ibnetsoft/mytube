@@ -100,7 +100,7 @@ import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/l
 import StdOutputFormatControl from '@/components/StdOutputFormatControl'
 import StdShortsProductionPanel from '@/components/StdShortsProductionPanel'
 import StdShortsCoverEditor from '@/components/StdShortsCoverEditor'
-import { imagePromptForOutput, shortsVideoPromptForScene, shortsSpokenScript } from '@/lib/stdShortsProduction'
+import { imagePromptForOutput, shortsVideoPromptForScene, shortsSpokenScript, shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -1937,7 +1937,7 @@ export default function StdPortalPage() {
     const wuxiaProject = isWuxiaMovingtoon(selectedProject?.project)
     const sceneAeEnabled = sceneAeEditingEnabled(selectedProject?.project)
     const subtitleNavLabel = t('nav_direction')
-    const cameraFallback = sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
+    const cameraFallback = shortsSelectedVideoScenes(selectedProject?.project) !== null || sceneAeEnabled && !wuxiaProject ? 'none' : 'zoom_in'
     const registerNativeSceneResult=useCallback((number:number,asset:any,binding:any)=>{
         setSelectedProject((previous:any)=>!previous||previous.project.id!==asset.project_id?previous:{...previous,
             assets:[...(previous.assets||[]).filter((a:any)=>a.id!==asset.id),asset],

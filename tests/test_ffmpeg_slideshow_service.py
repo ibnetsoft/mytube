@@ -21,6 +21,24 @@ FIXTURE = ROOT / "worker" / "fixture" / "sample_render"
 REMOTE_RENDER = (ROOT / "services" / "remote_render_service.py").read_text(encoding="utf-8")
 
 
+def test_manual_portrait_caption_wrap_preserves_words_and_recorded_times(tmp_path):
+    import re
+    text = '그 자리는 다음에 쓸 때 쉽게 찾을 곳이면 돼요.'
+    settings = {'subtitle_font_family': 'GmarketSansBold', 'subtitle_font_size': 8,
+                'subtitle_bg_enabled': True, 'subtitle_portrait_wrap': True}
+    fonts = _prepare_fonts_dir(tmp_path, settings)
+    target = tmp_path / 'portrait.ass'
+    _write_ass_file(target, [{'start': 2, 'end': 5, 'text': text}], settings, (1080, 1920), fonts)
+    content = target.read_text(encoding='utf-8-sig')
+    lines = [line.split('}', 1)[1] for line in content.splitlines() if line.startswith('Dialogue: 1,')]
+    assert len(lines) > 1
+    assert re.sub(r'\s+', '', ''.join(lines)) == re.sub(r'\s+', '', text)
+    assert all('0:00:02.00,0:00:05.00' in line for line in content.splitlines() if line.startswith('Dialogue:'))
+    settings['subtitle_portrait_wrap'] = False
+    _write_ass_file(target, [{'start': 2, 'end': 5, 'text': text}], settings, (1080, 1920), fonts)
+    assert sum(line.startswith('Dialogue: 1,') for line in target.read_text(encoding='utf-8-sig').splitlines()) == 1
+
+
 def test_remote_worker_prefers_ffmpeg_renderer_with_moviepy_compatibility_fallback():
     assert "render_ffmpeg_slideshow(" in REMOTE_RENDER
     assert "except FastRenderUnsupported" in REMOTE_RENDER

@@ -119,3 +119,24 @@ def test_task_actions_require_local_auth_and_exact_attempt(monkeypatch):
         assert client.post(path,headers={'X-Codex-Local':console.TOKEN},json={'expected_attempt':0}).status_code==422
         assert client.post(path,headers={'X-Codex-Local':console.TOKEN},json={'expected_attempt':2}).status_code==200
     assert calls==[('cancel','request-1',2),('retry','request-1',2)]
+
+
+def test_comparison_and_version_selection_keep_auth_and_validate_revision(monkeypatch):
+    calls=[]
+    class Chat:
+        def comparison(self,identity):return {'selected':'after'}
+        def select_version(self,identity,attempt,version,revision):
+            calls.append((identity,attempt,version,revision));return {'selected':version}
+    monkeypatch.setattr(console,'chat',Chat())
+    client=TestClient(console.app,base_url=console.ORIGIN)
+    headers={'X-Codex-Local':console.TOKEN}
+    base='/api/chat/tasks/request-1/'
+    assert client.get(base+'comparison').status_code==401
+    assert client.get(base+'comparison',headers=headers).json()['selected']=='after'
+    body={'expected_attempt':1,'version':'before','expected_revision':'2026-12-06T00:00:00Z'}
+    assert client.post(base+'select-version',json=body).status_code==401
+    assert client.post(base+'select-version',json=body,headers={**headers,'Sec-Fetch-Site':'cross-site'}).status_code==403
+    assert client.post(base+'select-version',json={**body,'version':'other'},headers=headers).status_code==422
+    assert client.post(base+'select-version',json={**body,'expected_revision':''},headers=headers).status_code==422
+    assert client.post(base+'select-version',json=body,headers=headers).json()['selected']=='before'
+    assert calls==[('request-1',1,'before',body['expected_revision'])]

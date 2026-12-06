@@ -11,7 +11,7 @@ import { reviewedAeMouthAssets } from './stdAeMouth'
 import { comicSettingsForProject, isComicProject, isWebtoonVideoProject, selectComicMedia, comicSceneTimings } from './stdComic'
 import { motionForProject, motionOutputAspect, finalRenderMethod } from './stdMotionStudio'
 import { outputFormatForProject } from './stdOutputFormat'
-import { selectedCoverAsset } from './stdShortsProduction'
+import { selectedCoverAsset, shortsSelectedVideoScenes } from './stdShortsProduction'
 import filmcraftFinalContract from './filmcraftNativeContract.json'
 import { assertRecordedSceneDirections } from './stdSceneExecution'
 import { subtitleGain } from './stdSpeechGain'
@@ -613,11 +613,11 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene)), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
+        render_settings: { ...renderSettings, ...(shortsSelectedVideoScenes(project)!==null ? {subtitle_portrait_wrap:true} : {}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
-        image_effects: scenes.map((scene: any) => sceneMotion(scene)),
-        transition_effects: scenes.map((scene: any) => isNonverbalProject(project) ? 'none' : String(scene?.metadata?.transition_effect || scene?.transition_effect || '')),
+        image_effects: scenes.map((scene: any) => sceneMotion(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')),
+        transition_effects: scenes.map((scene: any) => isNonverbalProject(project) ? 'none' : String(scene?.metadata?.transition_effect || scene?.transition_effect || (shortsSelectedVideoScenes(project)!==null?'none':''))),
         focal_point_ys: images.map(() => 0.5),
         bg_video_url: null,
         intro_filename: null,
@@ -873,11 +873,11 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
         subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene)), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
+        render_settings: { ...renderSettings, ...(shortsSelectedVideoScenes(project)!==null ? {subtitle_portrait_wrap:true} : {}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
-        image_effects: scenes.map((scene: any) => sceneMotion(scene)),
-        transition_effects: scenes.map((scene: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(scene.scene_number)) || (i > 0 && lipAssets.has(Number(scenes[i - 1].scene_number))) ? 'none' : String(scene?.metadata?.transition_effect || scene?.transition_effect || '')),
+        image_effects: scenes.map((scene: any) => sceneMotion(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')),
+        transition_effects: scenes.map((scene: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(scene.scene_number)) || (i > 0 && lipAssets.has(Number(scenes[i - 1].scene_number))) ? 'none' : String(scene?.metadata?.transition_effect || scene?.transition_effect || (shortsSelectedVideoScenes(project)!==null?'none':''))),
         focal_point_ys: images.map(() => 0.5),
         bg_video_url: null,
         intro_filename: null,

@@ -7,3 +7,4 @@
 .chat-lines:has(>.empty){flex:1;justify-content:center}
 
 .task-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.task-actions button{font-size:12px}.task-actions button:first-child{border-color:#fbbf2455;color:#fde68a}.task-card[data-state=cancelled] .task-state{background:#64748b33;color:#cbd5e1}.task-card[data-state=cancelling] .task-state,.task-card[data-state=cancel_pending] .task-state{background:#f59e0b33;color:#fcd34d}
+.video-comparison{margin-top:12px;padding-top:12px;border-top:1px solid #ffffff26}.video-comparison>strong{display:block;font-size:12px;color:#bfdbfe;margin:8px 0 4px}.video-comparison video{display:block;width:100%;max-height:260px;background:#080c12;border-radius:6px}.comparison-status{font-size:12px;color:#bfdbfe;white-space:pre-wrap}.version-confirm{padding:10px;background:#263449;border:1px solid #60a5fa66;border-radius:8px}.version-confirm p{font-size:12px;margin:0 0 8px}.version-confirm button{margin-right:8px}

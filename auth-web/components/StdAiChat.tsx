@@ -22,6 +22,11 @@ export function useStdAiChat(context: AiChatContext | null, saveInstruction: (sc
         const receive = async (event: MessageEvent) => {
             if (event.origin !== 'http://127.0.0.1:3003' || event.source !== popup.current || event.data?.bridge !== bridge.current) return
             const data = event.data
+            if (data.type === 'air:chat:media-selected') {
+                if (data.project_id === current.current.context?.project_id && Number.isSafeInteger(data.scene_number))
+                    window.dispatchEvent(new CustomEvent('std:scene-media-selected', { detail: { projectId: data.project_id } }))
+                publish(); return
+            }
             if (data.type === 'air:chat:context-request') { publish(); return }
             if (data.type !== 'air:chat:prepare' || typeof data.id !== 'string' || data.id.length > 80
                 || !['chat', 'scene_edit'].includes(data.mode) || typeof data.message !== 'string' || data.message.length > 12000) return

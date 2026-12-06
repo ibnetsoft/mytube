@@ -12,7 +12,7 @@ function trustedOrigin(origin){try{const url=new URL(origin);return (url.protoco
 function contextFresh(){return source&&!source.closed&&Date.now()-lastContext<15000;}
 function target(){return [webContext?.project_id??null,webContext?.scene_number??null];}
 function updateSend(){
-    send.disabled=loading||sending||busy||!input.value.trim();
+    send.disabled=loading||sending||busy||taskActionPending.size>0||!input.value.trim();
     edit.disabled=send.disabled||!contextFresh()||!webContext?.can_edit;
 }
 function updateContext(){
@@ -45,7 +45,7 @@ function prepare(mode,message){
     });
 }
 async function api(method='GET',body,path=''){
-    const response=await fetch('/api/chat'+path,{method,headers:{'X-Codex-Local':token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});
+    const response=await fetch('/api/chat'+path,{method,headers:{'X-Codex-Local':token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(path.endsWith('/select-version')?120000:12000)});
     if(!response.ok){const failure=await response.json().catch(()=>null);throw Error(typeof failure?.detail==='string'?failure.detail:'로컬 Codex 요청을 처리하지 못했습니다. 연결 상태와 요청 정보를 확인해 주세요.');}
     return response.json();
 }
@@ -63,6 +63,58 @@ function updateTaskActions(card){
     card.retry.hidden=!['failed','interrupted','result_failed'].includes(task.state);
     card.retry.disabled=waiting||busy;
     setText(card.retry,waiting?'처리 중…':'같은 요청 다시 시도');
+    card.compare.hidden=task.state!=='completed';card.compare.disabled=waiting;
+    if(card.restore){card.restore.disabled=waiting||busy||!card.comparison?.can_restore;card.reapply.disabled=waiting||busy||!card.comparison?.can_reapply;}
+}
+function mediaUrl(task,version){return '/api/chat/tasks/'+encodeURIComponent(task.id)+'/media?'+new URLSearchParams({local_token:token,version});}
+function comparisonMessage(card,text){card.comparisonStatus.textContent=text;}
+function showSelection(card,data){
+    card.comparison=data;card.confirm.hidden=true;
+    comparisonMessage(card,data.selected==='before'?'현재 씬: 이전 영상 선택됨':data.selected==='after'?'현재 씬: 수정 후 영상 선택됨':'현재 씬에는 다른 작업의 영상이 선택돼 있습니다.');
+    updateTaskActions(card);
+}
+async function openComparison(card){
+    if(card.panel&&!card.panel.hidden){card.panel.hidden=true;card.before.pause();card.confirm.hidden=true;card.root.insertBefore(card.video,card.panel);setText(card.compare,'수정 전후 비교');return;}
+    if(!card.panel){
+        const panel=document.createElement('section');panel.className='video-comparison';panel.setAttribute('aria-label','수정 전후 영상 비교');
+        const before=document.createElement('video');before.controls=true;before.muted=true;before.preload='metadata';before.setAttribute('aria-label','씬 '+card.task.context.scene_number+' 수정 전 영상');before.src=mediaUrl(card.task,'before');
+        const label=document.createElement('strong');label.textContent='수정 전';const afterLabel=document.createElement('strong');afterLabel.textContent='수정 후';
+        const controls=document.createElement('div');controls.className='task-actions';
+        const play=document.createElement('button'),restore=document.createElement('button'),reapply=document.createElement('button'),refresh=document.createElement('button');
+        for(const button of [play,restore,reapply,refresh])button.type='button';
+        play.textContent='같은 구간 재생';restore.textContent='이전 영상으로 되돌리기';reapply.textContent='수정본 다시 적용';refresh.textContent='선택 상태 새로고침';controls.append(play,restore,reapply,refresh);
+        const info=document.createElement('p');info.className='comparison-status';info.setAttribute('role','status');
+        const note=document.createElement('p');note.className='task-review';note.textContent='영상 선택만 바뀝니다. 대본·음성·연출 편집과 두 영상 파일은 보존됩니다. 비교 중 소리는 수정 후 영상에서 재생됩니다.';
+        const confirm=document.createElement('div');confirm.className='version-confirm';confirm.hidden=true;
+        const prompt=document.createElement('p'),apply=document.createElement('button'),cancel=document.createElement('button');apply.type=cancel.type='button';apply.textContent='적용';cancel.textContent='취소';confirm.append(prompt,apply,cancel);
+        panel.append(label,before,afterLabel,card.video,controls,info,note,confirm);card.root.append(panel);
+        Object.assign(card,{panel,before,restore,reapply,comparisonStatus:info,confirm,comparisonControls:controls});
+        before.addEventListener('error',()=>comparisonMessage(card,'수정 전 영상을 불러오지 못했습니다. 선택 상태를 새로고침해 주세요.'));
+        play.onclick=async()=>{try{if(before.readyState<1||card.video.readyState<1){before.load();card.video.load();comparisonMessage(card,'두 영상이 준비되면 같은 구간 재생을 다시 눌러 주세요.');return;}before.currentTime=Math.min(card.video.currentTime,before.duration);await Promise.all([before.play(),card.video.play()]);}catch{before.pause();card.video.pause();comparisonMessage(card,'재생 버튼으로 영상을 준비한 뒤 다시 비교해 주세요.');}};
+        card.video.addEventListener('timeupdate',()=>{if(!panel.hidden&&!before.paused&&!card.video.paused&&Math.abs(before.currentTime-card.video.currentTime)>.2)before.currentTime=Math.min(card.video.currentTime,before.duration);});
+        card.video.addEventListener('pause',()=>before.pause());
+        const ask=version=>{card.selectionIntent=version;card.selectionRevision=card.comparison.revision;prompt.textContent=version==='before'?'이 씬의 선택 영상을 수정 전 버전으로 되돌릴까요?':'이 씬의 선택 영상을 수정 후 버전으로 바꿀까요?';confirm.hidden=false;apply.focus();};
+        restore.onclick=()=>ask('before');reapply.onclick=()=>ask('after');cancel.onclick=()=>{confirm.hidden=true;};
+        apply.onclick=()=>void selectVersion(card);refresh.onclick=()=>void refreshComparison(card);
+    }
+    card.panel.insertBefore(card.video,card.comparisonControls);card.panel.hidden=false;setText(card.compare,'비교 닫기');await refreshComparison(card);
+}
+async function refreshComparison(card){
+    card.comparison=null;card.confirm.hidden=true;updateTaskActions(card);
+    comparisonMessage(card,'보관된 영상과 현재 선택을 확인하고 있습니다…');
+    try{showSelection(card,await api('GET',null,'/tasks/'+encodeURIComponent(card.task.id)+'/comparison'));}
+    catch(error){card.comparison=null;comparisonMessage(card,error.message);updateTaskActions(card);}
+}
+async function selectVersion(card){
+    const task=card.task;if(taskActionPending.has(task.id))return;
+    taskActionPending.add(task.id);mutationVersion++;updateTaskActions(card);updateSend();
+    card.confirm.hidden=true;comparisonMessage(card,'파일을 검증하고 씬의 영상 선택을 저장하고 있습니다…');
+    try{
+        const data=await api('POST',{expected_attempt:task.attempt||1,version:card.selectionIntent,expected_revision:card.selectionRevision},'/tasks/'+encodeURIComponent(task.id)+'/select-version');
+        showSelection(card,data);
+        if(source&&!source.closed)source.postMessage({type:'air:chat:media-selected',bridge,project_id:task.context.project_id,scene_number:task.context.scene_number},sourceOrigin);
+    }catch(error){card.comparison=null;comparisonMessage(card,error.message+' 선택 상태를 새로고침해 주세요.');}
+    finally{taskActionPending.delete(task.id);updateTaskActions(card);updateSend();void load();}
 }
 async function taskAction(card,action){
     const task=card.task;if(taskActionPending.has(task.id))return;
@@ -81,9 +133,10 @@ function renderTasks(tasks){
             const root=document.createElement('article');root.className='task-card';root.dataset.taskId=task.id;
             const title=document.createElement('strong'),state=document.createElement('span'),detail=document.createElement('p'),elapsed=document.createElement('small'),link=document.createElement('a'),history=document.createElement('details'),summary=document.createElement('summary'),timeline=document.createElement('ol'),reply=document.createElement('p');
             state.className='task-state';detail.className='task-detail';elapsed.className='task-elapsed';elapsed.setAttribute('aria-live','off');link.textContent='씬 편집기 열기';link.target='_blank';link.rel='noopener noreferrer';summary.textContent='진행 기록과 작업 응답';reply.className='task-reply';history.append(summary,timeline,reply);root.append(title,state,detail,elapsed,link,history);taskBox.append(root);
-            const actions=document.createElement('div'),cancel=document.createElement('button'),repeat=document.createElement('button');actions.className='task-actions';cancel.type='button';repeat.type='button';actions.append(cancel,repeat);root.append(actions);
-            card={root,title,state,detail,elapsed,link,timeline,reply,cancel,retry:repeat,video:null,task};taskCards.set(task.id,card);
+            const actions=document.createElement('div'),cancel=document.createElement('button'),repeat=document.createElement('button'),compare=document.createElement('button');actions.className='task-actions';cancel.type=repeat.type=compare.type='button';compare.textContent='수정 전후 비교';actions.append(cancel,repeat,compare);root.append(actions);
+            card={root,title,state,detail,elapsed,link,timeline,reply,cancel,retry:repeat,compare,video:null,task};taskCards.set(task.id,card);
             cancel.onclick=()=>void taskAction(card,'cancel');repeat.onclick=()=>void taskAction(card,'retry');
+            compare.onclick=()=>void openComparison(card);
         }
         if(card.task?.updated_at>task.updated_at)continue;
         card.task=task;card.root.dataset.state=task.state;updateTaskActions(card);
@@ -95,11 +148,12 @@ function renderTasks(tasks){
         setText(card.reply,task.reply||'');
         if(task.state==='completed'&&task.result?.kind==='video'&&!card.video){
             const video=document.createElement('video');video.controls=true;video.preload='none';video.setAttribute('aria-label','씬 '+task.context.scene_number+' 완료 영상');
-            video.src='/api/chat/tasks/'+encodeURIComponent(task.id)+'/media?local_token='+encodeURIComponent(token);
+            video.src=mediaUrl(task,'after');
             video.addEventListener('error',()=>{card.detail.textContent='완료 영상을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.';});
             const note=document.createElement('p');note.className='task-review';note.textContent=task.result.review_notes||'';card.root.append(video,note);card.video=video;
         }
         if(card.video&&task.state!=='completed'){card.video.pause();card.video.hidden=true;}else if(card.video)card.video.hidden=false;
+        if(card.panel&&task.state!=='completed'){card.panel.hidden=true;card.before.pause();}
     }
     updateElapsed();
 }
