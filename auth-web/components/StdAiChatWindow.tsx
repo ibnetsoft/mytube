@@ -93,7 +93,7 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
             <p className="mt-2 text-xs text-slate-400">영상 선택만 변경하며 대본·음성·연출 편집과 두 영상은 보존합니다. 비교 중 소리는 수정 후 영상에서 재생됩니다.</p>
             {intent&&<div className="mt-2 rounded border border-blue-300/40 p-2 text-xs"><p>{intent==='before'?'이전 영상으로 되돌릴까요?':'수정본을 다시 적용할까요?'}</p><button disabled={pending} onClick={()=>void select()} className="mr-3 mt-2 rounded bg-blue-600 px-3 py-1">적용</button><button onClick={()=>setIntent(null)}>취소</button></div>}
         </section>}
-        {(task.reply||task.timeline?.length>0)&&<details className="mt-3 text-xs"><summary>진행 기록과 작업 응답</summary><ol className="my-2 space-y-1 text-slate-400">{task.timeline?.map((e:any,i:number)=><li key={i}>{new Date(e.at*1000).toLocaleTimeString('ko-KR')} · {e.detail}</li>)}</ol>{task.reply&&<p className="whitespace-pre-wrap break-words">{task.reply}</p>}</details>}
+        {(task.reply||task.timeline?.length>0||task.result?.review_notes)&&<details className="mt-3 text-xs"><summary>진행 기록과 작업 응답</summary><ol className="my-2 space-y-1 text-slate-400">{task.timeline?.map((e:any,i:number)=><li key={i}>{new Date(e.at*1000).toLocaleTimeString('ko-KR')} · {e.detail}</li>)}</ol>{task.reply&&<p className="whitespace-pre-wrap break-words">{task.reply}</p>}{task.result?.review_notes&&<div className="mt-3 border-t border-white/15 pt-2"><strong>출력 검토 메모</strong><p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{task.result.review_notes}</p></div>}</details>}
         {error&&<p role="alert" className="mt-2 text-xs text-amber-200">{error}</p>}
     </article>
 }
