@@ -1,6 +1,6 @@
 'use client'
 import { memo, useEffect, useId, useMemo, useState } from 'react'
-import { cutClock, sceneCutDialogue, sceneCutSeek, sceneCutView, type SceneCut } from '@/lib/stdSceneCuts'
+import { cutClock, sceneCutDialogue, sceneCutSeek, sceneCutView, type SceneCut, type SceneCutSource } from '@/lib/stdSceneCuts'
 import type { SupportedLocale } from '@/lib/i18n'
 
 const labels = {
@@ -43,12 +43,12 @@ const CutThumbnail = memo(function CutThumbnail({projectId, thumbnail, headers, 
     </div>
 })
 
-export default function StdSceneCutList({project, number, rows, start, duration, seconds, active, headers, onSeek, locale='ko'}:{
+export default function StdSceneCutList({project, number, rows, start, duration, seconds, active, headers, onSeek, locale='ko',source}:{
     project:any;number:number;rows:any[];start:number;duration:number;seconds:number;active:boolean;
-    headers:Record<string,string>;onSeek:(seconds:number,index?:number)=>void;locale?:SupportedLocale
+    headers:Record<string,string>;onSeek:(seconds:number,index?:number)=>void;locale?:SupportedLocale;source?:SceneCutSource|null
 }) {
     const [open,setOpen]=useState(false),[tab,setTab]=useState<'video'|'plan'>('video'),id=useId()
-    const view=useMemo(()=>sceneCutView(project,number,duration),[project,number,duration])
+    const view=useMemo(()=>sceneCutView(project,number,duration,source),[project,number,duration,source])
     const l=labels[locale]||labels.ko
     const showing=tab==='video'?view.cuts:view.planned
     return <div className="mb-2 rounded border border-indigo-400/20 bg-indigo-950/15" data-scene-cut-list={number} onClick={event=>event.stopPropagation()}>

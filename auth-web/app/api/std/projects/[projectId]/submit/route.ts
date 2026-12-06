@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireStdUser } from '@/lib/stdWeb'
 import { isStdVideoPromptScene } from '@/lib/stdPolicy'
 import { editableThumbnailError } from '@/lib/stdThumbnailRender'
+import { isShortsProject, shortsCoverDone, selectedCoverAsset } from '@/lib/stdShortsProduction'
 import { syncStdProjectToLegacy } from '@/lib/stdLegacySync'
 import { enqueueStdProjectRender, ensureStdGeneratedSceneAssetsArchived } from '@/lib/stdRenderQueue'
 import { aeMouthApplicable } from '@/lib/stdAeMouth'
@@ -182,7 +183,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (scenesError) return NextResponse.json({ success: false, error: scenesError.message }, { status: 500 })
     if (assetsError) return NextResponse.json({ success: false, error: assetsError.message }, { status: 500 })
     const scenes = [...(fetchedScenes || [])].sort((a: any, b: any) => Number(a.scene_number) - Number(b.scene_number))
-    const thumbnailError = motionAutomationEnabled(project,scenes) ? null : editableThumbnailError(
+    const thumbnailError = isShortsProject(project) ? (shortsCoverDone(project) ? null : '검증된 1080×1920 세로 커버를 저장해 주세요.') : motionAutomationEnabled(project,scenes) ? null : editableThumbnailError(
         project.project_payload?.thumbnail_design || project.progress_payload?.thumbnail_design,
         project.project_payload?.thumbnail_url || project.progress_payload?.thumbnail_url,
         true,
@@ -272,7 +273,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         }, { status: 409 })
     }
 
-    const hasThumbnailAsset = (assets || []).some((asset: any) =>
+    const hasThumbnailAsset = isShortsProject(project) ? Boolean(selectedCoverAsset(project, assets || []) && hasStoredAssetFile(selectedCoverAsset(project, assets || []))) : (assets || []).some((asset: any) =>
         String(asset.asset_type || '').toLowerCase() === 'thumbnail'
         && hasStoredAssetFile(asset)
     )

@@ -15,6 +15,7 @@ import { calculateLongformPayoutByScenes } from './stdPayoutPolicy'
 import { imageStyleLabelForPrompt, resolveCategoryImageStyle } from './categoryImageStyles'
 import { STD_REQUIRED_CLIP_SCENE_END, isStdVideoPromptScene, stdRequiredVideoSceneCount } from './stdPolicy'
 import { savedStdVisualStepStatus } from './stdVisualStepStatus'
+import { shortsVideoPromptForScene, shortsSpokenScript, shortsSelectedVideoScenes } from './stdShortsProduction'
 
 const getAuthClient = () => createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -277,10 +278,11 @@ export function buildStdScenes(topic: any) {
         topic?.categories?.name || topic?.category_name,
         topic?.assigned_image_style || topic?.categories?.default_image_style || struct?.image_style
     )
-    const script = stripGeneratedPlanningText(topic?.pregenerated_script || topic?.script || scenes
+    const spokenScript = shortsSpokenScript(topic)
+    const script = stripGeneratedPlanningText(spokenScript ?? (topic?.pregenerated_script || topic?.script || scenes
         .map((scene: any) => firstText(scene?.script_excerpt, scene?.scene_text, scene?.narration, scene?.description))
         .filter(Boolean)
-        .join('\n\n'))
+        .join('\n\n')))
     const sceneCount = scenes.length > 0 ? scenes.length : estimateRequiredSceneCount(script)
     const partitioned = partitionScriptByExistingSceneBoundaries(script, scenes, sceneCount)
     const requestedDurationMinutes = Number(topic?.assigned_duration_minutes || topic?.recommended_duration_minutes || 15)
@@ -295,9 +297,9 @@ export function buildStdScenes(topic: any) {
             const sceneNumber = Number(scene?.scene_order || scene?.scene_number || index + 1)
             const normalizedSceneNumber = Number.isFinite(sceneNumber) ? sceneNumber : index + 1
             const requiresVideoPrompt = isStdVideoPromptScene(normalizedSceneNumber, topic)
-            const videoPrompt = requiresVideoPrompt ? sceneVideoPrompt(scene) : ''
+            const videoPrompt = requiresVideoPrompt ? firstText(scene?.video_prompt, shortsVideoPromptForScene(topic,normalizedSceneNumber), sceneVideoPrompt(scene)) : ''
             const sceneText = firstText(
-                partitioned[index],
+                spokenScript !== null ? scene?.scene_text : partitioned[index],
                 scene?.script_excerpt,
                 scene?.scene_text,
                 scene?.scene_situation,
@@ -317,7 +319,7 @@ export function buildStdScenes(topic: any) {
                 scene_number: normalizedSceneNumber,
                 scene_title: firstText(scene?.scene_title, scene?.title, `Scene ${index + 1}`),
                 scene_text: isNonverbalProject(topic) ? '' : sceneText,
-                duration_seconds: Number(scene?.duration_seconds || scene?.target_duration)
+                duration_seconds: Number(scene?.duration_seconds || scene?.target_duration || (shortsSelectedVideoScenes(topic) !== null ? scene?.target_duration_seconds : 0))
                     || (durationSchedule.length === sceneCount
                         ? durationSchedule[normalizedSceneNumber - 1]?.duration_seconds
                         : getStandardSceneDuration(normalizedSceneNumber)),

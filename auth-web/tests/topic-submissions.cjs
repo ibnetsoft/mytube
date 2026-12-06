@@ -6,7 +6,7 @@ const compile = file => ts.transpileModule(fs.readFileSync(file, 'utf8'), { comp
 const nv = {}
 new Function('exports', compile(path.join(__dirname, '../lib/stdNonverbal.ts')))(nv)
 const lib = {}
-new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
+new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : name === './stdShortsProduction' ? require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdShortsProduction.ts')) : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
 const valid = { title: '토픽', story: '줄거리', category: '이야기', duration_minutes: 15, language: 'ko', production_mode: 'standard', setting_country: '한국', era_region: '현대', image_style: '실사' }
 assert.equal(lib.validateTopicSubmission(valid).title, '토픽')
 assert.equal(lib.validateTopicSubmission(valid).ae_scene_delivery, 'gcs')

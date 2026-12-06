@@ -61,6 +61,8 @@ function harness(locale = 'ko', options = {}) {
     const context = {
         selectedProject, speechSubtitlesRef, subtitleSaveRevisionRef, subtitleActiveProjectRef, subtitleTextSaveTimerRef,
         subtitleStyleSaveTimerRef,
+        pendingSubtitleDeletedScenesRef: { current: new Map() }, pendingSubtitleDeletedRowKeysRef: { current: new Map() },
+        subtitleVoiceBaseline: require('./load-ts-module.cjs')('lib/stdSubtitleVoiceMerge.ts').subtitleVoiceBaseline,
         restoreSavedSubtitleSnapshot, saveSubtitleProject, authedJsonHeaders: { Authorization: 'Bearer fixture' }, currentLocale: locale, ttsNoticeCopy, localizeStdActionError,
         mediaScopeRef: { current: { session: 'session-a', projectId: 'project-a', generation: 1 } },
         getProjectSyncedTitle: () => 'Project A', setTtsNotice: value => state.notices.push(value), console: { warn() {} },

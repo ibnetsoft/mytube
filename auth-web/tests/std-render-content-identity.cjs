@@ -10,6 +10,9 @@ function renderer(){
   if(name==='./filmcraftNativeContract.json')return {default:JSON.parse(fs.readFileSync(path.join(webRoot,'lib/filmcraftNativeContract.json'),'utf8'))}
   if(name.includes('stdContentIdentity'))return identity
   if(name.includes('stdMotionStudio'))return load('lib/stdMotionStudio.ts')
+  if(name.includes('stdShortsProduction'))return load('lib/stdShortsProduction.ts')
+  if(name.includes('stdOutputFormat'))return load('lib/stdOutputFormat.ts')
+  if(name.includes('stdGeneratedSfx'))return load('lib/stdGeneratedSfx.ts')
   if(name.includes('stdSceneMedia'))return load('lib/stdSceneMedia.ts')
   if(name.includes('stdAudioAnchors'))return load('lib/stdAudioAnchors.ts')
   if(name.includes('stdNonverbal'))return {isNonverbalProject:()=>false}
@@ -34,6 +37,27 @@ function fixture(){const rows=[{text:'原本。',voice_id:'v',start_num:0,end_nu
  const image={id:'image',project_id:'p',scene_id:'scene',scene_number:19,asset_type:'image',status:'assigned',file_name:'original.png',metadata:{gcs_bucket:'bucket',gcs_path:'topics/3373/image.png'}}
  return {p,scene,audio,image}
 }
+
+test('explicit shorts output survives disabled motion in the actual final render config without changing recorded audio',async()=>{
+ const f=fixture()
+ f.p.project_payload.render_settings={output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'},motion:{version:1,enabled:false,aspect:'16:9',fps:24,scenes:{}}}
+ const config=await renderer()(f.p,[f.scene],[f.audio,f.image],1000003373)
+ assert.equal(config.aspect_ratio,'9:16');assert.equal(config.content_aspect_ratio,'9:16');assert.equal(config.app_mode,'shorts')
+ assert.equal(config.render_settings.app_mode,'shorts');assert.equal(config.render_settings.motion.aspect,'9:16');assert.equal(config.render_settings.motion.enabled,false)
+ assert.equal(config.audio_duration,8);assert.equal(config.worker_tts,null)
+ assert.equal(config.asset_manifest.files.find(a=>a.asset_type==='audio').content_identity.asset_id,'audio')
+})
+
+test('final shorts manifest selects the saved vertical cover while longform keeps its original thumbnail',async()=>{
+ const f=fixture(),old={id:'old-cover',asset_type:'thumbnail',status:'uploaded',file_name:'old.jpg',mime_type:'image/jpeg',metadata:{gcs_bucket:'bucket',gcs_path:'old.jpg'}},cover={id:'portrait-cover',asset_type:'original',status:'uploaded',file_name:'cover.png',mime_type:'image/png',metadata:{gcs_bucket:'bucket',gcs_path:'cover.png'}}
+ f.p.project_payload.render_settings={output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}}
+ f.p.project_payload.shorts_cover_design={final_asset_id:cover.id}
+ const assets=[f.audio,f.image,old,cover],portrait=await renderer()(f.p,[f.scene],assets,1000003373)
+ assert.equal(portrait.thumbnail_filename,'thumbnail.png');assert.equal(portrait.asset_manifest.files.find(a=>a.asset_type==='thumbnail').file_name,'cover.png')
+ delete f.p.project_payload.render_settings.output_format
+ const landscape=await renderer()(f.p,[f.scene],assets,1000003373)
+ assert.equal(landscape.thumbnail_filename,'thumbnail.jpg');assert.equal(landscape.asset_manifest.files.find(a=>a.asset_type==='thumbnail').file_name,'old.jpg')
+})
 test('final package defaults to Python and FilmCraft is an independent opt-in',async()=>{
  const f=fixture();const config=await renderer()(f.p,[f.scene],[f.audio,f.image],1000003373)
  assert.equal(load('lib/stdMotionStudio.ts').motionProductionMethod(f.p),'ae')

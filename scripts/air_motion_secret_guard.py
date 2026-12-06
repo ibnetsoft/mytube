@@ -138,7 +138,11 @@ def assert_safe_pyinstaller_inputs(*tables) -> None:
                   'provider_api_key'}
     checked = set()
     for table in tables:
-        for destination, source, *_ in table:
+        for destination, source, *entry_type in table:
+            # PyInstaller represents namespace packages with no payload as "-".
+            # This sentinel is valid only for PYMODULE; all real inputs stay scanned.
+            if source == "-" and entry_type == ["PYMODULE"]:
+                continue
             label = safe_label(destination)
             file = Path(source)
             parts = Path(str(destination).replace('\\', '/')).parts + (file.name, file.resolve().name)

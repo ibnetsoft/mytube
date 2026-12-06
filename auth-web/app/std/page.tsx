@@ -1,5 +1,6 @@
 'use client'
 import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import { mergeSceneDirectionState } from '@/lib/stdSceneDirectionSync'
 import { StdSceneEditorPreviewProvider, StdSceneEditorPreviewHost, StdSceneEditorPreviewToolbar } from '@/components/StdSceneEditorPreview'
 import { NEW_POINT_CAPTION } from '@/lib/stdEffectText'
 import { pointCaptionToolbarValues, pointCaptionToolbarPatch } from '@/lib/stdPointCaptionStyle'
@@ -8,6 +9,9 @@ import StdSceneVideoBatchControl from '@/components/StdSceneVideoBatchControl'
 import {StdSceneVideoStatus} from '@/components/StdSceneVideoBatchProgress'
 import StdSceneRefreshButton from '@/components/StdSceneRefreshButton'
 import StdSceneCutList from '@/components/StdSceneCutList'
+import { sceneVideoCutSource } from '@/lib/stdSceneCuts'
+import { isWebtoonDirectionProject } from '@/lib/stdWebtoonEditor'
+import StdProductionDownloads from '@/components/StdProductionDownloads'
 import {mergeSceneRefresh} from '@/lib/stdSceneRefresh'
 import { sceneHasSavedAeWork, type SceneWork } from '@/lib/stdSceneWorkState'
 import StdSceneAeSwitch from '@/components/StdSceneAeSwitch'
@@ -34,7 +38,7 @@ import { FACE_EXPRESSION_DIRECTION, type FaceExpression } from '@/lib/stdFaceExp
 import { faceMotionLabels, isFaceMotionId, type FaceMotionCue, type FaceMotionId } from '@/lib/stdFaceMotion'
 import StdWuxiaClipEditor from '@/components/StdWuxiaClipEditor'
 import StdSceneClipDialog from '@/components/StdSceneClipDialog'
-import { canEditWuxiaClip, hasAttachedWuxiaClip, legacyPickerPlate, wuxiaClipStates } from '@/lib/stdWuxiaClips'
+import { canEditWuxiaClip, hasAttachedWuxiaClip, legacyPickerPlate, wuxiaClipStates, withWuxiaStateClips } from '@/lib/stdWuxiaClips'
 import { correctedWuxiaPackage, isWuxiaMovingtoon, usesStandardSubtitles } from '@/lib/stdWuxiaPresentation'
 import { mapVoicePerformance, voicePerformanceKey, elevenLabsVoiceSettings } from '@/lib/stdVoicePerformance'
 import { scanDialogueQuoteState } from '@/lib/stdDialogueQuoteState'
@@ -69,6 +73,8 @@ import StdTtsNotice, { TtsNotice, ttsNoticeCopy } from '@/components/StdTtsNotic
 import { acknowledgeTtsNotice } from '@/lib/stdTtsNoticeAcknowledgement'
 import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/components/StdSubmissionNotice'
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
+import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
+import { aiChatContext } from '@/lib/stdAiChatContext'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
 import { localizedProjectTitle, localizedTopicTitle, topicSourceTitle } from '@/lib/stdTopicTitle'
@@ -90,6 +96,11 @@ import SubtitleSpeakerEditor from '@/components/SubtitleSpeakerEditor'
 import SubtitleVolumePicker from '@/components/SubtitleVolumePicker'
 import StdTemplateOverlay from '@/components/StdTemplateOverlay'
 import { templateOverlaySettings } from '@/lib/stdTemplateOverlay'
+import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/lib/stdOutputFormat'
+import StdOutputFormatControl from '@/components/StdOutputFormatControl'
+import StdShortsProductionPanel from '@/components/StdShortsProductionPanel'
+import StdShortsCoverEditor from '@/components/StdShortsCoverEditor'
+import { imagePromptForOutput, shortsVideoPromptForScene, shortsSpokenScript } from '@/lib/stdShortsProduction'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -848,6 +859,19 @@ export default function StdPortalPage() {
     const [projectsRefreshKey, setProjectsRefreshKey] = useState(0)
     const forceProjectListRefreshRef = useRef(false)
     const [selectedProject, setSelectedProject] = useState<SelectedProjectPayload | null>(null)
+    useEffect(() => {
+        const applied = (event: Event) => {
+            const detail = (event as CustomEvent).detail
+            if (!detail?.asset?.id || !detail.projectId) return
+            setSelectedProject(previous => {
+                if (!previous || previous.project.id !== detail.projectId) return previous
+                const assets = [detail.asset, ...(previous.assets || []).filter(asset => asset.id !== detail.asset.id)]
+                return { ...previous, assets, project: withWuxiaStateClips(previous.project, assets) }
+            })
+        }
+        window.addEventListener('std-bubble-layout-applied', applied)
+        return () => window.removeEventListener('std-bubble-layout-applied', applied)
+    }, [])
     const subtitleReviewLocale = isSubtitleTranslationLanguage(currentLocale)
         && (subtitleTranslationScope === 'all' || currentLocale === 'th' || currentLocale === 'ko')
         && shouldTranslateSubtitleReview(selectedProject?.project, currentLocale) ? currentLocale : null
@@ -1920,6 +1944,15 @@ export default function StdPortalPage() {
             scenes:previous.scenes.map((s:any)=>Number(s.scene_number)===number?{...s,metadata:{...s.metadata,air_motion_result:binding}}:s)})
     },[])
     const sceneAe = useStdSceneAe(token ? selectedProject?.project?.id || '' : '', authedJsonHeaders, sceneAeEnabled && currentNav === 'subtitle_vrew', currentLocale, registerNativeSceneResult)
+    useEffect(() => {
+        if (!sceneAe.directionState) return
+        setSelectedProject(previous => {
+            if (!previous) return previous
+            const next = mergeSceneDirectionState(previous, sceneAe.directionState!)
+            if (next !== previous) rememberProjectState(next)
+            return next
+        })
+    }, [sceneAe.directionState])
     const sceneAeDraftCount = sceneAeEnabled ? Object.keys(sceneAe.drafts).length : 0
     const sceneAeBaseline = (scene: any, number: number) => {
         const structure = selectedProject?.project?.project_payload?.structure
@@ -2539,6 +2572,8 @@ export default function StdPortalPage() {
         const sceneIndex = Math.max(0, (selectedProject?.scenes || []).findIndex((item: any, index: number) => Number(item.scene_number || item.scene_order || index + 1) === num))
         const spec = sceneVideoGeneration(selectedProject?.project, sceneIndex)
         if (explicit) return videoPromptWithRatio(explicit, spec)
+        const plannedShortsPrompt = shortsVideoPromptForScene(selectedProject?.project, num)
+        if (plannedShortsPrompt) return videoPromptWithRatio(plannedShortsPrompt, spec)
         const visualPrompt = String(scene?.image_prompt || scene?.metadata?.image_prompt || scene?.prompt || '').trim()
         const scriptContext = cleanScriptContextText(scene?.scene_text || scene?.script_excerpt || scene?.scene_summary || '')
         return videoPromptWithRatio([
@@ -4982,6 +5017,7 @@ export default function StdPortalPage() {
         setSelectedSubIndex(0)
 
         const renderSettings = {
+            ...(selectedProject?.project?.project_payload?.structure?.render_settings?.output_format?.mode === 'shorts' ? selectedProject.project.project_payload.structure.render_settings : {}),
             ...(selectedProject?.project?.project_payload?.settings || {}),
             ...(selectedProject?.project?.project_payload?.render_settings || {}),
         }
@@ -5818,7 +5854,8 @@ export default function StdPortalPage() {
                     ? payload.scenes
                     : payload.project.project_payload?.structure?.scenes || []
 
-                const fullScript = cleanScriptContextText(payload.project.project_payload?.script || serverScenes.map((s: any) => cleanScriptContextText(s.scene_text || s.script_excerpt)).join('\n\n'))
+                const recoveredShortsScript = shortsSpokenScript(payload.project)
+                const fullScript = cleanScriptContextText(recoveredShortsScript ?? (payload.project.project_payload?.script || serverScenes.map((s: any) => cleanScriptContextText(s.scene_text || s.script_excerpt)).join('\n\n')))
                 setCustomScriptText(fullScript)
                 const payloadScenes = Array.isArray(payload.project?.project_payload?.structure?.scenes)
                     ? payload.project.project_payload.structure.scenes
@@ -5846,6 +5883,7 @@ export default function StdPortalPage() {
                     const requiresVideoPrompt = baseIsStdVideoPromptScene(sceneNumber, payload.project)
                     return {
                         ...s,
+                        ...(recoveredShortsScript !== null && !payload.project.progress_payload?.subtitle_tts_completed && !(payload.project.project_payload?.subtitles?.length) ? {duration_seconds:Number(payloadScene.target_duration_seconds) || s.duration_seconds} : {}),
                         scene_text: cleanedText,
                         script_excerpt: cleanedText,
                         ...(authoredText !== undefined ? { narration: cleanedText } : {}),
@@ -7786,10 +7824,37 @@ export default function StdPortalPage() {
         || ''
     const currentSubVideoCandidate = currentSubVisual.video_url
         || ''
+    const chatSceneLinkApplied = useRef('')
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search)
+        const requested = Number(params.get('scene')), projectId = params.get('projectId')
+        const key = projectId + ':' + requested
+        if (currentNav !== 'subtitle_vrew' || selectedProject?.project?.id !== projectId || !Number.isSafeInteger(requested) || requested < 1 || chatSceneLinkApplied.current === key) return
+        const record = selectedProject?.scenes?.find((scene: any) => Number(scene.scene_number) === requested)
+        if (!record || (selectedProject?.project?.project_payload?.subtitles?.length && !localSubtitles.length)) return
+        const index = localSubtitles.findIndex(row => Number(row.scene_number) === requested)
+        setSilentScenePlaying(false); setPreviewTransition(null)
+        if (index >= 0) {
+            setSilentScenePreview(null); setSelectedSubIndex(index); setSelectedSubtitleBlockIndexes([index])
+            setSelectedSubtitleSceneNumbers([]); subtitleBlockSelectionAnchorRef.current = index
+            setPlaybackTime(Number(localSubtitles[index].start_num ?? localSubtitles[index].start_time ?? 0))
+        } else setSilentScenePreview({ sceneNumber: requested, start: recordedClocks.get(requested)?.start || 0,
+            duration: sceneEditorSeconds(record, requested, 5) || 5, elapsed: 0 })
+        chatSceneLinkApplied.current = key
+    }, [currentNav, selectedProject, localSubtitles, recordedClocks])
     const currentPreviewSceneNumber = Number(silentScenePreview?.sceneNumber || currentSub?.scene_number || currentSubVisual.scene_number || selectedSubIndex + 1)
+    const chatSceneNumber = currentNav === 'subtitle_vrew' ? currentPreviewSceneNumber
+        : currentNav === 'image_gen' && selectedSceneIndexes.length === 1 ? Number(selectedProject?.scenes?.[selectedSceneIndexes[0]]?.scene_number) : null
+    const chatDirection = chatSceneNumber ? sceneAe.drafts[chatSceneNumber]?.direction ?? sceneAe.storedDrafts[chatSceneNumber]?.direction ?? sceneAe.status[chatSceneNumber]?.direction ?? sceneAeBaseline(selectedProject?.scenes?.find((item: any) => Number(item.scene_number) === chatSceneNumber), chatSceneNumber) : ''
+    const chatContext = aiChatContext(selectedProject, currentNav, chatSceneNumber, chatDirection,
+        sceneAeEnabled && sceneAe.loaded && !sceneAe.offline && currentNav === 'subtitle_vrew')
+    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction)
     const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
     const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
-    const panelOutputAspect=selectedProject?.project.project_payload?.render_settings?.motion?.aspect==='9:16'?'9:16':'16:9'
+    const projectOutputFormat = outputFormatForProject(selectedProject?.project)
+    const panelOutputAspect = projectOutputFormat.aspect_ratio
+    const portraitOutput = panelOutputAspect === '9:16'
+    const projectOutputSize = outputDimensions(panelOutputAspect)
     const panelProject=selectedProject?.project.id||''
     const openPanel=panelTarget?.projectId===panelProject && currentNav==='subtitle_vrew' ? panelTarget : null
     const panelRequests:PanelSourceRequest[]=[]
@@ -9136,6 +9201,9 @@ export default function StdPortalPage() {
             {subtitleNavigationBusy && <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label={ui('변경사항 저장 중')} aria-busy="true" tabIndex={-1} ref={navigationBusyPanelRef} onKeyDown={event => { if (event.key === 'Tab') event.preventDefault() }}>
                 <div role="status" aria-live="polite" className="rounded-xl border border-white/20 bg-[#1c2027] p-6 text-sm text-white">{ui('변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.')}</div>
             </div>}
+            {aiChatBlocked && <div role="alert" className="fixed bottom-4 right-4 z-[100] rounded-xl border border-amber-400/50 bg-[#1c2431] p-4 text-sm text-white">
+                <a href="http://127.0.0.1:3003/chat" target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">{ui('AI채팅 팝업 열기')}</a>
+            </div>}
             <StdBackgroundTts projectId={selectedProject?.project?.id || ''} projectTitle={selectedProject?.project?.title || ''}
                 headers={authedJsonHeaders} locale={currentLocale} refreshKey={ttsJobRefreshKey}
                 onBusy={setBackgroundTtsActive} onNotice={setTtsNotice}
@@ -9680,12 +9748,14 @@ export default function StdPortalPage() {
                                         </button>
                                     )
                                 })}
+                                {selectedProject && <StdProductionDownloads project={selectedProject.project} />}
                                 {sidebarTtsReadiness(true)}
                             </nav>
 
                             <div className="p-3 border-t border-white/5 text-[11px] text-gray-400 flex items-center gap-1.5 font-mono">
                                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                                 <span>{ui("연결됨")} {STD_BUILD_LABEL}</span>
+                                <StdAiChatButton locale={currentLocale} open={aiChatOpen} onClick={() => { openAiChat(); setMobileMenuOpen(false) }} />
                             </div>
                         </aside>
                     </div>
@@ -9776,12 +9846,14 @@ export default function StdPortalPage() {
                                 </button>
                             )
                         })}
+                        {selectedProject && <StdProductionDownloads project={selectedProject.project} />}
                         {sidebarTtsReadiness()}
                     </nav>
 
                     <div className="p-3 border-t border-white/5 text-[11px] text-gray-400 flex items-center gap-1.5 font-mono">
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                         <span>{ui("연결됨")} {STD_BUILD_LABEL}</span>
+                        <StdAiChatButton locale={currentLocale} open={aiChatOpen} onClick={() => { openAiChat(); setMobileMenuOpen(false) }} />
                     </div>
                 </StdCollapsibleSidebar>
 
@@ -9807,12 +9879,46 @@ export default function StdPortalPage() {
                             )}
                         </div>
                     )}
+                    {selectedProject && ['script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'template', 'render'].includes(currentNav) &&
+                        <StdOutputFormatControl key={`output-${selectedProject.project.id}`} project={selectedProject.project} locale={currentLocale}
+                            disabled={generatingTts || Boolean(submittingProjectId) || subtitleSaveState === 'saving' || sceneAe.saving || sceneAeDraftCount > 0}
+                            onSave={async (format: OutputFormat) => {
+                                const id = selectedProject.project.id
+                                const requestScope = { ...mediaScopeRef.current }
+                                const isCurrent = () => requestScope.session === mediaScopeRef.current.session && subtitleActiveProjectRef.current === id
+                                const base = outputFormatForProject(selectedProject.project)
+                                if (navigationConfigRef.current.needsSave()) await handleSaveSubtitles(false)
+                                if (!isCurrent()) return
+                                const response = await fetch(`/api/std/projects/${encodeURIComponent(id)}/output-format`, {
+                                    method: 'PUT', headers: authedJsonHeaders, body: JSON.stringify({ output_format: format, base }),
+                                })
+                                const result = await response.json()
+                                if (!response.ok) throw new Error(result.error || '출력 설정 저장 실패')
+                                if (!isCurrent()) return
+                                setSelectedProject(previous => {
+                                    if (!previous || previous.project.id !== id) return previous
+                                    const next = { ...previous, project: { ...previous.project, updated_at: result.updated_at,
+                                        project_payload: { ...previous.project.project_payload, render_settings: result.render_settings } } }
+                                    rememberProjectState(next)
+                                    return next
+                                })
+                                if (result.render_settings.subtitle_pos_y !== undefined) setSubPosY(Number(result.render_settings.subtitle_pos_y))
+                                if (result.render_settings.std_image_template_enabled && result.render_settings.std_template_text_layers?.length) {
+                                    const renderSettings = await templateOverlaySettings(result.render_settings)
+                                    await persistVrewVoiceSubtitles(speechSubtitlesRef.current, { strict: true, renderSettings })
+                                }
+                            }} />}
+                    {selectedProject && projectOutputFormat.mode === 'shorts' && ['script_plan','script_gen','image_gen','subtitle_vrew'].includes(currentNav) &&
+                        <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
+                    {selectedProject && currentNav === 'thumbnail' && projectOutputFormat.mode === 'shorts' &&
+                        <StdShortsCoverEditor key={`shorts-cover-${selectedProject.project.id}`} project={selectedProject.project} scenes={selectedProject.scenes} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,shorts_cover_design:data.shorts_cover_design},progress_payload:{...previous.project.progress_payload,shorts_cover_completed:data.shorts_cover_completed}}}:previous)}/>}
                     {/* [자막 생성 탭 (유저앱 subtitle_gen.html과 100% 동일 구현)] */}
                     {selectedProject && currentNav === 'image_gen' && <StdHorizontalWebtoonMode project={selectedProject.project} headers={authedJsonHeaders} onSaved={()=>openProject(selectedProject.project.id,undefined,undefined,true)}/>}
                     {selectedProject && isNonverbalProject(selectedProject.project) && ['script_plan','script_gen','tts','subtitle_vrew'].includes(currentNav) && <StdNonverbalPlan project={selectedProject.project} headers={authedJsonHeaders} locale={currentLocale} onApplied={() => void openProject(selectedProject.project.id, undefined, undefined, true)} />}
                     {currentNav === 'subtitle_vrew' && selectedProject && !isNonverbalProject(selectedProject.project) && (() => {
                         const isVrewSubtitleMode = true
                         const wuxiaMode = isWuxiaMovingtoon(selectedProject.project)
+                        const webtoonMode = isWebtoonDirectionProject(selectedProject.project)
                         const currentSub = localSubtitles[selectedSubIndex] || localSubtitles[0] || {
                             id: 'sub-0',
                             scene_number: 1,
@@ -10305,7 +10411,7 @@ export default function StdPortalPage() {
                                     <div className="std-scene-toolbar flex min-w-0 shrink-0 flex-nowrap min-h-[46px] sm:min-h-[50px] items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto whitespace-nowrap p-2 sm:p-2.5 border-b border-white/5 bg-[#14181f]">
                                         <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
                                             <StdSceneAeSwitch locale={currentLocale} key={selectedProject.project.id} projectId={selectedProject.project.id}
-                                                enabled={sceneAeEnabled} disabled={wuxiaMode || sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
+                                                enabled={sceneAeEnabled} disabled={(webtoonMode && sceneAeEnabled) || sceneAe.saving || !canEditWuxiaClip(selectedProject.project.status, Boolean(selectedProject.final_scene_delivery))}
                                                 headers={authedJsonHeaders} onSaved={enabled => {
                                                     const id = selectedProject.project.id
                                                     if (mediaScopeRef.current.projectId !== id) return
@@ -10556,15 +10662,16 @@ export default function StdPortalPage() {
                                                             <span className="mr-2 rounded bg-blue-500/15 px-1.5 py-0.5 font-bold text-blue-300">{ui('씬 {scene}',{scene:sNum})}</span>{ui(sourceScene?.silent_visual === true ? '무음 장면' : '음성 구간 없음')} <span className="ml-2 text-cyan-300">{ui('미리보기 {seconds}초',{seconds:duration.toFixed(1)})}</span>
                                                             {finalSceneEffects.has(sNum) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(sNum)!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, sNum)}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={sNum} baseline={sceneAeBaseline(sceneRecord, sNum)} productionNotes={sceneRecord?.metadata?.scene_production_notes} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions} imageUrl={group.image_url || sceneRecord?.image_url}
                                                                 videoPrompt={sceneRecord?.video_prompt || sourceScene?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
-                                                                aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
+                                                                aspect={panelOutputAspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
                                                             {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
-                                                            {wuxiaMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
+                                                            {webtoonMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
+                                                                source={wuxiaMode?undefined:sceneVideoCutSource(selectedProject.project,sNum,selectedProject.assets,duration,sceneAePreviewClip(sceneAe.status[sNum],selectedProject.project.id,sNum,selectedProject.assets))}
                                                                 duration={duration} seconds={active&&silentScenePreview?(silentScenePreview.start+silentScenePreview.elapsed):playbackTime} active={active} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={seconds=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);const start=Number(packageScene?.preview_start_seconds)||0;setSilentScenePreview({sceneNumber:sNum,start,duration,elapsed:Math.max(0,seconds-start)});setPlaybackTime(seconds)}}/>}
                                                         </div>
@@ -10573,7 +10680,9 @@ export default function StdPortalPage() {
                                                 const isActive = !silentScenePreview && selectedSubIndex >= group.firstIndex && selectedSubIndex <= group.lastIndex
                                                 const sNum = group.scene_number
                                                 const isChecked = selectedSubtitleSceneNumbers.includes(Number(sNum))
-                                                const isHook = sNum <= 12
+                                                const isHook = projectOutputFormat.mode === 'shorts'
+                                                    ? getProjectPayloadScenes().find((s:any,i:number)=>Number(s.scene_number||s.scene_order||i+1)===Number(sNum))?.shorts_beat === 'hook'
+                                                    : sNum <= 12
                                                 const duration = Math.max(0, Number(group.end_num || 0) - Number(group.start_num || 0))
                                                 const groupText = group.subtitles.map((item: any) => item.text).filter(Boolean).join(' ')
                                                 const groupVoiceId = String(group.subtitles.find((item: any) => item.voice_id)?.voice_id || selectedVoice)
@@ -10701,13 +10810,13 @@ export default function StdPortalPage() {
                                                         <div className="w-full min-w-0 flex-none sm:flex-1">
                                                             {finalSceneEffects.has(Number(sNum)) && <StdFinalSceneEffects locale={currentLocale} scene={finalSceneEffects.get(Number(sNum))!} onPlay={playFinalScene} />}
                                                             {renderSavedEffectDirections(sceneRecord, Number(sNum))}
-                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
+                                                            {sceneAeEnabled && <StdSceneAeEditor key={selectedProject.project.id + ':' + sNum} scene={Number(sNum)} baseline={sceneAeBaseline(sceneRecord, Number(sNum))} productionNotes={sceneRecord?.metadata?.scene_production_notes} editor={sceneAe} captionDefaults={newPointCaptionStyle} panelRevision={sceneRecord?.metadata?.panel_composition_revision} effectDirections={sceneRecord?.metadata?.scene_effect_directions}
                                                                 videoPrompt={sceneRecord?.video_prompt || ''}
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 imageUrl={group.image_url || sceneRecord?.image_url}
-                                                                aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
+                                                                aspect={panelOutputAspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps}
                                                                 lines={group.subtitles.filter((item: any) => isSubtitleDialogue(item, item.subtitleIndex) && String(item.text || '').trim())
                                                                     .map((item: any) => ({ row: item.subtitleIndex, text: String(item.text), speaker: item.editor_speaker?.name || item.dialogue_speaker || '' }))} />}
@@ -10799,7 +10908,8 @@ export default function StdPortalPage() {
                                                                     </div>
                                                                 )}
                                                             </div>
-                                                            {wuxiaMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
+                                                            {webtoonMode && <StdSceneCutList key={`${selectedProject.project.id}:cuts:${sNum}`} project={selectedProject.project} number={Number(sNum)} rows={group.subtitles}
+                                                                source={wuxiaMode?undefined:sceneVideoCutSource(selectedProject.project,Number(sNum),selectedProject.assets,duration,sceneAePreviewClip(sceneAe.status[Number(sNum)],selectedProject.project.id,Number(sNum),selectedProject.assets))}
                                                                 start={Number(group.start_num)||0} duration={duration} seconds={playbackTime} active={isActive} headers={authedJsonHeaders} locale={currentLocale}
                                                                 onSeek={(seconds,index)=>{stopVrewPlayback();setPreviewTransition(null);setSilentScenePlaying(false);setSilentScenePreview(null);setSelectedSubIndex(index??group.firstIndex);setPlaybackTime(seconds)}}/>}
                                                             {isVrewSubtitleMode ? (
@@ -11043,10 +11153,11 @@ export default function StdPortalPage() {
                                         {previewAudioError && !legacyStorageErrorPattern.test(previewAudioError) && <div role="alert" className="p-3 text-xs text-red-300 bg-red-950/50">{previewAudioError}</div>}
 
                                         <div
-                                            className="relative aspect-video shrink-0 bg-black flex items-center justify-center overflow-hidden [container-type:inline-size]"
-                                            style={currentSubImageUrl ? { backgroundImage: `url(${JSON.stringify(currentSubImageUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !currentSubVideoUrl && selectedImageTemplatePreset
+                                            data-testid="std-output-preview" data-output-aspect={panelOutputAspect}
+                                            className={`relative ${portraitOutput ? 'aspect-[9/16]' : 'aspect-video'} shrink-0 bg-black flex items-center justify-center overflow-hidden [container-type:inline-size]`}
+                                            style={{ aspectRatio: portraitOutput ? '9 / 16' : '16 / 9', width: portraitOutput ? 'min(100%, calc((100dvh - 180px) * 9 / 16))' : '100%', alignSelf: 'center', ...(currentSubImageUrl ? { backgroundImage: `url(${JSON.stringify(currentSubImageUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !currentSubVideoUrl && selectedImageTemplatePreset
                                                 ? { backgroundColor: templateCanvasBgColor }
-                                                : undefined}
+                                                : undefined) }}
                                         >
                                             {panelPreviewRequested && (!currentAeClip || !currentSubVideoUrl) ? (
                                                 previewPanelSource?.url && previewPanelSource.info?.composition
@@ -11149,7 +11260,8 @@ export default function StdPortalPage() {
                                                 </div>
                                             )}
                                             {currentAeClip && currentSubVideoUrl && <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-[10px] text-cyan-100">{ui('씬 {scene}',{scene:currentPreviewSceneNumber})} · {ui(currentAeClip === previewJob?.id ? 'AE 결과' : '이전 AE 결과')}</span>}
-                                            {!currentAeClip && !panelPreviewRequested && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
+                                            {!currentAeClip && !panelPreviewRequested && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers} aspect={panelOutputAspect}
+                                                savedAspect={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_aspect}
                                                 savedImage={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_png_data_url}
                                                 savedLayers={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_layers} />}
                                             {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview locale={currentLocale} project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
@@ -11177,8 +11289,10 @@ export default function StdPortalPage() {
                                                         padding: '0.3em 0.6em',
                                                         borderRadius: '0.25em',
                                                         fontWeight: 400,
-                                                        whiteSpace: 'nowrap',
-                                                        lineHeight: '1',
+                                                        whiteSpace: portraitOutput ? 'pre-wrap' : 'nowrap',
+                                                        overflowWrap: portraitOutput ? 'anywhere' : undefined,
+                                                        maxWidth: portraitOutput ? '90%' : undefined,
+                                                        lineHeight: portraitOutput ? String(1 + Math.max(0, Number(subLineSpacing) || 0)) : '1',
                                                         WebkitTextStroke: `${Math.max(0, Number(subStrokeWidth) || 0) / 19.2}cqw ${subStrokeColor}`,
                                                         paintOrder: 'stroke fill',
                                                         backgroundColor: subBgStrip ? hexToRgba(subBgColor, subBgOpacity) : 'transparent',
@@ -11249,7 +11363,7 @@ export default function StdPortalPage() {
                                                     <span className="font-mono text-white font-bold whitespace-nowrap">
                                                         {formatTime(playbackTime)} <span className="text-gray-500">/</span> {formatTime(totalDuration)}
                                                     </span>
-                                                    {currentSub.is_hook_zone && (
+                                                    {currentSub.is_hook_zone && projectOutputFormat.mode !== 'shorts' && (
                                                         <span className="text-[9px] bg-orange-600/30 text-orange-400 px-1.5 py-0.5 rounded font-bold border border-orange-500/30">
                                                             🎬 {currentLocale === "th" ? "ช่วงเปิด 5 วินาที ฉาก" : ui("5초 훅 씬")} #{currentSub.scene_number}
                                                         </span>
@@ -11836,6 +11950,7 @@ export default function StdPortalPage() {
 
                     {currentNav === 'image_gen' && selectedProject && (
                         <div className="space-y-6 max-w-7xl mx-auto w-full">
+                            {message && <p role="status" className="rounded-lg border border-cyan-500/30 p-3 text-sm text-cyan-100">{message}</p>}
                             <StdCharacterReferences payload={selectedProject.project.project_payload} impersonateEmail={impersonateEmail} locale={currentLocale} />
                             <StdBgmPrompt payload={selectedProject.project.project_payload} locale={currentLocale} />
 
@@ -11947,6 +12062,11 @@ export default function StdPortalPage() {
                                                                     onChange={e => { const file = e.target.files?.[0] || null; e.target.value = ''; void uploadAsset(scene, 'video', file) }}
                                                                 />
                                                             </label>
+                                                            {imageFirstProject && <label className="cursor-pointer text-sky-300 hover:text-sky-200">
+                                                                {scene.image_url ? '기준 이미지 교체' : '기준 이미지 업로드'}
+                                                                <input type="file" accept="image/*" className="hidden" disabled={isUploading || !canEditStdAsset(selectedProject.project,'image',Number(sNum))}
+                                                                    onChange={e=>{const file=e.target.files?.[0]||null;e.target.value='';void uploadAsset(scene,'image',file)}}/>
+                                                            </label>}
                                                         </div>
                                                     </div>
                                                 )
@@ -12020,7 +12140,7 @@ export default function StdPortalPage() {
                                                                         {ui('보기')}
                                                                     </a>
                                                                 ) : <span className="text-gray-500">{ui('이미지 없음')}</span>}
-                                                                <button type="button" className="ml-auto text-sky-300 hover:text-sky-200 disabled:text-gray-600" disabled={!String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim()} onClick={() => copyPromptText(String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim())} aria-label={`${ui('씬')} ${sNum} ${ui('이미지 프롬프트 복사')}`}>
+                                                                <button type="button" className="ml-auto text-sky-300 hover:text-sky-200 disabled:text-gray-600" disabled={!String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim()} onClick={() => copyPromptText(imagePromptForOutput(String(scene.image_prompt || scene.metadata?.image_prompt || scene.prompt || '').trim(), selectedProject.project))} aria-label={`${ui('씬')} ${sNum} ${ui('이미지 프롬프트 복사')}`}>
                                                                     {ui('프롬프트 복사')}
                                                                 </button>
                                                                 {isMiddleVideo && <label className={`${isUploading ? 'pointer-events-none text-gray-500' : 'cursor-pointer text-amber-300 hover:text-amber-200'} transition-colors`}>
@@ -12551,7 +12671,7 @@ export default function StdPortalPage() {
                     )}
 
                     {/* [썸네일 탭 (유저앱 thumbnail.html과 100% 동일한 4단계 썸네일 제작 스튜디오)] */}
-                    {currentNav === 'thumbnail' && (
+                    {currentNav === 'thumbnail' && projectOutputFormat.mode !== 'shorts' && (
                         <div className="space-y-5 max-w-6xl mx-auto w-full flex flex-col h-full pb-10">
                             {/* 1단계: 제목 및 스타일 설정 (가로 와이드 3단 레이아웃) */}
                             <div className="bg-[#1c2027] border border-white/10 rounded-2xl p-3 sm:p-5 shadow-xl space-y-4">
@@ -13437,7 +13557,7 @@ export default function StdPortalPage() {
                                     <div className="bg-[#1c2027] border border-white/10 rounded-xl overflow-hidden shadow flex flex-col">
                                         <div className="p-3 border-b border-white/5 flex items-center justify-between text-xs font-bold text-gray-200">
                                             <div className="flex items-center gap-2">
-                                                <span>{ui("🎨 실시간 16:9 템플릿 캔버스")}</span>
+                                                <span>{portraitOutput ? '🎨 9:16' : ui("🎨 실시간 16:9 템플릿 캔버스")}</span>
                                                 {!templateBgUrl && (
                                                     <span className="text-[10px] bg-red-500/20 text-red-400 px-2 py-0.5 rounded font-bold border border-red-500/30">
                                                         {templateBgTransparent ? ui("투명 배경") : ui("단색 배경")}
@@ -13454,12 +13574,12 @@ export default function StdPortalPage() {
                                                         {ui("✕ 배경 지우기")}
                                                     </button>
                                                 )}
-                                                <span className="text-[10px] text-gray-500 font-mono">1280 x 720 (HD)</span>
+                                                <span className="text-[10px] text-gray-500 font-mono">{portraitOutput ? '1080 × 1920' : '1280 x 720 (HD)'}</span>
                                             </div>
                                         </div>
                                         <div
-                                            className="relative aspect-video overflow-hidden select-none transition-colors [container-type:inline-size]"
-                                            data-template-canvas
+                                            className={`relative ${portraitOutput ? 'aspect-[9/16] mx-auto w-full max-w-[360px]' : 'aspect-video'} overflow-hidden select-none transition-colors [container-type:inline-size]`}
+                                            data-template-canvas data-output-aspect={panelOutputAspect}
                                             style={{ backgroundColor: templateCanvasBgColor }}
                                         >
                                             {/* 배경 이미지 (있을 때만 렌더링) */}
@@ -13486,7 +13606,8 @@ export default function StdPortalPage() {
                                             ))}
 
                                             {/* 텍스트 레이어 오버레이 */}
-                                            {textLayers.map(layer => (
+                                            {portraitOutput && <StdTemplateOverlay layers={textLayers} aspect={panelOutputAspect} locale={currentLocale} />}
+                                            {!portraitOutput && textLayers.map(layer => (
                                                 <div
                                                     key={layer.id}
                                                     className="absolute select-none pointer-events-none transition-all whitespace-nowrap"
@@ -13707,8 +13828,8 @@ export default function StdPortalPage() {
                                 </div>
                                 <div className="bg-[#1c2027] border border-white/10 rounded-xl p-4 space-y-1">
                                     <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider block">영상 비율</span>
-                                    <div className="text-xl font-black text-amber-400">16:9 가로형</div>
-                                    <span className="text-[11px] text-gray-400">1920x1080 Full HD</span>
+                                    <div className="text-xl font-black text-amber-400">{panelOutputAspect} {portraitOutput ? '세로형' : '가로형'}</div>
+                                    <span className="text-[11px] text-gray-400">{projectOutputSize.width}×{projectOutputSize.height} Full HD</span>
                                 </div>
                             </div>
 

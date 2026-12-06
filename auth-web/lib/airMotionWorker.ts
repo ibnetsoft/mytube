@@ -3,6 +3,7 @@ import { compileFrozenMotionPlan } from './airMotionFrozenAdapter'
 import type { PreparedAnimation } from './airMotionPreparedAdapter'
 import {regionPackageFromReviewed} from './airMotionPreparedAdapter'
 import {assertMotionStagingEnvironment} from './airMotionStaging'
+import {MOTION_STORAGE_BUCKETS,motionStorageBucket,PRIVATE_MOTION_TRANSPORT} from './airMotionStorage'
 
 export const AIR_MOTION_JOB='render_air_motion'
 export const AIR_MOTION_RENDERER='air_worker_canvas_ffmpeg'
@@ -14,14 +15,14 @@ export function supportsAirMotion(value:any){const c=value?.air_motion;return c?
 export function isolatedAirMotion(url?:string){if(process.env.NODE_ENV==='production'||process.env.AIR_MOTION_ISOLATED_TEST!=='1')return false;try{return !url||['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostname)}catch{return false}}
 /** Deployment opt-in only. No public flag and no change to the AE default. */
 export function centralAirMotion(){if(process.env.AIR_MOTION_CENTRAL_ENABLED!=='1')return false;assertMotionStagingEnvironment();return true}
-export function supportsCentralMotion(value:any){return supportsAirMotion(value)&&Array.isArray(value.air_motion.transports)&&value.air_motion.transports.includes('supabase-scoped/v1')}
+export function supportsCentralMotion(value:any){return supportsAirMotion(value)&&Array.isArray(value.air_motion.transports)&&value.air_motion.transports.includes('supabase-scoped/v1')&&(motionStorageBucket()==='content-assets'||value.air_motion.transports.includes(PRIVATE_MOTION_TRANSPORT))}
 export function narrowMotionJobTypes(types:string[],authorized:any,reported:any,url?:string){return types.filter(t=>t!==AIR_MOTION_JOB||((isolatedAirMotion(url)&&supportsAirMotion(authorized)&&supportsAirMotion(reported))||(centralAirMotion()&&supportsCentralMotion(authorized)&&supportsCentralMotion(reported))))}
 export async function assertWorkerMotionPlan(plan:MotionPlan,projectId:string){await validateMotionPlan(plan);if(plan.projectId!==projectId||!AIR_MOTION_COMPILERS.includes(plan.compiler)||plan.requiredFeatures.some(f=>!AIR_MOTION_FEATURES.includes(f)))throw Error('Native project/compiler/features mismatch');const receiptIdentity=JSON.stringify({source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end}))}).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));if(receiptIdentity.length>160*1024||plan.audio.pcm.sampleCount*4>128*1024*1024)throw Error('Native job receipt/PCM profile resource limit exceeded')}
 
 export type MotionJobInput={contract:'air_motion_job/v1';renderer:typeof AIR_MOTION_RENDERER;project_id:string;plan_sha256:string;bundle_sha256:string;bundle:{drive_file_id?:string;local_path?:string;storage_bucket?:string;storage_path?:string};qualification:'technical_fixture'|'reviewed_sources'}
 export function assertMotionJobInput(v:any){
     if(v?.contract!=='air_motion_job/v1'||v.renderer!==AIR_MOTION_RENDERER||typeof v.project_id!=='string'||!v.project_id||!['technical_fixture','reviewed_sources'].includes(v.qualification)||!['plan_sha256','bundle_sha256'].every(k=>/^[a-f0-9]{64}$/.test(v[k]))||!v.bundle||Object.keys(v.bundle).some(k=>!['drive_file_id','local_path','storage_bucket','storage_path'].includes(k))||Number(!!v.bundle.local_path)+Number(!!v.bundle.drive_file_id)+Number(!!v.bundle.storage_path)!==1)throw Error('Invalid native motion job contract')
-    if(v.bundle.storage_path){if(v.qualification!=='reviewed_sources'||v.bundle.storage_bucket!=='content-assets'||!/^[a-zA-Z0-9_-]+$/.test(v.project_id)||v.bundle.storage_path!==`std-projects/${v.project_id}/air-motion/inputs/${v.plan_sha256}/${v.bundle_sha256}.zip`)throw Error('Invalid scoped native package')}
+    if(v.bundle.storage_path){if(v.qualification!=='reviewed_sources'||!MOTION_STORAGE_BUCKETS.includes(v.bundle.storage_bucket)||!/^[a-zA-Z0-9_-]+$/.test(v.project_id)||v.bundle.storage_path!==`std-projects/${v.project_id}/air-motion/inputs/${v.plan_sha256}/${v.bundle_sha256}.zip`)throw Error('Invalid scoped native package')}
     else if(v.bundle.storage_bucket)throw Error('Unexpected native storage bucket')
     return v as MotionJobInput
 }

@@ -39,7 +39,7 @@ def runtime_errors():
     if not(bundled or os.getenv('AIR_MOTION_FFPROBE')and Path(os.environ['AIR_MOTION_FFPROBE']).is_file()or shutil.which('ffprobe')):errors.append('ffprobe')
     return errors
 
-def capabilities():return {'air_motion':{'contract':'air_motion_plan:v1','renderer':RENDERER,'compilers':COMPILERS,'features':FEATURES,'transports':['supabase-scoped/v1']}}if enabled()and not runtime_errors()else {}
+def capabilities():return {'air_motion':{'contract':'air_motion_plan:v1','renderer':RENDERER,'compilers':COMPILERS,'features':FEATURES,'transports':['supabase-scoped/v1','supabase-private-assets/v1']}}if enabled()and not runtime_errors()else {}
 
 def submit(payload_value,priority=100,max_retries=3):
     import job_store,sqlite3,uuid
@@ -80,7 +80,7 @@ def payload(job):
     if p.get('qualification')not in ('technical_fixture','reviewed_sources'):raise ValueError('Missing asset qualification')
     storage=p.get('bundle',{}).get('storage_path')
     if storage:
-        if p['qualification']!='reviewed_sources' or p['bundle'].get('storage_bucket')!='content-assets' or not re.fullmatch(r'[a-zA-Z0-9_-]+',p['project_id']) or storage!=f"std-projects/{p['project_id']}/air-motion/inputs/{p['plan_sha256']}/{p['bundle_sha256']}.zip":raise PermissionDenied('Invalid scoped native bundle')
+        if p['qualification']!='reviewed_sources' or p['bundle'].get('storage_bucket') not in ('content-assets','std-project-assets') or not re.fullmatch(r'[a-zA-Z0-9_-]+',p['project_id']) or storage!=f"std-projects/{p['project_id']}/air-motion/inputs/{p['plan_sha256']}/{p['bundle_sha256']}.zip":raise PermissionDenied('Invalid scoped native bundle')
     elif not(os.getenv('AIR_MOTION_ISOLATED_TEST')=='1' and urlparse(os.getenv('AIRWORKER_CENTRAL_SERVER_URL','http://127.0.0.1')).hostname in ('127.0.0.1','localhost','::1')):
         raise PermissionDenied('Central native jobs require a scoped storage package')
     return p

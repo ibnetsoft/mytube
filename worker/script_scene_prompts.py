@@ -59,10 +59,11 @@ def generate_scene(identity,scene,neighbors,request,refs,feedback,revision):
     policy_snapshot=policy()
     context={'execution_policy':policy_snapshot,'settings':request,'scene':scene,'neighboring_scenes':neighbors,'selected_reference_images':refs,
              'production_guidance':load_production_guidance(),'user_feedback':feedback}
+    from worker.shorts_production import stage_task
     def valid(v):
         if not isinstance(v.get('image_prompt'),str) or not v['image_prompt'].strip() or len(v['image_prompt'])>24000:raise ValueError('이미지 프롬프트가 필요합니다.')
     value=validated_stage(lambda n,c,t:runner._stage('scene-'+identity,n,c,t),f'scene_image_{scene["scene_id"]}_{revision}',context,
-        'Write ONLY one editable image prompt for THIS scene. Return {image_prompt:string}. Read the selected image files using available image inspection tools before describing their identities/geometry. Preserve named identities, costumes, anatomy, prop custody and current state, adjacent spatial continuity and final 2D Korean wuxia webtoon look. Describe ONE coherent moment, not a collage. No baked dialogue/text. An intact weapon reference does not establish an approved broken weapon state: explicitly flag needed new state assets. Do not attach absent characters or props just because selected references contain them. These paths are available references, not proof that image generation attachments or artwork review occurred. No actual image generation, other scenes, video/AE/TTS or publication.',valid)
+        'Write ONLY one editable image prompt for THIS scene. Return {image_prompt:string}. Read the selected image files using available image inspection tools before describing their identities/geometry. Preserve named identities, costumes, anatomy, prop custody and current state, adjacent spatial continuity and final 2D Korean wuxia webtoon look. Describe ONE coherent moment, not a collage. No baked dialogue/text. An intact weapon reference does not establish an approved broken weapon state: explicitly flag needed new state assets. Do not attach absent characters or props just because selected references contain them. These paths are available references, not proof that image generation attachments or artwork review occurred. No actual image generation, other scenes, video/AE/TTS or publication.' + stage_task(1, request),valid)
     return {'image_prompt':value['image_prompt'],'policy_sha256':policy_snapshot['sha256']}
 
 def register(app,jobs,persist,token):

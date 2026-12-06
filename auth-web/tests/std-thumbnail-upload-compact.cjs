@@ -15,7 +15,7 @@ const db = { from(table) { return {
 } } }
 const mocks = {
   stdContentIdentity: { projectContentIdentity: identity }, stdComic: { isComicProject: () => false },
-  stdAssetEditPolicy: { canEditStdAsset: () => true }, stdSubmittedVideoReplacement: {}, stdReplacedVideoCleanup: {},
+  stdAssetEditPolicy: { ...require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdAssetEditPolicy.ts')), canEditStdAsset: () => true }, stdSubmittedVideoReplacement: {}, stdReplacedVideoCleanup: {},
   stdAudioMix: { audioAssetStorageFields: type => ({ asset_type: type, metadata: {} }) },
   stdWeb: { requireStdUser: async () => ({ ok: true, requester: { email: 'test', user: { id: 'test' } } }) },
   stdPolicy: {}, stdLegacySync: {},
@@ -33,9 +33,9 @@ async function run(type, name) {
   return route.POST(req, { params: { projectId: 'p' } })
 }
 ;(async () => {
-  for (const [type, name] of [['original', 'thumbnail_background_123.jpg'], ['thumbnail', 'final.png']]) {
+  for (const [type, name] of [['original', 'thumbnail_background_123.jpg'], ['thumbnail', 'final.png'], ['original','shorts_cover_background_123.jpg'], ['original','shorts_cover_final_123.png']]) {
     const result = await run(type, name)
-    assert.equal(result.status, 200)
+    assert.equal(result.status, 200, JSON.stringify(result.body))
     assert.equal(result.body.asset.file_name, name)
   }
   assert.equal(updates, 0, 'thumbnail uploads never rewrite project payload or change subtitle data')

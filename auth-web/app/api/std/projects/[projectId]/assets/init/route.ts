@@ -1,11 +1,12 @@
 import { assetContentIdentity } from '@/lib/stdContentIdentity'
+import { shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
 import { randomUUID } from 'node:crypto'
 import { isComicProject } from '@/lib/stdComic'
 import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireStdUser } from '@/lib/stdWeb'
-import { isStdRequiredClipScene, isStdVideoPromptScene, stdRequiredVideoSceneCount, strictRevisionSceneUploadAllowed } from '@/lib/stdPolicy'
+import { isStdImageFirstProject, isStdRequiredClipScene, isStdVideoPromptScene, stdRequiredVideoSceneCount, strictRevisionSceneUploadAllowed } from '@/lib/stdPolicy'
 import {
     buildStdGcsObjectPath,
     createGcsSignedUploadUrl,
@@ -79,6 +80,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         sceneNumber != null
         && !sceneEditorUpload
         && !isComicProject(project)
+        && !isStdImageFirstProject(project)
         && project.project_payload?.strict_content_identity !== true
         && sceneNumber > stdRequiredVideoSceneCount(project)
         && ['image', 'video'].includes(assetType)
@@ -94,12 +96,13 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     try {
         const plannedScene = sceneNumber == null ? null : (project.project_payload?.structure?.scenes || project.project_payload?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === sceneNumber)
         let uploadScene = plannedScene
-        if (sceneEditorUpload) {
-            const source = await supabaseAdmin.from('std_project_scenes').select('id')
+        const manualShorts = shortsSelectedVideoScenes(project) !== null
+        if (sceneEditorUpload || (manualShorts && sceneNumber != null && ['image','video'].includes(assetType))) {
+            const source = await supabaseAdmin.from('std_project_scenes').select(manualShorts ? 'id,scene_number,image_prompt,video_prompt' : 'id')
                 .eq('project_id', project.id).eq('scene_number', sceneNumber).maybeSingle()
             if (source.error) throw source.error
             if (!source.data) return NextResponse.json({success: false, error: '프로젝트에 없는 씬입니다.'}, {status: 404})
-            uploadScene = {...plannedScene, id: source.data.id, scene_number: sceneNumber}
+            uploadScene = {...plannedScene, ...(source.data as any), scene_number: sceneNumber}
         }
         const storagePath = buildStdGcsObjectPath({
             projectId: project.id,

@@ -1,4 +1,5 @@
 import { assetContentIdentity, assetMatchesContentRevision, fileContentHash } from '@/lib/stdContentIdentity'
+import { shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
 import { isComicProject } from '@/lib/stdComic'
 import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolicy'
 import { registerSceneEditorUpload } from '@/lib/stdSceneEditorUpload'
@@ -190,7 +191,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (sceneNumber != null) {
         const { data: sceneRow, error: sceneError } = await supabaseAdmin
             .from('std_project_scenes')
-            .select('id,scene_number')
+            .select(shortsSelectedVideoScenes(project) !== null ? 'id,scene_number,image_prompt,video_prompt' : 'id,scene_number')
             .eq('project_id', project.id)
             .eq('scene_number', sceneNumber)
             .maybeSingle()
@@ -242,7 +243,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
             return await registerSceneEditorUpload(project, auth.requester.email, {
                 scene_number: sceneNumber, asset_type: assetType, file_name: fileName, file_size: buffer.length, mime_type: mimeType,
                 uploaded_by: uploadedById(auth.requester.user.id),
-                metadata: {content_identity: assetContentIdentity(project, {type: assetType, scene: {...planned, id: scene.id, scene_number: sceneNumber}}),
+                metadata: {content_identity: assetContentIdentity(project, {type: assetType, scene: {...planned, ...(shortsSelectedVideoScenes(project) !== null ? scene : {}), id: scene.id, scene_number: sceneNumber}}),
                     storage_provider: 'gcs', gcs_bucket: stored.bucket, gcs_path: stored.path, sha256: fileContentHash(buffer),
                     storage_bucket: stored.bucket, storage_path: stored.path, uploaded_by: auth.requester.email, upload_mode: 'server_gcs_storage'},
             })
@@ -282,7 +283,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
                 status: sceneNumber != null ? 'assigned' : 'uploaded',
                 uploaded_by: uploadedById(auth.requester.user.id),
                 metadata: {
-                    content_identity: assetContentIdentity(project, { type: assetType, scene: sceneNumber == null ? undefined : { ...(project.project_payload?.structure?.scenes || project.project_payload?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === sceneNumber), id: scene?.id, scene_number: sceneNumber } }),
+                    content_identity: assetContentIdentity(project, { type: assetType, scene: sceneNumber == null ? undefined : { ...(project.project_payload?.structure?.scenes || project.project_payload?.scenes || []).find((s: any, i: number) => Number(s.scene_number || s.scene_order || i + 1) === sceneNumber), ...(shortsSelectedVideoScenes(project) !== null ? scene : {}), id: scene?.id, scene_number: sceneNumber } }),
                     storage_provider: 'gcs',
                     storage_bucket: stored.bucket,
                     storage_path: stored.path,

@@ -2,6 +2,8 @@ import { mouthWorkScenes } from './stdMouthWorkPolicy'
 import { subtitleDialogueSpeakerName } from './stdDialogueSceneIndex'
 import { coordinateCast, coordinateImage, savedSpeakerGeometry } from './stdSpeakerGeometry'
 import { motionProductionMethod, defaultMotionDraft } from './stdMotionStudio'
+import { outputFormatForProject } from './stdOutputFormat'
+import { shortsSelectedVideoScenes } from './stdShortsProduction'
 
 export const VIDEO_POSTWORK_CONTRACT = 'submitted_video_postwork/v1'
 export function originalPostworkVideo(asset:any) {
@@ -9,6 +11,14 @@ export function originalPostworkVideo(asset:any) {
     return asset?.asset_type==='video' && ['uploaded','assigned'].includes(asset.status) && !m.ae_mouth_fingerprint && !m.lipsync_fingerprint && !m.submitted_video_postwork && !m.source_repair && !m.motion_source_repair && !['repaired_source_clip','motion_source_repair'].includes(m.kind)
 }
 export function hasSubmittedVideoPostwork(project:any,scenes:any[],assets:any[]) {
+    // A narration-only manual Short does not inherit the longform opening-video
+    // AE pass. Explicit motion or dialogue still follows its normal workflow.
+    if(shortsSelectedVideoScenes(project)!==null && !project.project_payload?.render_settings?.motion?.enabled
+        && !(project.project_payload?.subtitles||[]).some((r:any)=>r.dialogue_kind==='dialogue')
+        && !(project.project_payload?.structure?.scenes||[]).some((s:any)=>{
+            const work=(s.scene_direction_plan||s.ae_directorial_plan)?.submitted_video_postwork
+            return work?.effects?.length || work?.transition
+        }))return false
     if(hasAllSceneParallax(project))return false
     if(motionProductionMethod(project)!=='ae' || project.project_payload?.render_settings?.motion?.edit_mode==='horizontal_webtoon')return false
     const numbers=new Set(scenes.map(s=>Number(s.scene_number)).filter(n=>n>=1&&n<=18))
@@ -19,7 +29,7 @@ export function hasScriptSpeechBubbles(project:any) {
 }
 export function postworkMotion(project:any) {
     const draft=defaultMotionDraft(project.project_payload?.render_settings?.motion)
-    return {...draft,enabled:true,production_method:'ae' as const,automation:{mode:'ae_only' as const,max_ai_clips:1,max_ai_seconds:5}}
+    return {...draft,aspect:outputFormatForProject(project).aspect_ratio,enabled:true,production_method:'ae' as const,automation:{mode:'ae_only' as const,max_ai_clips:1,max_ai_seconds:5}}
 }
 export function freezeVideoPostwork(project:any,number:number,source:any,rows:any[],assets:any[],creative:any) {
     if(number<1||number>18||!originalPostworkVideo(source))return null

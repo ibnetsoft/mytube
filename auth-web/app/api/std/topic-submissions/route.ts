@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     } catch (error) {
         return NextResponse.json({ error: error instanceof Error ? error.message : '입력을 확인하세요.' }, { status: 400 })
     }
-    if (payload.script_style === 'japanese_domestic_drama' && payload.youtube_url) {
+    if (payload.output_format?.mode !== 'shorts' && payload.script_style === 'japanese_domestic_drama' && payload.youtube_url) {
         try {
             const settings=await supabaseAdmin.from('global_settings').select('key,value').in('key',['sys_api_youtube','sys_api_youtube_keys'])
             const split=(v:unknown)=>String(v||'').split(/[\s,;]+/).filter(Boolean)

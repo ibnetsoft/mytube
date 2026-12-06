@@ -1,4 +1,5 @@
 import { isStdRequiredVideoScene, isStdVideoPromptScene, stdRequiredVideoSceneCount } from './stdPolicy'
+import { shortsSelectedVideoScenes } from './stdShortsProduction'
 
 // Image-page completion: opening video clips plus a saved visual for every
 // remaining scene. Later animation/render review has its own readiness gates.
@@ -26,6 +27,7 @@ export function savedStdVisualStepStatus(project: any, assets: any[] = []) {
     const structures = [payload.structure, payload.pregenerated_structure, project.pregenerated_structure, project.structure,
         project.source_payload?.pregenerated_structure, project.source_payload?.structure]
     const extraVideoScenes = new Set<number>()
+    for (const number of shortsSelectedVideoScenes(project) || []) extraVideoScenes.add(number)
     structures.forEach(structure => {
         if (Array.isArray(structure?.motion_graphic_video_scenes)) structure.motion_graphic_video_scenes.forEach((value: unknown) => {
             const number = Number(value)

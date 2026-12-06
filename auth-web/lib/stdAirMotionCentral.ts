@@ -6,11 +6,12 @@ import {createStoredZip} from './stdStoredZip'
 import {assetStorageRef} from './stdAssetStorage'
 import {SceneMotionError, type SceneMotionLocal} from './stdAirMotionScene'
 import {assertMotionStagingArchive,assertMotionStagingEnvironment} from './airMotionStaging'
+import {motionStorageBucket,MOTION_STORAGE_BUCKETS} from './airMotionStorage'
 
 const sha=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex')
-const bucket='content-assets', MAX_FILE=150*1024**2, MAX_BUNDLE=256*1024**2
+const bucket=motionStorageBucket(), MAX_FILE=150*1024**2, MAX_BUNDLE=256*1024**2
 const id=(key:string)=>{const h=sha(key);return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
-export async function requirePrivateMotionStorage(db:any){const q=await db.storage.getBucket(bucket);if(q.error||q.data?.public!==false)throw new SceneMotionError('기존 content-assets 저장소의 비공개 설정을 확인해 주세요.',503)}
+export async function requirePrivateMotionStorage(db:any){const q=await db.storage.getBucket(bucket);if(q.error||q.data?.public!==false)throw new SceneMotionError('Motion 저장소의 비공개 설정을 확인해 주세요.',503)}
 export const motionResultPath=(project:string,job:string,lease:string)=>`std-projects/${project}/air-motion/results/${job}/${lease}.mp4`
 function scoped(project:string,path:any){return typeof path==='string'&&!/[\\\x00-\x1f]/.test(path)&&!path.split('/').some(v=>v==='..'||v==='.'||!v)&&[`std-projects/${project}/`,`std/${project}/`].some(v=>path.startsWith(v))}
 
@@ -52,11 +53,11 @@ export function createSceneMotionCentral(db:any,cleanupOnly=false):SceneMotionLo
  async function download(path:string,max=MAX_FILE){const q=await db.storage.from(bucket).download(path);if(q.error||!q.data)throw new SceneMotionError('준비 자산을 읽지 못했습니다.',409,[{asset:path,prepare:'기존 준비 파일을 프로젝트 전용 비공개 저장소에 연결해 주세요.'}]);if(q.data.size>max)throw new SceneMotionError('준비 자산이 너무 큽니다.');return Buffer.from(await q.data.arrayBuffer())}
  async function checked(project:string,ref:any){
   const primary=assetStorageRef(ref),gcsPath=ref?.gcs_path||(ref?.storage_provider==='gcs'?ref.storage_path:null),gcsBucket=ref?.gcs_bucket||(ref?.storage_provider==='gcs'?ref.storage_bucket:null)
-  const hasPrimary=primary.bucket===bucket&&scoped(project,primary.path),hasGcs=scoped(project,gcsPath)
+  const hasPrimary=(MOTION_STORAGE_BUCKETS as readonly string[]).includes(primary.bucket)&&scoped(project,primary.path),hasGcs=scoped(project,gcsPath)
   if((!hasPrimary&&!hasGcs)||!/^[a-f0-9]{64}$/.test(ref?.sha256))throw new SceneMotionError('프로젝트에 연결된 준비 자산의 저장 경로와 SHA가 필요합니다.',409,[{asset:ref?.id||'prepared_asset',prepare:'원본을 보존하고 같은 SHA의 기존 파일을 프로젝트 전용 content-assets 또는 기존 GCS 경로에 연결해 주세요.'}])
   const key=JSON.stringify([primary.bucket,primary.path,gcsBucket,gcsPath,ref.sha256]);let b=buffers.get(key)
   if(!b){
-   if(hasPrimary){const q=await db.storage.from(bucket).download(primary.path);if(q.data){if(q.data.size>MAX_FILE)throw new SceneMotionError('준비 자산이 너무 큽니다.');b=Buffer.from(await q.data.arrayBuffer())}else if(!hasGcs)throw new SceneMotionError('프로젝트 준비 자산을 읽지 못했습니다.',409,[{asset:ref.id,prepare:'기존 준비 파일을 원본 SHA와 같은 프로젝트 저장 경로에 연결해 주세요.'}])}
+   if(hasPrimary){const q=await db.storage.from(primary.bucket).download(primary.path);if(q.data){if(q.data.size>MAX_FILE)throw new SceneMotionError('준비 자산이 너무 큽니다.');b=Buffer.from(await q.data.arrayBuffer())}else if(!hasGcs)throw new SceneMotionError('프로젝트 준비 자산을 읽지 못했습니다.',409,[{asset:ref.id,prepare:'기존 준비 파일을 원본 SHA와 같은 프로젝트 저장 경로에 연결해 주세요.'}])}
    if(!b&&hasGcs){const store=await import('./gcsStorage');assertMotionStagingArchive(store.gcsBucketName());if(gcsBucket!==store.gcsBucketName())throw new SceneMotionError('준비 GCS bucket이 다릅니다.');b=await store.downloadGcsObject({bucket:gcsBucket,objectPath:gcsPath})}
    if(!b||b.length>MAX_FILE)throw new SceneMotionError('준비 자산이 없거나 너무 큽니다.');if(sha(b)!==ref.sha256)throw new SceneMotionError('준비 자산 SHA가 다릅니다.');buffers.set(key,b);if([...buffers.values()].reduce((n,v)=>n+v.length,0)>MAX_BUNDLE)throw new SceneMotionError('씬 입력이 허용 크기를 초과했습니다.')
   }
@@ -136,7 +137,7 @@ export function createSceneMotionCentral(db:any,cleanupOnly=false):SceneMotionLo
 export async function centralMotionTransfer(db:any,row:any,action:string){
  await requireMotionPilotQueue(db,row,row.worker_id)
  await requirePrivateMotionStorage(db)
- const input=assertMotionJobInput(row.metadata?.air_motion);if(!input.bundle.storage_path||row.metadata.std_web_project_id!==input.project_id)throw new SceneMotionError('중앙 저장소 작업이 아닙니다.')
+ const input=assertMotionJobInput(row.metadata?.air_motion);if(!input.bundle.storage_path||input.bundle.storage_bucket!==bucket||row.metadata.std_web_project_id!==input.project_id)throw new SceneMotionError('중앙 저장소 작업이 아닙니다.')
  if(action==='download'){const q=await db.storage.from(bucket).createSignedUrl(input.bundle.storage_path,60);if(q.error)throw new SceneMotionError('입력 서명을 만들지 못했습니다.',503);return {signed_url:q.data.signedUrl,sha256:input.bundle_sha256}}
  if(action==='upload'){const path=motionResultPath(input.project_id,row.id,row.lease_id),q=await db.storage.from(bucket).createSignedUploadUrl(path,{upsert:false});if(q.error)throw new SceneMotionError('출력 서명을 만들지 못했습니다.',503);return {signed_url:q.data.signedUrl,output_ref:path}}
  if(action==='output'){const path=motionResultPath(input.project_id,row.id,row.lease_id),q=await db.storage.from(bucket).createSignedUrl(path,60);if(q.error)throw new SceneMotionError('출력 확인 서명을 만들지 못했습니다.',503);return {signed_url:q.data.signedUrl}}
@@ -145,7 +146,7 @@ export async function centralMotionTransfer(db:any,row:any,action:string){
 
 export async function verifyCentralMotionOutcome(db:any,row:any,receipt:any,output:string){
  await requireMotionPilotQueue(db,row,row.worker_id)
- const input=assertMotionJobInput(row.metadata?.air_motion);assertMotionOutput(receipt,input)
+ const input=assertMotionJobInput(row.metadata?.air_motion);if(input.bundle.storage_bucket!==bucket)throw new SceneMotionError('Motion 저장소 설정과 작업이 다릅니다.');assertMotionOutput(receipt,input)
  const expected=row.metadata.air_motion_expected
  if(receipt.job_identity!==row.id||canonical(receipt.source_assets)!==canonical(expected?.source_assets)||canonical(receipt.cuts)!==canonical(expected?.cuts)||receipt.pcm_sha256!==expected?.pcm_sha256||receipt.frame_count!==expected?.frame_count||output!==motionResultPath(input.project_id,row.id,row.lease_id))throw new SceneMotionError('출력 receipt와 서버 승인 Plan이 다릅니다.')
  await requirePrivateMotionStorage(db)

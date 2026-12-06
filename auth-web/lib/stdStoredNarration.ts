@@ -1,5 +1,6 @@
 import { finalizeNarrationMp3 } from './stdNarrationMp3'
 import { VoicePerformance } from './stdVoicePerformance'
+import { joinWithSpokenGap } from './stdSpokenGap'
 
 type Segment = { text: string; voiceId: string; direction?: string; performance?: VoicePerformance }
 type Resolved = { asset: any; cached: boolean }
@@ -22,7 +23,7 @@ const segmentIdentity = (s: Segment) => JSON.stringify([s.voiceId, s.direction |
 /** Prepare asset references only. Audio bytes and MP3 work belong to the final join. */
 export async function prepareStoredNarration(segments: Segment[], resolve: (
     segment: Segment, index: number, cacheOnly: boolean,
-) => Promise<Resolved | null>) {
+) => Promise<Resolved | null>, options: { generationConcurrency?: number } = {}) {
     const deadline = Date.now() + 270_000
     const assets: (Resolved | null)[] = Array(segments.length).fill(null)
     const lookups = new Map<string, Promise<Resolved | null>>()
@@ -40,7 +41,7 @@ export async function prepareStoredNarration(segments: Segment[], resolve: (
         if (assets[index]) reused++
     })
     const missing = segments.map((_, index) => index).filter(index => !assets[index])
-    await boundedWork(missing.length, 4, async position => {
+    await boundedWork(missing.length, options.generationConcurrency === 1 ? 1 : 4, async position => {
         checkTime()
         const index = missing[position], segment = segments[index], key = segmentIdentity(segment)
         let task = generatedAssets.get(key)
@@ -63,7 +64,7 @@ export async function prepareStoredNarration(segments: Segment[], resolve: (
 export async function assembleStoredNarration(segments: Segment[], io: {
     resolve: (segment: Segment, index: number, cacheOnly: boolean) => Promise<Resolved | null>
     read: (asset: any) => Promise<Buffer>
-}, options: { allowGenerate?: boolean } = {}) {
+}, options: { allowGenerate?: boolean; spokenGapSeconds?: number } = {}) {
     const deadline = Date.now() + 270_000
     const buffers: (Buffer | null)[] = Array(segments.length).fill(null)
     let reused = 0, generated = 0
@@ -111,7 +112,8 @@ export async function assembleStoredNarration(segments: Segment[], io: {
         else reused++
     })
     let elapsed = 0
-    const { audioBuffer, durations } = await finalizeNarrationMp3(buffers as Buffer[])
+    const { audioBuffer, durations } = options.spokenGapSeconds === .17
+        ? await joinWithSpokenGap(buffers as Buffer[],.17) : await finalizeNarrationMp3(buffers as Buffer[])
     const timeline = durations.map((duration, index) => {
         const start = elapsed
         elapsed += duration

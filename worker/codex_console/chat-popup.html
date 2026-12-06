@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="local-token" content="__LOCAL_TOKEN__">
+    <title>AI채팅 · 로컬 Codex</title>
+    <link rel="stylesheet" href="/assets/chat-popup.css">
+    <script src="/assets/chat-popup.js" defer></script>
+</head>
+<body>
+    <header><div><h1>AI채팅</h1><p>이 컴퓨터의 Codex 작업자</p></div><button type="button" id="close" aria-label="채팅 닫기">✕</button></header>
+    <section id="context" aria-label="현재 프로젝트와 씬"><strong id="context-title">웹 선택 정보 연결 중…</strong><span id="context-detail">웹의 AI채팅 버튼으로 열면 현재 프로젝트와 씬을 인식합니다.</span></section>
+    <main id="messages" role="log" aria-label="대화" aria-live="polite" aria-relevant="additions text"></main>
+    <p id="status" role="status"></p>
+    <button type="button" id="retry" hidden>연결 다시 시도</button>
+    <form id="chat-form"><label for="message" class="sr-only">메시지</label><div class="composer"><textarea id="message" rows="3" maxlength="12000" placeholder="Codex에게 메시지를 입력하세요…" required></textarea><button id="send" type="submit">보내기</button></div><div class="actions"><button id="scene-edit" type="submit" disabled>씬 수정 요청</button></div><small>Enter 전송 · Shift+Enter 줄바꿈</small></form>
+</body>
+</html>

@@ -2,6 +2,7 @@ import { savedScene } from './stdSavedSceneExecution'
 import { createHash } from 'crypto'
 import { aeSceneEffectSelection, aeSceneEffectsMatch } from './stdAeSceneEffects'
 import { motionForProject } from './stdMotionStudio'
+import { outputFormatForProject, outputDimensions } from './stdOutputFormat'
 import { directedScene } from './stdSceneExecution'
 
 const active = (asset: any) => ['uploaded', 'assigned'].includes(asset?.status)
@@ -66,6 +67,7 @@ export function aeScenePreparationInput(project: any, scenes: any[], assets: any
         && !a.metadata?.ae_mouth_fingerprint && !a.metadata?.lipsync_fingerprint && !a.metadata?.region_motion_plan_id
         && !['after_effects', 'region_motion'].includes(a.metadata?.postprocess_mode))
     const motion = motionForProject(project)
+    const output = outputFormatForProject(project)
     const motionScene = motion?.enabled ? motion.scenes[String(number)] : null
     const selectedEffects = motionScene?.source==='psd'
         ? [...new Set([...(aeSceneEffectSelection(effects) || []),...motionScene.effects.map(e=>e.type)])].sort()
@@ -74,7 +76,8 @@ export function aeScenePreparationInput(project: any, scenes: any[], assets: any
     const requested=selectedEffects===undefined&&plannedDepth.length?plannedDepth:selectedEffects
     return {
         number, source_psd: reference(source), direction_text: direction.trim(),
-        ...(motion?.enabled ? {motion_output:{width:motion.aspect==='9:16'?1080:1920,height:motion.aspect==='9:16'?1920:1080},motion_scene:motion.scenes[String(number)] || null} : {}),
+        ...(motion?.enabled || output.aspect_ratio === '9:16' || project.project_payload?.render_settings?.output_format
+            ? {motion_output:outputDimensions(output.aspect_ratio),motion_scene:motion?.enabled ? motion.scenes[String(number)] || null : null} : {}),
         ...(requested === undefined ? {} : { requested_effects: aeSceneEffectSelection(requested) }),
         scene_context: contexts[index], neighbors: contexts.filter((_, i) => Math.abs(i - index) === 1),
         ...(visuals.find(a => a.asset_type === 'image') ? { reference_image: reference(visuals.find(a => a.asset_type === 'image')) } : {}),

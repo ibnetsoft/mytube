@@ -280,7 +280,9 @@ class StartRequest(BaseModel):
     category: str = Field(default='', max_length=80)
     category_id: str = Field(default='', max_length=16)
     duration_minutes: int = Field(default=15, ge=1, le=360)
-    duration_seconds: int | None = Field(default=None, ge=60, le=3600)
+    duration_seconds: int | None = Field(default=None, ge=1, le=3600)
+    output_format: dict | None = None
+    shorts_production: dict | None = None
     language: Literal['ko', 'en', 'ja', 'es'] = 'ko'
     setting_country: str = Field(default='', max_length=80)
     era_region: str = Field(default='현대 지방 소도시', max_length=120)
@@ -318,6 +320,14 @@ class StartRequest(BaseModel):
 
     @model_validator(mode='after')
     def validate_image_layer_scene_range(self):
+        from worker.shorts_production import is_shorts, profile
+        if is_shorts(self.model_dump()):
+            selected = profile(self.model_dump())
+            self.duration_seconds = selected['target_seconds']
+            self.duration_minutes = (self.duration_seconds + 59) // 60
+            self.manual_stages = self.production_mode != 'nonverbal_preschool'
+        elif self.duration_seconds is not None and self.duration_seconds < 60:
+            raise ValueError('일반 제작의 초 단위 길이는 60초 이상입니다.')
         if self.manual_stages and (self.mode != 'new' or self.production_mode == 'nonverbal_preschool'):
             raise ValueError('단계별 진행은 신규 대본 작업에서 사용하세요. 논버벌 전용 작업은 기존 흐름을 유지합니다.')
         if self.character_state_count and (self.mode != 'new' or self.production_mode != 'standard'):
@@ -648,15 +658,53 @@ chat = LocalChat(OUT, ROOT, jobs.pool)
 
 class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
+    context: dict | None = None
+    mode: Literal['chat', 'scene_edit'] = 'chat'
+    receipt: dict | None = None
+    request_id: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode='after')
+    def validate_context(self):
+        if self.context is not None:
+            context = self.context
+            if (len(json.dumps(context, ensure_ascii=False)) > 9000
+                    or not re.fullmatch(r'[a-fA-F0-9-]{36}', str(context.get('project_id', '')))
+                    or (context.get('scene_number') is not None and (type(context['scene_number']) is not int or context['scene_number'] < 1))):
+                raise ValueError('프로젝트와 선택 씬 정보를 확인해 주세요.')
+            if set(context) - {'project_id','project_title','view','scene_number','cut_id','scene_text','direction','can_edit'}:
+                raise ValueError('지원하지 않는 채팅 문맥입니다.')
+        if self.mode == 'scene_edit':
+            receipt = self.receipt or {}
+            if (not self.context or self.context.get('can_edit') is not True or not self.context.get('scene_number')
+                    or not isinstance(receipt.get('direction'),str) or not receipt['direction'].strip() or len(receipt['direction'])>3000
+                    or receipt.get('stage') != 'direction_saved'
+                    or receipt.get('project_id') != self.context['project_id'] or receipt.get('scene_number') != self.context['scene_number']
+                    or not re.fullmatch(r'[a-fA-F0-9-]{36}', str(receipt.get('draft_revision','')))):
+                raise ValueError('웹에 저장된 씬 수정 요청을 확인해 주세요.')
+        if self.receipt is not None and len(json.dumps(self.receipt, ensure_ascii=False)) > 5000:
+            raise ValueError('수정 요청 정보가 너무 깁니다.')
+        return self
 
 @app.get('/api/chat')
 def chat_status():
     return chat.snapshot()
 
+@app.get('/api/chat/tasks/{identity}/media')
+def chat_task_media(identity: str, request: Request):
+    # A media element cannot attach the normal local API header.
+    if not secrets.compare_digest(request.query_params.get('local_token',''), TOKEN):
+        raise HTTPException(401)
+    try:
+        return FileResponse(chat.media_path(identity), media_type='video/mp4')
+    except ValueError:
+        raise HTTPException(404, '완료 영상을 확인하지 못했습니다.')
+
 @app.post('/api/chat')
 def chat_send(request: ChatMessage):
     try:
-        return chat.send(request.message)
+        if request.context is None and request.mode == 'chat' and request.request_id is None:
+            return chat.send(request.message)
+        return chat.send(request.message, context=request.context, mode=request.mode, receipt=request.receipt, request_id=request.request_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc))
 
@@ -664,6 +712,30 @@ def chat_send(request: ChatMessage):
 def chat_new():
     try:
         return chat.reset()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+class ChatTaskAction(BaseModel):
+    expected_attempt: int = Field(ge=1, le=1000000)
+
+
+@app.post('/api/chat/tasks/{identity}/cancel')
+def chat_cancel(identity: str, action: ChatTaskAction):
+    try:
+        return chat.cancel(identity, action.expected_attempt)
+    except KeyError:
+        raise HTTPException(404, '요청을 찾지 못했습니다.')
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post('/api/chat/tasks/{identity}/retry')
+def chat_retry(identity: str, action: ChatTaskAction):
+    try:
+        return chat.retry(identity, action.expected_attempt)
+    except KeyError:
+        raise HTTPException(404, '요청을 찾지 못했습니다.')
     except ValueError as exc:
         raise HTTPException(409, str(exc))
 
@@ -701,7 +773,11 @@ def stop_subtitle_translations():
 async def local_boundary(request: Request, call_next):
     if request.headers.get('host') != f'127.0.0.1:{PORT}':
         return JSONResponse({'error': 'Loopback host required'}, status_code=403)
-    if request.headers.get('sec-fetch-site') == 'cross-site':
+    # The web app may open only the chat landing page as a top-level popup.
+    chat_navigation = (request.method == 'GET' and request.url.path == '/chat'
+                       and request.headers.get('sec-fetch-mode') == 'navigate'
+                       and request.headers.get('sec-fetch-dest') == 'document')
+    if request.headers.get('sec-fetch-site') == 'cross-site' and not chat_navigation:
         return JSONResponse({'error': 'Cross-site request denied'}, status_code=403)
     origin = request.headers.get('origin')
     if origin and origin != ORIGIN:
@@ -709,7 +785,9 @@ async def local_boundary(request: Request, call_next):
     media_file = (request.method == 'GET' and re.fullmatch(r'/api/jobs/[a-f0-9]{32}/sermon-media', request.url.path)
                   and secrets.compare_digest(request.query_params.get('token', ''), TOKEN))
     prepared_media = (request.method in ('GET','PUT') and ('/assets/file' in request.url.path or request.url.path=='/api/std/assets/gcs-file' or request.url.path.startswith('/api/local/uploads/') or '/artwork/file/' in request.url.path or request.url.path.startswith('/api/manual-reference-images/')) and secrets.compare_digest(request.query_params.get('local_token',''),TOKEN))
-    if request.url.path.startswith('/api/') and not prepared_media and not media_file and not secrets.compare_digest(request.headers.get('x-codex-local', ''), TOKEN):
+    chat_media = (request.method == 'GET' and re.fullmatch(r'/api/chat/tasks/[a-zA-Z0-9-]{1,80}/media', request.url.path)
+                  and secrets.compare_digest(request.query_params.get('local_token',''),TOKEN))
+    if request.url.path.startswith('/api/') and not prepared_media and not media_file and not chat_media and not secrets.compare_digest(request.headers.get('x-codex-local', ''), TOKEN):
         return JSONResponse({'error': '로컬 화면을 새로고침하세요.'}, status_code=401)
     if request.url.path.startswith('/api/ae-highlight'):
         return JSONResponse({'error':'AE 실행·출력 검수는 제출 후 통합워커에서 담당합니다.'}, status_code=410)
@@ -727,9 +805,14 @@ def index():
     return HTMLResponse((ASSETS / 'index.html').read_text(encoding='utf-8').replace('__LOCAL_TOKEN__', TOKEN))
 
 
+@app.get('/chat')
+def chat_popup():
+    return HTMLResponse((ASSETS / 'chat-popup.html').read_text(encoding='utf-8').replace('__LOCAL_TOKEN__', TOKEN))
+
+
 @app.get('/assets/{name}')
 def asset(name: str):
-    if name not in ('app.js', 'style.css', 'grounded.js', 'topics.js', 'management.js', 'refresh.js', 'submissions.js', 'guidelines.js', 'settings.js', 'settings-review.js', 'settings-review.css', 'manual-stages.js', 'modern_japan_watercolor.json'):
+    if name not in ('chat-popup.js', 'chat-popup.css', 'app.js', 'style.css', 'grounded.js', 'topics.js', 'management.js', 'refresh.js', 'submissions.js', 'guidelines.js', 'settings.js', 'settings-review.js', 'settings-review.css', 'manual-stages.js', 'modern_japan_watercolor.json'):
         raise HTTPException(404)
     return FileResponse(ASSETS / name)
 
@@ -822,6 +905,7 @@ def script_settings_save(value: dict):
 def health():
     from worker.generation_validation import PROFILE
     return {'service': 'codex-local-console', 'port': PORT, 'legacy_dashboard': False,
+            'shorts_production_version': 1,
             'generation_validation_profile': PROFILE,
             'effect_scope_version': 1,
             'script_web_delivery_version': 1,

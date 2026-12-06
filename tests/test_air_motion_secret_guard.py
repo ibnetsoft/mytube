@@ -168,3 +168,11 @@ def test_css_mask_and_ssh_algorithm_names_do_not_become_api_credentials(tmp_path
     findings = guard.scan_file(file)
     assert not any(f['material_present'] for f in findings)
     guard.assert_no_embedded_credentials(file, file.name)
+
+
+def test_pyinstaller_namespace_sentinel_has_no_file_payload(tmp_path):
+    guard.assert_safe_pyinstaller_inputs([('setuptools._vendor', '-', 'PYMODULE')])
+    with pytest.raises(ValueError, match='readable file'):
+        guard.assert_safe_pyinstaller_inputs([('payload', '-', 'DATA')])
+    with pytest.raises(ValueError, match='readable file'):
+        guard.assert_safe_pyinstaller_inputs([('module', str(tmp_path / 'missing.py'), 'PYMODULE')])

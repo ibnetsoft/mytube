@@ -5,6 +5,20 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock
 import pytest
+
+
+def test_existing_native_worker_accepts_the_private_project_bucket_and_reports_its_transport(monkeypatch):
+    import air_motion_native as native
+    monkeypatch.setattr(native, 'enabled', lambda: True)
+    monkeypatch.setattr(native, 'runtime_errors', lambda: [])
+    value = {'contract': 'air_motion_job/v1', 'renderer': native.RENDERER, 'qualification': 'reviewed_sources',
+             'project_id': 'project', 'plan_sha256': 'a' * 64, 'bundle_sha256': 'b' * 64,
+             'bundle': {'storage_bucket': 'std-project-assets',
+                        'storage_path': 'std-projects/project/air-motion/inputs/' + 'a' * 64 + '/' + 'b' * 64 + '.zip'}}
+    assert native.payload({'job_type': native.JOB_TYPE, 'payload': value}) == value
+    assert 'supabase-private-assets/v1' in native.capabilities()['air_motion']['transports']
+    with pytest.raises(native.PermissionDenied):
+        native.payload({'job_type': native.JOB_TYPE, 'payload': {**value, 'bundle': {**value['bundle'], 'storage_bucket': 'downloads'}}})
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worker'))
 import air_motion_native as native
 import air_motion_transport as transport

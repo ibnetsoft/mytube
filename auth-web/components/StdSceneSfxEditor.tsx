@@ -4,6 +4,8 @@ import type { SupportedLocale } from '@/lib/i18n'
 import { stdUiText } from '@/lib/stdUiText'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { generatedSfxForScene } from '@/lib/stdGeneratedSfxDisplay'
+import { storedProductionSounds, productionSoundSelection } from '@/lib/stdSceneProductionFields'
+import { productionAssetUrl } from '@/lib/stdProductionArchive'
 
 type SfxResult = {
     asset_id: string; prompt: string; url: string; duration_seconds: number; requested_duration_seconds: number
@@ -33,6 +35,9 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
     const [state, setState] = useState<SceneSfx | null>(null)
     const [promptInput, setPromptInput] = useState<string | null>(null)
     const [lengthInput, setLengthInput] = useState<string | null>(null)
+    const [sourceIndex,setSourceIndex]=useState(0)
+    const savedSources=useMemo(()=>storedProductionSounds(scene),[scene])
+    const selectedSource=productionSoundSelection(savedSources,sourceIndex)
     const [badLength, setBadLength] = useState(false)
     const [posting, setPosting] = useState(false)
     const post = useRef<AbortController | null>(null)
@@ -53,8 +58,8 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
         ? Math.min(30, Math.max(.01, Math.floor(sceneSeconds * 100 + 1e-7) / 100)) : 30
     const defaultSeconds = Math.min(3, maxSeconds)
     const saved = draft ?? state?.request ?? lastResult
-    const prompt = promptInput ?? saved?.prompt ?? suggestion
-    const duration = lengthInput ?? String(draft?.duration_seconds ?? state?.request?.duration_seconds ?? lastResult?.requested_duration_seconds ?? defaultSeconds)
+    const prompt = promptInput ?? draft?.prompt ?? selectedSource?.prompt ?? saved?.prompt ?? suggestion
+    const duration = lengthInput ?? String(draft?.duration_seconds ?? (selectedSource?.duration_seconds?Math.min(maxSeconds,selectedSource.duration_seconds):undefined) ?? state?.request?.duration_seconds ?? lastResult?.requested_duration_seconds ?? defaultSeconds)
     const normalized = prompt.trim().normalize('NFC')
     const seconds = duration.trim() ? Number(duration) : defaultSeconds
     const validSeconds = !badLength && Number.isFinite(seconds) && seconds >= .01 && seconds <= maxSeconds
@@ -168,6 +173,21 @@ export default function StdSceneSfxEditor({ project, scene, number, sceneSeconds
             {ui('효과음 생성')}{grouped && draft && ' · ' + ui('작업저장 완료')}{working ? ' · '+ui(grouped && posting ? '저장 중' : '생성 중') : state?.request?.state === 'failed' ? ' · '+ui('생성 실패') : lastResult || (!state && existingAssets?.size) ? ' · '+ui('재생 가능') : ''}
         </summary>
         {open && <div className="mt-2 space-y-2">
+            {savedSources.length>0&&<>
+                <label className="block">저장된 효과음 소스
+                    <select aria-label={`씬 ${number} 저장된 효과음 소스`} value={sourceIndex} onChange={event=>{
+                        const index=Number(event.target.value),source=productionSoundSelection(savedSources,index)
+                        setSourceIndex(index);setPromptInput(source?.prompt??'');setPostError('')
+                        if(source?.duration_seconds)setLengthInput(String(Math.min(maxSeconds,source.duration_seconds)))
+                    }} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white">
+                        {savedSources.map((source,index)=><option key={index} value={index}>{source.status} · {source.name}</option>)}
+                    </select>
+                </label>
+                <label className="block">생성 모델·설정·적용 시간·음량
+                    <textarea aria-label={`씬 ${number} 효과음 생성·배치 설정`} readOnly rows={4} value={[selectedSource?.model,selectedSource?.settings_text].filter(Boolean).join('\n')} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+                </label>
+                {productionAssetUrl(project.id,selectedSource?.asset_id)&&<audio key={selectedSource!.asset_id} aria-label={`씬 ${number} 저장된 효과음 원음 재생`} controls preload="none" src={productionAssetUrl(project.id,selectedSource!.asset_id)!} className="h-8 w-full"/>}
+            </>}
             <label className="block">{ui('효과음 프롬프트')}
                 <textarea aria-label={ui('씬 {n} 효과음 프롬프트',{n:number})} rows={2} maxLength={2000} value={prompt}
                     disabled={!state?.can_generate || working} onChange={event => { setPromptInput(event.currentTarget.value); setPostError('') }}

@@ -277,7 +277,8 @@ def complete_candidate(identity, candidate, request, runner, directory, notify=l
         'thumbnail_hook_texts:[3 distinct short hook texts in selected language],thumbnail_image_prompt:English '
         'text-free thumbnail background prompt at least 120 characters,thumbnail_text_layers:[{text:string}]}. '
         'Faithful to the completed script. Original artwork only. No worker/AI/QA terminology in viewer-facing text. '
-        'These are editable copy and prompts; no thumbnail image has been generated.')
+        'These are editable copy and prompts; no thumbnail image has been generated.' +
+        (' For this shorts project, thumbnail_image_prompt is a portrait 9:16 COVER background. One focal face/action, short editable hook, clear mobile hierarchy and no baked text. ' if (request.get('output_format') or {}).get('mode') == 'shorts' else ''))
     if len(str(metadata.get('publish_metadata', {}).get('description') or '').strip()) < 150:
         raise ValueError('Missing publish description')
     if len(metadata.get('thumbnail_hook_texts') or []) != 3 or len(str(metadata.get('thumbnail_image_prompt') or '')) < 120:

@@ -7,6 +7,15 @@ function fixture() {
  const audio = {id:'original', project_id:'p', asset_type:'audio', status:'uploaded', metadata:{subtitle_timeline:structuredClone(rows), duration_seconds:8}}
  return {project, audio, rows}
 }
+test('manual shorts verify spoken words while preserving the unchanged annotated birth receipt',()=>{
+ const f=fixture(),scene={title:'시작',visual_action:'손 동작',spoken_blocks:[{kind:'narration',text:'最初。最後。'}]}
+ f.project.project_payload.structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}},scenes:[scene]}
+ f.project.project_payload.script='씬 1. 시작\n화면 설명: 손 동작\n나레이션: 最初。最後。'
+ const birth=lib.contentHash(lib.speechText(f.project.project_payload.script))
+ f.audio.metadata.content_identity={...lib.assetContentIdentity(f.project,{type:'audio',timeline:f.rows}),script_sha256:birth}
+ const before=JSON.stringify(f.audio);assert.equal(lib.assertNarrationIdentity(f.project,f.audio,f.rows).duration_seconds,8);assert.equal(JSON.stringify(f.audio),before)
+ f.project.project_payload.script+=' 새 발화';assert.throws(()=>lib.assertNarrationIdentity(f.project,f.audio,f.rows),/대본/)
+})
 test('uses explicit finalized audio, regardless of order; never guesses among versions', () => {
  const f=fixture(), other={...f.audio,id:'expanded'}
  assert.equal(lib.selectNarrationAsset(f.project,[other,f.audio]).id,'original')

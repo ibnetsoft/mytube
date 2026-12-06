@@ -10,18 +10,24 @@ function lib(name) {
  new Function('exports','require',compile(path.join(__dirname,'../lib',name+'.ts')))(exports,id=>id.startsWith('node:')?require(id):id.endsWith('.json')?require(path.join(__dirname,'../lib',id)):lib(path.basename(id)))
  return exports
 }
-let project, authorized = true, filters = [], signed = 0, failures = 0, claimIds = []
+let project, authorized = true, filters = [], signed = 0, failures = 0, claimIds = [], claimIdentities=[]
+const sourceScene={id:'scene-id',scene_number:1,image_prompt:'The actual stored portrait source prompt.',video_prompt:''}
 const exportsRoute={}
 new Function('exports','require',compile(path.join(__dirname,'../app/api/std/projects/[projectId]/assets/init/route.ts')))(exportsRoute,id=>{
  if(id.startsWith('node:')) return require(id)
  if(id==='next/server') return {NextResponse:{json:(body,opts={})=>({body,status:opts.status||200})}}
  if(id.endsWith('stdWeb')) return {requireStdUser:async()=>authorized?{ok:true,requester:{email:'owner@test.invalid'}}:{ok:false,response:{status:401}}}
- if(id.endsWith('supabaseAdmin')) return {supabaseAdmin:{from:()=>({select(){return this},upsert(row){claimIds.push(row.id);return this},async single(){if(failures-- > 0)return {status:521,error:{title:'origin unavailable'}};return {data:{id:'upload-claim'}}},eq(k,v){filters.push([k,v]);return this},async maybeSingle(){return {data:project}}})}}
+ if(id.endsWith('supabaseAdmin')) return {supabaseAdmin:{from:table=>({select(){return this},upsert(row){claimIds.push(row.id);claimIdentities.push(row.metadata.content_identity);return this},async single(){if(failures-- > 0)return {status:521,error:{title:'origin unavailable'}};return {data:{id:'upload-claim'}}},eq(k,v){filters.push([k,v]);return this},async maybeSingle(){return {data:table==='std_project_scenes'?sourceScene:project}}})}}
  if(id.endsWith('gcsStorage')) return {sanitizeGcsObjectName:s=>s,buildStdGcsObjectPath:()=> 'test/file.png',isGcsConfiguredAsync:async()=>true,createGcsSignedUploadUrl:async()=>{signed++;return {signedUrl:'https://example.invalid/upload',bucket:'test'}}}
  return lib(path.basename(id))
 })
 const call=(scene=1,type='image')=>exportsRoute.POST(new Request('https://test.invalid',{method:'POST',body:JSON.stringify({asset_type:type,mime_type:type==='video'?'video/mp4':'image/png',file_name:type==='video'?'a.mp4':'a.png',scene_number:scene,comic:{version:1,mode:'comic'}})}),{params:{projectId:'p'}})
 ;(async()=>{
+ project={id:'p',status:'in_progress',project_payload:{structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}},scenes:[{scene_number:1,scene_id:'S1'}]}}}
+ assert.equal((await call()).status,200)
+ assert.equal(claimIdentities.at(-1).visual_sha256,lib('stdContentIdentity').sceneVisualHash(sourceScene,'image'),'Manual shorts bind the real DB scene prompt instead of the empty plan field')
+ assert.equal(claimIdentities.at(-1).scene_id,sourceScene.id)
+ signed=0
  project={id:'p',status:'in_progress',project_payload:{}}
  assert.equal((await call()).status,422,'standard hook remains protected even if caller supplies mode')
  assert.equal((await call(13)).status,422,'standard generated scenes remain protected')

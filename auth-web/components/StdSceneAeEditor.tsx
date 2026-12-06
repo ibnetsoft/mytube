@@ -11,6 +11,7 @@ import type { SceneWhip } from '@/lib/stdSceneWhip'
 import StdSceneTypographyEditor, { newSceneTypographyItem } from './StdSceneTypographyEditor'
 import type { EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
+import StdBubbleLayoutEditor from './StdBubbleLayoutEditor'
 import type { BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
@@ -23,6 +24,8 @@ import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
 import { StdSceneEditorPreviewScope } from './StdSceneEditorPreview'
 import StdSceneVideoGenerationDialog from './StdSceneVideoGenerationDialog'
 import { sceneDirectionsChanged, sceneWorkOptions, type SceneWork, type SoundWorkState } from '@/lib/stdSceneWorkState'
+import type { SceneDirectionState } from '@/lib/stdSceneDirectionSync'
+import { appendChatDirection } from '@/lib/stdAiChatContext'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; whip_zoom_end?: number; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; submitted_panel_revision?:string|null; scene_options?:ReturnType<typeof sceneWorkOptions>|null;
@@ -34,6 +37,8 @@ type StoredDraft = Fields & { revision: string }
 export function useStdSceneAe(projectId: string, headers: Record<string, string>, active: boolean, locale: SupportedLocale = 'ko', onNativeApplied?: (scene:number,asset:any,binding:any)=>void) {
     const endpoint = '/api/std/projects/' + projectId + '/scene-ae'
     const [status, setStatus] = useState<Record<number, Status>>({})
+    const [directionState, setDirectionState] = useState<SceneDirectionState | null>(null)
+    const directionRevision = useRef('')
     const [drafts, setDrafts] = useState<Record<number, Draft>>({})
     const [captionTarget, setCaptionTarget] = useState<{ scene: number; index: number } | null>(null)
     const selectCaption = useCallback((scene: number, index: number | null) => setCaptionTarget(index === null ? null : { scene, index }), [])
@@ -64,11 +69,12 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
 
     useEffect(() => {
         request.current++
+        directionRevision.current = ''
         posting.current = false
         workPosting.current.clear()
         aeWorkTail.current = Promise.resolve()
         setRequesting(new Set()); setSoundWork({}); setNativeEnabled(false); setRenderers({}); setNativeJobs({}); nativePosting.current.clear(); setNativeBusy(new Set())
-        setCaptionTarget(null); setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
+        setCaptionTarget(null); setWorkResults({}); setDrafts({}); setStoredDrafts({}); setStatus({}); setDirectionState(null); setSaving(false); setNotice(''); setLoaded(false); setOffline(false)
     }, [projectId])
 
     useEffect(()=>{
@@ -78,12 +84,13 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const refresh = useCallback(async (signal?: AbortSignal) => {
         const revision = ++request.current
         try {
-            const res = await fetch(endpoint, { headers, signal })
+            const res = await fetch(endpoint + '?sync=1&scene_revision=' + encodeURIComponent(directionRevision.current), { headers, signal, cache: 'no-store' })
             if (!res.ok) throw Error('씬 AE 작업 상태를 불러오지 못했습니다.')
-            const { scenes, drafts: saved, sound_work: sounds } = await res.json()
+            const { scenes, drafts: saved, sound_work: sounds, direction_state: synced } = await res.json()
             if (!signal?.aborted && revision === request.current) {
                 setLoaded(true); setStatus(scenes || {}); setStoredDrafts(saved || {}); setOffline(false)
                 setSoundWork(sounds || {})
+                if (synced?.project_id === projectId) { directionRevision.current = synced.revision || ''; setDirectionState(synced) }
             }
             return ((Object.values(scenes || {}) as Status[]).some(s => s.state === 'processing' || s.state === 'queued')
                 || Object.values(sounds || {}).includes('processing')) ? 3000 : 30000
@@ -91,7 +98,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             if (!signal?.aborted && revision === request.current) setOffline(true)
             throw error
         }
-    }, [endpoint, headers])
+    }, [endpoint, headers, projectId])
 
     const activeJobs = useMemo(() => Object.values(status).some(job => job.state === 'processing' || job.state === 'queued'), [status])
     useEffect(() => {
@@ -261,12 +268,41 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const editCaption = (change: Partial<EffectText>) => {
         if (captionTarget && captionItem) editEffectTexts(captionTarget.scene, captionItems.map((item, index) => index === captionTarget.index ? { ...item, ...change } : item))
     }
-    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>{nativeChecks.current.delete(scene);nativeRevision.current.set(scene,(nativeRevision.current.get(scene)||0)+1);setRenderers(previous=>({...previous,[scene]:renderer}))},action:nativeAction,clip:nativeClip}, projectId, headers, status, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    const saveChatInstruction = async (number: number, instruction: string, previousDirection: string) => {
+        if (!active || !loaded || offline || posting.current || workPosting.current.has(number))
+            throw Error('씬 편집 상태를 확인 중입니다. 잠시 후 다시 시도해 주세요.')
+        const local = drafts[number]
+        const direction = appendChatDirection(previousDirection, instruction)
+        const edit = { scene: number, ...(local || { base: status[number]?.id ?? null, draft_revision: storedDrafts[number]?.revision ?? null }), direction }
+        posting.current = true; setSaving(true)
+        try {
+            const response = await fetch(endpoint, { method: 'PUT', headers, body: JSON.stringify({ edits: [edit] }), signal: AbortSignal.timeout(20000) })
+            const result = await response.json()
+            if (!response.ok) throw Error(result.error || '씬 수정 요청을 저장하지 못했습니다.')
+            const saved = result.drafts?.[number]
+            const readback = await fetch(endpoint, { headers, cache: 'no-store', signal: AbortSignal.timeout(15000) })
+            if (!readback.ok) throw Error('저장 결과 재확인에 실패했습니다. 다시 보내기 전에 웹의 씬 지시를 확인해 주세요.')
+            const current = (await readback.json()).drafts?.[number]
+            if (!saved?.revision || current?.revision !== saved.revision || current.direction !== direction)
+                throw Error('저장 후 씬 지시가 변경되었습니다. 현재 웹 지시를 확인해 주세요.')
+            if (project.current === projectId) {
+                setStoredDrafts(previous => ({ ...previous, [number]: current }))
+                setDrafts(previous => { if (previous[number] !== local) return previous; const next = { ...previous }; delete next[number]; return next })
+                setNotice('AI채팅 수정 요청을 씬 지시에 저장했습니다.')
+                await refresh().catch(() => {})
+            }
+            return { project_id: projectId, scene_number: number, draft_revision: current.revision, direction, stage: 'direction_saved' }
+        } finally {
+            if (project.current === projectId) { posting.current = false; setSaving(false) }
+        }
+    }
+    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>{nativeChecks.current.delete(scene);nativeRevision.current.set(scene,(nativeRevision.current.get(scene)||0)+1);setRenderers(previous=>({...previous,[scene]:renderer}))},action:nativeAction,clip:nativeClip}, projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, saveChatInstruction,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
-export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion, captionDefaults }: {
+export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion, captionDefaults, productionNotes }: {
+    productionNotes?: {transition_text?:string;timing_text?:string;source_text?:string}
     panelRevision?:string|null
     captionDefaults?: Partial<EffectText>
     scene: number; baseline: string; editor: ReturnType<typeof useStdSceneAe>; lines?: BubbleLine[]; imageUrl?: string | null; videoPrompt?: string; aspect?: string; fps?: number; sceneSeconds?: number; sourceFit?: 'cover' | 'contain'; effectDirections?: StdSceneEffectDirection[]
@@ -314,6 +350,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         editor.editEffectTexts(scene, [...typographyItems, newSceneTypographyItem(typographyItems, kind, fps, sceneSeconds, captionDefaults)])
     }
     const [faceOpen, setFaceOpen] = useState(false)
+    const [bubbleLayoutOpen, setBubbleLayoutOpen] = useState(false)
     const [videoOpen, setVideoOpen] = useState(false)
     const [motionOpen, setMotionOpen] = useState<FaceMotionId | null>(null)
     const motionCues = motionOpen ? effectDirections.find(direction => direction.id === motionOpen)?.face_motion || [] : []
@@ -334,6 +371,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         finally { setBusy(false) }
     }
     return <StdSceneEditorPreviewScope scene={scene}>
+    {bubbleLayoutOpen && <StdBubbleLayoutEditor key={editor.projectId + ':' + scene} projectId={editor.projectId} scene={scene} headers={editor.headers} onClose={() => setBubbleLayoutOpen(false)} />}
     <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
     {editor.native?.enabled&&<div className="flex w-full flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2" aria-label="씬 제작 방식">
         <label>제작 방식 <select aria-label="제작 방식" value={editor.native.renderers[scene]||'ae'} disabled={editor.native.busy.has(scene)||nativeWorking} onChange={event=>editor.native.select(scene,event.target.value as 'ae'|'air_motion')}>
@@ -384,6 +422,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     <button type="button" className={toolButton} aria-expanded={panel === 'bubble'} aria-controls={panelId + 'bubble'}
         disabled={fieldsDisabled || !lines.length} onClick={() => showPanel(panel === 'bubble' ? null : 'bubble')}>
         {ui('말풍선 · 대사 선택')}<StdSceneAeRevisionDots count={counts?.bubble} locale={editor.locale} /></button>
+    <button type="button" className={toolButton} aria-haspopup="dialog" disabled={fieldsDisabled || !lines.length} onClick={() => setBubbleLayoutOpen(true)}>{ui('말풍선 이동·크기')}</button>
     {typographyItems.length > 0 && panel !== 'typography' && <select aria-label={ui('저장된 글자·자막 편집')}
         className="max-w-48 rounded border border-white/15 bg-[#171d26] px-1 py-1 text-xs text-white" value="" disabled={fieldsDisabled}
         onChange={event => selectTypography(Number(event.currentTarget.value))}>
@@ -416,6 +455,15 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
                 placeholder={ui('효과 종류, 적용 위치, 시작 시점과 지속시간을 적어 주세요.')}
                 value={draft?.direction ?? saved} onChange={event => editor.edit(scene, event.target.value, saved)} />
         </label>
+        {productionNotes?.transition_text&&<label className="mt-2 block text-slate-300">화면전환·카메라 적용값
+            <textarea aria-label={`씬 ${scene} 화면전환·카메라 적용값`} readOnly rows={4} value={productionNotes.transition_text} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+        </label>}
+        {productionNotes?.timing_text&&<label className="mt-2 block text-slate-300">대사·성우·시간표
+            <textarea aria-label={`씬 ${scene} 대사·성우·시간표`} readOnly rows={6} value={productionNotes.timing_text} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+        </label>}
+        {productionNotes?.source_text&&<label className="mt-2 block text-slate-300">적용 소스·검수 메모
+            <textarea aria-label={`씬 ${scene} 적용 소스·검수 메모`} readOnly rows={4} value={productionNotes.source_text} className="mt-1 block w-full rounded border border-white/15 bg-[#10131a] p-2 text-white"/>
+        </label>}
     </details>
     <div className="text-xs text-slate-200" onClick={event => event.stopPropagation()}>
         {panel === 'whip' && <div id={panelId + 'whip'}><StdSceneWhipEditor key={whipZoom} locale={editor.locale} imageUrl={imageUrl} aspect={aspect} fps={fps} revisionCount={counts?.whip}

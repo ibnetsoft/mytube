@@ -8,7 +8,7 @@ test('strict submission rejects old scene assets and requires video on selected 
  let assets=[make(19,'video','old'),make(19,'image',hash),make(20,'image',hash)]
  const scenes=[{scene_number:19},{scene_number:20}]
  const db={from(table){const q={select:()=>q,eq:()=>q,order:()=>q,maybeSingle:async()=>({data:p,error:null}),then:(resolve,reject)=>Promise.resolve({data:table==='std_project_scenes'?scenes:[],error:null}).then(resolve,reject)};return q}}
- const mocks={'@/lib/stdRenderReadiness':load('lib/stdRenderReadiness.ts'),'next/server':{NextResponse:{json:(body,opt)=>({body,status:opt?.status||200})}},'@/lib/supabaseAdmin':{supabaseAdmin:db},
+ const mocks={'@/lib/stdShortsProduction':load('lib/stdShortsProduction.ts'),'@/lib/stdRenderReadiness':load('lib/stdRenderReadiness.ts'),'next/server':{NextResponse:{json:(body,opt)=>({body,status:opt?.status||200})}},'@/lib/supabaseAdmin':{supabaseAdmin:db},
   '@/lib/stdWeb':{requireStdUser:async()=>({ok:true,requester:{email:p.employee_email,user:{id:'u'}}})},
   '@/lib/stdProjectAssets':{loadStdProjectAssets:async()=>({data:assets,error:null})},'@/lib/stdPolicy':policy,
   '@/lib/stdContentIdentity':identity,'@/lib/stdNonverbal':{isNonverbalProject:()=>false},

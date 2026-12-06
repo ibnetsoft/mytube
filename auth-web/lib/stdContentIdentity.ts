@@ -1,4 +1,5 @@
 import { narrationForSceneClock } from './stdRecordedSceneClock'
+import { shortsSpokenScript } from './stdShortsProduction'
 import { createHash } from 'node:crypto'
 
 // This is content identity, not an authorization token. It must be captured
@@ -23,8 +24,8 @@ export function timelineRows(rows: any[]): any[] {
 export function projectContentIdentity(project: any) {
     const payload = project.project_payload || {}
     const rows = Array.isArray(payload.subtitles) ? payload.subtitles : []
-    const script = speechText(payload.script || rows.map((r: any) => r.text || '').join('')
-        || (payload.structure?.scenes || []).map((s: any) => s.scene_text || s.narration || s.text || '').join(''))
+    const script = speechText(shortsSpokenScript(project) ?? (payload.script || rows.map((r: any) => r.text || '').join('')
+        || (payload.structure?.scenes || []).map((s: any) => s.scene_text || s.narration || s.text || '').join('')))
     const scriptHash = contentHash(script)
     return {
         schema_version: 1, project_id: String(project.id), topic_queue_id: Number(project.topic_queue_id),
@@ -97,7 +98,8 @@ export function assertNarrationIdentity(project: any, audio: any, subtitles: any
     const identity = projectContentIdentity(project), stored = audio.metadata?.content_identity
     if (project.project_payload?.subtitle_source_audio_id && project.project_payload.subtitle_source_audio_id !== audio.id)
         mismatch('자막이 다른 음성 파일에 연결돼 있습니다.')
-    const script = speechText(project.project_payload?.script)
+    const recoveredShortsScript = shortsSpokenScript(project)
+    const script = speechText(recoveredShortsScript ?? project.project_payload?.script)
     const spoken = subtitles.map(row => speechText(row.text)).join('')
     const structure=project.project_payload?.structure||{}
     const wuxia=structure.wuxia_ae_package?.contract==='wuxia_still_ae_episode/v1'||structure.image_style==='wuxia_webtoon'
@@ -106,7 +108,10 @@ export function assertNarrationIdentity(project: any, audio: any, subtitles: any
     const ellipsisOnly=wuxia && speechText(String(project.project_payload?.script||'').replace(/…/gu,''))
         === speechText(subtitles.map(row=>String(row.text||'').replace(/…/gu,'')).join(''))
     if (script && script !== spoken && !ellipsisOnly) mismatch('현재 대본과 자막의 내용이 다릅니다. 확장 대본과 이전 녹음을 섞을 수 없습니다.')
-    if (stored?.script_sha256 && stored.script_sha256 !== identity.script_sha256) mismatch('음성이 다른 대본 버전에서 생성됐습니다.')
+    // Earlier manual shorts captured the unchanged annotated worker document as
+    // their birth hash. Keep that receipt; verify its exact speech/timeline below.
+    const originalShortsDocument = recoveredShortsScript !== null && stored?.script_sha256 === contentHash(speechText(project.project_payload?.script))
+    if (stored?.script_sha256 && stored.script_sha256 !== identity.script_sha256 && !originalShortsDocument) mismatch('음성이 다른 대본 버전에서 생성됐습니다.')
     const timeline = audio.metadata?.subtitle_timeline
     if (!Array.isArray(timeline) || !timeline.length) {
         // Imported recordings need a reviewed transcript receipt; a filename or
