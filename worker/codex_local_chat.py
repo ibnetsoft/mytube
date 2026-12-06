@@ -117,6 +117,14 @@ class LocalChat:
             executable=shutil.which(executable) or executable
             command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write',
                      '-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json']
+            if identity:
+                from worker.codex_chat_result import manifest_path
+                result_path=manifest_path(self.root,identity);result_path.parent.mkdir(parents=True,exist_ok=True)
+                execution_root=self.root/'chat'/'execution'/identity/str(attempt)
+                execution_root.mkdir(parents=True,exist_ok=True)
+                # output/ can be a junction to another volume. Grant only the
+                # result receipt directory and this request's working files.
+                for directory in (result_path.parent,execution_root): command+=['--add-dir',str(directory.resolve())]
             if thread_id:
                 if not re.fullmatch(r'[a-fA-F0-9-]{36}',thread_id): raise ValueError('저장된 대화 ID가 올바르지 않습니다.')
                 command+=['resume',thread_id]
@@ -134,6 +142,7 @@ class LocalChat:
                 prompt+='새 영상 자산 metadata에는 ai_chat_request_id='+identity+' 와 source_draft_revision='+receipt['draft_revision']+' 를 함께 저장하라. '
                 prompt+='ai_chat_attempt_id='+str(self.data['tasks'][identity].get('_attempt_id'))+' 도 자산 metadata에 저장하라. 기존 정상 소스·녹음·파일을 보존하고 실패한 단계부터 복구하라. '
                 prompt+='파일이 없거나 지시만 저장했다면 완료 영수증을 만들지 말고 실제 상태와 다음 단계를 답하라. 영수증 형식: '+json.dumps(contract,ensure_ascii=False)
+                prompt+='\n새 작업 파일을 저장할 전용 경로: '+str(execution_root.resolve())+' . 출력 폴더가 다른 드라이브로 연결되어 있어도 이 전용 경로와 영수증 폴더는 현재 실행에 허용되어 있다. 다른 요청의 파일은 변경하지 마라.'
             output=[];failed=False;tool_failed=False
             for event in self.stream(command,prompt):
                 self.check_cancel()
@@ -142,6 +151,7 @@ class LocalChat:
                 if event.get('type') in ('turn.failed','error'): failed=True
                 item=event.get('item') or {}
                 if item.get('type')=='mcp_tool_call' and item.get('status')=='failed': tool_failed=True
+                if item.get('type')=='command_execution' and item.get('status')=='failed': tool_failed=True
                 if event.get('type')=='item.completed' and item.get('type')=='agent_message': output.append(str(item.get('text') or ''))
                 detail={'command_execution':'작업 명령 실행 중','file_change':'편집 파일 변경 중','mcp_tool_call':'제작 도구 호출 중','web_search':'참고 자료 확인 중'}.get(item.get('type'))
                 if identity:
