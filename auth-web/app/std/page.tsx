@@ -9853,13 +9853,17 @@ export default function StdPortalPage() {
                             disabled={generatingTts || Boolean(submittingProjectId) || subtitleSaveState === 'saving' || sceneAe.saving || sceneAeDraftCount > 0}
                             onSave={async (format: OutputFormat) => {
                                 const id = selectedProject.project.id
+                                const requestScope = { ...mediaScopeRef.current }
+                                const isCurrent = () => requestScope.session === mediaScopeRef.current.session && subtitleActiveProjectRef.current === id
                                 const base = outputFormatForProject(selectedProject.project)
                                 if (navigationConfigRef.current.needsSave()) await handleSaveSubtitles(false)
+                                if (!isCurrent()) return
                                 const response = await fetch(`/api/std/projects/${encodeURIComponent(id)}/output-format`, {
                                     method: 'PUT', headers: authedJsonHeaders, body: JSON.stringify({ output_format: format, base }),
                                 })
                                 const result = await response.json()
                                 if (!response.ok) throw new Error(result.error || '출력 설정 저장 실패')
+                                if (!isCurrent()) return
                                 setSelectedProject(previous => {
                                     if (!previous || previous.project.id !== id) return previous
                                     const next = { ...previous, project: { ...previous.project, updated_at: result.updated_at,
