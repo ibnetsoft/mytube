@@ -26,6 +26,24 @@ export function shortsVideoPromptForScene(project:any, number:number): string {
     const cut=(structure.manual_image_prompts?.cuts||[]).find((c:any)=>c.scene_id===scene?.scene_id)
     return String((structure.manual_video_directions?.selections||[]).find((s:any)=>s.cut_id===cut?.cut_id&&s.selected===true)?.video_prompt||'').trim()
 }
+/** Only recover the unchanged worker document; a saved web script wins. */
+export function shortsSpokenScript(project:any): string | null {
+    if (shortsSelectedVideoScenes(project) === null) return null
+    const structure=project.project_payload?.structure || project.pregenerated_structure || project.structure || {}
+    const scenes=structure.scenes || []
+    if (!scenes.length || !scenes.every((s:any)=>Array.isArray(s.spoken_blocks))) return null
+    const document=scenes.map((s:any,i:number)=>[
+        `씬 ${i+1}. ${s.title}`, `화면 설명: ${s.visual_action}`,
+        ...s.spoken_blocks.map((b:any)=>(b.kind==='narration'?'나레이션':'대사 · '+b.speaker)+': '+b.text),
+        ...(!s.spoken_blocks.length?['무음 장면']:[]),
+        ...(s.screen_text||[]).map((v:string)=>'화면 글자 · 낭독 제외: '+v),
+        ...(s.sfx||[]).map((v:string)=>'[SFX: '+v+']'),
+    ].join('\n')).join('\n\n')
+    const saved=project.project_payload?.script ?? project.pregenerated_script ?? project.script ?? ''
+    const normalize=(s:string)=>s.replace(/\s+/g,' ').trim()
+    if (saved && normalize(saved)!==normalize(document)) return null
+    return scenes.map((s:any)=>s.spoken_blocks.map((b:any)=>b.kind==='dialogue'?`${b.speaker}: ${b.text}`:b.text).join('\n')).join('\n\n')
+}
 export function shortsProductionForProject(project: any): ShortsProduction | null {
     if (!isShortsProject(project)) return null
     const payload = project?.project_payload || {}

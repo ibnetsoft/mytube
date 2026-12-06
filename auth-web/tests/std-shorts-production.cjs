@@ -1,6 +1,16 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),sharp=require('sharp')
 const load=require('./load-ts-module.cjs'), shorts=load('lib/stdShortsProduction.ts'), format=load('lib/stdOutputFormat.ts')
 const vertical={version:1,mode:'shorts',aspect_ratio:'9:16'},plan={version:1,target_seconds:35,structure:'problem_solution'}
+test('manual shorts narration excludes directing text and preserves a later web edit',()=>{
+ const scenes=[{scene_id:'S1',title:'시작',visual_action:'손이 펜을 가리킨다.',scene_text:'하나부터 시작해요.',spoken_blocks:[{kind:'narration',text:'하나부터 시작해요.'}],target_duration_seconds:3}]
+ const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes}
+ const p={project_payload:{structure,script:'씬 1. 시작\n화면 설명: 손이 펜을 가리킨다.\n나레이션: 하나부터 시작해요.\n'}}
+ assert.equal(shorts.shortsSpokenScript(p),'하나부터 시작해요.')
+ assert.equal(load('lib/stdPolicy.ts').isStdImageFirstProject(p),true)
+ p.project_payload.script='사용자가 고친 새 문장.'; assert.equal(shorts.shortsSpokenScript(p),null)
+ p.project_payload.structure.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'}
+ assert.equal(shorts.shortsSpokenScript(p),null);assert.equal(load('lib/stdPolicy.ts').isStdImageFirstProject(p),false)
+})
 test('new manual shorts require only selected clips; old longform keeps its opening video policy',()=>{
  const policy=load('lib/stdPolicy.ts'),visual=load('lib/stdVisualStepStatus.ts')
  const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[1,2,3,4].map(n=>({scene_id:'S'+n,scene_number:n})),manual_image_prompts:{cuts:[1,2,3,4].map(n=>({cut_id:'C'+n,scene_id:'S'+n}))},manual_video_directions:{selections:[{cut_id:'C3',selected:true,video_prompt:'Fixed camera. Pick up the single pen.'}]}}

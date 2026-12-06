@@ -9,7 +9,7 @@ export const STD_REQUIRED_CLIP_SCENE_END = 18
 
 /** Explicit project opt-in: every scene starts as a still and may receive a clip. */
 export function isStdImageFirstProject(project: any): boolean {
-    return project?.project_payload?.image_first_optional_video === true
+    return project?.project_payload?.image_first_optional_video === true || shortsSelectedVideoScenes(project) !== null
 }
 
 function positiveInteger(value: unknown): number | null {

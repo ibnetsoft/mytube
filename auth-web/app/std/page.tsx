@@ -100,7 +100,7 @@ import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/l
 import StdOutputFormatControl from '@/components/StdOutputFormatControl'
 import StdShortsProductionPanel from '@/components/StdShortsProductionPanel'
 import StdShortsCoverEditor from '@/components/StdShortsCoverEditor'
-import { imagePromptForOutput, shortsVideoPromptForScene } from '@/lib/stdShortsProduction'
+import { imagePromptForOutput, shortsVideoPromptForScene, shortsSpokenScript } from '@/lib/stdShortsProduction'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -5849,7 +5849,8 @@ export default function StdPortalPage() {
                     ? payload.scenes
                     : payload.project.project_payload?.structure?.scenes || []
 
-                const fullScript = cleanScriptContextText(payload.project.project_payload?.script || serverScenes.map((s: any) => cleanScriptContextText(s.scene_text || s.script_excerpt)).join('\n\n'))
+                const recoveredShortsScript = shortsSpokenScript(payload.project)
+                const fullScript = cleanScriptContextText(recoveredShortsScript ?? (payload.project.project_payload?.script || serverScenes.map((s: any) => cleanScriptContextText(s.scene_text || s.script_excerpt)).join('\n\n')))
                 setCustomScriptText(fullScript)
                 const payloadScenes = Array.isArray(payload.project?.project_payload?.structure?.scenes)
                     ? payload.project.project_payload.structure.scenes
@@ -5877,6 +5878,7 @@ export default function StdPortalPage() {
                     const requiresVideoPrompt = baseIsStdVideoPromptScene(sceneNumber, payload.project)
                     return {
                         ...s,
+                        ...(recoveredShortsScript !== null && !payload.project.progress_payload?.subtitle_tts_completed && !(payload.project.project_payload?.subtitles?.length) ? {duration_seconds:Number(payloadScene.target_duration_seconds) || s.duration_seconds} : {}),
                         scene_text: cleanedText,
                         script_excerpt: cleanedText,
                         ...(authoredText !== undefined ? { narration: cleanedText } : {}),
