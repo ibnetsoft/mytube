@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {requireMotionPilotOwner,requireMotionPilotQueue,motionPilotWorkerAllowed} from './airMotionPilot'
 import {canonical} from './airMotionPlan'
 import {AIR_MOTION_JOB, admitMotionJob, assertMotionJobInput, assertMotionOutput, connectPreparedMotion, supportsCentralMotion} from './airMotionWorker'
 import {createStoredZip} from './stdStoredZip'
@@ -63,6 +64,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
  }
  function refs(project:string,records:any[]){const map=new Map<string,any>();for(const a of records){if(a.project_id!==project)throw new SceneMotionError('다른 프로젝트 자산입니다.');for(const v of [{...a.metadata,id:a.id},...Object.entries(a.metadata?.air_motion_files||{}).map(([id,v]:[string,any])=>({...v,id}))]){if(!v.storage_path&&!v.supabase_path&&!v.gcs_path)continue;const before=map.get(v.id);if(before&&canonical(before)!==canonical(v))throw new SceneMotionError('준비 파일 identity가 중복됩니다.');map.set(v.id,v)}}return map}
  async function files(project:any,records:any[],audio:any,sources:string[]=[]){
+  await requireMotionPilotOwner(db,project.id,project.employee_email)
   const map=refs(project.id,records),voice=map.get(audio.id),bytes=await checked(project.id,voice);let pcm=recordingWavePcm(bytes)
   if(!pcm){const p=audio.metadata?.air_motion_pcm;if(p?.original_sha256!==audio.metadata.sha256||p?.sampleRate!==48000)throw new SceneMotionError('저장 음성의 기존 48kHz mono PCM 준비 결과가 필요합니다.',409,[{asset:audio.id,prepare:'기존 음성을 Worker에서 PCM으로 준비하고 원음 SHA·PCM SHA·샘플 수와 프로젝트 저장 경로를 연결해 주세요. 신규 TTS를 호출하지 않습니다.'}]);pcm=await checked(project.id,p);if(pcm.length!==p.sampleCount*4)throw new SceneMotionError('PCM 샘플 수가 다릅니다.')}
   if(!pcm.length||pcm.length%4||pcm.length>128*1024**2)throw new SceneMotionError('PCM 길이를 확인해 주세요.')
@@ -72,7 +74,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
    else{const sharp=(await import('sharp')).default;const p=await sharp(b,{limitInputPixels:64*1024**2}).metadata();if(!p.width||!p.height)throw new SceneMotionError('원화 크기를 확인해 주세요.');dimensions[sourceId]={width:p.width,height:p.height}}}
   return {dimensions,pcm:{sampleRate:48000,sampleCount:pcm.length/4,sha256:sha(pcm)}}
  }
- async function row(jobId:string){const q=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(q.error||!q.data)throw new SceneMotionError('중앙 Worker 작업을 읽지 못했습니다.',503);if(q.data.job_type!==AIR_MOTION_JOB)throw new SceneMotionError('다른 종류의 Worker 작업입니다.');return q.data}
+ async function row(jobId:string){const q=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(q.error||!q.data)throw new SceneMotionError('중앙 Worker 작업을 읽지 못했습니다.',503);if(q.data.job_type!==AIR_MOTION_JOB)throw new SceneMotionError('다른 종류의 Worker 작업입니다.');await requireMotionPilotQueue(db,q.data);return q.data}
  async function bundle(plan:any,compile:any,records:any[],retryOf?:string){
   const map=refs(plan.projectId,records),entries:{path:string;data:Buffer}[]=[],assets=[];const seen=new Set<string>()
   for(const a of plan.assets){const ref=map.get(a.id);if(ref?.sha256!==a.sha256)throw new SceneMotionError('준비 파일과 Plan SHA가 다릅니다.');const path=`assets/${a.sha256}.${a.kind==='psd'?'psd':'png'}`;if(!seen.has(path)){entries.push({path,data:await checked(plan.projectId,ref)});seen.add(path)}assets.push({id:a.id,sha256:a.sha256,file:path})}
@@ -100,9 +102,10 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
  }
  async function submit(input:any){
   const p=prepared.get(input.plan_sha256);if(!p)throw new SceneMotionError('현재 서버가 검증한 Plan이 필요합니다.');await admitMotionJob(input,p.plan,p.project.id)
+  const pilot=await requireMotionPilotOwner(db,p.project.id,p.project.employee_email)
   const n=p.compile.frozen.ordered[0].number,jobId=id(canonical([input.project_id,n,input.plan_sha256,input.bundle_sha256]))
   const prior=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(prior.error)throw new SceneMotionError('기존 작업 확인 실패',503)
-  if(prior.data){if(canonical(prior.data.metadata?.air_motion)!==canonical(input)||prior.data.email!==p.project.employee_email)throw new SceneMotionError('기존 작업 identity가 다릅니다.');return jobId}
+  if(prior.data){await requireMotionPilotQueue(db,prior.data);if(canonical(prior.data.metadata?.air_motion)!==canonical(input)||prior.data.email!==p.project.employee_email)throw new SceneMotionError('기존 작업 identity가 다릅니다.');return jobId}
   const scene=await db.from('std_project_scenes').select('*').eq('project_id',input.project_id).eq('scene_number',n).single();if(scene.error)throw new SceneMotionError('씬을 읽지 못했습니다.',503)
   const dispatch=scene.data.metadata?.air_motion_dispatch
   if(dispatch&&dispatch.queue_id!==jobId){const previous=await db.from('remote_render_queue').select('status').eq('id',dispatch.queue_id).maybeSingle();if(previous.error||!previous.data||['pending','rendering'].includes(previous.data.status))throw new SceneMotionError('같은 씬의 기존 제작 작업을 먼저 확인하거나 취소해 주세요.')}
@@ -111,7 +114,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
   const updated_at=new Date(Math.max(Date.now(),Date.parse(scene.data.updated_at)+1)).toISOString()
   const reserved=await db.from('std_project_scenes').update({metadata:{...scene.data.metadata,air_motion_dispatch:{queue_id:jobId,plan_sha256:input.plan_sha256}},updated_at}).eq('id',scene.data.id).eq('project_id',input.project_id).eq('updated_at',scene.data.updated_at).select('id').maybeSingle()
   if(reserved.error||!reserved.data)throw new SceneMotionError('다른 제작 요청 또는 씬 변경이 먼저 저장되었습니다.')
-  const metadata={std_web_project_id:p.project.id,scene_number:n,air_motion:input,air_motion_expected:{source_assets:p.plan.assets.map((a:any)=>({id:a.id,sha256:a.sha256})),cuts:p.plan.cuts.map((c:any)=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:p.plan.audio.pcm.sha256,frame_count:p.plan.ledger.frameCount}}
+  const metadata={air_motion_pilot:pilot,std_web_project_id:p.project.id,scene_number:n,air_motion:input,air_motion_expected:{source_assets:p.plan.assets.map((a:any)=>({id:a.id,sha256:a.sha256})),cuts:p.plan.cuts.map((c:any)=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:p.plan.audio.pcm.sha256,frame_count:p.plan.ledger.frameCount}}
   const q=await db.from('remote_render_queue').insert({id:jobId,project_id:1900000000,project_name:p.project.title||'STD scene',email:p.project.employee_email,job_type:AIR_MOTION_JOB,worker_group:'air-worker',status:'pending',priority:100,progress:0,asset_file_id:jobId,asset_file_name:'motion-input.zip',render_mode:'air_worker_canvas_ffmpeg',metadata})
   if(q.error){const again=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(again.error||canonical(again.data?.metadata?.air_motion)!==canonical(input)||again.data?.email!==p.project.employee_email)throw new SceneMotionError('중앙 작업 접수 결과를 확인하지 못했습니다. 같은 요청으로 복구해 주세요.',503)}
   return jobId
@@ -120,7 +123,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
   await requirePrivateMotionStorage(db)
   const store=await import('./gcsStorage');if(!await store.isGcsConfiguredAsync())throw new SceneMotionError('기존 최종 제작용 GCS archive 설정이 필요합니다.',503);assertMotionStagingArchive(store.gcsBucketName())
   const q=await db.from('worker_tokens').select('worker_id,worker_group,capabilities,allowed_job_types,revoked_at,expires_at').eq('worker_group','air-worker');if(q.error)throw new SceneMotionError('Worker 권한 capability를 읽지 못했습니다.',503)
-  const active=(q.data||[]).find((w:any)=>w.worker_group==='air-worker'&&!w.revoked_at&&(!w.expires_at||Date.parse(w.expires_at)>Date.now())&&w.allowed_job_types?.includes(AIR_MOTION_JOB)&&supportsCentralMotion(w.capabilities))
+  let active;for(const w of q.data||[])if(w.worker_group==='air-worker'&&!w.revoked_at&&(!w.expires_at||Date.parse(w.expires_at)>Date.now())&&w.allowed_job_types?.includes(AIR_MOTION_JOB)&&supportsCentralMotion(w.capabilities)&&await motionPilotWorkerAllowed(db,w.worker_id)){active=w;break}
   if(!active)throw new SceneMotionError('중앙 Native 전달 capability가 승인된 Worker를 준비해 주세요.');return {air_motion:active.capabilities.air_motion}
  },job:async jobId=>{const r=await row(jobId),status=r.status==='completed'?(r.metadata.air_motion_output?'COMPLETED':'UPLOADING'):({pending:'QUEUED',rendering:r.worker_status||'RENDERING',failed:'FAILED',canceled:'CANCELED'} as any)[r.status];if(!status)throw new SceneMotionError('지원하지 않는 중앙 작업 상태입니다.');return {job_id:r.id,status,progress:r.progress,error_message:r.error_message,progress_message:r.message,payload:{...r.metadata.air_motion,native_result:r.metadata.air_motion_output},output_path:r.result_reference}},
  cancel:async jobId=>{const r=await row(jobId);if(['pending','rendering'].includes(r.status)){const q=await db.from('remote_render_queue').update({status:'canceled',worker_status:'CANCELED',message:'Canceled by project owner'}).eq('id',r.id).eq('status',r.status).select('id');if(q.error)throw new SceneMotionError('작업 취소 결과를 확인하지 못했습니다.',503)}},
@@ -130,6 +133,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
 
 /** Called only after Worker token + exact live lease validation in the route. */
 export async function centralMotionTransfer(db:any,row:any,action:string){
+ await requireMotionPilotQueue(db,row,row.worker_id)
  await requirePrivateMotionStorage(db)
  const input=assertMotionJobInput(row.metadata?.air_motion);if(!input.bundle.storage_path||row.metadata.std_web_project_id!==input.project_id)throw new SceneMotionError('중앙 저장소 작업이 아닙니다.')
  if(action==='download'){const q=await db.storage.from(bucket).createSignedUrl(input.bundle.storage_path,60);if(q.error)throw new SceneMotionError('입력 서명을 만들지 못했습니다.',503);return {signed_url:q.data.signedUrl,sha256:input.bundle_sha256}}
@@ -139,6 +143,7 @@ export async function centralMotionTransfer(db:any,row:any,action:string){
 }
 
 export async function verifyCentralMotionOutcome(db:any,row:any,receipt:any,output:string){
+ await requireMotionPilotQueue(db,row,row.worker_id)
  const input=assertMotionJobInput(row.metadata?.air_motion);assertMotionOutput(receipt,input)
  const expected=row.metadata.air_motion_expected
  if(receipt.job_identity!==row.id||canonical(receipt.source_assets)!==canonical(expected?.source_assets)||canonical(receipt.cuts)!==canonical(expected?.cuts)||receipt.pcm_sha256!==expected?.pcm_sha256||receipt.frame_count!==expected?.frame_count||output!==motionResultPath(input.project_id,row.id,row.lease_id))throw new SceneMotionError('출력 receipt와 서버 승인 Plan이 다릅니다.')

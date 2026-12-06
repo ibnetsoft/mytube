@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import {requireMotionPilotOwner} from './airMotionPilot'
 import { connectPreparedMotion, admitMotionJob, assertMotionOutput } from './airMotionWorker'
 import { canonical } from './airMotionPlan'
 import { frameAt } from './airMotionClock'
@@ -77,6 +78,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
  function view(row:any){return row?{id:row.id,state:row.metadata.state,progress:row.metadata.progress||0,error:row.metadata.error||null,output:row.metadata.output_verified===true?row.metadata.video_asset_id||null:null}:null}
  async function handle({projectId,email,scene,action,assetId}: {projectId:string;email:string;scene?:number;action:string;assetId?:string}){
   const project=await owned(projectId,email)
+  const pilot=local.mode==='central'?await requireMotionPilotOwner(db,projectId,email):null
   if(action==='options')return {enabled:true,renderer:'air_worker_canvas_ffmpeg',transport:local.mode||'isolated',capability:await local.capability()}
   if(!Number.isSafeInteger(scene)||scene!<1)throw new SceneMotionError('씬 번호를 확인해 주세요.',400)
   if(['prepare','render','retry','apply'].includes(action)){
@@ -95,7 +97,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    row=await update(row) // Validate Worker ownership and input identity before even cancellation.
    if(action==='cancel'&&row.metadata.worker_job_id&&['queued','preparing','rendering','verifying'].includes(row.metadata.state)){await local.cancel(row.metadata.worker_job_id);row=await update(row)}
    if(row.metadata.output_verified===true&&!row.metadata.video_asset_id){
-    const id=stableId(row.id+':video'),video={id,project_id:projectId,scene_number:n,asset_type:'video',status:'uploaded',file_name:`scene_${n}_air_motion.mp4`,mime_type:'video/mp4',metadata:{kind:'air_motion_scene_video',renderer:'air_worker_canvas_ffmpeg',isolated_only:local.mode!=='central',...(local.mode==='central'?{transport:'central',storage_bucket:'content-assets',storage_path:row.metadata.result.local_path,...row.metadata.result.storage}:{}),job_asset_id:row.id,sha256:row.metadata.result.sha256,source_assets:row.metadata.source_assets,plan_sha256:row.metadata.input.plan_sha256,receipt:row.metadata.result.receipt,quality_review:'pending_actual_review',scene_applied:false,output_verified:true,url:`/api/std/projects/${projectId}/air-motion?action=result&scene=${n}&asset=${id}`}}
+    const id=stableId(row.id+':video'),video={id,project_id:projectId,scene_number:n,asset_type:'video',status:'uploaded',file_name:`scene_${n}_air_motion.mp4`,mime_type:'video/mp4',metadata:{...(row.metadata.air_motion_pilot?{air_motion_pilot:row.metadata.air_motion_pilot}:{}),kind:'air_motion_scene_video',renderer:'air_worker_canvas_ffmpeg',isolated_only:local.mode!=='central',...(local.mode==='central'?{transport:'central',storage_bucket:'content-assets',storage_path:row.metadata.result.local_path,...row.metadata.result.storage}:{}),job_asset_id:row.id,sha256:row.metadata.result.sha256,source_assets:row.metadata.source_assets,plan_sha256:row.metadata.input.plan_sha256,receipt:row.metadata.result.receipt,quality_review:'pending_actual_review',scene_applied:false,output_verified:true,url:`/api/std/projects/${projectId}/air-motion?action=result&scene=${n}&asset=${id}`}}
     const insert=await db.from('std_project_assets').insert(video);if(insert.error&&insert.error.code!=='23505')throw new SceneMotionError('영상 자산 등록에 실패했습니다.',503)
     const existing=await db.from('std_project_assets').select('*').eq('id',id).eq('project_id',projectId).single()
     if(existing.error||existing.data?.metadata?.job_asset_id!==row.id||existing.data?.metadata?.sha256!==row.metadata.result.sha256)throw new SceneMotionError('기존 결과 영상 identity가 다릅니다.')
@@ -154,7 +156,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    retryOf=current.metadata.worker_job_id
   }
   const input=await local.bundle(plan,compile,assets,retryOf);await admitMotionJob(input,plan,projectId)
-  const id=stableId(canonical([projectId,n,plan.planHash,input.bundle_sha256])),metadata={...(retryOf?{retry_of:retryOf}:{}),selection_sha256:selectionHash(project,q.data,assets),kind:KIND,state:'queued',renderer:'air_worker_canvas_ffmpeg',input,base_source_assets:frozen.ordered.map((s:any)=>({id:s.source.id,sha256:s.source.metadata.sha256})),source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:plan.audio.pcm.sha256,output_verified:false}
+  const id=stableId(canonical([projectId,n,plan.planHash,input.bundle_sha256])),metadata={...(retryOf?{retry_of:retryOf}:{}),...(pilot?{air_motion_pilot:pilot}:{}),selection_sha256:selectionHash(project,q.data,assets),kind:KIND,state:'queued',renderer:'air_worker_canvas_ffmpeg',input,base_source_assets:frozen.ordered.map((s:any)=>({id:s.source.id,sha256:s.source.metadata.sha256})),source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:plan.audio.pcm.sha256,output_verified:false}
   const insert=await db.from('std_project_assets').insert({id,project_id:projectId,scene_number:n,asset_type:'other',file_name:`scene_${n}_air_motion_job.json`,mime_type:'application/json',status:'uploaded',metadata})
   if(insert.error&&insert.error.code!=='23505')throw new SceneMotionError('작업 연결을 저장하지 못했습니다.',503)
   const stored=await db.from('std_project_assets').select('*').eq('id',id).eq('project_id',projectId).single();if(stored.error||canonical(stored.data?.metadata?.input)!==canonical(input))throw new SceneMotionError('기존 작업 연결이 일치하지 않습니다.')

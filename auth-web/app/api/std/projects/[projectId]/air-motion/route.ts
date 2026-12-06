@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server'
+import {requireMotionPilotOwner,MotionPilotError} from '@/lib/airMotionPilot'
 import {supabaseAdmin as db} from '@/lib/supabaseAdmin'
 import {requireStdUser} from '@/lib/stdWeb'
 import {loadStdProjectAssets} from '@/lib/stdProjectAssets'
@@ -47,6 +48,11 @@ async function sceneRequest(req:Request,params:{projectId:string},body:any){
         const config=central?null:await isolatedSceneConfig(req.url) // Isolated mode retains its existing quarantine.
         const origin=req.headers.get('origin');if(origin&&origin!==new URL(req.url).origin)return reply({error:'origin_mismatch'},403)
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
+        if(central){
+            const u=new URL(req.url)
+            if(req.headers.has('x-impersonate-email')||u.searchParams.has('impersonate')||u.searchParams.has('email'))throw new MotionPilotError('시험 기능은 해당 계정으로 직접 로그인한 경우에만 사용할 수 있습니다.')
+            await requireMotionPilotOwner(db,params.projectId,auth.requester.email,auth.requester.user.id)
+        }
         const transport=central?(await import('@/lib/stdAirMotionCentral')).createSceneMotionCentral(db):createSceneMotionLocal(config!)
         const service=createSceneMotionService(db,transport,freezeMotionCuts)
         const result=await service.handle({projectId:params.projectId,email:auth.requester.email,scene:body.scene,action:body.action,assetId:body.assetId})
@@ -57,7 +63,7 @@ async function sceneRequest(req:Request,params:{projectId:string},body:any){
             return new Response(new Uint8Array(data),{headers:{'Content-Type':'video/mp4','Cache-Control':'private, no-store','Content-Length':String(data.length)}})
         }
         return reply(result)
-    }catch(error){return reply({error:error instanceof Error?error.message:'Motion 작업 오류',...(error instanceof SceneMotionError&&error.missing.length?{state:'preparation_required',missing:error.missing}:{})},error instanceof SceneMotionError?error.status:409)}
+    }catch(error){return reply({error:error instanceof Error?error.message:'Motion 작업 오류',...(error instanceof SceneMotionError&&error.missing.length?{state:'preparation_required',missing:error.missing}:{})},error instanceof SceneMotionError||error instanceof MotionPilotError?error.status:409)}
 }
 export async function GET(req:Request,{params}:{params:{projectId:string}}){
     const q=new URL(req.url).searchParams

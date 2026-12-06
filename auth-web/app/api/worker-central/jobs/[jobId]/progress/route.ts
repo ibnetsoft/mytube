@@ -1,7 +1,8 @@
+import {requireMotionPilotQueue} from '@/lib/airMotionPilot'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { authenticateWorkerRequest, readJsonBodyWithLimit, isHermesJobId } from '@/lib/workerAuth'
-import {centralAirMotion,AIR_MOTION_JOB,supportsCentralMotion} from '@/lib/airMotionWorker'
+import {centralAirMotion,AIR_MOTION_JOB,supportsCentralMotion,isolatedAirMotion,supportsAirMotion} from '@/lib/airMotionWorker'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,11 +26,13 @@ export async function POST(req: NextRequest, { params }: { params: { jobId: stri
     if (!Number.isFinite(progressNum) || progressNum < 0 || progressNum > 100) {
         return NextResponse.json({ error: 'invalid_request', detail: 'progress must be a number between 0 and 100' }, { status: 400 })
     }
-    if(centralAirMotion()){
-        const q=await supabaseAdmin.from('remote_render_queue').select('job_type,status,worker_id,worker_instance_id,lease_id,lease_expires_at').eq('id',params.jobId).maybeSingle()
+    {
+        const q=await supabaseAdmin.from('remote_render_queue').select('job_type,status,worker_id,worker_instance_id,lease_id,lease_expires_at,email,metadata').eq('id',params.jobId).maybeSingle()
         if(q.error)return NextResponse.json({error:'db_error'},{status:503})
         const r=q.data
-        if(r?.job_type===AIR_MOTION_JOB&&(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!supportsCentralMotion(auth.worker.capabilities)||r.status!=='rendering'||r.worker_id!==auth.worker.worker_id||r.worker_instance_id!==worker_instance_id||r.lease_id!==lease_id||!(Date.parse(r.lease_expires_at)>Date.now())))return NextResponse.json({error:'native_lease_conflict'},{status:409})
+        const permitted=r?.metadata?.air_motion?.bundle?.storage_path?centralAirMotion()&&supportsCentralMotion(auth.worker.capabilities):isolatedAirMotion(req.url)&&supportsAirMotion(auth.worker.capabilities)
+        if(r?.job_type===AIR_MOTION_JOB&&r.metadata?.air_motion?.bundle?.storage_path){try{await requireMotionPilotQueue(supabaseAdmin,r,auth.worker.worker_id)}catch{return NextResponse.json({error:'native_pilot_scope_conflict'},{status:409})}}
+        if(r?.job_type===AIR_MOTION_JOB&&(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!permitted||r.status!=='rendering'||r.worker_id!==auth.worker.worker_id||r.worker_instance_id!==worker_instance_id||r.lease_id!==lease_id||!(Date.parse(r.lease_expires_at)>Date.now())))return NextResponse.json({error:'native_lease_conflict'},{status:409})
     }
 
     // [AIR-0230] see claim/route.ts's comment - table/RPC choice is derived

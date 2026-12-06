@@ -1,3 +1,4 @@
+import {motionPilotWorkerAllowed,requireMotionPilotQueue} from '@/lib/airMotionPilot'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { authenticateWorkerRequest, readJsonBodyWithLimit, logWorkerAuditEvent, isHermesWorker } from '@/lib/workerAuth'
@@ -43,6 +44,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'invalid_request', detail: 'no overlapping job_type between token and request' }, { status: 400 })
     }
     allowedJobTypes=narrowMotionJobTypes(allowedJobTypes,worker.capabilities,bodyResult.body?.capabilities,req.url)
+    if(allowedJobTypes.includes(AIR_MOTION_JOB)&&centralAirMotion()&&!await motionPilotWorkerAllowed(supabaseAdmin,worker.worker_id))allowedJobTypes=allowedJobTypes.filter(t=>t!==AIR_MOTION_JOB)
     if(!allowedJobTypes.length)return NextResponse.json({job:null})
 
     // [AIR-0230] Hermes/topic_* jobs live in remote_hermes_queue + their own
@@ -70,7 +72,7 @@ export async function POST(req: NextRequest) {
     if (!job) {
         return NextResponse.json({ job: null })
     }
-    if(job.job_type===AIR_MOTION_JOB){try{const input=assertMotionJobInput(job.metadata?.air_motion);if(centralAirMotion()&&!input.bundle.storage_path)throw Error('Scoped central package required')}catch{return NextResponse.json({error:'invalid_native_job'}, {status:409})}}
+    if(job.job_type===AIR_MOTION_JOB){try{const input=assertMotionJobInput(job.metadata?.air_motion);if(centralAirMotion()){if(!input.bundle.storage_path)throw Error('Scoped central package required');await requireMotionPilotQueue(supabaseAdmin,job,worker.worker_id)}}catch{return NextResponse.json({error:'invalid_native_job'}, {status:409})}}
 
     return NextResponse.json({
         job_id: job.id,

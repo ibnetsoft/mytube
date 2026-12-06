@@ -1,0 +1,6 @@
+{
+  "contract": "air_motion_pilot/v1",
+  "enabled": false,
+  "accounts": [],
+  "worker_ids": []
+}

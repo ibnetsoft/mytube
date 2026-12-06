@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from './supabaseAdmin'
+import {requireMotionPilotQueue} from './airMotionPilot'
 import {AIR_MOTION_JOB,assertMotionJobInput,assertMotionOutput,isolatedAirMotion,supportsAirMotion,centralAirMotion,supportsCentralMotion} from './airMotionWorker'
 
 // [AIR-0227D] Worker Token verification for the new /api/internal/worker/**
@@ -216,11 +217,12 @@ export async function reportJobOutcome(
     }
     let nativeJob:any=null
     if(!hermes){
-        const found=await supabaseAdmin.from('remote_render_queue').select('id,job_type,metadata,worker_id,worker_instance_id,lease_id,status,lease_expires_at').eq('id',jobId).maybeSingle()
+        const found=await supabaseAdmin.from('remote_render_queue').select('id,job_type,metadata,worker_id,worker_instance_id,lease_id,status,lease_expires_at,email').eq('id',jobId).maybeSingle()
         if(found.error)return NextResponse.json({error:'db_error'},{status:500})
         if(found.data?.job_type===AIR_MOTION_JOB){
             nativeJob=found.data
             const central=!!nativeJob.metadata?.air_motion?.bundle?.storage_path
+            if(central){try{await requireMotionPilotQueue(supabaseAdmin,nativeJob,auth.worker.worker_id)}catch{return NextResponse.json({error:'native_pilot_scope_conflict'},{status:409})}}
             if(!(central?centralAirMotion()&&supportsCentralMotion(auth.worker.capabilities):isolatedAirMotion(req.url)&&supportsAirMotion(auth.worker.capabilities))||!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||nativeJob.worker_id!==auth.worker.worker_id||nativeJob.worker_instance_id!==worker_instance_id||nativeJob.lease_id!==lease_id)return NextResponse.json({error:'native_lease_or_capability_conflict'},{status:409})
             const expiry=Date.parse(nativeJob.lease_expires_at||'')
             if(nativeJob.status==='rendering'&&(!Number.isFinite(expiry)||expiry<=Date.now()))return NextResponse.json({error:'native_lease_expired'},{status:409})

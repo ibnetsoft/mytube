@@ -1,3 +1,4 @@
+import {MOTION_PILOT_KEY,parseMotionPilot} from '@/lib/airMotionPilot'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { isAuthResponse, requireSuperAdmin } from '../../_auth'
@@ -24,6 +25,7 @@ const KEYS = [
 ]
 
 const EXACT_KEYS = [
+    MOTION_PILOT_KEY,
     'binance_api_key', 'binance_api_secret',
     'terms_ko', 'terms_en', 'terms_vi', 'terms_th',
     'privacy_ko', 'privacy_en', 'privacy_vi', 'privacy_th',
@@ -140,6 +142,7 @@ export async function POST(req: Request) {
         if (isAuthResponse(requester)) return requester
 
         const body = await req.json()
+        if(body[MOTION_PILOT_KEY]!==undefined){try{parseMotionPilot(body[MOTION_PILOT_KEY])}catch{return NextResponse.json({error:'Invalid Motion pilot scope'},{status:400})}}
         const sb = getAdmin()
         for (const k of KEYS) {
             if (body[k] === undefined) continue

@@ -11,7 +11,7 @@ test.before(async()=>{
  browser=await chromium.launch({executablePath:path.join(install,runtime.tools.chromium.path),headless:true})
 })
 test.after(async()=>{if(browser)await browser.close()})
-async function fixture({status=async()=>({job:null}),action=async()=>({job:null})}={}){
+async function fixture({status=async()=>({job:null}),action=async()=>({job:null}),options={enabled:true}}={}){
  const context=await browser.newContext(),page=await context.newPage(),errors=[];let polls=0
  page.on('pageerror',e=>errors.push(e.message))
  await context.route('**/*',async route=>{
@@ -20,11 +20,11 @@ async function fixture({status=async()=>({job:null}),action=async()=>({job:null}
   if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><div id="root"></div><script src="/component.js"></script>'})
   if(url.pathname==='/component.js')return route.fulfill({contentType:'text/javascript; charset=utf-8',body:fs.readFileSync(bundle)})
   if(url.pathname.endsWith('/scene-ae'))result={scenes:{},drafts:{},sound_work:{}}
-  else if(url.pathname.endsWith('/air-motion'))result=request.method()==='POST'?await action(JSON.parse(request.postData())):url.searchParams.get('action')==='status'?await status(++polls):{enabled:true}
+  else if(url.pathname.endsWith('/air-motion'))result=request.method()==='POST'?await action(JSON.parse(request.postData())):url.searchParams.get('action')==='status'?await status(++polls):options
   else throw Error('Unexpected component test request '+url.pathname)
   await route.fulfill({status:result.httpStatus||200,contentType:'application/json',body:JSON.stringify(result)})
  })
- await page.goto('http://localhost/');await page.getByRole('combobox',{name:'제작 방식',exact:true}).selectOption('air_motion')
+ await page.goto('http://localhost/');if(options.enabled===true)await page.getByRole('combobox',{name:'제작 방식',exact:true}).selectOption('air_motion')
  return {page,errors,close:()=>context.close(),polls:()=>polls}
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -49,4 +49,10 @@ test('UAT: Worker PREPARING prevents duplicate production and renderer switching
 test('UAT: an explicit render after preparation resumes real job-status polling',async()=>{
  let worker=null;const f=await fixture({status:async()=>({job:worker}),action:async body=>{if(body.action==='prepare')return {state:'prepared'};assert.equal(body.action,'render');worker=job('queued');return {job:worker}}})
  try{await f.page.getByRole('button',{name:'준비 자산 확인',exact:true}).click();await f.page.getByText('준비 완료',{exact:true}).waitFor();await f.page.getByRole('button',{name:'Motion 영상 제작',exact:true}).click();await f.page.getByText('작업 대기',{exact:true}).waitFor();worker=job('rendering');await f.page.getByText('렌더링',{exact:true}).waitFor({timeout:10000});worker=job('complete');await f.page.getByText('완료',{exact:true}).waitFor({timeout:10000});assert.deepEqual(f.errors,[])}finally{await f.close()}
+})
+
+
+test('UAT: a server-denied account never receives the Native renderer selector',async()=>{
+ const f=await fixture({options:{httpStatus:403,error:'pilot_not_authorized'}})
+ try{await f.page.waitForFunction(()=>window.__native&&window.__native.enabled===false);await delay(150);assert.equal(await f.page.getByRole('combobox',{name:'제작 방식',exact:true}).count(),0);assert.equal(await f.page.getByText('AIR Motion Engine',{exact:true}).count(),0);assert.deepEqual(f.errors,[])}finally{await f.close()}
 })

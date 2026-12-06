@@ -1,7 +1,8 @@
+import {requireMotionPilotQueue} from '@/lib/airMotionPilot'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { authenticateWorkerRequest, readJsonBodyWithLimit, isHermesJobId } from '@/lib/workerAuth'
-import {centralAirMotion,AIR_MOTION_JOB,supportsCentralMotion} from '@/lib/airMotionWorker'
+import {centralAirMotion,AIR_MOTION_JOB,supportsCentralMotion,isolatedAirMotion,supportsAirMotion} from '@/lib/airMotionWorker'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,12 +18,14 @@ export async function POST(req: NextRequest, { params }: { params: { jobId: stri
     if (!lease_id || !worker_instance_id) {
         return NextResponse.json({ error: 'invalid_request', detail: 'lease_id and worker_instance_id are required' }, { status: 400 })
     }
-    if(centralAirMotion()){
-        const q=await supabaseAdmin.from('remote_render_queue').select('job_type,status,worker_id,worker_instance_id,lease_id,lease_expires_at').eq('id',params.jobId).maybeSingle()
+    {
+        const q=await supabaseAdmin.from('remote_render_queue').select('job_type,status,worker_id,worker_instance_id,lease_id,lease_expires_at,email,metadata').eq('id',params.jobId).maybeSingle()
         if(q.error)return NextResponse.json({error:'db_error'},{status:503})
         const row=q.data
+        const permitted=row?.metadata?.air_motion?.bundle?.storage_path?centralAirMotion()&&supportsCentralMotion(auth.worker.capabilities):isolatedAirMotion(req.url)&&supportsAirMotion(auth.worker.capabilities)
+        if(row?.job_type===AIR_MOTION_JOB&&row.metadata?.air_motion?.bundle?.storage_path){try{await requireMotionPilotQueue(supabaseAdmin,row,auth.worker.worker_id)}catch{return NextResponse.json({error:'native_pilot_scope_conflict'},{status:409})}}
         if(row?.job_type===AIR_MOTION_JOB){
-            if(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!supportsCentralMotion(auth.worker.capabilities)||row.worker_id!==auth.worker.worker_id||row.worker_instance_id!==worker_instance_id||row.lease_id!==lease_id)return NextResponse.json({error:'native_lease_conflict'},{status:409})
+            if(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!permitted||row.worker_id!==auth.worker.worker_id||row.worker_instance_id!==worker_instance_id||row.lease_id!==lease_id)return NextResponse.json({error:'native_lease_conflict'},{status:409})
             if(row.status==='canceled')return NextResponse.json({job_id:params.jobId,lease_id,lease_expires_at:row.lease_expires_at,cancel_requested:true})
             if(row.status!=='rendering'||!(Date.parse(row.lease_expires_at)>Date.now()))return NextResponse.json({error:'native_lease_expired'},{status:409})
         }
