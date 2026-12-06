@@ -7,7 +7,7 @@ const project={id,title:'쇼츠 커버 검증',employee_email:'fixture@example.i
 const scenes=[{id:'scene1',scene_number:1,scene_title:'One event',image_url:'/fixture/source.png',metadata:{}}],assets=[],files=new Map(),uploads=[],submissions=[]
 let sequence=0
 const db={from(table){let update;const q={select(){return q},eq(){return q},is(){return q},in(){return q},update(v){update=v;return q},async maybeSingle(){if(update)Object.assign(project,update);return {data:structuredClone(project)}},then(resolve,reject){return Promise.resolve({data:assets}).then(resolve,reject)}};return q}}
-const deps={'next/server':{NextResponse:Response},crypto:require('crypto'),sharp,'@/lib/stdWeb':{requireStdUser:async()=>({ok:true,requester:{email:project.employee_email}})},'@/lib/supabaseAdmin':{supabaseAdmin:db},'@/lib/stdShortsProduction':load('lib/stdShortsProduction.ts'),'@/lib/gcsStorage':{downloadGcsObject:async({objectPath})=>files.get(objectPath)}}
+const deps={'next/server':{NextResponse:Response},crypto:require('crypto'),sharp,'@/lib/stdWeb':{requireStdUser:async()=>({ok:true,requester:{email:project.employee_email}})},'@/lib/supabaseAdmin':{supabaseAdmin:db},'@/lib/stdShortsProduction':load('lib/stdShortsProduction.ts'),'@/lib/stdOutputFormat':load('lib/stdOutputFormat.ts'),'@/lib/gcsStorage':{downloadGcsObject:async({objectPath})=>files.get(objectPath)}}
 const api={};new Function('exports','require',ts.transpileModule(fs.readFileSync('app/api/std/projects/[projectId]/shorts-production/route.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(api,key=>deps[key])
 async function main(){
  const source=await sharp({create:{width:1920,height:1080,channels:3,background:'#447788'}}).png().toBuffer()

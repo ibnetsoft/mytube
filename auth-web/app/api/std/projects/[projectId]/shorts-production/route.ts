@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import sharp from 'sharp'
 import { requireStdUser } from '@/lib/stdWeb'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
+import { outputFormatForProject } from '@/lib/stdOutputFormat'
 import { isShortsProject, normalizeShortsProduction } from '@/lib/stdShortsProduction'
 import { downloadGcsObject } from '@/lib/gcsStorage'
 
@@ -18,7 +19,7 @@ export async function PUT(req: Request, { params }: { params: { projectId: strin
         if (found.error) throw found.error
         const project = found.data
         if (!project) return NextResponse.json({error:'프로젝트를 찾을 수 없습니다.'},{status:404})
-        if (!isShortsProject(project)) return NextResponse.json({error:'쇼츠 프로젝트에서만 저장할 수 있습니다.'},{status:409})
+        if (body.kind === 'cover' ? outputFormatForProject(project).aspect_ratio !== '9:16' : !isShortsProject(project)) return NextResponse.json({error:'쇼츠 프로젝트에서만 저장할 수 있습니다.'},{status:409})
         if (project.submitted_at || ['approved','canceled','review_requested'].includes(project.status)) return NextResponse.json({error:'프로젝트를 다시 연 뒤 변경해 주세요.'},{status:409})
         const payload = project.project_payload || {}, progress = project.progress_payload || {}
         let patch: Record<string,any>, progressPatch = progress

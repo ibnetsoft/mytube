@@ -63,7 +63,7 @@ function fixture(){
   assert(filters.some(([k,v])=>k==='updated_at'&&v===project.updated_at));assert(filters.some(([k,v])=>k==='submitted_at'&&v===null))
   if(state.conflict)return {data:null};state.writes.push(update);Object.assign(project,update);return {data:{id:project.id,updated_at:project.updated_at}}
  },then(resolve,reject){assert.equal(table,'std_project_assets');assert(filters.some(([k,v])=>k==='project_id'&&v===project.id));return Promise.resolve({data:state.assets}).then(resolve,reject)}};return q}}
- const deps={'next/server':{NextResponse:Response},crypto:require('crypto'),sharp,'@/lib/stdWeb':{requireStdUser:async()=>state.logged?{ok:true,requester:{email:'owner'}}:{response:Response.json({},{status:401})}},'@/lib/supabaseAdmin':{supabaseAdmin:db},'@/lib/stdShortsProduction':shorts,'@/lib/gcsStorage':{downloadGcsObject:async()=>state.image}}
+ const deps={'next/server':{NextResponse:Response},crypto:require('crypto'),sharp,'@/lib/stdWeb':{requireStdUser:async()=>state.logged?{ok:true,requester:{email:'owner'}}:{response:Response.json({},{status:401})}},'@/lib/supabaseAdmin':{supabaseAdmin:db},'@/lib/stdShortsProduction':shorts,'@/lib/stdOutputFormat':format,'@/lib/gcsStorage':{downloadGcsObject:async()=>state.image}}
  const ex={};new Function('exports','require',ts.transpileModule(fs.readFileSync('app/api/std/projects/[projectId]/shorts-production/route.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(ex,key=>deps[key])
  return {state,project,put:body=>ex.PUT(new Request('https://fixture.invalid',{method:'PUT',body:JSON.stringify(body)}),{params:{projectId:'fixture'}})}
 }
@@ -78,16 +78,19 @@ test('owner plan edits preserve longform thumbnail, approved script and audio; a
  assert.equal((await f.put({...body,base:plan,plan:{...plan,target_seconds:40}})).status,200,'JSONB property order is not an edit conflict')
  f.project.project_payload.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'};assert.equal((await f.put({...body,base:plan})).status,409)
 })
-test('cover accepts verified project-owned 1080x1920 PNG, keeps revisions and never overwrites horizontal assets',async()=>{
+for (const mode of ['shorts','longform']) test(`${mode} portrait cover keeps verified pixels, revisions and horizontal assets`,async()=>{
  const f=fixture(),ids=['12345678-1234-4234-8234-123456789abc','22345678-1234-4234-8234-123456789abc']
+ f.project.project_payload.render_settings.output_format={version:1,mode,aspect_ratio:'9:16'}
  f.state.assets=ids.map(id=>({id,asset_type:'original',status:'uploaded',mime_type:'image/png',file_size:100,metadata:{gcs_bucket:'fixture',gcs_path:id}}))
  const body={kind:'cover',base:null,design:{background_asset_id:ids[0],final_asset_id:ids[1],fit:'contain',focus_x:.5,focus_y:.5,text_layers:[]}}
  f.state.image=await sharp({create:{width:1280,height:720,channels:3,background:'#123456'}}).png().toBuffer();assert.equal((await f.put(body)).status,400);assert.equal(f.state.writes.length,0)
  f.state.image=await sharp({create:{width:1080,height:1920,channels:3,background:'#123456'}}).png().toBuffer()
  const missing=f.state.assets.pop();assert.equal((await f.put(body)).status,400);f.state.assets.push(missing)
- assert.equal((await f.put(body)).status,200);assert(shorts.shortsCoverDone(f.project));assert.equal(f.project.project_payload.thumbnail_url,'old.jpg');assert(f.project.progress_payload.thumbnail_completed)
+ assert.equal((await f.put(body)).status,200);assert(shorts.shortsCoverDone(f.project));assert.equal(shorts.selectedCoverAsset(f.project,f.state.assets).id,ids[1]);assert.equal(load('lib/stdOutputStepStatus.ts').savedStdOutputStepStatus(f.project).isThumbnailDone,true);assert.equal(f.project.project_payload.thumbnail_url,'old.jpg');assert(f.project.progress_payload.thumbnail_completed)
  const previous=f.project.project_payload.shorts_cover_design;assert.equal((await f.put(body)).status,409)
- assert.equal((await f.put({...body,base:previous.revision})).status,200);assert.deepEqual(f.project.project_payload.shorts_cover_history,[previous])
+ assert.equal((await f.put({...body,base:previous.revision})).status,200);assert.deepEqual(f.project.project_payload.shorts_cover_history,[previous]);
+ if(mode==='longform')assert.equal((await f.put({kind:'plan',base:null,plan})).status,409);
+ f.project.project_payload.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'};assert.equal((await f.put({...body,base:f.project.project_payload.shorts_cover_design.revision})).status,409)
 })
 test('portrait canvas keeps headline inside frame, supports focal crop/contain; legacy geometry remains exact',async()=>{
  const {drawThumbnail}=load('lib/stdThumbnailRender.ts'),calls=[]

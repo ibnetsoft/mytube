@@ -1,6 +1,7 @@
 import { hasReadyNonverbalPlan } from './stdNonverbal'
 import { savedStdVisualStepStatus } from './stdVisualStepStatus'
-import { isShortsProject, shortsCoverDone } from './stdShortsProduction'
+import { outputFormatForProject } from './stdOutputFormat'
+import { shortsCoverDone } from './stdShortsProduction'
 // Canonical saved output status for the user editor, project list, and admin queue.
 // Local previews and stale topics_queue.steps do not override saved project state.
 export function savedStdOutputStepStatus(project: any, assets: any[] = []) {
@@ -14,7 +15,7 @@ export function savedStdOutputStepStatus(project: any, assets: any[] = []) {
  // The subtitle step is complete only after the combined Save + TTS flow
  // durably saves both the subtitles and the final narration.
  const isSubtitlesDone = silent || isTtsDone && progress.subtitle_tts_completed === true
- const isThumbnailDone = isShortsProject(project) ? shortsCoverDone(project) : Boolean(payload.thumbnail_url || progress.thumbnail_url || progress.thumbnail_completed || active.some(a => a.asset_type === 'thumbnail'))
+ const isThumbnailDone = outputFormatForProject(project).aspect_ratio === '9:16' ? shortsCoverDone(project) : Boolean(payload.thumbnail_url || progress.thumbnail_url || progress.thumbnail_completed || active.some(a => a.asset_type === 'thumbnail'))
  return { ...savedStdVisualStepStatus(project, assets), isTtsDone, isSubtitlesDone, isThumbnailDone }
 }
 

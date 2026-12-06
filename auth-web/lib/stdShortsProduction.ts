@@ -79,7 +79,7 @@ export function imagePromptForOutput(prompt: string, project: any) {
     return `[Portrait composition]\n${PORTRAIT_COMPOSITION}\n\n[Source prompt]\n${body}`
 }
 export function selectedCoverAsset(project: any, assets: any[]) {
-    if (!isShortsProject(project)) return assets.find(a => String(a.asset_type).toLowerCase() === 'thumbnail')
+    if (outputFormatForProject(project).aspect_ratio !== '9:16') return assets.find(a => String(a.asset_type).toLowerCase() === 'thumbnail')
     const id = project.project_payload?.shorts_cover_design?.final_asset_id
     return id ? assets.find(a => a.id === id) : undefined
 }

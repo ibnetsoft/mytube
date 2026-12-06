@@ -282,6 +282,50 @@ body {
   }
 }
 
+/* Portrait workspaces reserve a narrow, tall preview instead of a landscape
+   column. Keep legacy landscape sizing above unchanged. */
+.std-portrait-preview-canvas {
+  width: min(100%, calc(55dvh * 9 / 16));
+}
+
+.std-portrait-cover-preview {
+  order: -1;
+  align-self: start;
+}
+
+.std-portrait-cover-preview [data-cover-aspect="9:16"] {
+  width: min(100%, calc(60dvh * 9 / 16));
+}
+
+@media (min-width: 1024px) {
+  .std-portrait-workspace {
+    --subtitle-preview-width: clamp(280px, calc((100dvh - 260px) * 9 / 16), 380px);
+  }
+
+  .std-portrait-workspace .std-subtitle-preview {
+    top: 12px;
+  }
+
+  .std-portrait-workspace .std-portrait-preview-canvas {
+    width: 100%;
+  }
+
+  .std-portrait-cover-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, min(38%, 380px));
+    align-items: start;
+  }
+
+  .std-portrait-cover-preview {
+    order: 0;
+    position: sticky;
+    top: 0;
+  }
+
+  .std-portrait-cover-preview [data-cover-aspect="9:16"] {
+    width: min(100%, calc((100dvh - 220px) * 9 / 16));
+  }
+}
+
 @keyframes gradientShift {
   0% {
     background-position: 0% 50%;

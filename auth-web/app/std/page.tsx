@@ -9197,7 +9197,7 @@ export default function StdPortalPage() {
                     setSilentScenePreview({ sceneNumber: scene, start: recordedClocks.get(scene)?.start || 0,
                         duration: sceneEditorSeconds(record, scene, 5) || 5, elapsed: 0 })
                 }
-            }} className={`h-[100dvh] overflow-hidden bg-[#11141a] text-gray-200 flex flex-col font-sans text-xs select-none ${currentNav === 'subtitle_vrew' && selectedProject ? 'std-subtitle-workspace' : ''}`}>
+            }} className={`h-[100dvh] overflow-hidden bg-[#11141a] text-gray-200 flex flex-col font-sans text-xs select-none ${currentNav === 'subtitle_vrew' && selectedProject ? `std-subtitle-workspace ${portraitOutput ? 'std-portrait-workspace' : ''}` : ''}`}>
             {subtitleNavigationBusy && <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label={ui('변경사항 저장 중')} aria-busy="true" tabIndex={-1} ref={navigationBusyPanelRef} onKeyDown={event => { if (event.key === 'Tab') event.preventDefault() }}>
                 <div role="status" aria-live="polite" className="rounded-xl border border-white/20 bg-[#1c2027] p-6 text-sm text-white">{ui('변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.')}</div>
             </div>}
@@ -9910,7 +9910,7 @@ export default function StdPortalPage() {
                             }} />}
                     {selectedProject && projectOutputFormat.mode === 'shorts' && ['script_plan','script_gen','image_gen','subtitle_vrew'].includes(currentNav) &&
                         <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
-                    {selectedProject && currentNav === 'thumbnail' && projectOutputFormat.mode === 'shorts' &&
+                    {selectedProject && currentNav === 'thumbnail' && portraitOutput &&
                         <StdShortsCoverEditor key={`shorts-cover-${selectedProject.project.id}`} project={selectedProject.project} scenes={selectedProject.scenes} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,shorts_cover_design:data.shorts_cover_design},progress_payload:{...previous.project.progress_payload,shorts_cover_completed:data.shorts_cover_completed}}}:previous)}/>}
                     {/* [자막 생성 탭 (유저앱 subtitle_gen.html과 100% 동일 구현)] */}
                     {selectedProject && currentNav === 'image_gen' && <StdHorizontalWebtoonMode project={selectedProject.project} headers={authedJsonHeaders} onSaved={()=>openProject(selectedProject.project.id,undefined,undefined,true)}/>}
@@ -10652,8 +10652,8 @@ export default function StdPortalPage() {
                                                     }
                                                     return <div key={`silent-scene-${sNum}`} onClick={selectSilentScene} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-2 ${checked ? 'border-cyan-400/70 bg-cyan-500/10' : active ? 'border-blue-500 bg-blue-600/10' : 'border-white/5 bg-[#14181f]'}`}>
                                                         <div className="w-6 shrink-0 text-center" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={ui('씬 {scene} 선택',{scene:sNum})} checked={checked} onChange={() => setSelectedSubtitleSceneNumbers(previous => checked ? previous.filter(number => number !== sNum) : [...previous, sNum])} className="h-4 w-4 accent-[#0b1f3a]" /><span className="block text-xs font-bold text-white">{sNum}</span></div>
-                                                        <div className="w-28 shrink-0 sm:w-40">
-                                                            <div className="aspect-video overflow-hidden rounded-lg border border-white/10"><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
+                                                        <div className={portraitOutput ? "w-24 shrink-0 sm:w-28" : "w-28 shrink-0 sm:w-40"}>
+                                                            <div className={`${portraitOutput ? "aspect-[9/16]" : "aspect-video"} overflow-hidden rounded-lg border border-white/10`}><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
                                                             <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}{sceneRefreshControl(sNum)}<StdSceneVideoStatus projectId={selectedProject.project.id} scene={sNum} locale={currentLocale}/></div>
                                                             {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
@@ -10758,8 +10758,9 @@ export default function StdPortalPage() {
                                                             <span className="text-xs font-bold leading-none tabular-nums text-white">{sNum}</span>
                                                         </div>
                                                         {/* 이미지와 구간 시간 */}
-                                                        <div className="w-28 shrink-0 self-start min-[390px]:w-36 sm:w-40">
-                                                            <div className="aspect-video w-full rounded-md sm:rounded-lg overflow-hidden border border-white/10 relative">
+                                                        <div className={portraitOutput ? "w-24 shrink-0 self-start sm:w-28" : "w-28 shrink-0 self-start min-[390px]:w-36 sm:w-40"}>
+                                                            <div data-testid="std-scene-thumbnail" data-output-aspect={panelOutputAspect}
+                                                            className={`${portraitOutput ? "aspect-[9/16]" : "aspect-video"} w-full rounded-md sm:rounded-lg overflow-hidden border border-white/10 relative`}>
                                                                 <LazySceneMedia
                                                                     key={`subtitle-thumbnail-${sNum}-${shouldPlayThumbnailVideo ? 'play' : 'still'}`}
                                                                     videoUrl={runtimeAssetUrl(thumbnailMedia.url)}
@@ -11154,8 +11155,8 @@ export default function StdPortalPage() {
 
                                         <div
                                             data-testid="std-output-preview" data-output-aspect={panelOutputAspect}
-                                            className={`relative ${portraitOutput ? 'aspect-[9/16]' : 'aspect-video'} shrink-0 bg-black flex items-center justify-center overflow-hidden [container-type:inline-size]`}
-                                            style={{ aspectRatio: portraitOutput ? '9 / 16' : '16 / 9', width: portraitOutput ? 'min(100%, calc((100dvh - 180px) * 9 / 16))' : '100%', alignSelf: 'center', ...(currentSubImageUrl ? { backgroundImage: `url(${JSON.stringify(currentSubImageUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !currentSubVideoUrl && selectedImageTemplatePreset
+                                            className={`relative ${portraitOutput ? 'std-portrait-preview-canvas aspect-[9/16]' : 'aspect-video'} shrink-0 bg-black flex items-center justify-center overflow-hidden [container-type:inline-size]`}
+                                            style={{ aspectRatio: portraitOutput ? '9 / 16' : '16 / 9', width: portraitOutput ? undefined : '100%', alignSelf: 'center', ...(currentSubImageUrl ? { backgroundImage: `url(${JSON.stringify(currentSubImageUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !currentSubVideoUrl && selectedImageTemplatePreset
                                                 ? { backgroundColor: templateCanvasBgColor }
                                                 : undefined) }}
                                         >
@@ -12671,7 +12672,7 @@ export default function StdPortalPage() {
                     )}
 
                     {/* [썸네일 탭 (유저앱 thumbnail.html과 100% 동일한 4단계 썸네일 제작 스튜디오)] */}
-                    {currentNav === 'thumbnail' && projectOutputFormat.mode !== 'shorts' && (
+                    {currentNav === 'thumbnail' && !portraitOutput && (
                         <div className="space-y-5 max-w-6xl mx-auto w-full flex flex-col h-full pb-10">
                             {/* 1단계: 제목 및 스타일 설정 (가로 와이드 3단 레이아웃) */}
                             <div className="bg-[#1c2027] border border-white/10 rounded-2xl p-3 sm:p-5 shadow-xl space-y-4">
@@ -14035,7 +14036,7 @@ export default function StdPortalPage() {
                                                 💬 자막 레이아웃 (설정됨)
                                             </div>
                                             <div className="p-2 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-lg text-center font-bold">
-                                                {projectOutputFormat.mode === 'shorts' ? `🎨 9:16 커버 (${savedStdOutputStepStatus(selectedProject.project, selectedProject.assets || []).isThumbnailDone ? '완료' : '준비 중'})` : '🎨 16:9 썸네일 (완료)'}
+                                                {portraitOutput ? `🎨 9:16 커버 (${savedStdOutputStepStatus(selectedProject.project, selectedProject.assets || []).isThumbnailDone ? '완료' : '준비 중'})` : '🎨 16:9 썸네일 (완료)'}
                                             </div>
                                             <div className="p-2 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 rounded-lg text-center font-bold">
                                                 ⚙️ 인코더 libx264
