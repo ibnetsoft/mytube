@@ -74,6 +74,7 @@ import { acknowledgeTtsNotice } from '@/lib/stdTtsNoticeAcknowledgement'
 import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/components/StdSubmissionNotice'
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
 import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
+import { aiChatContext } from '@/lib/stdAiChatContext'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
 import { localizedProjectTitle, localizedTopicTitle, topicSourceTitle } from '@/lib/stdTopicTitle'
@@ -1096,7 +1097,6 @@ export default function StdPortalPage() {
             || 'topics'
     })
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat()
     const [mobileSubtitlePanelOpen, setMobileSubtitlePanelOpen] = useState(false)
 
     useEffect(() => {
@@ -7810,6 +7810,12 @@ export default function StdPortalPage() {
     const currentSubVideoCandidate = currentSubVisual.video_url
         || ''
     const currentPreviewSceneNumber = Number(silentScenePreview?.sceneNumber || currentSub?.scene_number || currentSubVisual.scene_number || selectedSubIndex + 1)
+    const chatSceneNumber = currentNav === 'subtitle_vrew' ? currentPreviewSceneNumber
+        : currentNav === 'image_gen' && selectedSceneIndexes.length === 1 ? Number(selectedProject?.scenes?.[selectedSceneIndexes[0]]?.scene_number) : null
+    const chatDirection = chatSceneNumber ? sceneAe.drafts[chatSceneNumber]?.direction ?? sceneAe.storedDrafts[chatSceneNumber]?.direction ?? sceneAe.status[chatSceneNumber]?.direction ?? sceneAeBaseline(selectedProject?.scenes?.find((item: any) => Number(item.scene_number) === chatSceneNumber), chatSceneNumber) : ''
+    const chatContext = aiChatContext(selectedProject, currentNav, chatSceneNumber, chatDirection,
+        sceneAeEnabled && sceneAe.loaded && !sceneAe.offline && currentNav === 'subtitle_vrew')
+    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction)
     const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
     const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
     const panelOutputAspect=selectedProject?.project.project_payload?.render_settings?.motion?.aspect==='9:16'?'9:16':'16:9'

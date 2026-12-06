@@ -648,6 +648,32 @@ chat = LocalChat(OUT, ROOT, jobs.pool)
 
 class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
+    context: dict | None = None
+    mode: Literal['chat', 'scene_edit'] = 'chat'
+    receipt: dict | None = None
+    request_id: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode='after')
+    def validate_context(self):
+        if self.context is not None:
+            context = self.context
+            if (len(json.dumps(context, ensure_ascii=False)) > 9000
+                    or not re.fullmatch(r'[a-fA-F0-9-]{36}', str(context.get('project_id', '')))
+                    or (context.get('scene_number') is not None and (type(context['scene_number']) is not int or context['scene_number'] < 1))):
+                raise ValueError('프로젝트와 선택 씬 정보를 확인해 주세요.')
+            if set(context) - {'project_id','project_title','view','scene_number','cut_id','scene_text','direction','can_edit'}:
+                raise ValueError('지원하지 않는 채팅 문맥입니다.')
+        if self.mode == 'scene_edit':
+            receipt = self.receipt or {}
+            if (not self.context or self.context.get('can_edit') is not True or not self.context.get('scene_number')
+                    or not isinstance(receipt.get('direction'),str) or not receipt['direction'].strip() or len(receipt['direction'])>3000
+                    or receipt.get('stage') != 'direction_saved'
+                    or receipt.get('project_id') != self.context['project_id'] or receipt.get('scene_number') != self.context['scene_number']
+                    or not re.fullmatch(r'[a-fA-F0-9-]{36}', str(receipt.get('draft_revision','')))):
+                raise ValueError('웹에 저장된 씬 수정 요청을 확인해 주세요.')
+        if self.receipt is not None and len(json.dumps(self.receipt, ensure_ascii=False)) > 5000:
+            raise ValueError('수정 요청 정보가 너무 깁니다.')
+        return self
 
 @app.get('/api/chat')
 def chat_status():
@@ -656,7 +682,9 @@ def chat_status():
 @app.post('/api/chat')
 def chat_send(request: ChatMessage):
     try:
-        return chat.send(request.message)
+        if request.context is None and request.mode == 'chat' and request.request_id is None:
+            return chat.send(request.message)
+        return chat.send(request.message, context=request.context, mode=request.mode, receipt=request.receipt, request_id=request.request_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc))
 

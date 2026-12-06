@@ -47,7 +47,7 @@ assert(['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname), 'Use a lo
         const pending = context.waitForEvent('page')
         await button().click()
         let popup = await pending
-        await popup.waitForURL('http://127.0.0.1:3003/chat')
+        await popup.waitForURL(/http:\/\/127\.0\.0\.1:3003\/chat/)
         await popup.getByText('무엇을 도와드릴까요?', { exact: true }).waitFor()
         assert.match(await page.evaluate(() => window.testPopupFeatures), /width=450/)
         await popup.setViewportSize({ width: 450, height: 900 })
@@ -69,7 +69,7 @@ assert(['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname), 'Use a lo
         await page.setViewportSize({ width: 1100, height: 800 })
         const pending2 = context.waitForEvent('page')
         await button().click(); popup = await pending2
-        await popup.waitForURL('http://127.0.0.1:3003/chat')
+        await popup.waitForURL(/http:\/\/127\.0\.0\.1:3003\/chat/)
         assert.match(await page.evaluate(() => window.testPopupFeatures), /width=430/)
         assert.equal(await popup.locator('#message').inputValue(), '보관할 입력')
         await popup.close()

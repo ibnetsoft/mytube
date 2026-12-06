@@ -25,6 +25,7 @@ import { StdSceneEditorPreviewScope } from './StdSceneEditorPreview'
 import StdSceneVideoGenerationDialog from './StdSceneVideoGenerationDialog'
 import { sceneDirectionsChanged, sceneWorkOptions, type SceneWork, type SoundWorkState } from '@/lib/stdSceneWorkState'
 import type { SceneDirectionState } from '@/lib/stdSceneDirectionSync'
+import { appendChatDirection } from '@/lib/stdAiChatContext'
 
 type Status = { id: string; direction: string | null; scene_effect_directions?: StdSceneEffectDirection[]; bubble_choices?: BubbleChoice[]; effect_texts?: EffectText[]; whip_pan?: SceneWhip | null; whip_zoom_end?: number; effect_text_outline_version?: number; state: string; heartbeat: string; activity: MotionActivity | null;
     created_at: string; clip_created_at?: string; clip_panel_revision?:string|null; submitted_panel_revision?:string|null; scene_options?:ReturnType<typeof sceneWorkOptions>|null;
@@ -206,7 +207,35 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     const editCaption = (change: Partial<EffectText>) => {
         if (captionTarget && captionItem) editEffectTexts(captionTarget.scene, captionItems.map((item, index) => index === captionTarget.index ? { ...item, ...change } : item))
     }
-    return { projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan,
+    const saveChatInstruction = async (number: number, instruction: string, previousDirection: string) => {
+        if (!active || !loaded || offline || posting.current || workPosting.current.has(number))
+            throw Error('씬 편집 상태를 확인 중입니다. 잠시 후 다시 시도해 주세요.')
+        const local = drafts[number]
+        const direction = appendChatDirection(previousDirection, instruction)
+        const edit = { scene: number, ...(local || { base: status[number]?.id ?? null, draft_revision: storedDrafts[number]?.revision ?? null }), direction }
+        posting.current = true; setSaving(true)
+        try {
+            const response = await fetch(endpoint, { method: 'PUT', headers, body: JSON.stringify({ edits: [edit] }), signal: AbortSignal.timeout(20000) })
+            const result = await response.json()
+            if (!response.ok) throw Error(result.error || '씬 수정 요청을 저장하지 못했습니다.')
+            const saved = result.drafts?.[number]
+            const readback = await fetch(endpoint, { headers, cache: 'no-store', signal: AbortSignal.timeout(15000) })
+            if (!readback.ok) throw Error('저장 결과 재확인에 실패했습니다. 다시 보내기 전에 웹의 씬 지시를 확인해 주세요.')
+            const current = (await readback.json()).drafts?.[number]
+            if (!saved?.revision || current?.revision !== saved.revision || current.direction !== direction)
+                throw Error('저장 후 씬 지시가 변경되었습니다. 현재 웹 지시를 확인해 주세요.')
+            if (project.current === projectId) {
+                setStoredDrafts(previous => ({ ...previous, [number]: current }))
+                setDrafts(previous => { if (previous[number] !== local) return previous; const next = { ...previous }; delete next[number]; return next })
+                setNotice('AI채팅 수정 요청을 씬 지시에 저장했습니다.')
+                await refresh().catch(() => {})
+            }
+            return { project_id: projectId, scene_number: number, draft_revision: current.revision, direction, stage: 'direction_saved' }
+        } finally {
+            if (project.current === projectId) { posting.current = false; setSaving(false) }
+        }
+    }
+    return { projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, saveChatInstruction,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }

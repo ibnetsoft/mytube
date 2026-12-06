@@ -2,21 +2,61 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { MessageCircle } from 'lucide-react'
+import type { AiChatContext } from '@/lib/stdAiChatContext'
 
 const LABELS: Record<string, string> = { ko: 'AI채팅', en: 'AI Chat', vi: 'Chat AI', th: 'แชต AI' }
 
 // The local window retains the worker's token and same-origin boundary.
 // The production web never receives a local execution token.
-export function useStdAiChat() {
+export function useStdAiChat(context: AiChatContext | null, saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>) {
     const popup = useRef<Window | null>(null)
+    const bridge = useRef('')
+    const current = useRef({ context, saveInstruction })
+    current.current = { context, saveInstruction }
+    const operations = useRef(new Map<string, { fingerprint: string; result: Promise<unknown> }>())
     const [open, setOpen] = useState(false)
     const [blocked, setBlocked] = useState(false)
     useEffect(() => {
         if (!open) return
+        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current.context }, 'http://127.0.0.1:3003')
+        const receive = async (event: MessageEvent) => {
+            if (event.origin !== 'http://127.0.0.1:3003' || event.source !== popup.current || event.data?.bridge !== bridge.current) return
+            const data = event.data
+            if (data.type === 'air:chat:context-request') { publish(); return }
+            if (data.type !== 'air:chat:prepare' || typeof data.id !== 'string' || data.id.length > 80
+                || !['chat', 'scene_edit'].includes(data.mode) || typeof data.message !== 'string' || data.message.length > 12000) return
+            const fingerprint = JSON.stringify([data.mode, data.message, data.target])
+            let operation = operations.current.get(data.id)
+            if (operation && operation.fingerprint !== fingerprint) return
+            if (!operation) {
+                if (operations.current.size >= 100) operations.current.delete(operations.current.keys().next().value!)
+                const result = (async () => {
+                    const snapshot = current.current.context
+                    if (JSON.stringify([snapshot?.project_id ?? null, snapshot?.scene_number ?? null]) !== JSON.stringify(data.target))
+                        throw Error('웹에서 선택한 프로젝트나 씬이 바뀌었습니다. 대상을 확인하고 다시 보내 주세요.')
+                    if (data.mode === 'scene_edit') {
+                        if (!snapshot?.can_edit || !snapshot.scene_number) throw Error('웹 연출 화면에서 수정할 씬을 선택해 주세요.')
+                        const receipt = await current.current.saveInstruction(snapshot.scene_number, data.message, snapshot.direction)
+                        return { context: snapshot, receipt }
+                    }
+                    return { context: snapshot, receipt: null }
+                })()
+                operation = { fingerprint, result }; operations.current.set(data.id, operation)
+            }
+            try {
+                const prepared = await operation.result
+                popup.current?.postMessage({ type: 'air:chat:prepared', bridge: bridge.current, id: data.id, prepared }, event.origin)
+            } catch (error) {
+                popup.current?.postMessage({ type: 'air:chat:prepared', bridge: bridge.current, id: data.id, error: error instanceof Error ? error.message : '수정 요청을 준비하지 못했습니다.' }, event.origin)
+            }
+        }
+        window.addEventListener('message', receive)
+        publish()
         const timer = setInterval(() => {
             if (!popup.current || popup.current.closed) { popup.current = null; setOpen(false) }
+            else publish()
         }, 1000)
-        return () => clearInterval(timer)
+        return () => { clearInterval(timer); window.removeEventListener('message', receive) }
     }, [open])
 
     function openChat() {
@@ -31,7 +71,9 @@ export function useStdAiChat() {
         const next = window.open('', 'air-studio-codex-chat', `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`)
         if (!next) { setBlocked(true); return }
         next.opener = null
-        next.location.replace('http://127.0.0.1:3003/chat')
+        bridge.current = crypto.randomUUID()
+        operations.current.clear()
+        next.location.replace('http://127.0.0.1:3003/chat#bridge=' + bridge.current)
         popup.current = next
         setBlocked(false)
         setOpen(true)
