@@ -96,6 +96,8 @@ import SubtitleSpeakerEditor from '@/components/SubtitleSpeakerEditor'
 import SubtitleVolumePicker from '@/components/SubtitleVolumePicker'
 import StdTemplateOverlay from '@/components/StdTemplateOverlay'
 import { templateOverlaySettings } from '@/lib/stdTemplateOverlay'
+import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/lib/stdOutputFormat'
+import StdOutputFormatControl from '@/components/StdOutputFormatControl'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -7818,7 +7820,10 @@ export default function StdPortalPage() {
     const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction)
     const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
     const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
-    const panelOutputAspect=selectedProject?.project.project_payload?.render_settings?.motion?.aspect==='9:16'?'9:16':'16:9'
+    const projectOutputFormat = outputFormatForProject(selectedProject?.project)
+    const panelOutputAspect = projectOutputFormat.aspect_ratio
+    const portraitOutput = panelOutputAspect === '9:16'
+    const projectOutputSize = outputDimensions(panelOutputAspect)
     const panelProject=selectedProject?.project.id||''
     const openPanel=panelTarget?.projectId===panelProject && currentNav==='subtitle_vrew' ? panelTarget : null
     const panelRequests:PanelSourceRequest[]=[]
@@ -9843,6 +9848,31 @@ export default function StdPortalPage() {
                             )}
                         </div>
                     )}
+                    {selectedProject && ['script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'template', 'render'].includes(currentNav) &&
+                        <StdOutputFormatControl key={selectedProject.project.id} project={selectedProject.project} locale={currentLocale}
+                            disabled={generatingTts || Boolean(submittingProjectId) || subtitleSaveState === 'saving' || sceneAe.saving || sceneAeDraftCount > 0}
+                            onSave={async (format: OutputFormat) => {
+                                const id = selectedProject.project.id
+                                const base = outputFormatForProject(selectedProject.project)
+                                if (navigationConfigRef.current.needsSave()) await handleSaveSubtitles(false)
+                                const response = await fetch(`/api/std/projects/${encodeURIComponent(id)}/output-format`, {
+                                    method: 'PUT', headers: authedJsonHeaders, body: JSON.stringify({ output_format: format, base }),
+                                })
+                                const result = await response.json()
+                                if (!response.ok) throw new Error(result.error || '출력 설정 저장 실패')
+                                setSelectedProject(previous => {
+                                    if (!previous || previous.project.id !== id) return previous
+                                    const next = { ...previous, project: { ...previous.project, updated_at: result.updated_at,
+                                        project_payload: { ...previous.project.project_payload, render_settings: result.render_settings } } }
+                                    rememberProjectState(next)
+                                    return next
+                                })
+                                if (result.render_settings.subtitle_pos_y !== undefined) setSubPosY(Number(result.render_settings.subtitle_pos_y))
+                                if (result.render_settings.std_image_template_enabled && result.render_settings.std_template_text_layers?.length) {
+                                    const renderSettings = await templateOverlaySettings(result.render_settings)
+                                    await persistVrewVoiceSubtitles(speechSubtitlesRef.current, { strict: true, renderSettings })
+                                }
+                            }} />}
                     {/* [자막 생성 탭 (유저앱 subtitle_gen.html과 100% 동일 구현)] */}
                     {selectedProject && currentNav === 'image_gen' && <StdHorizontalWebtoonMode project={selectedProject.project} headers={authedJsonHeaders} onSaved={()=>openProject(selectedProject.project.id,undefined,undefined,true)}/>}
                     {selectedProject && isNonverbalProject(selectedProject.project) && ['script_plan','script_gen','tts','subtitle_vrew'].includes(currentNav) && <StdNonverbalPlan project={selectedProject.project} headers={authedJsonHeaders} locale={currentLocale} onApplied={() => void openProject(selectedProject.project.id, undefined, undefined, true)} />}
@@ -10598,7 +10628,7 @@ export default function StdPortalPage() {
                                                                 sceneSeconds={sceneSeconds} saveFace={saveSceneFace} saveFaceMotion={saveFaceMotion}
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
-                                                                aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
+                                                                aspect={panelOutputAspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps} />}
                                                             {renderSceneSfx(sceneRecord, sNum, sceneSeconds)}
                                                             {webtoonMode && <StdSceneCutList project={selectedProject.project} number={sNum} rows={[]} start={Number(packageScene?.preview_start_seconds)||0}
@@ -10745,7 +10775,7 @@ export default function StdPortalPage() {
                                                                 whipZoom={sceneWhipZoom(sceneRecord, wuxiaMode)} cameraSaving={isSceneEffectSaving}
                                                                 sourceFit={selectedProject.project.project_payload?.render_settings?.motion?.scenes?.[String(sNum)]?.fit}
                                                                 imageUrl={group.image_url || sceneRecord?.image_url}
-                                                                aspect={selectedProject.project.project_payload?.render_settings?.motion?.aspect}
+                                                                aspect={panelOutputAspect}
                                                                 fps={selectedProject.project.project_payload?.render_settings?.motion?.fps}
                                                                 lines={group.subtitles.filter((item: any) => isSubtitleDialogue(item, item.subtitleIndex) && String(item.text || '').trim())
                                                                     .map((item: any) => ({ row: item.subtitleIndex, text: String(item.text), speaker: item.editor_speaker?.name || item.dialogue_speaker || '' }))} />}
@@ -11082,10 +11112,11 @@ export default function StdPortalPage() {
                                         {previewAudioError && !legacyStorageErrorPattern.test(previewAudioError) && <div role="alert" className="p-3 text-xs text-red-300 bg-red-950/50">{previewAudioError}</div>}
 
                                         <div
-                                            className="relative aspect-video shrink-0 bg-black flex items-center justify-center overflow-hidden [container-type:inline-size]"
-                                            style={currentSubImageUrl ? { backgroundImage: `url(${JSON.stringify(currentSubImageUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !currentSubVideoUrl && selectedImageTemplatePreset
+                                            data-testid="std-output-preview" data-output-aspect={panelOutputAspect}
+                                            className={`relative ${portraitOutput ? 'aspect-[9/16]' : 'aspect-video'} shrink-0 bg-black flex items-center justify-center overflow-hidden [container-type:inline-size]`}
+                                            style={{ aspectRatio: portraitOutput ? '9 / 16' : '16 / 9', width: portraitOutput ? 'min(100%, calc((100dvh - 180px) * 9 / 16))' : '100%', alignSelf: 'center', ...(currentSubImageUrl ? { backgroundImage: `url(${JSON.stringify(currentSubImageUrl)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !currentSubVideoUrl && selectedImageTemplatePreset
                                                 ? { backgroundColor: templateCanvasBgColor }
-                                                : undefined}
+                                                : undefined) }}
                                         >
                                             {panelPreviewRequested && (!currentAeClip || !currentSubVideoUrl) ? (
                                                 previewPanelSource?.url && previewPanelSource.info?.composition
@@ -11188,7 +11219,8 @@ export default function StdPortalPage() {
                                                 </div>
                                             )}
                                             {currentAeClip && currentSubVideoUrl && <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-[10px] text-cyan-100">{ui('씬 {scene}',{scene:currentPreviewSceneNumber})} · {ui(currentAeClip === previewJob?.id ? 'AE 결과' : '이전 AE 결과')}</span>}
-                                            {!currentAeClip && !panelPreviewRequested && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers}
+                                            {!currentAeClip && !panelPreviewRequested && selectedImageTemplatePreset && <StdTemplateOverlay locale={currentLocale} layers={textLayers} aspect={panelOutputAspect}
+                                                savedAspect={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_aspect}
                                                 savedImage={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_png_data_url}
                                                 savedLayers={selectedProject?.project?.project_payload?.render_settings?.std_template_overlay_layers} />}
                                             {wuxiaMode && !currentAeClip && !panelPreviewRequested && <StdWuxiaScenePreview locale={currentLocale} project={selectedProject.project} sceneNumber={currentPreviewSceneNumber} silentClock={silentScenePreview || { start: previewMotionStart, duration: Math.max(0, previewMotionEnd - previewMotionStart) }} stillSource={!currentSubVideoUrl && !currentPreviewVideoAsset} subtitles={silentScenePreview ? [] : localSubtitles} seconds={silentScenePreview ? silentScenePreview.start + silentScenePreview.elapsed : playbackTime} headers={authedJsonHeaders} playing={silentScenePreview ? silentScenePlaying : isPlayingPreview} audioClock={silentScenePreview ? undefined : vrewVisualClockRef} />}
@@ -11216,8 +11248,10 @@ export default function StdPortalPage() {
                                                         padding: '0.3em 0.6em',
                                                         borderRadius: '0.25em',
                                                         fontWeight: 400,
-                                                        whiteSpace: 'nowrap',
-                                                        lineHeight: '1',
+                                                        whiteSpace: portraitOutput ? 'pre-wrap' : 'nowrap',
+                                                        overflowWrap: portraitOutput ? 'anywhere' : undefined,
+                                                        maxWidth: portraitOutput ? '90%' : undefined,
+                                                        lineHeight: portraitOutput ? String(1 + Math.max(0, Number(subLineSpacing) || 0)) : '1',
                                                         WebkitTextStroke: `${Math.max(0, Number(subStrokeWidth) || 0) / 19.2}cqw ${subStrokeColor}`,
                                                         paintOrder: 'stroke fill',
                                                         backgroundColor: subBgStrip ? hexToRgba(subBgColor, subBgOpacity) : 'transparent',
@@ -13476,7 +13510,7 @@ export default function StdPortalPage() {
                                     <div className="bg-[#1c2027] border border-white/10 rounded-xl overflow-hidden shadow flex flex-col">
                                         <div className="p-3 border-b border-white/5 flex items-center justify-between text-xs font-bold text-gray-200">
                                             <div className="flex items-center gap-2">
-                                                <span>{ui("🎨 실시간 16:9 템플릿 캔버스")}</span>
+                                                <span>{portraitOutput ? '🎨 9:16' : ui("🎨 실시간 16:9 템플릿 캔버스")}</span>
                                                 {!templateBgUrl && (
                                                     <span className="text-[10px] bg-red-500/20 text-red-400 px-2 py-0.5 rounded font-bold border border-red-500/30">
                                                         {templateBgTransparent ? ui("투명 배경") : ui("단색 배경")}
@@ -13493,12 +13527,12 @@ export default function StdPortalPage() {
                                                         {ui("✕ 배경 지우기")}
                                                     </button>
                                                 )}
-                                                <span className="text-[10px] text-gray-500 font-mono">1280 x 720 (HD)</span>
+                                                <span className="text-[10px] text-gray-500 font-mono">{portraitOutput ? '1080 × 1920' : '1280 x 720 (HD)'}</span>
                                             </div>
                                         </div>
                                         <div
-                                            className="relative aspect-video overflow-hidden select-none transition-colors [container-type:inline-size]"
-                                            data-template-canvas
+                                            className={`relative ${portraitOutput ? 'aspect-[9/16] mx-auto w-full max-w-[360px]' : 'aspect-video'} overflow-hidden select-none transition-colors [container-type:inline-size]`}
+                                            data-template-canvas data-output-aspect={panelOutputAspect}
                                             style={{ backgroundColor: templateCanvasBgColor }}
                                         >
                                             {/* 배경 이미지 (있을 때만 렌더링) */}
@@ -13525,7 +13559,8 @@ export default function StdPortalPage() {
                                             ))}
 
                                             {/* 텍스트 레이어 오버레이 */}
-                                            {textLayers.map(layer => (
+                                            {portraitOutput && <StdTemplateOverlay layers={textLayers} aspect={panelOutputAspect} locale={currentLocale} />}
+                                            {!portraitOutput && textLayers.map(layer => (
                                                 <div
                                                     key={layer.id}
                                                     className="absolute select-none pointer-events-none transition-all whitespace-nowrap"
@@ -13746,8 +13781,8 @@ export default function StdPortalPage() {
                                 </div>
                                 <div className="bg-[#1c2027] border border-white/10 rounded-xl p-4 space-y-1">
                                     <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider block">영상 비율</span>
-                                    <div className="text-xl font-black text-amber-400">16:9 가로형</div>
-                                    <span className="text-[11px] text-gray-400">1920x1080 Full HD</span>
+                                    <div className="text-xl font-black text-amber-400">{panelOutputAspect} {portraitOutput ? '세로형' : '가로형'}</div>
+                                    <span className="text-[11px] text-gray-400">{projectOutputSize.width}×{projectOutputSize.height} Full HD</span>
                                 </div>
                             </div>
 

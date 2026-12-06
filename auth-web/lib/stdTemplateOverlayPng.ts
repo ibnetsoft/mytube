@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { outputDimensions, outputFormatForProject } from './stdOutputFormat'
 
 export async function templateOverlayPng(settings: Record<string, any>): Promise<Buffer | null> {
     if (!settings.std_image_template_enabled || !settings.std_template_text_layers?.length) return null
@@ -14,6 +15,12 @@ export async function templateOverlayPng(settings: Record<string, any>): Promise
     const [metadata, stats] = await Promise.all([image.metadata(), image.stats()])
     if (metadata.format !== 'png' || metadata.channels !== 4 || stats.channels[3]?.min !== 0) {
         throw new Error('템플릿 배경은 투명해야 합니다.')
+    }
+    const aspect = outputFormatForProject({ project_payload: { render_settings: settings } }).aspect_ratio
+    const size = outputDimensions(aspect)
+    if (metadata.width !== size.width || metadata.height !== size.height
+        || (settings.std_template_overlay_aspect && settings.std_template_overlay_aspect !== aspect)) {
+        throw new Error('출력 비율이 변경되었습니다. 자막 페이지에서 템플릿을 다시 저장해 주세요.')
     }
     return png
 }

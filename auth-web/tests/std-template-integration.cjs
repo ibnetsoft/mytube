@@ -1,8 +1,5 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), ts = require('typescript')
-const library = {}
-new Function('exports', ts.transpileModule(fs.readFileSync(require.resolve('../lib/stdTemplateOverlay.ts'), 'utf8'), {
-    compilerOptions: { module: 1, target: 9 },
-}).outputText)(library)
+const library = require('./load-ts-module.cjs')('lib/stdTemplateOverlay.ts')
 
 test('explicit template background choices survive saving, while legacy text presets stay transparent', async () => {
     const settings = { std_image_template_enabled: true, std_template_text_layers: [], std_image_template_bg_url: '/background.png', std_image_template_bg_color: '#123456', std_template_shape_layers: [{ color: 'red' }] }

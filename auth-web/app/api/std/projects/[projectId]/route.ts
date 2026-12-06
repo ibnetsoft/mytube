@@ -605,6 +605,21 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
     const projectPayloadPatch: Record<string, any> = Object.fromEntries(
         Object.entries(incomingProjectPayload).filter(([key]) => allowedProjectPayloadKeys.has(key))
     )
+    // Only the version-checked output-format endpoint can change orientation.
+    // Old subtitle/audio editors must not clear or restore a stale format.
+    if (projectPayloadPatch.render_settings) {
+        const stored = project.project_payload?.render_settings || {}
+        projectPayloadPatch.render_settings = { ...projectPayloadPatch.render_settings }
+        for (const key of ['output_format', 'output_format_history']) {
+            if (stored[key] !== undefined) projectPayloadPatch.render_settings[key] = stored[key]
+            else delete projectPayloadPatch.render_settings[key]
+        }
+        const incoming = projectPayloadPatch.render_settings
+        if (body.render_settings_scope !== 'audio' && stored.output_format && incoming.std_image_template_enabled && (incoming.std_template_overlay_png_data_url || incoming.std_template_overlay_gcs)
+            && incoming.std_template_overlay_aspect !== stored.output_format.aspect_ratio) {
+            return NextResponse.json({ error: '출력 비율이 변경되었습니다. 현재 비율로 템플릿을 다시 저장해 주세요.' }, { status: 409 })
+        }
+    }
     if (projectPayloadPatch.render_settings && ['audio', 'subtitle'].includes(body.render_settings_scope)) {
         const audioKeys = ['bgm_asset_id', 'bgm_file_name', 'bgm_volume', 'bgm_loop', 'bgm_start_scene', 'bgm_start_subtitle', 'bgm_start_anchor', 'bgm_end_scene', 'bgm_fade_in', 'bgm_fade_out', 'sfx_cues', 'sfx_plan']
         const incoming = projectPayloadPatch.render_settings
@@ -628,7 +643,9 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
     // Their motion comes from the stored row and must remain byte-for-byte unchanged.
     if (!['audio', 'subtitle'].includes(body.render_settings_scope) && projectPayloadPatch.render_settings?.motion !== undefined) {
         try {
-            const motion=normalizeMotionDraft(projectPayloadPatch.render_settings.motion)
+            const storedFormat = project.project_payload?.render_settings?.output_format
+            const motion=normalizeMotionDraft({ ...projectPayloadPatch.render_settings.motion,
+                ...(storedFormat ? { aspect: storedFormat.aspect_ratio } : {}) })
             if (project.submitted_at && JSON.stringify(motion)!==JSON.stringify(project.project_payload?.render_settings?.motion)) {
                 return NextResponse.json({error:'제출된 Motion 타임라인은 변경할 수 없습니다. 프로젝트를 다시 열어 주세요.'},{status:409})
             }

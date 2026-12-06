@@ -10,6 +10,7 @@ import { lipSyncEnabled, lipSyncSceneStarts, reviewedLipSyncAssets } from './std
 import { reviewedAeMouthAssets } from './stdAeMouth'
 import { comicSettingsForProject, isComicProject, isWebtoonVideoProject, selectComicMedia, comicSceneTimings } from './stdComic'
 import { motionForProject, motionOutputAspect, finalRenderMethod } from './stdMotionStudio'
+import { outputFormatForProject } from './stdOutputFormat'
 import filmcraftFinalContract from './filmcraftNativeContract.json'
 import { assertRecordedSceneDirections } from './stdSceneExecution'
 import { subtitleGain } from './stdSpeechGain'
@@ -650,8 +651,9 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
     const renderSettings = {
         ...(project.project_payload?.settings || {}),
         ...(project.project_payload?.render_settings || {}),
+        ...(project.project_payload?.render_settings?.output_format && project.project_payload.render_settings.motion ? { motion: motionForProject(project) } : {}),
         ...(isComicProject(project) ? {comic:comicSettingsForProject(project)} : {}),
-        app_mode: 'longform',
+        app_mode: outputFormatForProject(project).mode,
         subtitle_bg_enabled: project.project_payload?.render_settings?.subtitle_bg_enabled
             ?? project.project_payload?.settings?.subtitle_bg_enabled
             ?? project.project_payload?.render_settings?.bg_enabled
@@ -711,9 +713,9 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         bg_video_url: null,
         intro_filename: null,
         template_overlay_filename: null,
-        content_aspect_ratio: motionForProject(project)?.enabled ? motionOutputAspect(project) : isWebtoonVideoProject(project) ? '9:16' : null,
+        content_aspect_ratio: motionForProject(project)?.enabled || motionOutputAspect(project) === '9:16' ? motionOutputAspect(project) : null,
         ...(isComicProject(project) ? {comic:comicSettingsForProject(project)} : {}),
-        app_mode: 'longform',
+        app_mode: outputFormatForProject(project).mode,
         thumbnail_filename: thumbnailFilename,
         project_upload_metadata: {
             title: project.project_payload?.publish_metadata?.title || project.title,
@@ -892,8 +894,9 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
 
     const renderSettings = {
         ...projectRenderSettings,
+        ...(project.project_payload?.render_settings?.output_format && project.project_payload.render_settings.motion ? { motion: motionForProject(project) } : {}),
         ...(isComicProject(project) ? {comic:comicSettingsForProject(project)} : {}),
-        app_mode: 'longform',
+        app_mode: outputFormatForProject(project).mode,
         subtitle_bg_enabled: project.project_payload?.render_settings?.subtitle_bg_enabled
             ?? project.project_payload?.settings?.subtitle_bg_enabled
             ?? project.project_payload?.render_settings?.bg_enabled
@@ -969,9 +972,9 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
         bg_video_url: null,
         intro_filename: null,
         template_overlay_filename: templateOverlayFilename,
-        content_aspect_ratio: motionForProject(project)?.enabled ? motionOutputAspect(project) : isWebtoonVideoProject(project) ? '9:16' : null,
+        content_aspect_ratio: motionForProject(project)?.enabled || motionOutputAspect(project) === '9:16' ? motionOutputAspect(project) : null,
         ...(isComicProject(project) ? {comic:comicSettingsForProject(project)} : {}),
-        app_mode: 'longform',
+        app_mode: outputFormatForProject(project).mode,
         thumbnail_filename: thumbnailFilename,
         sfx_generation_plan: freezeGeneratedSfx(project, scenes, scenes.map((s:any,i:number)=>({number:Number(s.scene_number),start:imageTimingStarts?.[i],end:imageTimingStarts?.[i+1]??Number(narrationIdentity?.duration_seconds||audioAsset.metadata?.duration_seconds||Math.max(0,...subtitles.map((r:any)=>Number(r.end_num??r.end)||0)))})), sfxCues, activeAssets),
         sfx_cues: sfxCues,

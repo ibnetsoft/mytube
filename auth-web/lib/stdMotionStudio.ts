@@ -2,6 +2,7 @@ import {normalizeDirectionCues,type DirectionCue} from './stdWebtoonDirection'
 import {normalizeFinanceMotion,type FinanceMotion} from './stdFinanceMotion'
 import {normalizeWebTimeline,type MotionClip} from './stdMotionTimeline'
 import { AE_SCENE_EFFECTS } from './stdAeSceneEffects'
+import { outputFormatForProject } from './stdOutputFormat'
 import {normalizeLayerAdvanced,normalizeNativeScene,type LayerAdvanced,type NativeScene} from './stdMotionRig'
 
 export type MotionKey = { t: number; x: number; y: number; scale: number; rotation: number; opacity: number }
@@ -131,11 +132,13 @@ export function normalizeMotionDraft(raw: any): MotionDraft {
 }
 export function motionForProject(project: any): MotionDraft | null {
     const raw=project?.project_payload?.render_settings?.motion
-    return raw==null?null:normalizeMotionDraft(raw)
+    if (raw == null) return null
+    const draft = normalizeMotionDraft(raw)
+    return project.project_payload?.render_settings?.output_format
+        ? normalizeMotionDraft({ ...draft, aspect: outputFormatForProject(project).aspect_ratio }) : draft
 }
 export function motionOutputAspect(project: any, fallback: '16:9'|'9:16' = '16:9') {
-    const motion=motionForProject(project)
-    return motion?.enabled ? motion.aspect : fallback
+    return outputFormatForProject(project, fallback).aspect_ratio
 }
 export function interpolateMotion(keys: MotionKey[], t: number): MotionKey {
     const right=keys.findIndex(k=>k.t >= t), b=keys[Math.max(0,right)], a=keys[Math.max(0,right-1)]

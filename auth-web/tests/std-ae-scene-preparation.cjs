@@ -17,6 +17,16 @@ function fixture() {
                     source_identity_preserved: true, background_complete: true, motion_supported: true, continuity_checked: true } } } })
     return { project, scenes, assets }
 }
+
+test('explicit portrait output reaches PSD preparation even with motion disabled and invalidates old-ratio preparation', () => {
+    const f = fixture()
+    assert.equal(f.assets[2].metadata.input.motion_output, undefined, 'legacy landscape fingerprint is unchanged')
+    f.project.project_payload.render_settings = { output_format: { version: 1, mode: 'shorts', aspect_ratio: '9:16' } }
+    const input = aeScenePreparationInput(f.project, f.scenes, f.assets, 1, '카메라 접근, 머리카락만 움직임')
+    assert.deepEqual(input.motion_output, { width: 1080, height: 1920 })
+    assert.equal(input.motion_scene, null)
+    assert.throws(() => preparedAeScenes(f.project, f.scenes, f.assets), /바뀌었습니다/)
+})
 test('manual clip and PSD can be prepared before final TTS, then reused when only timing changes', () => {
     const f = fixture()
     assert.equal(preparedAeScenes(f.project, f.scenes, f.assets).get(1).id, 'prep')

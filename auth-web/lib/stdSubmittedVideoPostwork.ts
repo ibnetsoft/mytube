@@ -2,6 +2,7 @@ import { mouthWorkScenes } from './stdMouthWorkPolicy'
 import { subtitleDialogueSpeakerName } from './stdDialogueSceneIndex'
 import { coordinateCast, coordinateImage, savedSpeakerGeometry } from './stdSpeakerGeometry'
 import { motionProductionMethod, defaultMotionDraft } from './stdMotionStudio'
+import { outputFormatForProject } from './stdOutputFormat'
 
 export const VIDEO_POSTWORK_CONTRACT = 'submitted_video_postwork/v1'
 export function originalPostworkVideo(asset:any) {
@@ -19,7 +20,7 @@ export function hasScriptSpeechBubbles(project:any) {
 }
 export function postworkMotion(project:any) {
     const draft=defaultMotionDraft(project.project_payload?.render_settings?.motion)
-    return {...draft,enabled:true,production_method:'ae' as const,automation:{mode:'ae_only' as const,max_ai_clips:1,max_ai_seconds:5}}
+    return {...draft,aspect:outputFormatForProject(project).aspect_ratio,enabled:true,production_method:'ae' as const,automation:{mode:'ae_only' as const,max_ai_clips:1,max_ai_seconds:5}}
 }
 export function freezeVideoPostwork(project:any,number:number,source:any,rows:any[],assets:any[],creative:any) {
     if(number<1||number>18||!originalPostworkVideo(source))return null
