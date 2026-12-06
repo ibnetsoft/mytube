@@ -5,7 +5,7 @@ let browser,bundle
 test.before(async()=>{
  fs.mkdirSync(OUT,{recursive:true})
  const directory=fs.mkdtempSync(path.join(OUT,'component-')),entry=path.join(directory,'entry.tsx')
- fs.writeFileSync(entry,`import React,{useMemo,useEffect} from 'react';import{createRoot}from'react-dom/client';import{StdSceneAeEditor,useStdSceneAe}from${JSON.stringify(path.join(ROOT,'components/StdSceneAeEditor.tsx').replaceAll('\\','/'))};function App(){const headers=useMemo(()=>({Authorization:'Bearer synthetic-component-only'}),[]),editor=useStdSceneAe('uat-project',headers,true);useEffect(()=>{window.__native=editor.native},[editor.native]);return <StdSceneAeEditor scene={1} baseline='' editor={editor} imageUrl='data:image/png;base64,iVBORw0KGgo=' fps={24} sceneSeconds={1} aspect='16:9' effectDirections={[]} cameraSaving={false} saveFace={async()=>{}} saveFaceMotion={async()=>{}}/>}createRoot(document.getElementById('root')!).render(<App/>);`)
+ fs.writeFileSync(entry,`import React,{useMemo,useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{StdSceneAeEditor,useStdSceneAe}from${JSON.stringify(path.join(ROOT,'components/StdSceneAeEditor.tsx').replaceAll('\\','/'))};function App(){const [aspect,setAspect]=useState('16:9');window.__setAspect=setAspect;const headers=useMemo(()=>({Authorization:'Bearer synthetic-component-only'}),[]),editor=useStdSceneAe('uat-project',headers,true);useEffect(()=>{window.__native=editor.native},[editor.native]);return <StdSceneAeEditor scene={1} baseline='' editor={editor} imageUrl='data:image/png;base64,iVBORw0KGgo=' fps={24} sceneSeconds={1} aspect={aspect} effectDirections={[]} cameraSaving={false} saveFace={async()=>{}} saveFaceMotion={async()=>{}}/>}createRoot(document.getElementById('root')!).render(<App/>);`)
  bundle=path.join(directory,'component.js');await esbuild.build({entryPoints:[entry],bundle:true,platform:'browser',format:'iife',jsx:'automatic',outfile:bundle,nodePaths:[path.join(ROOT,'node_modules')],tsconfig:path.join(ROOT,'tsconfig.json'),define:{'process.env.NODE_ENV':'"test"'}})
  const install=process.env.AIR_MOTION_UAT_INSTALL;assert.ok(install,'Dedicated existing test Worker installation is required');const runtime=JSON.parse(fs.readFileSync(path.join(install,'runtime/motion-runtime.json')))
  browser=await chromium.launch({executablePath:path.join(install,runtime.tools.chromium.path),headless:true})
@@ -55,4 +55,19 @@ test('UAT: an explicit render after preparation resumes real job-status polling'
 test('UAT: a server-denied account never receives the Native renderer selector',async()=>{
  const f=await fixture({options:{httpStatus:403,error:'pilot_not_authorized'}})
  try{await f.page.waitForFunction(()=>window.__native&&window.__native.enabled===false);await delay(150);assert.equal(await f.page.getByRole('combobox',{name:'제작 방식',exact:true}).count(),0);assert.equal(await f.page.getByText('AIR Motion Engine',{exact:true}).count(),0);assert.deepEqual(f.errors,[])}finally{await f.close()}
+})
+
+
+test('UAT: Native result preview follows the selected portrait format and preserves landscape',async()=>{
+ const f=await fixture({status:async()=>({job:{...job('complete'),output:'verified-fixture-output'}})})
+ try{
+  await f.page.getByRole('button',{name:'Motion 결과 재생',exact:true}).click()
+  const result=f.page.locator('video[aria-label="씬 Motion 결과 영상"]');await result.waitFor()
+  assert.equal(await result.evaluate(v=>v.classList.contains('aspect-video')),true)
+  await f.page.evaluate(()=>window.__setAspect('9:16'));await f.page.waitForFunction(()=>document.querySelector('video')?.classList.contains('aspect-[9/16]'))
+  assert.equal(await result.evaluate(v=>v.classList.contains('aspect-video')),false)
+  assert.match(await result.getAttribute('src'),/^blob:/)
+  await f.page.evaluate(()=>window.__setAspect('16:9'));await f.page.waitForFunction(()=>document.querySelector('video')?.classList.contains('aspect-video'))
+  assert.deepEqual(f.errors,[])
+ }finally{await f.close()}
 })

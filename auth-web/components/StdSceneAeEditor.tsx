@@ -446,7 +446,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
         {job?.state === 'ready' && job.effects.length > 0 && <p className="mt-2 text-cyan-100">{job.effects.map(effect => sceneEffectActivity(editor.locale,effect)).join(' · ')}</p>}
         {job?.state === 'ready' && job.notes.map(note => <p key={note} className="mt-1 text-amber-200">{note === '이전 제작에서 사용이 허용된 동일 원화입니다. 기존 판정은 기록에 보존합니다.' ? ui(note) : note}</p>)}
         {error && <p role="alert" className="mt-2 text-amber-200">{sceneEffectNotice(editor.locale,error)}</p>}
-        {player && (player.clip === job?.clip || player.clip === 'native:'+scene) && <video key={player.clip} className="mt-2 aspect-video w-full max-w-xl rounded bg-black"
+        {player && (player.clip === job?.clip || player.clip === 'native:'+scene) && <video key={player.clip} className={`mt-2 ${aspect === '9:16' ? 'aspect-[9/16] max-h-[70vh] w-auto max-w-full' : 'aspect-video w-full max-w-xl'} rounded bg-black`}
             controls autoPlay playsInline src={player.url} aria-label={player.clip.startsWith('native:')?'씬 Motion 결과 영상':ui('{scene}씬 AE 결과 영상', {scene})} />}
     </div></StdSceneEditorPreviewScope>
 }
