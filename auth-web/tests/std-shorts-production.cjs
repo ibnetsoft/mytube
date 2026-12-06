@@ -1,6 +1,20 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),sharp=require('sharp')
 const load=require('./load-ts-module.cjs'), shorts=load('lib/stdShortsProduction.ts'), format=load('lib/stdOutputFormat.ts')
 const vertical={version:1,mode:'shorts',aspect_ratio:'9:16'},plan={version:1,target_seconds:35,structure:'problem_solution'}
+test('new manual shorts require only selected clips; old longform keeps its opening video policy',()=>{
+ const policy=load('lib/stdPolicy.ts'),visual=load('lib/stdVisualStepStatus.ts')
+ const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[1,2,3,4].map(n=>({scene_id:'S'+n,scene_number:n})),manual_image_prompts:{cuts:[1,2,3,4].map(n=>({cut_id:'C'+n,scene_id:'S'+n}))},manual_video_directions:{selections:[{cut_id:'C3',selected:true}]}}
+ const p={project_payload:{structure}},before=JSON.stringify(p)
+ assert.equal(policy.stdRequiredVideoSceneCount(p),0);assert.deepEqual(shorts.shortsSelectedVideoScenes(p),[3])
+ for(let n=1;n<=4;n++)assert.equal(policy.isStdVideoPromptScene(n,p),n===3)
+ const assets=[1,2,3,4].map(n=>({id:String(n),scene_number:n,asset_type:'image',status:'uploaded',metadata:{gcs_path:'image'+n}}))
+ assert.equal(visual.savedStdVisualStepStatus(p,assets).isVideoStepDone,false)
+ assets.push({id:'clip',scene_number:3,asset_type:'video',status:'uploaded',metadata:{gcs_path:'clip.mp4'}})
+ assert.equal(visual.savedStdVisualStepStatus(p,assets).isVideoStepDone,true)
+ assert.equal(JSON.stringify(p),before)
+ assert.equal(policy.stdRequiredVideoSceneCount({}),18)
+ assert.equal(policy.stdRequiredVideoSceneCount({project_payload:{structure:{...structure,render_settings:{output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}}}}}),18)
+})
 test('shorts opt-in retains exact seconds, portrait prompts and incrementally delivered settings; legacy stays unchanged',()=>{
  const submit=load('lib/topicSubmission.ts'),base={title:'Story',story:'One event',category:'Story',duration_minutes:15,language:'ko',production_mode:'standard',setting_country:'한국',era_region:'현대',image_style:'실사'}
  const legacy=submit.validateTopicSubmission(base);assert.equal(legacy.duration_minutes,15);assert(!('output_format'in legacy));assert(!('duration_seconds'in legacy))

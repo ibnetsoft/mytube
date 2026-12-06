@@ -133,13 +133,14 @@ def generate(index, request, workflow, identity, notify, runner=None):
              'approved_guidance':workflow.get('approved_guidance',''),'current_revision':workflow['revision'],'user_notes':workflow.get('feedback',''),'scene_image_prompt_drafts':workflow.get('scene_image_prompts',{}),'recorded_quality_findings':workflow.get('quality_control',{})}
     if index == 0:
         context['allowed_audio_tags'] = list(TAGS)
-    from worker.shorts_production import planning, stage_task, validate_script
+    from worker.shorts_production import planning, stage_task, validate_script, validate_image_handoff
     shorts_plan = planning(request)
     if shorts_plan: context['shorts_plan'] = shorts_plan
     notify(f'{index+1}/5 {LABELS[index]} 생성 중')
     from worker.generation_validation import validated_stage
     def validate_generated(value):
         validate(index, value, workflow)
+        if index == 1 and shorts_plan: validate_image_handoff(value, workflow)
         if index == 0:
             validate_manual_tags(value['scenes'], required=True)
             if shorts_plan: validate_script(value, request)

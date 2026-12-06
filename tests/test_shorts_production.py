@@ -28,6 +28,43 @@ def test_beats_budget_and_no_legacy_duration_change():
         with pytest.raises(ValueError):s.validate_script({'scenes':bad},SHORTS)
     s.validate_script({'scenes':[]},{})
 
+def test_image_plan_cannot_claim_unregistrable_duplicate_scene_cuts():
+    workflow={'stages':[{'output':{'scenes':[{'scene_id':'S1'},{'scene_id':'S2'}]}}]}
+    s.validate_image_handoff({'cuts':[{'scene_id':'S1'},{'scene_id':'S2'}]},workflow)
+    with pytest.raises(ValueError):s.validate_image_handoff({'cuts':[{'scene_id':'S1'},{'scene_id':'S1'},{'scene_id':'S2'}]},workflow)
+
+def test_manual_inline_context_preserves_operator_notes_without_tripling_guidance():
+    guide='actual common instructions'
+    approved='prefix\n'+guide+'\noperator correction'
+    original={'confirmed_settings':{**SHORTS,'_approved_guidance':approved},'production_guidance':guide,'approved_guidance':approved}
+    prepared=s.manual_stage_context('manual-test',original)
+    assert '_approved_guidance' not in prepared['confirmed_settings']
+    assert prepared['production_guidance']==guide and 'operator correction' in prepared['approved_guidance']
+    assert 'actual common instructions' not in prepared['approved_guidance']
+    assert original['confirmed_settings']['_approved_guidance']==approved
+    assert s.manual_stage_context('manual-test',{'confirmed_settings':{'mode':'new'}}) is None
+    assert s.manual_stage_context('local-test',original) is None
+
+@pytest.mark.skipif(__import__('os').name != 'nt', reason='Windows transport regression')
+def test_real_shorts_runner_receives_utf8_inline_without_filesystem_or_cloud_tools(monkeypatch,tmp_path):
+    import subprocess
+    from pathlib import Path
+    from worker import codex_content_runner as runner
+    monkeypatch.setattr(runner,'PROJECT_ROOT',tmp_path)
+    monkeypatch.setattr(runner,'OUTPUT_DIR',tmp_path/'output')
+    captured={}
+    def run(command,**kwargs):
+        captured['command']=command
+        captured['prompt']=kwargs['stdin'].read().decode('utf-8')
+        Path(command[command.index('--output-last-message')+1]).write_text('{"scenes":[]}',encoding='utf-8')
+        return subprocess.CompletedProcess(command,0)
+    monkeypatch.setattr(runner.subprocess,'run',run)
+    stage=runner.CodexStagedContentRunner(runner.CodexContentConfig('codex','',60))
+    stage._stage('manual-qa','manual_1_1',{'confirmed_settings':SHORTS,'production_guidance':'책상 정리 테스트'},'Write the requested script.')
+    assert '책상 정리 테스트' in captured['prompt'] and 'Use this JSON as source data' in captured['prompt']
+    for feature in ['shell_tool','apps','plugins']:
+        assert any(captured['command'][i:i+2]==['--disable',feature] for i in range(len(captured['command'])-1))
+
 def test_actual_manual_stage_receives_short_budget_and_persists_output_for_web_handoff():
     calls=[]
     class Runner:

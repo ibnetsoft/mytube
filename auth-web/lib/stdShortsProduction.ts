@@ -9,6 +9,16 @@ export function normalizeShortsProduction(raw: any): ShortsProduction {
     return { version: 1, target_seconds: raw.target_seconds, structure: raw.structure }
 }
 export function isShortsProject(project: any) { return outputFormatForProject(project).mode === 'shorts' }
+/** New manual shorts have explicitly selected clips, not 18 opening videos. */
+export function shortsSelectedVideoScenes(project: any): number[] | null {
+    const structure = project?.project_payload?.structure || project?.pregenerated_structure || project?.structure || {}
+    if (structure.manual_workflow_contract !== 'script_manual_workflow/v1' || !isShortsProject(project?.project_payload ? project : {project_payload:{structure}})) return null
+    const cuts = structure.manual_image_prompts?.cuts || []
+    const selected = new Set((structure.manual_video_directions?.selections || []).filter((s:any)=>s.selected === true).map((s:any)=>s.cut_id))
+    const sceneIds = new Set(cuts.filter((c:any)=>selected.has(c.cut_id)).map((c:any)=>c.scene_id))
+    return (structure.scenes || []).flatMap((s:any,i:number)=>sceneIds.has(s.scene_id) ? [Number(s.scene_number || s.scene_order || i+1)] : [])
+        .filter((n:number)=>Number.isSafeInteger(n)&&n>0)
+}
 export function shortsProductionForProject(project: any): ShortsProduction | null {
     if (!isShortsProject(project)) return null
     const payload = project?.project_payload || {}

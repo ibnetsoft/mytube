@@ -14,6 +14,20 @@ PORTRAIT = ('Use native portrait 9:16 composition, one focal event per cut. Keep
 def is_shorts(request):
     return (request.get('output_format') or {}).get('mode') == 'shorts'
 
+def manual_stage_context(job_id, context):
+    """Inline opted-in shorts data once; preserve every instruction and old flows."""
+    if not job_id.startswith('manual-') or not is_shorts(context.get('confirmed_settings') or {}):
+        return None
+    result = copy.deepcopy(context)
+    settings = result['confirmed_settings']
+    approved = result.get('approved_guidance') or ''
+    if settings.get('_approved_guidance') == approved:
+        settings.pop('_approved_guidance')
+    guide = result.get('production_guidance') or ''
+    if guide and guide in approved:
+        result['approved_guidance'] = approved.replace(guide, '[Use production_guidance supplied above.]', 1)
+    return result
+
 def profile(request):
     if not is_shorts(request): return None
     raw = request.get('shorts_production') or {}
@@ -49,7 +63,10 @@ def stage_task(index, request):
             'together, including about 0.17 seconds between actual spoken endings/onsets; never speed up existing recordings. '
             'This is a planned budget, not measured audio. Keep visual_action separate from spoken_blocks. '
             'Do not apply longform chapter lengths, minimum narration counts or all-scenes effect quotas.')
-    if index in (1, 2): return common + PORTRAIT + ' For selected video prompts specify the same 9:16 output, start/contact/reaction/end and preserve approved dialogue and clock.'
+    if index in (1, 2):
+        handoff = (' Current shorts handoff supports one uniquely linked cut per approved scene, in scene order. '
+                   'Do not return multiple cuts for one scene: unsupported cuts cannot be registered. If more viewpoints are essential, flag the needed scene-plan revision rather than silently claiming it is deliverable. ') if index == 1 else ''
+        return common + PORTRAIT + handoff + ' For selected video prompts specify the same 9:16 output, start/contact/reaction/end and preserve approved dialogue and clock.'
     return common + 'Preserve the planned portrait composition and finalized speech clock; do not add timing to fill a quota.'
 
 def validate_script(value, request):
@@ -63,6 +80,11 @@ def validate_script(value, request):
         beats.append(order[beat])
     if set(beats) != {0, 1, 2} or beats != sorted(beats) or abs(sum(s['target_duration_seconds'] for s in scenes)-plan['target_seconds']) > .25:
         raise ValueError('훅·핵심·결말 순서와 전체 목표 초를 확인하세요.')
+
+def validate_image_handoff(value, workflow):
+    expected = [s['scene_id'] for s in workflow['stages'][0]['output']['scenes']]
+    if [c.get('scene_id') for c in value.get('cuts', [])] != expected:
+        raise ValueError('현재 쇼츠 웹 등록은 승인된 씬 순서대로 씬마다 한 개의 컷을 연결해야 합니다.')
 
 def attach(package, request):
     if not is_shorts(request): return package

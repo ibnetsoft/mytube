@@ -1,6 +1,7 @@
 import { isNonverbalProject } from './stdNonverbal'
 import { isComicProject } from './stdComic'
 import { motionForProject } from './stdMotionStudio'
+import { shortsSelectedVideoScenes } from './stdShortsProduction'
 
 // Legacy projects were authored with 18 required video scenes. New script-worker
 // packages persist the requested count so every web execution path shares it.
@@ -25,6 +26,7 @@ function structureFrom(value: any): any {
 }
 
 export function stdRequiredVideoSceneCount(projectOrTopic?: any): number {
+    if (shortsSelectedVideoScenes(projectOrTopic) !== null) return 0
     // Topic 3197 was explicitly extended to 18 source-video scenes. Its legacy
     // worker snapshot still marks only the first 12, so honor the approved scope.
     if (projectOrTopic?.id === '10b3d223-1457-415a-ba40-7b947c6c1b3d') return 18
@@ -78,6 +80,8 @@ export function isStdMiddleVideoScene(sceneNumber: any, project?: any): boolean 
 }
 
 export function isStdVideoPromptScene(sceneNumber: any, project?: any): boolean {
+    const shorts = shortsSelectedVideoScenes(project)
+    if (shorts !== null) return shorts.includes(Number(sceneNumber))
     if (isStdRequiredClipScene(sceneNumber, project)) return true
     if (isComicProject(project) || isNonverbalProject(project)) return false
     const parsed = Number(sceneNumber)
