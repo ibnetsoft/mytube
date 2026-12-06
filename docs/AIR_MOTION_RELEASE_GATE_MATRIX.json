@@ -2,7 +2,7 @@
   "contract": "air_motion_release_gates/v1",
   "date_kst": "2026-12-06",
   "baseline_head": "d1057b12d2001f1676be5d1744a0edd1bee62166",
-  "implementation_commit": "be4135a2a82153c34c3da344b4335b9370f61f7f",
+  "implementation_commit": "70f8eb17d5b4cf2da71727193bcafd110063ad60",
   "branch": "codex/air-motion-phase1",
   "release_approved": false,
   "motion008b_allowed": false,
@@ -12,7 +12,7 @@
       "id": "new_regressions",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
-      "reason": "Current source Node337; combined main candidate346+root7; Python required34+new6+corrected contract3=43 pass. Not a full-system zero-failure claim.",
+      "reason": "Current source Node338; combined main candidate347+root7; Python required34+new6+corrected contract3=43 pass. Not a full-system zero-failure claim.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
@@ -47,7 +47,7 @@
       "id": "node273_plus_new",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap",
-      "reason": "Current337 and combined remote-main353 PASS; all previous321 titles preserved, zero fail/skip/cancel.",
+      "reason": "Current338 and combined remote-main354 PASS; all previous321 titles preserved, zero fail/skip/cancel.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
@@ -247,7 +247,7 @@
       "id": "rc_origin_main_compatibility",
       "status": "PASS_IN_SOURCE_SNAPSHOT_WITH_MANUAL_RESOLUTION",
       "evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\integration-resolution-proof.json",
-      "reason": "Latest origin/main cdcb4c77 fetched/read and rechecked. Combined candidate353 Node, typecheck and build PASS. Actual merge-tree still conflicts in two UI files; no branch/main merge performed.",
+      "reason": "Latest origin/main cdcb4c77 fetched/read and rechecked. Combined candidate354 Node, typecheck and build PASS. Actual merge-tree still conflicts in two UI files; no branch/main merge performed.",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
       "evidence_reused": false
     },
@@ -260,7 +260,7 @@
     {
       "id": "rc_production_native_transport",
       "status": "IMPLEMENTED_ISOLATED_VERIFIED",
-      "evidence": "auth-web/lib/stdAirMotionLocal.ts / auth-web/lib/airMotionWorker.ts",
+      "evidence": "auth-web/lib/stdAirMotionCentral.ts / auth-web/lib/airMotionWorker.ts / worker/air_motion_transport.py",
       "reason": "Windows-local web dependency replaced by explicit opt-in existing central queue + scoped private storage + existing render_worker. Actual cloud PostgreSQL/Storage/Auth and updated Worker installer remain unverified; production activation remains OFF.",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
       "evidence_reused": false
@@ -383,7 +383,7 @@
     "implementation_commit": "283b6df3b3ff3fb035252a1546ee6103cbb25d62"
   },
   "production_bridge_001": {
-    "implementation_commit": "be4135a2a82153c34c3da344b4335b9370f61f7f",
+    "implementation_commit": "70f8eb17d5b4cf2da71727193bcafd110063ad60",
     "baseline_head": "d1057b12d2001f1676be5d1744a0edd1bee62166",
     "origin_main": "cdcb4c77c18f46e222d046b4b5d42bf8116fcec0",
     "source_transport": "supabase-scoped/v1",
@@ -393,8 +393,8 @@
     "new_queue_created": false,
     "actual_native_mp4": "D:/AIR-Motion-Production-Bridge-001-20261206/verified/scene8-central-native-24fps.mp4",
     "mp4_sha256": "15308918c5b5cdc365d3709c91455bdc40d7232df1de6847d2976fd3a2b0b635",
-    "node_pass": 337,
-    "combined_main_node_pass": 353,
+    "node_pass": 338,
+    "combined_main_node_pass": 354,
     "required_plus_new_python_pass": 43,
     "previous_failure_set": {
       "total": 164,
@@ -409,6 +409,13 @@
     "current_worker_installer_replaced": false,
     "production_activated": false,
     "release_approved": false,
-    "motion008b_allowed": false
+    "motion008b_allowed": false,
+    "initial_implementation_commit": "be4135a2a82153c34c3da344b4335b9370f61f7f",
+    "preparation_lease_regression": {
+      "before": "1 FAIL: credential guard rejected completed preparation worker_token",
+      "after": "17 central / 338 source / 354 combined-main PASS",
+      "original_records_preserved": true,
+      "recompiled_plan_hash_unchanged": true
+    }
   }
 }

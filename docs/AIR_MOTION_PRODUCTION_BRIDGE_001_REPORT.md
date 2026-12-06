@@ -1,7 +1,7 @@
 # AIR-MOTION-PRODUCTION-BRIDGE-001 구현 보고
 
 작성: 2026-12-06 KST. 저장소 `ibnetsoft/mytube`, 작업 브랜치 `codex/air-motion-phase1`.
-기준 HEAD: `d1057b12d2001f1676be5d1744a0edd1bee62166`. **제품 구현 커밋: `be4135a2a82153c34c3da344b4335b9370f61f7f`**.
+기준 HEAD: `d1057b12d2001f1676be5d1744a0edd1bee62166`. **제품 구현 커밋: `be4135a2a82153c34c3da344b4335b9370f61f7f`; 준비 lease 호환성 수정: `70f8eb17d5b4cf2da71727193bcafd110063ad60`**.
 문서 포함 최종 HEAD는 `D:/AIR-Motion-Production-Bridge-001-20261206/commit-evidence.json` 및 완료 메시지에 기록한다.
 
 **운영 계약을 사용하는 Native 전달 제품 코드를 구현하고 격리 API→실제 기존 Worker→실제 MP4→receipt→씬 적용→브라우저 재생을 검증했다. 운영 활성화·정식 출시·MOTION-008B는 승인하지 않았고 실행하지 않았다.** 실제 PostgreSQL/Supabase Auth/Storage/GCS 서비스와 설치 패키지의 검증은 별도 미실행 항목이다. 이 보고서는 RC-001 재제출이 아니다.
@@ -88,13 +88,15 @@ local main `e92e4e332031e78a53264bd69ce015dd64eac2e9`과 기존22개 미추적 �
 5. **stale 음성/시간표 결과와 읽기 경로**: 중앙 결과에 음성 연결 증명을 보관하고 변경된 음성을 기존 영상으로 우회하지 않는다. 접수 OFF 후에도 완료 영상은 기존 GCS reader에서 읽는다.
 6. **실제 자산 저장 표현 호환성**: 기존 Supabase 참조·GCS 참조·GCS의 mirrored storage 필드·fallback을 처리하고, 경로 변경으로 얼굴 preparation fingerprint가 달라지면 기존 차단을 유지한다.
 
+7. **완료 preparation의 내부 lease 유출/정상 제작 차단**: 기존 `worker/ae_speaker_coordinates.py`는 ready 기록에도 `metadata.worker_token`을 보존한다. 전송 보안 검증이 이를 거절하여 정상 제작이409가 되는 것을 실제 테스트로 재현했다. 원본 기록은 그대로 두고 선택된 원화/음성 외 보조 기록의 전송 사본에서만 해당 lease를 제외한다. 기존 `connectPreparedMotion` 재검증의 Plan 해시가 정확히 같아야 허용하며 기타 비밀값·서명 URL 차단은 유지한다. before 1 FAIL → 수정 후 중앙17 PASS, 전체338/결합354 PASS (`prep-lease-before.tap`, `prep-lease-after.tap`).
+
 개발 중 검출한 시험 사본의 env example/migration 누락은 원본 파일을 그대로 복사해 수정했다. 해당 collection 오류 로그도 보존하며 최종164건 검사에서는0이다. 새 ZIP 파일의 EOF 빈 줄은 staged diff 검사에서 제거했고 TypeScript emitted JS가 동일함을 확인했다. 이 공백 수정으로 기능 검사를 불필요하게 반복하지 않았다(`format-equivalence-proof.json`).
 
 ## 6. 실제 MP4 및 재생 시험
 
 | 시험 | 결과 및 파일 |
 |---|---|
-| 최종 현재 코드 NVENC | `D:/AIR-Motion-Production-Bridge-001-20261206/verified/scene8-central-native-24fps.mp4` |
+| 보존된 중앙 경로 NVENC | `D:/AIR-Motion-Production-Bridge-001-20261206/verified/scene8-central-native-24fps.mp4` |
 | 실제 CPU fallback | `D:/AIR-Motion-Production-Bridge-001-20261206/cpu/scene8-central-native-24fps.mp4` |
 | 렌더링 중 취소 | `D:/AIR-Motion-Production-Bridge-001-20261206/cancel/verification.json` — CANCELED, 완료 receipt 등록 없음 |
 | 실제 브라우저 재생 | 최종 `verified/verification.json`, `private-result-playback.png` —1920×1080, 재생 진행/decoded frame 확인 |
@@ -106,14 +108,14 @@ local main `e92e4e332031e78a53264bd69ce015dd64eac2e9`과 기존22개 미추적 �
 
 CPU는 실제 NVENC device 오류를 격리 환경에서 주어 libx264 fallback/전체 decode를 확인했다. 그 실제 파일을 현재 API의 동일 Plan/queue identity에 다시 연결해 archive·씬 적용·private 재생을 확인했다(`CPU_RESULT_CURRENT_API.json`). 추가 CPU 영상을 다시 인코딩한 것으로 기록하지 않는다.
 
-서진·도겸의 기존 저장 대사와 준비 PNG를 사용했다. 화면의 비발화자는 새로 움직이지 않는다. 이 샘플에서 선택하지 않은 blink/GIF/hair를 켜지 않았다. amplitude 기반3포즈이며 정밀 음소 모델이 아니다. source/음성 원본을 변경하지 않았다. 96번 디코딩 frame을 직접 보았으나 전체 시각·청취 품질 승인은 사용자 검수 대기로 유지한다. 기존15분 기술 영상은 다시 제작하지 않았다.
+서진·도겸의 기존 저장 대사와 준비 PNG를 사용했다. 화면의 비발화자는 새로 움직이지 않는다. 이 샘플에서 선택하지 않은 blink/GIF/hair를 켜지 않았다. amplitude 기반3포즈이며 정밀 음소 모델이 아니다. source/음성 원본을 변경하지 않았다. 96번 디코딩 frame을 직접 보았으나 전체 시각·청취 품질 승인은 사용자 검수 대기로 유지한다. 기존15분 기술 영상은 다시 제작하지 않았다. 마지막 준비 lease 수정은 전송 사본 처리이며 Canvas·음성 시계·정상 입력의 렌더링 동작을 변경하지 않는다. 해당 수정 후17개 중앙 검사와 전체 Node/타입/빌드는 재검증했고, 이미 검증한 MP4를 불필요하게 재인코딩하지 않았다.
 
 ## 7. 검사 결과
 
 | 범위 | 최종 결과 |
 |---|---|
-| 기존321 Node + 이번16 | **337 PASS**, FAIL/SKIP/cancel0. 기존321 title 누락0 |
-| 최신 main 결합 사본 | **346 + root7 = 353 PASS**, FAIL/SKIP0 |
+| 기존321 Node + 이번17 | **338 PASS**, FAIL/SKIP/cancel0. 기존321 title 누락0 |
+| 최신 main 결합 사본 | **347 + root7 = 354 PASS**, FAIL/SKIP0 |
 | 필수 Python34 + 신규6 + 경로 수정3 | **43 PASS**, FAIL/SKIP/collection/setup error0 |
 | 기존 실패164 정확히 같은 ID | **3 PASS / 161 FAIL / 0 SKIP / collection/setup error0** |
 | TypeScript | 현재/결합 사본 모두 PASS |
@@ -136,7 +138,7 @@ CPU는 실제 NVENC device 오류를 격리 환경에서 주어 libx264 fallback
 
 ## 9. 최신 원격 main
 
-원격 조회/fetch 및 최종 확인은 **cdcb4c77c18f46e222d046b4b5d42bf8116fcec0**이다. 최신 원격 변경을 결합한 별도 소스 사본에서353건·타입·웹 빌드를 검증했다. `git merge-tree`는 현재 제품 커밋에서도 `auth-web/app/std/page.tsx`, `auth-web/components/StdSceneAeEditor.tsx` 두 파일 충돌을 보고한다. 사본은 기존 native callback과 원격 directionState 동기화/반환/초기화를 함께 보존한다. 실제 브랜치/main 병합은 수행하지 않았다.
+원격 조회/fetch 및 최종 확인은 **cdcb4c77c18f46e222d046b4b5d42bf8116fcec0**이다. 최신 원격 변경을 결합한 별도 소스 사본에서354건·타입·웹 빌드를 검증했다. `git merge-tree`는 현재 제품 커밋에서도 `auth-web/app/std/page.tsx`, `auth-web/components/StdSceneAeEditor.tsx` 두 파일 충돌을 보고한다. 사본은 기존 native callback과 원격 directionState 동기화/반환/초기화를 함께 보존한다. 실제 브랜치/main 병합은 수행하지 않았다.
 
 기존 프로젝트/씬 identity·음성/Worker 계약·권한·PRO 설정·migration의 원격 변경 범위는 이전 비교 자료와 최신 tree를 함께 확인했다. RC 자료를 새 구현 결과로 다시 제출하지 않는다. 새 후보/검사 증거는 이 작업 폴더에 기록한다.
 
@@ -170,4 +172,4 @@ CPU는 실제 NVENC device 오류를 격리 환경에서 주어 libx264 fallback
 - 전체 diff: `C:/Projects/air-motion-phase1/docs/AIR_MOTION_PRODUCTION_BRIDGE_001.diff`
 - 검토 ZIP/검사·실패 JSON·실제 MP4: `D:/AIR-Motion-Production-Bridge-001-20261206/`
 
-`VALIDATION_SUMMARY.json`, `FAILURE_REVIEW.json`, `lease-baseline-proof.json`, `CPU_RESULT_CURRENT_API.json`, `verified/verification.json`, 각 validated log, 소스/보존/커밋 manifest를 함께 제공한다. 영상과 소스의 실제 품질 승인·운영 릴리스 승인은 CTO/사용자가 별도로 결정한다.
+`VALIDATION_SUMMARY.json`, `FAILURE_REVIEW.json`, `lease-baseline-proof.json`, `CPU_RESULT_CURRENT_API.json`, `verified/verification.json`, 최종 `*-leasefix.log` 및 이전 validated log, 소스/보존/커밋 manifest를 함께 제공한다. 영상과 소스의 실제 품질 승인·운영 릴리스 승인은 CTO/사용자가 별도로 결정한다.
