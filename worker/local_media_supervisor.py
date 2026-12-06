@@ -185,6 +185,11 @@ class Supervisor:
     def run(self,once=False):
         with singleton():
             _,revision=ae_worker_source()
+            # This is part of the integrated worker, not the script/loopback UI.
+            chat_service=None
+            if self.queue is pending_roles and not once:
+                from worker.codex_cloud_chat import start
+                chat_service=start(ROOT)
             if revision:self.state['ae_worker_revision']=revision
             write_state(self.state)
             queue_failures = 0
@@ -215,7 +220,9 @@ class Supervisor:
                         self.state.update(status='connection_error',queue_error=type(error).__name__,updated_at=now());write_state(self.state)
                     if once:break
                     self.stop.wait(delay)
-            finally:self.state.update(status='stopped',active=None,updated_at=now());write_state(self.state)
+            finally:
+                if chat_service:chat_service.stop()
+                self.state.update(status='stopped',active=None,updated_at=now());write_state(self.state)
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--once',action='store_true');parser.add_argument('--status',action='store_true')

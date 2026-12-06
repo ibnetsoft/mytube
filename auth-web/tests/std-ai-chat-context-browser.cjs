@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { chromium } = require('@playwright/test')
-const base = process.env.STD_CHAT_TEST_URL || 'http://127.0.0.1:3027'
+const base = process.env.STD_CHAT_TEST_URL || 'http://127.0.0.1:3038'
 assert(['localhost', '127.0.0.1'].includes(new URL(base).hostname))
 const id = 'e9233112-f0d7-4b35-91bf-2f892844eb30', api = '/api/std/projects/' + id
 const revision = '11111111-1111-4111-a111-111111111111'
@@ -12,20 +12,19 @@ const project = { id, title: '문맥 연결 테스트', status: 'in_progress', s
     const browser = await chromium.launch({ headless: true })
     const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } })
     const page = await context.newPage(), writes = [], sends = [], errors = []
-    let drafts = { 1: { direction: '기존 저장 지시', revision } }, local = { state: 'idle', error: '', messages: [] }, failSend = false, conflict = false
+    let drafts = { 1: { direction: '기존 저장 지시', revision } }, local = { state: 'idle', error: '', messages: [], tasks: {}, actions: [], worker_online:true }, failSend = false, conflict = false
     context.on('page', p => p.on('pageerror', error => errors.push(error.message)))
     page.on('pageerror', error => errors.push(error.message))
     try {
         await page.addInitScript(() => { localStorage.setItem('std_session_token', 'fixture-secret'); localStorage.setItem('std_current_nav', 'subtitle_vrew') })
         await context.route('**/*', async route => {
             const request = route.request(), url = new URL(request.url())
-            if (url.origin === 'http://127.0.0.1:3003') {
-                if (url.pathname !== '/api/chat') return route.continue()
+            if (url.origin === base && url.pathname === '/api/std/ai-chat') {
                 if (request.method() === 'POST') {
                     const body = request.postDataJSON(); sends.push(body)
                     assert(!JSON.stringify(body).includes('fixture-secret'))
                     if (failSend) { failSend = false; return route.fulfill({ status: 503, json: {} }) }
-                    local.messages.push({ role: 'user', text: body.message, context: body.context, mode: body.mode }, { role: 'assistant', text: '요청을 확인했습니다.' })
+                    local.messages.push({ seq: local.messages.length + 1, role: 'user', text: body.message, context: body.context, mode: body.mode }, { seq: local.messages.length + 2, role: 'assistant', text: '요청을 확인했습니다.' })
                 }
                 return route.fulfill({ json: local })
             }
@@ -53,9 +52,9 @@ const project = { id, title: '문맥 연결 테스트', status: 'in_progress', s
         const pending = context.waitForEvent('page')
         await page.getByRole('button', { name: 'AI채팅', exact: true }).click()
         const popup = await pending
-        await popup.waitForURL(/127\.0\.0\.1:3003\/chat/)
+        await popup.waitForURL(base + '/std/ai-chat#**')
         await popup.getByText('문맥 연결 테스트 · 씬 1', { exact: true }).waitFor({ timeout: 15000 })
-        const input = popup.locator('#message')
+        const input = popup.getByRole('textbox', {name:'메시지',exact:true})
         await input.fill('현재 씬을 알려줘')
         await input.press('Enter')
         await popup.getByText('요청을 확인했습니다.', { exact: true }).waitFor()
@@ -67,17 +66,17 @@ const project = { id, title: '문맥 연결 테스트', status: 'in_progress', s
         await field.fill('웹에서 작성한 지시')
         await input.fill('손끝 동작만 수정해 줘')
         failSend = true
-        await popup.locator('#scene-edit').click()
-        await popup.locator('#status.error').waitFor()
+        await popup.getByRole('button', {name:'씬 수정 요청',exact:true}).click()
+        await popup.getByRole('alert').filter({hasText:'입력 내용은 보관했습니다.'}).waitFor()
         assert.equal(writes.length, 1)
         assert.equal(writes[0].scene, 1)
         assert.equal(writes[0].draft_revision, revision)
         assert.match(writes[0].direction, /^웹에서 작성한 지시/)
         assert.match(writes[0].direction, /손끝 동작만 수정해 줘/)
         assert.equal(await field.inputValue(), writes[0].direction)
-        await popup.locator('#scene-edit').click()
+        await popup.getByRole('button', {name:'씬 수정 요청',exact:true}).click()
         await input.waitFor({ state: 'visible' })
-        await popup.waitForFunction(() => document.getElementById('message').value === '')
+        await popup.waitForFunction(() => document.getElementById('cloud-chat-message').value === '')
         assert.equal(writes.length, 1, 'Retry must reuse the saved receipt')
         assert.equal(sends.at(-1).receipt.stage, 'direction_saved')
         assert.equal(sends.at(-1).context.scene_number, 1)
@@ -86,7 +85,7 @@ const project = { id, title: '문맥 연결 테스트', status: 'in_progress', s
         conflict = true
         await input.fill('두 번째 씬 수정')
         const sent = sends.length
-        await popup.locator('#scene-edit').click()
+        await popup.getByRole('button', {name:'씬 수정 요청',exact:true}).click()
         await popup.getByText(/웹 편집 버전 충돌 테스트/).waitFor()
         assert.equal(sends.length, sent, 'Version conflict must not dispatch Codex work')
         assert.equal(await input.inputValue(), '두 번째 씬 수정')

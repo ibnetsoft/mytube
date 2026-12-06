@@ -7848,7 +7848,7 @@ export default function StdPortalPage() {
     const chatDirection = chatSceneNumber ? sceneAe.drafts[chatSceneNumber]?.direction ?? sceneAe.storedDrafts[chatSceneNumber]?.direction ?? sceneAe.status[chatSceneNumber]?.direction ?? sceneAeBaseline(selectedProject?.scenes?.find((item: any) => Number(item.scene_number) === chatSceneNumber), chatSceneNumber) : ''
     const chatContext = aiChatContext(selectedProject, currentNav, chatSceneNumber, chatDirection,
         sceneAeEnabled && sceneAe.loaded && !sceneAe.offline && currentNav === 'subtitle_vrew')
-    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction)
+    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction, authedJsonHeaders)
     const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
     const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
     const projectOutputFormat = outputFormatForProject(selectedProject?.project)

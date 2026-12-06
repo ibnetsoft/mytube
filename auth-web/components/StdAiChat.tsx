@@ -6,21 +6,22 @@ import type { AiChatContext } from '@/lib/stdAiChatContext'
 
 const LABELS: Record<string, string> = { ko: 'AI채팅', en: 'AI Chat', vi: 'Chat AI', th: 'แชต AI' }
 
-// The local window retains the worker's token and same-origin boundary.
-// The production web never receives a local execution token.
-export function useStdAiChat(context: AiChatContext | null, saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>) {
+// Only project context and saved direction receipts cross the same-origin bridge.
+// Execution credentials stay on the integrated worker.
+export function useStdAiChat(context: AiChatContext | null, saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>, headers?:Record<string,string>) {
     const popup = useRef<Window | null>(null)
     const bridge = useRef('')
-    const current = useRef({ context, saveInstruction })
-    current.current = { context, saveInstruction }
+    const current = useRef({ context, saveInstruction, headers })
+    current.current = { context, saveInstruction, headers }
     const operations = useRef(new Map<string, { fingerprint: string; result: Promise<unknown> }>())
     const [open, setOpen] = useState(false)
     const [blocked, setBlocked] = useState(false)
     useEffect(() => {
         if (!open) return
-        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current.context }, 'http://127.0.0.1:3003')
+        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current.context,
+            impersonate_email:current.current.headers?.['x-impersonate-email']||'' }, window.location.origin)
         const receive = async (event: MessageEvent) => {
-            if (event.origin !== 'http://127.0.0.1:3003' || event.source !== popup.current || event.data?.bridge !== bridge.current) return
+            if (event.origin !== window.location.origin || event.source !== popup.current || event.data?.bridge !== bridge.current) return
             const data = event.data
             if (data.type === 'air:chat:media-selected') {
                 if (data.project_id === current.current.context?.project_id && Number.isSafeInteger(data.scene_number))
@@ -78,7 +79,7 @@ export function useStdAiChat(context: AiChatContext | null, saveInstruction: (sc
         next.opener = null
         bridge.current = crypto.randomUUID()
         operations.current.clear()
-        next.location.replace('http://127.0.0.1:3003/chat#bridge=' + bridge.current)
+        next.location.replace('/std/ai-chat#bridge=' + bridge.current)
         popup.current = next
         setBlocked(false)
         setOpen(true)

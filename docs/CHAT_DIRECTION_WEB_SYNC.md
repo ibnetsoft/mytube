@@ -1,5 +1,25 @@
 # 채팅 연출 수정과 유저웹 동기화
 
+## 현재 웹 채팅 구조 (2026-12-06)
+
+현재 제품은 **웹 AI채팅 → 인증된 웹 API → Supabase 대화/작업 큐 → 로컬 통합워커 → Codex CLI → Supabase 진행/응답/결과 → 웹 표시** 구조다. 아래의 localhost 팝업 설명은 이전 구현의 이력이다. 현재 웹 버튼은 같은 사이트의 `/std/ai-chat`을 열며, 브라우저에서 `127.0.0.1:3003`으로 연결하지 않는다.
+
+`std_ai_chat_threads`, `std_ai_chat_messages`, `std_ai_chat_requests`가 대화와 상태의 원본이다. `std_ai_chat_workers`는 통합워커의 실제 heartbeat를 표시한다. 웹 API는 기존 로그인과 프로젝트 소유권을 확인한다. 테이블/RPC는 RLS와 service-role 전용 권한으로 보호하며 사용자 브라우저에는 실행 토큰, service key, CLI 대화 ID, 로컬 파일 경로, 프로세스 소유권 정보를 전달하지 않는다. 관리자 대리보기는 기존 서버 인증 경로를 그대로 따른다.
+
+`worker.local_media_supervisor` 안의 `CloudChatService`가 큐를 받는다. 대본워커의 로컬 채팅 서버가 수신하는 경로가 아니다. 큐 claim은 원자적으로 처리하고 실행 회차·90초 lease 토큰을 검사한다. 진행 상태와 Codex 답변을 DB에 기록하고, 로컬 경로·프로세스 정보는 서버 전용 runtime에 보존한다. 실행 lease가 만료되면 무단 재실행 대신 중단/취소 확인 상태로 전환한다. 재시도 시 이전 실행의 실제 종료와 원래 지시 revision을 확인하고, 검증 가능한 기존 완료 영수증은 재렌더 없이 재검증한다.
+
+실행 가능한 계정은 운영자가 `scripts/pair_ai_chat_worker.cjs WORKER_ID OWNER_EMAIL`로 연결한 `std_ai_chat_worker_owners`에 제한한다. 웹 사용자가 스스로 로컬 컴퓨터의 실행 권한을 추가할 수 없다. 미연결 계정도 자신의 대화는 저장·취소할 수 있지만 이 컴퓨터가 명령을 실행하지 않는다. 연결 상태도 해당 계정에 연결된 워커만 조회한다.
+
+씬 수정은 웹 작성 중인 내용을 기존 버전 검사 경로로 먼저 저장·재조회하고, 그 영수증과 요청 원문을 Supabase에 접수한다. 취소 요청도 DB에 저장하고 통합워커가 실제 중단을 확인한 뒤 `cancelled`로 기록한다. 큐 대기는 즉시 취소할 수 있다. 실패 재시도는 같은 요청/원문을 사용하며 지시를 중복 추가하지 않는다. 늦은 응답과 다른 회차·다른 lease의 결과는 저장하지 않는다.
+
+새 씬 요청은 실제 원문이 저장 지시 끝에 포함돼 있는지도 확인한다. 이미 접수된 동일 요청의 전송 재시도는 이후 씬 편집과 무관하게 기존 접수만 재확인하며 새 작업을 만들지 않는다. `std_ai_chat_media_fence`는 실제 영상 포인터 변경에도 실행 lease·회차·초안·소유권을 검사한다. 취소/중단된 CLI의 늦은 영상 선택은 거부하고, 검증 완료된 기존 영상의 일반 선택과 복원은 유지한다. 취소는 이미 완료된 편집을 자동으로 되돌리는 기능이 아니다.
+
+영상 비교는 완료된 요청에 고정된 수정 전 자산과 결과 자산을 읽는다. 기존 인증된 웹 자산 경로로 불러오고 브라우저에서도 실제 파일 SHA를 확인한다. 복원/재적용은 웹에서 버전 선택 요청을 DB에 저장하고 통합워커가 보관 파일의 SHA·디코딩과 현재 씬 버전을 확인한 뒤 미디어 포인터만 변경한다. 대본·초안·음성·자막·시간표·효과·이전 자산은 보존한다. 결과를 DB로 재조회하며 열린 편집기에 같은 origin/창/nonce로 갱신을 알린다.
+
+기존 로컬 대화는 `scripts/migrate_local_ai_chat.cjs`로 소유권을 확인해 이관한다. 기존 파일을 지우거나 다른 계정의 내용을 합치지 않는다. 단일 소유자임이 확인되지 않으면 이관을 중단한다. 다른 탭·기기에서도 동일 계정의 DB 기록을 읽으며, 60개 메시지 단위로 이전 기록을 불러올 수 있다. 로그인/대리보기 계정 변경 시 이전 화면 데이터를 분리한다. 워커가 꺼진 동안에도 대화와 요청은 웹에 남는다.
+
+검증 명령: `python -m pytest tests/test_codex_cloud_chat.py tests/test_codex_chat_{tasks,actions,versions,popup}.py`, `auth-web/tests/std-ai-chat-cloud-browser.cjs`, `auth-web/tests/std-ai-chat-cloud-open-browser.cjs`, `tests/std_ai_chat_queue.sql`. 브라우저 픽스처와 실제 Supabase/통합워커 실행 증거는 구분해 기록한다.
+
 채팅에서 특정 프로젝트·씬의 연출 수정을 맡으면, 작업 시작 때 해당 지시를 `std_project_scenes.metadata.scene_ae_draft`에 저장한다. 채팅 기록이나 로컬 제작 기록만 저장하고 끝내지 않는다.
 
 1. `node scripts/std_sync_scene_direction.cjs read PROJECT_ID LOCAL_MANIFEST.json`으로 현재 씬 지시와 기준 버전을 읽는다. 수정 대상 씬만 `edits`에 남기고 `direction`에 사용자 지시와 정확한 범위를 기록한다. 현재 유효한 지시를 보존하고 대체된 내용은 명확히 구분한다.

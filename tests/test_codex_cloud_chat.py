@@ -1,0 +1,70 @@
+import copy
+import threading
+from datetime import datetime, timezone
+from worker.codex_cloud_chat import CloudExecutor,public
+
+ID='11111111-1111-4111-a111-111111111111'
+
+
+class Store:
+    def __init__(self,record):self.record=record;self.publications=[];self.ok=True
+    def request(self,method,table,**kwargs):
+        if table=='rpc/std_ai_chat_publish':
+            body=kwargs['body'];self.publications.append(copy.deepcopy(body))
+            if self.ok:self.record.update(state=body['p_state'],runtime=body['p_runtime'],progress=body['p_progress'])
+            return self.ok,None
+        if table=='std_ai_chat_requests':return [self.record],1
+        if table=='std_ai_chat_workers':return [],0
+        raise AssertionError(table)
+
+
+def record():return {'id':ID,'created_at':datetime.now(timezone.utc).isoformat(),'attempt':1,'attempt_id':'attempt-token','lease_token':'lease-token','mode':'chat','message':'이름만 답해 주세요.','owner_email':'fixture@example.invalid','context':None,'receipt':None,'runtime':{},'cancel_requested':False}
+
+
+def test_question_runs_codex_stream_and_publishes_only_public_progress(tmp_path,monkeypatch):
+    row=record();store=Store(row);executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
+    def stream(command,prompt):
+        assert 'exec' in command and '--sandbox' in command and row['message'] in prompt
+        yield {'type':'thread.started','thread_id':'22222222-2222-4222-a222-222222222222'}
+        yield {'type':'item.completed','item':{'type':'agent_message','text':'Codex 연결 확인'}}
+    monkeypatch.setattr(executor,'stream',stream)
+    executor.execute()
+    final=store.publications[-1]
+    assert final['p_state']=='completed' and final['p_reply']=='Codex 연결 확인'
+    assert final['p_runtime']['tasks'][ID]['_execution_stopped']
+    assert '_execution_stopped' not in final['p_progress'] and final['p_lease']=='lease-token'
+    assert not (executor.root/'chat'/'conversation.json').exists()
+
+
+def test_cancelled_claim_never_runs_cli(tmp_path,monkeypatch):
+    row=record();row['cancel_requested']=True;store=Store(row);executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
+    monkeypatch.setattr(executor,'question',lambda:(_ for _ in ()).throw(AssertionError('Cancelled work ran')))
+    executor.execute()
+    assert store.publications[-1]['p_state']=='cancelled'
+
+
+def test_lost_lease_stops_execution_and_cannot_publish_completion(tmp_path):
+    from worker.codex_chat_process import ChatCancelled
+    import pytest
+    row=record();store=Store(row);store.ok=False;executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
+    executor.save();assert executor.lost_lease
+    with pytest.raises(ChatCancelled):executor.check_cancel()
+    executor.pool.shutdown()
+
+
+def test_private_nested_data_never_appears_in_progress():
+    assert public({'_local':'private','result':{'_local_path':'secret','asset_id':'safe'},'list':[{'_token':'secret','state':'queued'}]})=={'result':{'asset_id':'safe'},'list':[{'state':'queued'}]}
+
+
+def test_fresh_retry_does_not_reuse_old_stop_or_reply_evidence(tmp_path,monkeypatch):
+    from worker.codex_chat_process import ChatCancelled
+    row=record();row.update(attempt=2,retry_from='failed',runtime={'tasks':{ID:{'id':ID,'attempt':1,'state':'failed','created_at':1,
+        '_execution_stopped':True,'_job_name':'old-owner','reply':'old response','_reply_attempt':1}}})
+    store=Store(row);executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
+    def stream(*args):
+        assert '_execution_stopped' not in executor.task and '_job_name' not in executor.task
+        raise ChatCancelled()
+        yield
+    monkeypatch.setattr(executor,'stream',stream);executor.execute()
+    assert executor.task['state']=='cancelled'
+    assert not any(p['p_reply']=='old response' for p in store.publications)

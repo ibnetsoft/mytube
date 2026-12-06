@@ -1,0 +1,214 @@
+"""Supabase-authoritative chat consumer, hosted by the integrated supervisor."""
+import copy
+import hashlib
+import json
+import logging
+import os
+import shutil
+import socket
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+from worker.codex_local_chat import LocalChat
+from worker.codex_chat_process import ChatCancelled
+from worker.script_worker_store import ScriptStore
+
+TERMINAL={'completed','failed','interrupted','result_failed','cancelled','cancel_pending'}
+
+
+def public(value):
+    if isinstance(value,dict): return {k:public(v) for k,v in value.items() if not k.startswith('_')}
+    if isinstance(value,list): return [public(v) for v in value]
+    return value
+
+
+class CloudExecutor(LocalChat):
+    def __init__(self,record,workspace,worker_id,store=None,stop=None):
+        self.record=record;self.workspace=Path(workspace);self.worker_id=worker_id;self.store=store or ScriptStore()
+        self.service_stop=stop or threading.Event();self.monitor_stop=threading.Event();self.lost_lease=False
+        self.last_contact=time.monotonic();self.last_poll=0;self.lock=threading.RLock();self._version_lock=threading.Lock()
+        self.data=copy.deepcopy(record.get('runtime') or {})
+        self.root=Path(self.data.get('_console_root') or self.workspace/'output/codex-cloud-chat')
+        self.root.mkdir(parents=True,exist_ok=True)
+        identity=record['id'];old=self.data.get('tasks',{}).get(identity)
+        task=old or {'id':identity,'created_at':datetime.fromisoformat(record['created_at'].replace('Z','+00:00')).timestamp(),'timeline':[]}
+        task.update(context=record.get('context'),receipt=record.get('receipt'),message=record['message'],mode=record['mode'])
+        if not old:
+            task.update(state='queued',attempt=record['attempt'],_attempt_id=record['attempt_id'],_artifact_attempt=record['attempt'],updated_at=time.time())
+        self.data.update(thread_id=record.get('cli_thread_id'),tasks={identity:task},messages=[],state='idle',error='',_console_root=str(self.root),_worker_id=worker_id)
+        self._controls={};self._owners={};self._futures={};self._running=set();self._verifying=set()
+        self._active_key=None;self._execution=threading.local();self.result_check_running=False
+        self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='web-chat-codex')
+
+    @property
+    def task(self): return self.data['tasks'][self.record['id']]
+
+    def save(self):
+        # Runtime/private paths are server-only columns. The UI reads progress.
+        runtime=copy.deepcopy(self.data);task=runtime['tasks'][self.record['id']]
+        progress=public(task)
+        reply=next((m['text'] for m in reversed(runtime.get('messages',[])) if m.get('role')=='assistant' and m.get('attempt')==self.record['attempt']),None)
+        if task.get('_reply_attempt')==self.record['attempt']:reply=task.get('reply')
+        try:
+            ok,_=self.store.request('POST','rpc/std_ai_chat_publish',body={
+                'p_id':self.record['id'],'p_worker':self.worker_id,'p_lease':self.record['lease_token'],'p_attempt':self.record['attempt'],
+                'p_state':task['state'],'p_runtime':runtime,'p_progress':progress,'p_reply':reply,'p_cli':runtime.get('thread_id')})
+            if not ok:self.lost_lease=True
+            else:self.last_contact=time.monotonic()
+        except Exception:
+            # A lost acknowledgement never grants a new execution lease.
+            logging.warning('Web chat progress publication deferred (%s)',self.record['id'])
+
+    def check_cancel(self):
+        if self.lost_lease or self.service_stop.is_set() or time.monotonic()-self.last_contact>65:
+            raise ChatCancelled()
+        super().check_cancel()
+
+    def monitor(self):
+        last_renew=0
+        while not self.monitor_stop.wait(1.5):
+            try:
+                rows,_=self.store.request('GET','std_ai_chat_requests',params={
+                    'select':'cancel_requested,lease_token,state,attempt','id':'eq.'+self.record['id'],'limit':'1'})
+                current=rows[0] if rows else {}
+                if current.get('lease_token')!=self.record['lease_token'] or current.get('attempt')!=self.record['attempt']:
+                    self.lost_lease=True;continue
+                if current.get('cancel_requested'):
+                    self._controls.setdefault((self.record['id'],self.record['attempt']),threading.Event()).set()
+                    if self.task['state'] not in TERMINAL:self.phase(self.record['id'],'cancelling','웹에서 취소 요청을 받았습니다.')
+                if time.monotonic()-last_renew>10:
+                    with self.lock:self.save()
+                    self.heartbeat('working');last_renew=time.monotonic()
+            except Exception:logging.warning('Web chat control read deferred (%s)',self.record['id'])
+
+    def heartbeat(self,status='online'):
+        self.store.request('POST','std_ai_chat_workers',params={'on_conflict':'id'},prefer='resolution=merge-duplicates',body={
+            'id':self.worker_id,'label':'이 컴퓨터의 통합워커','pid':os.getpid(),'heartbeat_at':datetime.now(timezone.utc).isoformat(),'status':status})
+
+    def verify_owner(self):
+        context=self.record.get('context')
+        if context:
+            rows,_=self.store.request('GET','std_projects',params={'select':'id,status','id':'eq.'+context['project_id'],
+                'employee_email':'eq.'+self.record['owner_email'],'limit':'1'})
+            if not rows or rows[0]['status'] in ('canceled','cancelled'):raise ValueError('프로젝트 소유권 또는 실행 상태가 바뀌었습니다.')
+
+    def question(self):
+        identity=self.record['id'];attempt=self.record['attempt'];key=(identity,attempt)
+        self._active_key=key;self._running.add(key);self._execution.key=key;self._execution.event=self._controls.setdefault(key,threading.Event())
+        self.task.update(attempt=attempt,_attempt_id=self.record['attempt_id'],_artifact_attempt=attempt)
+        try:
+            self.check_cancel();self.phase(identity,'working','통합워커에서 Codex가 답변하고 있습니다.')
+            executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
+            command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json']
+            if self.data.get('thread_id'):command+=['resume',self.data['thread_id']]
+            command+=['-'];output=[];failed=False
+            prompt=self.request_prompt(self.record['message'],self.record.get('context'),'chat')
+            for event in self.stream(command,prompt):
+                self.check_cancel()
+                if event.get('type')=='thread.started':self.data['thread_id']=event.get('thread_id');self.save()
+                if event.get('type') in ('turn.failed','error'):failed=True
+                item=event.get('item') or {}
+                if event.get('type')=='item.completed' and item.get('type')=='agent_message':output.append(str(item.get('text') or ''))
+            if failed or not output:raise ValueError('Codex 답변 실행에 실패했습니다.')
+            self.phase(identity,'completed','Codex 답변 완료',reply='\n\n'.join(output),finished_at=time.time(),_execution_stopped=True,_reply_attempt=attempt)
+        finally:
+            self._running.discard(key);self._execution.key=None
+            owner=self._owners.get(key)
+            if owner and owner.active_count()==0:
+                owner.stopped=True;owner.close();self.task['_execution_stopped']=True;self.save()
+
+    def version(self):
+        from worker.codex_chat_versions import cached_video,select_version
+        from imageio_ffmpeg import count_frames_and_secs
+        identity=self.record['id'];action=self.record['action']
+        rows,_=self.store.request('GET','std_ai_chat_requests',params={'select':'runtime,state,attempt',
+            'id':'eq.'+self.record['parent_request_id'],'owner_email':'eq.'+self.record['owner_email'],'limit':'1'})
+        parent=rows[0] if rows else {}
+        if parent.get('state')!='completed' or parent.get('attempt')!=action['expected_attempt']:raise ValueError('원래 작업 회차가 바뀌었습니다.')
+        target=parent['runtime']['tasks'][self.record['parent_request_id']]
+        self.phase(identity,'reviewing','선택할 영상의 실제 파일을 검증하고 있습니다.')
+        self.check_cancel();path=cached_video(self.store,target,self.root,action['version'])
+        frames,duration=count_frames_and_secs(str(path))
+        if frames<=0 or duration<=0:raise ValueError('보관된 영상을 디코딩하지 못했습니다.')
+        self.check_cancel()
+        selection=select_version(self.store,target,action['version'],action['expected_revision'])
+        self.phase(identity,'completed','이전 영상 복원 확인' if action['version']=='before' else '수정본 재적용 확인',selection=selection,finished_at=time.time(),_execution_stopped=True)
+
+    def execute(self):
+        identity=self.record['id'];attempt=self.record['attempt']
+        self._execution.key=(identity,attempt)
+        self._execution.event=self._controls.setdefault((identity,attempt),threading.Event())
+        monitor=threading.Thread(target=self.monitor,daemon=True);monitor.start()
+        try:
+            self.verify_owner()
+            if self.record.get('cancel_requested'):
+                self.task.update(attempt=attempt,state='cancelling');self.finish_cancel(identity,attempt);return
+            if self.record.get('runtime') and not self.task.get('_execution_stopped') and self.task.get('_job_name'):
+                previous_worker=self.record['runtime'].get('_worker_id')
+                if previous_worker and previous_worker!=self.worker_id:raise ValueError('이전 컴퓨터에서 실행 종료를 확인해야 재시도할 수 있습니다.')
+            if self.record['mode']=='scene_edit':
+                if self.record.get('retry_from'):
+                    self.task['state']=self.record['retry_from']
+                    self.retry(identity,attempt-1)
+                    future=self._futures.get((identity,attempt))
+                    if future:future.result()
+                else:
+                    self.task.update(attempt=attempt,_attempt_id=self.record['attempt_id'],_artifact_attempt=attempt)
+                    self.run(self.record['message'],self.record['context'],'scene_edit',self.record['receipt'],identity,attempt)
+                while self.task['state'] not in TERMINAL:
+                    self.check_cancel();self.refresh_results();time.sleep(.3)
+            else:
+                self.task.update(attempt=attempt)
+                if self.record.get('retry_from'):
+                    owner=self.owner_for(identity,attempt-1)
+                    if owner and not owner.stop():raise ValueError(owner.blocked_reason or '이전 실행 종료를 확인하지 못했습니다.')
+                    for field in ('_execution_stopped','_job_name','_reply_attempt','reply'):self.task.pop(field,None)
+                if self.record['mode']=='version':self.version()
+                else:self.question()
+        except ChatCancelled:
+            self.finish_cancel(identity,attempt)
+            if self.service_stop.is_set() and not self.record.get('cancel_requested') and not self.lost_lease:
+                self.task.update(state='interrupted',detail='통합워커 종료로 실행을 중단했습니다. 같은 요청으로 재시도할 수 있습니다.');self.save()
+        except Exception as error:
+            self.phase(identity,'failed',str(error) if isinstance(error,ValueError) else '통합워커 실행에 실패했습니다.',finished_at=time.time())
+        finally:
+            try:
+                rows,_=self.store.request('GET','std_ai_chat_requests',params={'select':'cancel_requested','id':'eq.'+identity,'limit':'1'})
+                if rows and rows[0]['cancel_requested'] and not self.lost_lease:self.finish_cancel(identity,attempt)
+            except Exception:pass
+            self.monitor_stop.set();monitor.join(timeout=3)
+            with self.lock:self.save()
+            self.pool.shutdown(wait=True,cancel_futures=True)
+
+
+class CloudChatService:
+    def __init__(self,workspace,store=None,poll=3):
+        self.workspace=Path(workspace);self.store=store or ScriptStore();self.poll=poll;self.stop_event=threading.Event()
+        self.worker_id='integrated-'+hashlib.sha256((socket.gethostname()+str(self.workspace.resolve())).encode()).hexdigest()[:24]
+        self.thread=threading.Thread(target=self.run,name='integrated-web-chat',daemon=True)
+
+    def heartbeat(self,status='online'):
+        self.store.request('POST','std_ai_chat_workers',params={'on_conflict':'id'},prefer='resolution=merge-duplicates',body={
+            'id':self.worker_id,'label':'이 컴퓨터의 통합워커','pid':os.getpid(),'heartbeat_at':datetime.now(timezone.utc).isoformat(),'status':status})
+
+    def run(self):
+        last_heartbeat=0
+        while not self.stop_event.is_set():
+            try:
+                if time.monotonic()-last_heartbeat>15:self.heartbeat();last_heartbeat=time.monotonic()
+                record,_=self.store.request('POST','rpc/std_ai_chat_claim',body={'p_worker':self.worker_id})
+                if record:CloudExecutor(record,self.workspace,self.worker_id,self.store,self.stop_event).execute()
+            except Exception:logging.exception('Integrated web chat queue unavailable')
+            self.stop_event.wait(self.poll)
+        try:self.heartbeat('stopped')
+        except Exception:pass
+
+    def start(self):self.thread.start();return self
+    def stop(self):self.stop_event.set();self.thread.join(timeout=15)
+
+
+def start(workspace):return CloudChatService(workspace).start()

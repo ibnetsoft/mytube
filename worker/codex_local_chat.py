@@ -220,7 +220,7 @@ class LocalChat:
         threading.Thread(target=read,daemon=True).start();threading.Thread(target=drain,daemon=True).start()
         try:
             self.check_cancel();process.stdin.write(prompt);process.stdin.close();started=time.monotonic()
-            scene_task=bool(key and key[0] in self.data['tasks'])
+            scene_task=bool(key and key[0] in self.data['tasks'] and self.data['tasks'][key[0]].get('mode','scene_edit')=='scene_edit')
             try: timeout=max(60,min(86400,int(os.environ.get('CODEX_CHAT_TASK_TIMEOUT_SECONDS','21600')))) if scene_task else 900
             except ValueError: timeout=21600 if scene_task else 900
             while True:
