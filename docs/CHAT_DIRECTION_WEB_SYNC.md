@@ -15,6 +15,23 @@ Python→Codex 전체 자식 프로세스를 작업별로 소유하며 정상 �
 검증: `tests/test_codex_chat_production.py`, `tests/std_ai_chat_script_worker.sql`, `auth-web/tests/std-ai-chat-production-browser.cjs` 및 기존 클라우드 채팅 회귀 검사. 브라우저/대본 생산자 픽스처와 실제 이미지 생성·저장소 검증은 별도 증거로 기록한다. 이 기능 구현 요청만으로 새 실제 대본이나 기존 프로젝트 제작을 임의로 시작하지 않는다.
 
 
+### 실제 생성·취소 검사에서 확인한 종료 동기화 수정 (2026-12-07)
+
+실제 웹에서 대본을 생성하다 취소하면 `stream()`이 이미 작업 프로세스를 종료한 경우에도 그 종료 확인을 작업 runtime에 저장해야 한다. 기존 `if not owner.stopped` 조건은 종료된 실행의 확인 저장과 대본 예약 정리를 건너뛰어, 취소된 대본이 `script_worker_jobs.status=running`으로 남고 다음 생성의 단일 실행 제약에 걸리게 했다. 이미 종료된 프로세스도 확인 저장한 뒤 예약을 `interrupted`로 전환하고 로컬 `job.json`의 저장 revision을 함께 맞춘다. 새 실제 취소 검사에서 DB·로컬 복구 파일의 자동 정리를 재확인했다. 코드 근거: `tests/test_codex_chat_production.py::test_already_stopped_cancel_ack_releases_script_reservation_and_local_copy`. 미확인 실행을 종료된 것으로 간주하는 복구 규칙으로 확대하지 않는다.
+
+
+### 실제 출력 경로와 쓰기 허용 범위 (2026-12-07)
+
+이 컴퓨터의 작업공간 `output`은 다른 드라이브로 이어지는 junction이다. 이미지 CLI의 `workspace-write`만 지정하면 원본 생성은 성공해도 모델 도구가 결과를 junction 대상에 복사하는 단계에서 거부될 수 있다. 이미지 작업 디렉터리를 실제 경로로 resolve하고, 현재 요청·회차의 디렉터리만 `codex exec --add-dir`로 허용한다. 워크스페이스 샌드박스·취소·소유권·등록 fencing은 유지하며 전체 출력 드라이브를 허용하지 않는다. 실패한 회차의 실제 native 원본과 실행 근거는 보존한다. `test_image_generation_grants_only_its_resolved_external_output_directory`가 외부 드라이브 경로에 대한 회귀 검사다.
+
+
+### 실제 웹 대본→씬 이미지 검증 결과 (2026-12-07)
+
+사용자가 확인한 독립 테스트 설정으로 운영 웹 팝업에서 실제 실행했다. 대본 생성 중 취소와 예약 자동 정리, 같은 대본 요청의 실패→3회차 완료, 생성된 4개 씬의 2번 선택, 이미지 실행 중 취소, 같은 이미지 요청의 실패→3회차 완료를 확인했다. 초기 작업 경로 오류는 해당 테스트 요청 폴더에만 의도적으로 발생시켰고, 추가로 위 두 실제 결함을 발견·수정했다. 웹 API는 mock하지 않았다. 대본 저장 원문 SHA, 대본 요청/씬/회차 연결, native 이미지 실행 기록·원본 SHA, 저장소 재조회, 인증된 이미지 표시·다운로드 및 새로고침 후 유지까지 검증했다. 취소 요청의 후속 완료·자산 등록이 없고 사용자 요청 메시지가 중복되지 않음을 최종 DB 재조회했다. 결과/화면/품질 메모는 로컬 `output/codex-local-console/chat/production-e2e-20261207/`에 기록했다.
+
+재실행 도구는 `auth-web/tests/std-ai-chat-production-e2e-live.cjs`이다. 실제 생성이 발생하므로 설정 확인과 명시적 시작 이후에만 `STD_CHAT_GENERATION_CONFIRMED=1`로 실행한다. 이 검증은 대본 초안과 한 장의 씬 이미지이며, 음성·AE·영상 렌더·게시 결과를 뜻하지 않는다.
+
+
 ## 현재 웹 채팅 구조 (2026-12-06)
 
 현재 제품은 **웹 AI채팅 → 인증된 웹 API → Supabase 대화/작업 큐 → 로컬 통합워커 → Codex CLI → Supabase 진행/응답/결과 → 웹 표시** 구조다. 아래의 localhost 팝업 설명은 이전 구현의 이력이다. 현재 웹 버튼은 같은 사이트의 `/std/ai-chat`을 열며, 브라우저에서 `127.0.0.1:3003`으로 연결하지 않는다.

@@ -130,7 +130,7 @@ class CloudExecutor(LocalChat):
     def production(self):
         identity=self.record['id'];attempt=self.record['attempt'];key=(identity,attempt)
         self._active_key=key;self._running.add(key)
-        directory=self.root/identity/str(attempt)
+        directory=(self.root/identity/str(attempt)).resolve()
         directory.mkdir(parents=True,exist_ok=True)
         def finish_owned():
             owner=self._owners.get(key)
@@ -156,7 +156,7 @@ class CloudExecutor(LocalChat):
             else:
                 from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
-                command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
+                command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 failed=False;native_calls=set()
                 for event in self.stream(command,image_prompt(self.record,directory,script_source(self))):
                     self.check_cancel()
@@ -178,8 +178,10 @@ class CloudExecutor(LocalChat):
         finally:
             self._running.discard(key)
             owner=self._owners.get(key)
-            if owner and not owner.stopped:
-                if owner.stop():self.task['_execution_stopped']=True;self.save()
+            if owner and (owner.stopped or owner.stop()):
+                # stream() can already have stopped the tree on cancellation/failure.
+                # Persist that acknowledgement before reconciling the script reservation.
+                self.task['_execution_stopped']=True;self.save()
             if self.record['mode']=='script_generate' and self.task.get('state')!='completed' and self.task.get('_execution_stopped'):
                 # Retain a partial candidate, but never leave a cancelled child marked running.
                 job_id=uuid.uuid5(uuid.UUID(identity),str(attempt)).hex
@@ -187,7 +189,14 @@ class CloudExecutor(LocalChat):
                     bundle=self.store.get(job_id)
                     if bundle['job'].get('ai_chat_request_id')==identity and bundle['job']['status'] in ('running','queued'):
                         bundle['job'].update(status='interrupted',stage='AI채팅 실행 종료 · 부분 결과 보존',updated_at=time.time())
-                        self.store.save(bundle)
+                        revision=self.store.save(bundle)
+                        bundle['job']['storage_revision']=revision
+                        target=self.workspace/'output/codex-local-console'/job_id/'job.json'
+                        target.parent.mkdir(parents=True,exist_ok=True)
+                        temporary=target.with_suffix('.chat-stop.tmp')
+                        temporary.write_text(json.dumps(bundle['job'],ensure_ascii=False),encoding='utf-8')
+                        temporary.replace(target)
+                except ValueError:pass  # A failed initial reservation has no child record.
                 except Exception:logging.warning('Script child termination record needs recovery (%s)',identity)
 
     def version(self):

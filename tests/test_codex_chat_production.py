@@ -127,3 +127,44 @@ def test_selected_script_image_source_checks_owner_sha_and_neighbors(tmp_path):
     source=script_source(executor);assert source['preceding'] is None and source['current']['title']=='first' and source['following']['title']=='second'
     executor.record['owner_email']='other@example.invalid'
     with pytest.raises(ValueError):script_source(executor)
+
+
+def test_already_stopped_cancel_ack_releases_script_reservation_and_local_copy(tmp_path,monkeypatch):
+    from worker.codex_chat_process import ChatCancelled
+    row=record();row['mode']='script_generate'
+    class Reservations(Store):
+        def __init__(self,row):super().__init__(row);self.saved=[]
+        def get(self,identity):return {'job':{'id':identity,'status':'running','ai_chat_request_id':ID}}
+        def save(self,bundle):self.saved.append(copy.deepcopy(bundle));return 2
+    class Stopped:
+        stopped=True
+        def stop(self):raise AssertionError('Already-stopped tree must not be stopped again')
+    store=Reservations(row);executor=CloudExecutor(row,tmp_path,'script-fixture',store)
+    def stream(*args):
+        executor._owners[(ID,1)]=Stopped()
+        raise ChatCancelled()
+        yield
+    monkeypatch.setattr(executor,'stream',stream);executor.execute()
+    assert executor.task['state']=='cancelled' and executor.task['_execution_stopped'] is True
+    assert store.saved[-1]['job']['status']=='interrupted'
+    identity=uuid.uuid5(uuid.UUID(ID),'1').hex
+    local=json.loads((tmp_path/'output/codex-local-console'/identity/'job.json').read_text(encoding='utf-8'))
+    assert local['status']=='interrupted' and local['storage_revision']==2
+
+
+def test_image_generation_grants_only_its_resolved_external_output_directory(tmp_path,monkeypatch):
+    import worker.codex_chat_images as images
+    row=record();row['mode']='image_generate';executor=CloudExecutor(row,tmp_path/'workspace','script-fixture',Store(row))
+    executor.workspace.mkdir(exist_ok=True);executor.root=tmp_path/'external-drive'/'chat';executor.root.mkdir(parents=True)
+    directory=(executor.root/ID/'1').resolve()
+    monkeypatch.setattr(images,'verify_native_generation',lambda *a:{'native_event_id':'fixture'})
+    monkeypatch.setattr(images,'register_image',lambda *a:{'artifact_id':'fixture','sha256':'a'*64})
+    def stream(command,prompt):
+        assert command[command.index('--add-dir')+1]==str(directory)
+        assert command[command.index('--sandbox')+1]=='workspace-write'
+        assert '--dangerously-bypass-approvals-and-sandbox' not in command
+        assert str(directory) in prompt
+        (directory/'image-result.json').write_text(json.dumps({'sha256':'a'*64}),encoding='utf-8')
+        yield {'type':'thread.started','thread_id':'11111111-2222-4333-a444-555555555555'}
+    monkeypatch.setattr(executor,'stream',stream);executor.execute()
+    assert executor.task['state']=='completed'
