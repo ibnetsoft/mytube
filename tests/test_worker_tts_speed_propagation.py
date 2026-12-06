@@ -53,6 +53,8 @@ def test_script_job_uses_worker_saved_speed_when_payload_omits_it(tmp_path, monk
 
 
 def test_worker_speed_is_propagated_to_user_tts_path():
+    route = (ROOT / "auth-web/app/api/std/projects/[projectId]/tts/generate/route.ts").read_text(encoding="utf-8")
+    assert "export { POST } from '@/lib/stdTtsGenerate'" in route
     required_markers = {
         ROOT / "worker" / "dashboard_app.py": [
             'id="auto-setting-tts-speed"',
@@ -61,13 +63,13 @@ def test_worker_speed_is_propagated_to_user_tts_path():
         ROOT / "worker" / "hermes_autopilot.py": [
             '"tts_speed": self.settings.get("tts_speed", 1.0)',
         ],
-        ROOT / "auth-web" / "app" / "api" / "internal" / "worker" / "jobs" / "[jobId]" / "complete" / "route.ts": [
+        ROOT / "auth-web" / "app" / "api" / "worker-central" / "jobs" / "[jobId]" / "complete" / "route.ts": [
             "tts_speed: resultPayload.tts_speed",
         ],
         ROOT / "auth-web" / "app" / "api" / "std" / "topics" / "[topicId]" / "claim" / "route.ts": [
             "tts_speed: topic.progress_payload?.tts_speed || 1",
         ],
-        ROOT / "auth-web" / "app" / "api" / "std" / "projects" / "[projectId]" / "tts" / "generate" / "route.ts": [
+        ROOT / "auth-web" / "lib" / "stdTtsGenerate.ts": [
             "speed: projectTtsSpeed",
         ],
     }

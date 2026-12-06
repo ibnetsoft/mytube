@@ -5,12 +5,12 @@ import { frameAt } from './airMotionClock'
 import { validateSceneRecording } from './stdSceneRecordingContract'
 import { sceneAeEditingEnabled } from './stdSceneAeEditing'
 import { loadStdProjectAssets } from './stdProjectAssets'
-import { nativeSceneSourceSelection } from './stdSceneMedia'
+import { nativeSceneSourceSelection, nativeSceneAudioSelection } from './stdSceneMedia'
 
 export class SceneMotionError extends Error { constructor(message:string,public status=409,public missing:any[]=[]){super(message)} }
-export type SceneMotionLocal={capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string}>}
+export type SceneMotionLocal={mode?:'central';read?:(path:string)=>Promise<Buffer>;playback?:(path:string)=>Promise<string>;capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string;storage?:{gcs_bucket:string;gcs_path:string;storage_provider:'gcs'}}>}
 const KIND='air_motion_scene_job'
-function selectionHash(project:any,scene:any,assets:any[]){const {air_motion_result:_,...metadata}=scene.metadata||{};return createHash('sha256').update(canonical({project:project.project_payload,scene:{id:scene.id,scene_number:scene.scene_number,metadata},assets:assets.filter(a=>![KIND,'air_motion_scene_video'].includes(a.metadata?.kind)).map(a=>({id:a.id,metadata:a.metadata})).sort((a,b)=>a.id.localeCompare(b.id))})).digest('hex')}
+function selectionHash(project:any,scene:any,assets:any[]){const {air_motion_result:_,air_motion_dispatch:__,...metadata}=scene.metadata||{};return createHash('sha256').update(canonical({project:project.project_payload,scene:{id:scene.id,scene_number:scene.scene_number,metadata},assets:assets.filter(a=>![KIND,'air_motion_scene_video'].includes(a.metadata?.kind)).map(a=>({id:a.id,metadata:a.metadata})).sort((a,b)=>a.id.localeCompare(b.id))})).digest('hex')}
 const stableId=(key:string)=>{const h=createHash('sha256').update(key).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
 export function nativeStatus(job:any){
  const phase=job?.progress_message||''
@@ -70,14 +70,14 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    const checked=await local.verify(job,row.metadata.input),receipt=job.payload.native_result
    if(receipt.mp4_sha256!==checked.sha256)throw new SceneMotionError('실제 MP4 SHA가 receipt와 다릅니다.')
    if(canonical(receipt.source_assets)!==canonical(row.metadata.source_assets)||canonical(receipt.cuts)!==canonical(row.metadata.cuts)||receipt.pcm_sha256!==row.metadata.pcm_sha256)throw new SceneMotionError('출력 원화·씬·음성 증명이 현재 작업과 다릅니다.')
-   metadata.result={receipt,sha256:checked.sha256,local_path:checked.path};metadata.output_verified=true
+   metadata.result={receipt,sha256:checked.sha256,local_path:checked.path,...(checked.storage?{storage:checked.storage}:{})};metadata.output_verified=true
   }
   return save(row,metadata)
  }
  function view(row:any){return row?{id:row.id,state:row.metadata.state,progress:row.metadata.progress||0,error:row.metadata.error||null,output:row.metadata.output_verified===true?row.metadata.video_asset_id||null:null}:null}
  async function handle({projectId,email,scene,action,assetId}: {projectId:string;email:string;scene?:number;action:string;assetId?:string}){
   const project=await owned(projectId,email)
-  if(action==='options')return {enabled:true,renderer:'air_worker_canvas_ffmpeg',capability:await local.capability()}
+  if(action==='options')return {enabled:true,renderer:'air_worker_canvas_ffmpeg',transport:local.mode||'isolated',capability:await local.capability()}
   if(!Number.isSafeInteger(scene)||scene!<1)throw new SceneMotionError('씬 번호를 확인해 주세요.',400)
   if(['prepare','render','retry','apply'].includes(action)){
    if(!sceneAeEditingEnabled(project)||project.status==='approved')throw new SceneMotionError('현재 프로젝트 상태에서는 씬 제작을 변경할 수 없습니다.')
@@ -95,7 +95,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    row=await update(row) // Validate Worker ownership and input identity before even cancellation.
    if(action==='cancel'&&row.metadata.worker_job_id&&['queued','preparing','rendering','verifying'].includes(row.metadata.state)){await local.cancel(row.metadata.worker_job_id);row=await update(row)}
    if(row.metadata.output_verified===true&&!row.metadata.video_asset_id){
-    const id=stableId(row.id+':video'),video={id,project_id:projectId,scene_number:n,asset_type:'video',status:'uploaded',file_name:`scene_${n}_air_motion.mp4`,mime_type:'video/mp4',metadata:{kind:'air_motion_scene_video',renderer:'air_worker_canvas_ffmpeg',isolated_only:true,job_asset_id:row.id,sha256:row.metadata.result.sha256,source_assets:row.metadata.source_assets,plan_sha256:row.metadata.input.plan_sha256,receipt:row.metadata.result.receipt,quality_review:'pending_actual_review',scene_applied:false,output_verified:true,url:`/api/std/projects/${projectId}/air-motion?action=result&scene=${n}&asset=${id}`}}
+    const id=stableId(row.id+':video'),video={id,project_id:projectId,scene_number:n,asset_type:'video',status:'uploaded',file_name:`scene_${n}_air_motion.mp4`,mime_type:'video/mp4',metadata:{kind:'air_motion_scene_video',renderer:'air_worker_canvas_ffmpeg',isolated_only:local.mode!=='central',...(local.mode==='central'?{transport:'central',storage_bucket:'content-assets',storage_path:row.metadata.result.local_path,...row.metadata.result.storage}:{}),job_asset_id:row.id,sha256:row.metadata.result.sha256,source_assets:row.metadata.source_assets,plan_sha256:row.metadata.input.plan_sha256,receipt:row.metadata.result.receipt,quality_review:'pending_actual_review',scene_applied:false,output_verified:true,url:`/api/std/projects/${projectId}/air-motion?action=result&scene=${n}&asset=${id}`}}
     const insert=await db.from('std_project_assets').insert(video);if(insert.error&&insert.error.code!=='23505')throw new SceneMotionError('영상 자산 등록에 실패했습니다.',503)
     const existing=await db.from('std_project_assets').select('*').eq('id',id).eq('project_id',projectId).single()
     if(existing.error||existing.data?.metadata?.job_asset_id!==row.id||existing.data?.metadata?.sha256!==row.metadata.result.sha256)throw new SceneMotionError('기존 결과 영상 identity가 다릅니다.')
@@ -105,7 +105,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
     if(row.metadata.selection_sha256!==selectionHash(project,q.data,await rows(projectId)))throw new SceneMotionError('원화·음성 또는 씬 설정이 변경되었습니다. 현재 설정으로 다시 제작해 주세요.')
     if(!row.metadata.output_verified||!row.metadata.video_asset_id)throw new SceneMotionError('실제 영상 검증이 끝난 뒤 적용해 주세요.')
     // A separate explicit choice, preserving any approved/AE clip and settings.
-    const binding={asset_id:row.metadata.video_asset_id,job_asset_id:row.id,plan_sha256:row.metadata.input.plan_sha256,sha256:row.metadata.result.sha256,isolated_only:true,source_selection:nativeSceneSourceSelection(q.data,await rows(projectId),projectId)}
+    const binding={asset_id:row.metadata.video_asset_id,job_asset_id:row.id,plan_sha256:row.metadata.input.plan_sha256,sha256:row.metadata.result.sha256,isolated_only:local.mode!=='central',...(local.mode==='central'?{transport:'central',audio_selection:nativeSceneAudioSelection(project,q.data,await rows(projectId))}:{}),source_selection:nativeSceneSourceSelection(q.data,await rows(projectId),projectId)}
     const bound=await db.from('std_project_scenes').update({metadata:{...q.data.metadata,air_motion_result:binding}}).eq('id',q.data.id).eq('project_id',projectId).eq('updated_at',q.data.updated_at).select('id').maybeSingle()
     if(bound.error||!bound.data)throw new SceneMotionError('씬이 변경되었습니다. 다시 확인해 주세요.')
     const video=(await rows(projectId)).find((a:any)=>a.id===row.metadata.video_asset_id)
@@ -125,7 +125,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
   const recording={audio,timeline:audio.metadata.row_timeline,clocks:audio.metadata.scene_clocks},scope=new Set<number>([n])
   validateSceneRecording(project,scope,recording)
   const scenes=await db.from('std_project_scenes').select('*').eq('project_id',projectId).order('scene_number');if(scenes.error)throw new SceneMotionError('씬 시간표를 읽지 못했습니다.',503)
-  const sourceScenes=scenes.data.map((s:any)=>{const {air_motion_result:_,...metadata}=s.metadata||{};return {...s,metadata}})
+  const sourceScenes=scenes.data.map((s:any)=>{const {air_motion_result:_,air_motion_dispatch:__,...metadata}=s.metadata||{};return {...s,metadata}})
   const original=await freeze(project,sourceScenes,assets,scope,recording,nativePsdSources(projectId,assets,scope,sourceScenes)),frozen=nativeFrozenSnapshot(original),media=await local.files(project,assets,audio,frozen.ordered.map((s:any)=>s.source.id))
   const missingSources=frozen.ordered.filter((s:any)=>!media.dimensions[s.source.id]).map((s:any)=>({scene:s.number,asset:s.source.id,prepare:'기준 원화의 SHA가 같은 격리 로컬 사본을 준비해 주세요.'}));if(missingSources.length)throw new SceneMotionError('기준 원화 준비가 필요합니다.',409,missingSources)
   const compile={projectId,frozen,scope:{kind:'scene_excerpt' as const,projectOrigin:null},dimensions:media.dimensions,pcm:media.pcm,validation:{project,scenes:sourceScenes,assets}}

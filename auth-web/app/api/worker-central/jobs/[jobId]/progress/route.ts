@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { authenticateWorkerRequest, readJsonBodyWithLimit, isHermesJobId } from '@/lib/workerAuth'
+import {centralAirMotion,AIR_MOTION_JOB,supportsCentralMotion} from '@/lib/airMotionWorker'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,6 +24,12 @@ export async function POST(req: NextRequest, { params }: { params: { jobId: stri
     const progressNum = Number(progress)
     if (!Number.isFinite(progressNum) || progressNum < 0 || progressNum > 100) {
         return NextResponse.json({ error: 'invalid_request', detail: 'progress must be a number between 0 and 100' }, { status: 400 })
+    }
+    if(centralAirMotion()){
+        const q=await supabaseAdmin.from('remote_render_queue').select('job_type,status,worker_id,worker_instance_id,lease_id,lease_expires_at').eq('id',params.jobId).maybeSingle()
+        if(q.error)return NextResponse.json({error:'db_error'},{status:503})
+        const r=q.data
+        if(r?.job_type===AIR_MOTION_JOB&&(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!supportsCentralMotion(auth.worker.capabilities)||r.status!=='rendering'||r.worker_id!==auth.worker.worker_id||r.worker_instance_id!==worker_instance_id||r.lease_id!==lease_id||!(Date.parse(r.lease_expires_at)>Date.now())))return NextResponse.json({error:'native_lease_conflict'},{status:409})
     }
 
     // [AIR-0230] see claim/route.ts's comment - table/RPC choice is derived

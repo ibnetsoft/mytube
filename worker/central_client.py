@@ -204,7 +204,22 @@ def claim_job(worker_id: str, worker_instance_id: str, allowed_job_types: list[s
         "worker_id": worker_id, "worker_instance_id": worker_instance_id,
         "allowed_job_types": allowed_job_types,**({'capabilities':capabilities()}if capabilities()else {}),
     })
-    return result if result and result.get("job_id") else None
+    if result and result.get('job_id'):
+        result['lease_expires_at']=lease_epoch(result.get('lease_expires_at'))
+        return result
+    return None
+
+
+def lease_epoch(value):
+    """Postgres TIMESTAMPTZ JSON is ISO-8601; local SQLite clocks are epochs."""
+    import datetime,math
+    if isinstance(value,str):
+        parsed=datetime.datetime.fromisoformat(value.replace('Z','+00:00'))
+        if parsed.tzinfo is None:raise ValueError('Central lease must include a timezone')
+        value=parsed.timestamp()
+    if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
+        raise ValueError('Invalid central lease expiration')
+    return float(value)
 
 
 def report_progress(remote_job_id: str, lease_id: str, worker_instance_id: str, progress: int, message: str,
@@ -247,9 +262,11 @@ def renew_lease(remote_job_id: str, lease_id: str, worker_instance_id: str) -> d
     # "renew-lease" vs "renew" route name (found independently while
     # building the AIR-0230 branch, PR #135) - every renew_lease() call was
     # 404ing on both counts until this merge combined both fixes.
-    return _request("POST", f"/api/internal/worker/jobs/{remote_job_id}/renew", {
+    result=_request("POST", f"/api/internal/worker/jobs/{remote_job_id}/renew", {
         "lease_id": lease_id, "worker_instance_id": worker_instance_id,
     })
+    result['lease_expires_at']=lease_epoch(result.get('lease_expires_at'))
+    return result
 
 
 def new_idempotency_key() -> str:

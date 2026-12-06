@@ -75,7 +75,12 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
     // Never fall back to an unverified request file ID, including invalid assetId + driveFileId pairs.
     if (!asset) return NextResponse.json({ success: false, error: 'Asset not found' }, { status: 404 })
 
-    if(asset.metadata?.kind==='air_motion_scene_video'){
+    if(asset.metadata?.kind==='air_motion_scene_video'&&asset.metadata.transport==='central'){
+        const m=asset.metadata
+        if(m.output_verified!==true||m.sha256!==m.receipt?.mp4_sha256||m.gcs_path!==`std-projects/${project.id}/air-motion/verified/${m.receipt?.job_identity}/${m.sha256}.mp4`)return NextResponse.json({error:'invalid_native_archive'},{status:409})
+        // Completed media remains readable through the existing owned GCS path,
+        // including when new native submissions have been switched off.
+    }else if(asset.metadata?.kind==='air_motion_scene_video'){
         const {GET}=await import('../../air-motion/route')
         const target=new URL(req.url);target.pathname=target.pathname.replace(/\/assets\/file$/,'/air-motion');target.search=''
         target.searchParams.set('action','result');target.searchParams.set('scene',String(asset.scene_number));target.searchParams.set('asset',asset.id)

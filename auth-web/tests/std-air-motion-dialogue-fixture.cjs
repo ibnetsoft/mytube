@@ -2,7 +2,8 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 /** Export only existing recorded data, pixels and technical QA receipts into an isolated repository.
  * No new quality/anatomy/operating approval is created. */
 async function dialogueFixture(root){
- const base=path.resolve('../output/air-motion-007r4-20261205/dialogue-half-repair'),raw=JSON.parse(fs.readFileSync(path.join(base,'input.json'))),plan=JSON.parse(fs.readFileSync(path.join(base,'plan.json'))),qa=JSON.parse(fs.readFileSync(path.join(base,'dialogue-qa.json'))),project=structuredClone(raw.project),id=project.id
+ const base=path.resolve(process.env.AIR_MOTION_DIALOGUE_FIXTURE_ROOT||'../output/air-motion-007r4-20261205/dialogue-half-repair'),raw=JSON.parse(fs.readFileSync(path.join(base,'input.json'))),plan=JSON.parse(fs.readFileSync(path.join(base,'plan.json'))),qa=JSON.parse(fs.readFileSync(path.join(base,'dialogue-qa.json'))),project=structuredClone(raw.project),id=project.id
+ if(process.env.AIR_MOTION_DIALOGUE_MEDIA_ROOT)for(const [key,file]of Object.entries(raw.files)){if(!fs.existsSync(file))raw.files[key]=path.resolve(process.env.AIR_MOTION_DIALOGUE_MEDIA_ROOT,path.basename(file))}
  project.employee_email='pilot-owner@example.test';project.scene_ae_editing=true;project.status='in_progress'
  // This is an explicit saved test excerpt, not a rewrite of the complete production episode.
  const originalPayload=project.project_payload

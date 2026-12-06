@@ -28,7 +28,7 @@ def test_music_hermes_trigger_uses_remote_hermes_queue_and_queue_key():
 
 
 def test_complete_route_chains_prompt_pack_after_music_trend_completion():
-    source = (ROOT / "auth-web" / "app" / "api" / "internal" / "worker" / "jobs" / "[jobId]" / "complete" / "route.ts").read_text(encoding="utf-8")
+    source = (ROOT / "auth-web" / "app" / "api" / "worker-central" / "jobs" / "[jobId]" / "complete" / "route.ts").read_text(encoding="utf-8")
 
     assert "syncMusicTrendPromptPack" in source
     assert "music_trend_analyze" in source

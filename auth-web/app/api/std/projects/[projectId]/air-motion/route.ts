@@ -4,9 +4,10 @@ import {requireStdUser} from '@/lib/stdWeb'
 import {loadStdProjectAssets} from '@/lib/stdProjectAssets'
 import {freezeMotionCuts} from '@/lib/stdMotionAutomation'
 import {validateSceneRecording} from '@/lib/stdSceneRecordingContract'
-import {connectPreparedMotion,isolatedAirMotion,admitMotionJob} from '@/lib/airMotionWorker'
+import {connectPreparedMotion,isolatedAirMotion,centralAirMotion,admitMotionJob} from '@/lib/airMotionWorker'
 
 export const dynamic='force-dynamic'
+export const maxDuration=300
 /** Isolated preparation/admission only. Does not enqueue either legacy AE or
  * central jobs; the existing authenticated local jobs/submit handles the test. */
 async function legacyPrepare(req:Request,{params}:{params:{projectId:string}}){
@@ -42,15 +43,18 @@ async function sceneRequest(req:Request,params:{projectId:string},body:any){
     const {createSceneMotionService,SceneMotionError}=await import('@/lib/stdAirMotionScene')
     const reply=(value:any,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
     try{
-        const config=await isolatedSceneConfig(req.url) // Includes DB/Worker quarantine before authentication I/O.
+        const central=centralAirMotion()
+        const config=central?null:await isolatedSceneConfig(req.url) // Isolated mode retains its existing quarantine.
         const origin=req.headers.get('origin');if(origin&&origin!==new URL(req.url).origin)return reply({error:'origin_mismatch'},403)
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
-        const service=createSceneMotionService(db,createSceneMotionLocal(config),freezeMotionCuts)
+        const transport=central?(await import('@/lib/stdAirMotionCentral')).createSceneMotionCentral(db):createSceneMotionLocal(config!)
+        const service=createSceneMotionService(db,transport,freezeMotionCuts)
         const result=await service.handle({projectId:params.projectId,email:auth.requester.email,scene:body.scene,action:body.action,assetId:body.assetId})
         if(body.action==='result'){
+            if(transport.playback)return new Response(null,{status:307,headers:{Location:await transport.playback(result.file),'Cache-Control':'private, no-store'}})
             const {readFile}=await import('node:fs/promises'),{createHash}=await import('node:crypto')
-            const data=await readFile(result.file);if(createHash('sha256').update(data).digest('hex')!==result.sha256)throw new SceneMotionError('영상 파일이 검증 후 변경되었습니다.')
-            return new Response(data,{headers:{'Content-Type':'video/mp4','Cache-Control':'private, no-store','Content-Length':String(data.length)}})
+            const data=transport.read?await transport.read(result.file):await readFile(result.file);if(createHash('sha256').update(data).digest('hex')!==result.sha256)throw new SceneMotionError('영상 파일이 검증 후 변경되었습니다.')
+            return new Response(new Uint8Array(data),{headers:{'Content-Type':'video/mp4','Cache-Control':'private, no-store','Content-Length':String(data.length)}})
         }
         return reply(result)
     }catch(error){return reply({error:error instanceof Error?error.message:'Motion 작업 오류',...(error instanceof SceneMotionError&&error.missing.length?{state:'preparation_required',missing:error.missing}:{})},error instanceof SceneMotionError?error.status:409)}

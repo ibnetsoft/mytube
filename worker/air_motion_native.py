@@ -16,9 +16,10 @@ def digest(file):
     with Path(file).open('rb')as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def enabled():
-    # Never enabled against the operational central server, even with a flag.
     url=os.getenv('AIRWORKER_CENTRAL_SERVER_URL','http://127.0.0.1')
-    return os.getenv('AIR_MOTION_ISOLATED_TEST')=='1'and urlparse(url).hostname in ('127.0.0.1','localhost','::1')
+    isolated=os.getenv('AIR_MOTION_ISOLATED_TEST')=='1'and urlparse(url).hostname in ('127.0.0.1','localhost','::1')
+    central=os.getenv('AIR_MOTION_CENTRAL_ENABLED')=='1' and urlparse(url).scheme=='https' and urlparse(os.getenv('AIRWORKER_STORAGE_ORIGIN','')).scheme=='https'
+    return isolated or central
 
 def runtime_errors():
     import importlib.util
@@ -38,7 +39,7 @@ def runtime_errors():
     if not(bundled or os.getenv('AIR_MOTION_FFPROBE')and Path(os.environ['AIR_MOTION_FFPROBE']).is_file()or shutil.which('ffprobe')):errors.append('ffprobe')
     return errors
 
-def capabilities():return {'air_motion':{'contract':'air_motion_plan:v1','renderer':RENDERER,'compilers':COMPILERS,'features':FEATURES}}if enabled()and not runtime_errors()else {}
+def capabilities():return {'air_motion':{'contract':'air_motion_plan:v1','renderer':RENDERER,'compilers':COMPILERS,'features':FEATURES,'transports':['supabase-scoped/v1']}}if enabled()and not runtime_errors()else {}
 
 def submit(payload_value,priority=100,max_retries=3):
     import job_store,sqlite3,uuid
@@ -72,18 +73,26 @@ def exclusive(directory):
 
 def payload(job):
     p=job.get('payload',{});p=p.get('metadata',{}).get('air_motion',p)
-    if not enabled():raise PermissionDenied('Native renderer is restricted to isolated local tests')
+    if not enabled():raise PermissionDenied('Native renderer is not explicitly enabled')
     errors=runtime_errors()
     if errors:raise ValueError('preparation_required: '+', '.join(errors))
     if job.get('job_type')!=JOB_TYPE or p.get('contract')!='air_motion_job/v1'or p.get('renderer')!=RENDERER or not p.get('project_id')or any(not re.fullmatch('[a-f0-9]{64}',str(p.get(k,'')))for k in ('plan_sha256','bundle_sha256')):raise ValueError('Invalid native job identity')
     if p.get('qualification')not in ('technical_fixture','reviewed_sources'):raise ValueError('Missing asset qualification')
+    storage=p.get('bundle',{}).get('storage_path')
+    if storage:
+        if p['qualification']!='reviewed_sources' or p['bundle'].get('storage_bucket')!='content-assets' or not re.fullmatch(r'[a-zA-Z0-9_-]+',p['project_id']) or storage!=f"std-projects/{p['project_id']}/air-motion/inputs/{p['plan_sha256']}/{p['bundle_sha256']}.zip":raise PermissionDenied('Invalid scoped native bundle')
+    elif not(os.getenv('AIR_MOTION_ISOLATED_TEST')=='1' and urlparse(os.getenv('AIRWORKER_CENTRAL_SERVER_URL','http://127.0.0.1')).hostname in ('127.0.0.1','localhost','::1')):
+        raise PermissionDenied('Central native jobs require a scoped storage package')
     return p
 
-def unpack(job_input,directory,metrics=None):
+def unpack(job_input,directory,metrics=None,*,job=None,cancel=lambda:None):
     metrics=metrics if metrics is not None else {};began=time.monotonic()
     bundle=job_input['bundle']
-    if bool(bundle.get('local_path'))==bool(bundle.get('drive_file_id')):raise ValueError('Exactly one scoped input package is required')
-    if bundle.get('local_path'):
+    if sum(bool(bundle.get(k))for k in ('local_path','drive_file_id','storage_path'))!=1:raise ValueError('Exactly one scoped input package is required')
+    if bundle.get('storage_path'):
+        from air_motion_transport import download_bundle
+        source=download_bundle(job,job_input,directory/'download',cancel)
+    elif bundle.get('local_path'):
         allowed=Path(os.environ['AIR_MOTION_TEST_INPUT_ROOT']).resolve();source=Path(bundle['local_path']).resolve()
         if not source.is_relative_to(allowed):raise PermissionDenied('Local package is outside the isolated input root')
     else:
@@ -138,7 +147,7 @@ def execute(job,directory,stage,cancel,*,test_nvenc_device=None):
 def _execute(job,directory,stage,cancel,*,test_nvenc_device=None):
     p=payload(job);directory=Path(directory);start=time.monotonic();metrics={}
     with exclusive(directory):
-        cancel();stage('asset_preparation',2);t=time.monotonic();manifest,m=unpack(p,directory,metrics);metrics['asset_prepare_seconds']=time.monotonic()-t
+        cancel();stage('asset_preparation',2);t=time.monotonic();manifest,m=unpack(p,directory,metrics,job=job,cancel=cancel);metrics['asset_prepare_seconds']=time.monotonic()-t
         plan=m.get('plan');base=manifest.parent
         if plan and(plan.get('projectId')!=p['project_id']or plan.get('planHash')!=p['plan_sha256']):raise ValueError('Package/project/Plan SHA mismatch')
         files=m.get('assets',[]);expected_files={'motion-input.json',m['audio']['file'],m['pcm']['file'],*(f['file']for f in files)}
@@ -159,6 +168,13 @@ def _execute(job,directory,stage,cancel,*,test_nvenc_device=None):
         if pcm.stat().st_size!=samples*4:raise ValueError('Original recording decoded length differs from the frozen PCM; never truncate speech')
         if pcm.stat().st_size>128*1024**2:raise ValueError('PCM exceeds the 128 MiB native job profile')
         if digest(pcm)!=m['pcm']['sha256']:raise ValueError('PCM SHA mismatch')
+        if p['bundle'].get('storage_path') and pcm.exists():
+            # A supplied/cached PCM cannot substitute a different original voice.
+            check=directory/'original-decoded-check.f32le'
+            try:
+                subprocess.run([ffmpeg(),'-v','error','-i',str(base/m['audio']['file']),'-ac','1','-ar','48000','-af',f'atrim=end_sample={samples+1}','-f','f32le',str(check)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                if check.stat().st_size!=samples*4 or digest(check)!=expected_pcm.get('sha256'):raise ValueError('Original recording/PCM SHA mismatch')
+            finally:check.unlink(missing_ok=True)
         receipt_file=directory/'receipt.json';output=directory/'output.mp4';compiled=directory/'compiled-plan.json';result_file=directory/'render-result.json'
         stage('plan_validation',8);args={'manifest':str(manifest),'projectId':p['project_id'],'qualification':p['qualification'],'serverAdmitted':job.get('source')=='central_server','planHash':p['plan_sha256'],'output':str(output),'compiledPlan':str(compiled),'cancelFile':str(directory/'cancel.flag')}
         from motion_runtime import executable
@@ -230,7 +246,16 @@ def process_job(job,adapter,*,state,report,renew,progress=lambda *a:None):
     import job_store
     from worker_config import TEMP_DIR,CANCEL_FLAG_DIR,WORKER_INSTANCE_ID
     from logging_setup import get_job_logger
-    log=get_job_logger(job['job_id']);job_id=job['job_id'];p=payload(job);identity=hashlib.sha256(json.dumps([job.get('remote_job_id')or job_id,p['project_id'],p['plan_sha256']],separators=(',',':')).encode()).hexdigest();directory=TEMP_DIR/'air-motion'/identity
+    log=get_job_logger(job['job_id']);job_id=job['job_id']
+    try:p=payload(job)
+    except Exception as e:
+        if job_store.get_job(job_id)['status'] not in job_store.TERMINAL_STATUSES:
+            code='AIR_MOTION_PERMISSION_DENIED' if isinstance(e,PermissionDenied) else 'AIR_MOTION_PLAN_INVALID'
+            job_store.transition(job_id,job_store.FAILED,reason='Native claim validation failed',error_code=code,error_message=str(e)[:2000])
+            report(job_store.get_job(job_id),log,success=False,error_code=code,error_message=str(e)[:2000])
+        state('idle',None,0,last_error='Native claim validation failed')
+        return
+    identity=hashlib.sha256(json.dumps([job.get('remote_job_id')or job_id,p['project_id'],p['plan_sha256']],separators=(',',':')).encode()).hexdigest();directory=TEMP_DIR/'air-motion'/identity
     if job['status']==job_store.COMPLETED:report(job,log,success=True,output_ref=job['output_path']);return
     thread,stop=renew(job,log)
     directory.mkdir(parents=True,exist_ok=True);phase_state={'last':None}
@@ -248,12 +273,15 @@ def process_job(job,adapter,*,state,report,renew,progress=lambda *a:None):
             phase_state['last']=name
     try:
         job_store.transition(job_id,job_store.PREPARING,reason='native asset/Plan preparation');stage('asset_preparation',1)
-        test_device=os.getenv('AIR_MOTION_TEST_NVENC_DEVICE')if enabled()else None
+        test_device=os.getenv('AIR_MOTION_TEST_NVENC_DEVICE')if os.getenv('AIR_MOTION_ISOLATED_TEST')=='1' and urlparse(os.getenv('AIRWORKER_CENTRAL_SERVER_URL','')).hostname in ('127.0.0.1','localhost','::1') else None
         output,receipt,metrics=execute(job,directory,stage,cancel,test_nvenc_device=int(test_device)if test_device else None)
         if job_store.get_job(job_id)['status']==job_store.PREPARING:job_store.transition(job_id,job_store.RENDERING,reason='verified native checkpoint reused')
         stage('upload',94);job_store.transition(job_id,job_store.UPLOADING,reason='verified native MP4 only')
         progress(job,log,'UPLOADING',94,'Uploading verified native MP4')
-        if p['bundle'].get('drive_file_id'):
+        if p['bundle'].get('storage_path'):
+            from air_motion_transport import CentralMotionUploadAdapter
+            adapter=CentralMotionUploadAdapter(job,cancel)
+        elif p['bundle'].get('drive_file_id'):
             from upload_adapter import GoogleDriveUploadAdapter
             adapter=GoogleDriveUploadAdapter()
         t=time.monotonic();stable_job={**job,'job_id':identity};delivered=adapter.upload(output,stable_job);cancel();metrics['upload_seconds']=time.monotonic()-t

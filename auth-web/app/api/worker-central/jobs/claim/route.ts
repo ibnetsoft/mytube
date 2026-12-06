@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { authenticateWorkerRequest, readJsonBodyWithLimit, logWorkerAuditEvent, isHermesWorker } from '@/lib/workerAuth'
-import { narrowMotionJobTypes, AIR_MOTION_JOB, assertMotionJobInput } from '@/lib/airMotionWorker'
+import { narrowMotionJobTypes, AIR_MOTION_JOB, assertMotionJobInput, centralAirMotion } from '@/lib/airMotionWorker'
 
 export const dynamic = 'force-dynamic'
 
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     if (!job) {
         return NextResponse.json({ job: null })
     }
-    if(job.job_type===AIR_MOTION_JOB){try{assertMotionJobInput(job.metadata?.air_motion)}catch{return NextResponse.json({error:'invalid_native_job'}, {status:409})}}
+    if(job.job_type===AIR_MOTION_JOB){try{const input=assertMotionJobInput(job.metadata?.air_motion);if(centralAirMotion()&&!input.bundle.storage_path)throw Error('Scoped central package required')}catch{return NextResponse.json({error:'invalid_native_job'}, {status:409})}}
 
     return NextResponse.json({
         job_id: job.id,

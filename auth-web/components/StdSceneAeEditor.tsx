@@ -158,7 +158,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
     }, [refresh])
 
     useEffect(()=>{
-        if(!active||!projectId||process.env.NODE_ENV==='production'||!['localhost','127.0.0.1','[::1]'].includes(window.location.hostname))return
+        if(!active||!projectId)return // Server-owned options enforce deployment and Worker authorization.
         const controller=new AbortController()
         void fetch(nativeEndpoint,{headers,signal:controller.signal,cache:'no-store'}).then(async res=>{const data=res.ok?await res.json():null;if(!controller.signal.aborted&&project.current===projectId)setNativeEnabled(data?.enabled===true)}).catch(()=>{})
         return ()=>controller.abort()
@@ -337,7 +337,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
     {editor.native?.enabled&&<div className="flex w-full flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2" aria-label="씬 제작 방식">
         <label>제작 방식 <select aria-label="제작 방식" value={editor.native.renderers[scene]||'ae'} disabled={editor.native.busy.has(scene)||nativeWorking} onChange={event=>editor.native.select(scene,event.target.value as 'ae'|'air_motion')}>
-            <option value="ae">기존 After Effects</option><option value="air_motion">AIR Motion Engine · 격리 시험</option>
+            <option value="ae">기존 After Effects</option><option value="air_motion">AIR Motion Engine</option>
         </select></label>
         {editor.native.renderers[scene]==='air_motion'&&<>
             <span>기존 씬의 저장된 효과·원화·확정 음성을 사용합니다.</span>

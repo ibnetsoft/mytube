@@ -9,7 +9,7 @@ def read(path: str) -> str:
 
 
 def test_worker_completion_mirrors_content_feedback_to_notion():
-    source = read("auth-web/app/api/internal/worker/jobs/[jobId]/complete/route.ts")
+    source = read("auth-web/app/api/worker-central/jobs/[jobId]/complete/route.ts")
 
     assert "syncContentFeedbackToNotion" in source
     assert ".from('content_generation_feedback')" in source

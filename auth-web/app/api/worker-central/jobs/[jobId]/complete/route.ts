@@ -5,6 +5,7 @@ import { enqueueMusicPromptPackFromTrendJob } from '@/lib/musicHermesTrigger'
 import { syncContentFeedbackToNotion } from '@/lib/notionLearningSync'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
 
 function stripGeneratedPlanningText(rawScriptText: string | null | undefined): string {
     const text = String(rawScriptText || '').trim()

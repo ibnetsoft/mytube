@@ -180,6 +180,9 @@ def _start_lease_renewal(job: dict, job_log) -> tuple[threading.Thread, threadin
         while not stop_event.wait(LEASE_RENEW_INTERVAL_SECONDS):
             try:
                 result = central_client.renew_lease(job["remote_job_id"], job["lease_id"], WORKER_INSTANCE_ID)
+                if job.get('job_type')==NATIVE_JOB_TYPE and result.get('cancel_requested'):
+                    (CANCEL_FLAG_DIR/f"{job['job_id']}.cancel").touch()
+                    return
                 job_store.update_lease(job["job_id"], result["lease_expires_at"])
                 job_log.info(f"Lease renewed, expires_at={result['lease_expires_at']:.1f}")
             except Exception as e:

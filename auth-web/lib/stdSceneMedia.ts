@@ -74,6 +74,14 @@ export function nativeSceneSourceSelection(scene:any,assets:any[],projectId:stri
     return JSON.stringify([metadata.image_asset_id||null,metadata.video_asset_id||null,metadata.director_visual_preview?.asset_id||null,sources])
 }
 
+export function nativeSceneAudioSelection(project:any,scene:any,assets:any[]):string {
+    const recordings=assets.filter(a=>a.project_id===project.id&&['uploaded','assigned'].includes(a.status)&&a.metadata?.contract==='scene_editor_recording/v1'&&a.metadata.scene_clocks?.[String(scene.scene_number)]).sort((a,b)=>String(a.id).localeCompare(String(b.id)))
+    const indexes=new Set(recordings.flatMap(a=>Object.keys(a.metadata.row_timeline||{})))
+    const audioAssets=assets.filter(a=>a.project_id===project.id&&['uploaded','assigned'].includes(a.status)&&(a.asset_type==='audio'||/^audio\//.test(a.mime_type||''))).map(a=>[a.id,a.metadata?.sha256||null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))
+    const stable=(v:any):any=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v
+    return JSON.stringify(stable({audioAssets,recordings:recordings.map(a=>({id:a.id,sha256:a.metadata.sha256,duration:a.metadata.duration_seconds,rows:a.metadata.row_timeline,clocks:a.metadata.scene_clocks})),subtitles:(project.project_payload?.subtitles||[]).map((row:any,i:number)=>({i,row})).filter((v:any)=>indexes.has(String(v.i)))}))
+}
+
 /** One authoritative visual selector for frozen continuity review and final composition. */
 export function resolveSceneMedia(project: any, scene: any, assets: any[], override?: any) {
     const number = Number(scene.scene_number)
@@ -84,11 +92,13 @@ export function resolveSceneMedia(project: any, scene: any, assets: any[], overr
     const image = originals.find(a => String(a.asset_type).toLowerCase() === 'image')
     const video = originals.find(a => String(a.asset_type).toLowerCase() === 'video')
     const nativeBinding=scene.metadata?.air_motion_result
-    if(process.env.NODE_ENV!=='production'&&nativeBinding?.isolated_only===true){
+    if((process.env.NODE_ENV!=='production'&&nativeBinding?.isolated_only===true)||nativeBinding?.transport==='central'&&nativeBinding.isolated_only===false){
         const result=assets.find(a=>a.id===nativeBinding.asset_id&&a.project_id===project.id&&Number(a.scene_number)===number&&a.metadata?.kind==='air_motion_scene_video')
         const job=assets.find(a=>a.id===nativeBinding.job_asset_id&&a.project_id===project.id&&Number(a.scene_number)===number&&a.metadata?.kind==='air_motion_scene_job')
+        if(nativeBinding.transport==='central'&&(result?.metadata?.transport!=='central'||result?.metadata?.isolated_only!==false||!job?.metadata?.input?.bundle?.storage_path))throw new Error('중앙 Motion 결과의 전달 증명이 다릅니다.')
         if(job?.metadata?.base_source_assets?.some((a:any)=>originals.some(v=>v.id===a.id&&v.metadata?.sha256!==a.sha256)))throw new Error('현재 원화와 연결된 검증 Motion 영상이 아닙니다.')
         if(nativeBinding.source_selection===nativeSceneSourceSelection(scene,assets,project.id)){
+        if(nativeBinding.transport==='central'&&nativeBinding.audio_selection!==nativeSceneAudioSelection(project,scene,assets))throw new Error('현재 저장 음성·화자 시간표와 연결된 검증 Motion 영상이 아닙니다. 다시 제작하거나 검증 후 적용해 주세요.')
         if(!result||job?.metadata?.output_verified!==true||result.metadata.sha256!==nativeBinding.sha256||job.metadata.result?.sha256!==nativeBinding.sha256||job.metadata.input?.plan_sha256!==nativeBinding.plan_sha256||!job.metadata.base_source_assets?.length||!job.metadata.base_source_assets.every((a:any)=>originals.some(v=>v.id===a.id&&v.project_id===project.id&&v.metadata?.sha256===a.sha256)&&result.metadata.source_assets?.some((v:any)=>v.id===a.id&&v.sha256===a.sha256)))throw new Error('현재 원화와 연결된 검증 Motion 영상이 아닙니다.')
         return result
         }
