@@ -3,6 +3,8 @@
 -- Existing web/Worker APIs use service_role; no membership/token/PRO policy change.
 -- Snapshot live ACLs/policies first. Do not roll back by reopening client access.
 BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '10s';
 ALTER TABLE public.global_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.remote_render_queue ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.global_settings FROM PUBLIC, anon, authenticated;

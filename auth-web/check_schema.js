@@ -1,12 +1,15 @@
 const { createClient } = require('@supabase/supabase-js')
 
-const supabase = createClient(
-    'https://giorysjpgxzdypbmxwmx.supabase.co',
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdpb3J5c2pwZ3h6ZHlwYm14d214Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2OTg0MTc3OSwiZXhwIjoyMDg1NDE3Nzc5fQ.bVpsP4y3NS1yXFpe0YZjKWCz_zHYOiXsEmm_GL3mXHw'
-)
 
 async function createMissingProfile() {
-    const userId = 'ba2f2a43-c6ea-4fe2-a6a3-0f861d93afc6' // ejsh0519@naver.com
+    if (process.env.AIR_STUDIO_OPERATOR_APPLY !== '1') throw new Error('Explicit operator apply approval is required')
+    const userId = process.env.AIR_STUDIO_PROFILE_ID
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+    if (!url || !key || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId || '')) throw new Error('Explicit server configuration and target profile ID are required')
+    const origin = new URL(url)
+    if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash) throw new Error('Explicit HTTPS server configuration is required')
+    const supabase = createClient(url, key)
 
     const { data, error } = await supabase
         .from('profiles')
@@ -17,10 +20,11 @@ async function createMissingProfile() {
         })
     
     if (error) {
-        console.error('Error creating profile:', error.message)
+        throw new Error('Profile write rejected; response details omitted')
     } else {
         console.log('Profile created successfully for', userId)
     }
 }
 
-createMissingProfile()
+module.exports = { createMissingProfile }
+if (require.main === module) createMissingProfile().catch(() => { console.error('Profile helper failed; credential details omitted.'); process.exitCode = 1 })

@@ -55,9 +55,11 @@ if os.path.exists(_ffprobe_path):
 else:
     print(f"WARNING: ffprobe.exe not found at {_ffprobe_path} - run `python _dev/fetch_ffprobe.py` first. Building WITHOUT ffprobe bundled.")
 
-_ffprobe_license_path = os.path.join(root, "_dev", "vendor", "ffprobe", "FFmpeg-LICENSE.txt")
-if os.path.exists(_ffprobe_license_path):
-    datas.append((_ffprobe_license_path, "licenses"))
+# Always use the verified full GPL; a vendor cache's short -L notice is not it.
+import sys
+if root not in sys.path: sys.path.insert(0, root)
+from scripts.air_worker_license_inputs import ffmpeg_license_data
+datas.append(ffmpeg_license_data(root))
 
 _notices_src = os.path.join(SPECPATH, "THIRD_PARTY_NOTICES.md")
 if os.path.exists(_notices_src):

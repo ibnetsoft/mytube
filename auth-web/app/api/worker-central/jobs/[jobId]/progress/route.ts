@@ -33,6 +33,7 @@ export async function POST(req: NextRequest, { params }: { params: { jobId: stri
         const permitted=r?.metadata?.air_motion?.bundle?.storage_path?centralAirMotion()&&supportsCentralMotion(auth.worker.capabilities):isolatedAirMotion(req.url)&&supportsAirMotion(auth.worker.capabilities)
         if(r?.job_type===AIR_MOTION_JOB&&r.metadata?.air_motion?.bundle?.storage_path){try{await requireMotionPilotQueue(supabaseAdmin,r,auth.worker.worker_id)}catch{return NextResponse.json({error:'native_pilot_scope_conflict'},{status:409})}}
         if(r?.job_type===AIR_MOTION_JOB&&(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!permitted||r.status!=='rendering'||r.worker_id!==auth.worker.worker_id||r.worker_instance_id!==worker_instance_id||r.lease_id!==lease_id||!(Date.parse(r.lease_expires_at)>Date.now())))return NextResponse.json({error:'native_lease_conflict'},{status:409})
+        if(r&&r.job_type!==AIR_MOTION_JOB&&(!auth.worker.allowed_job_types.includes(r.job_type)||r.status!=='rendering'||r.worker_id!==auth.worker.worker_id||r.worker_instance_id!==worker_instance_id||r.lease_id!==lease_id||!(Date.parse(r.lease_expires_at)>Date.now())))return NextResponse.json({error:'render_lease_conflict'},{status:409})
     }
 
     // [AIR-0230] see claim/route.ts's comment - table/RPC choice is derived

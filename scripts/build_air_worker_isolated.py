@@ -18,16 +18,10 @@ import urllib.request
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from scripts.air_motion_secret_guard import assert_no_embedded_credentials
+from scripts.air_worker_license_inputs import complete_ffmpeg_license
 TEST_VERSION='0.0.8.8'
-
-
-def complete_ffmpeg_license(notices, source):
-    # -L is a short build notice, not the full GPL. Supply the exact text at
-    # the filename already promised by THIRD_PARTY_NOTICES, also for repacks.
-    text=Path(source)/'packaging/windows/motion-notices/GPL-3.0.txt'
-    if sha(text)!='3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986':
-        raise ValueError('Pinned GPL-3.0 license text SHA mismatch')
-    shutil.copy2(text,Path(notices)/'FFmpeg-LICENSE.txt')
 
 
 def validate_output(out, external=False, resume=False):
@@ -53,7 +47,7 @@ def write(path,value):
 
 def validate_payload_file(package,relative):
     p=Path(relative)
-    if p.name.startswith('.env')or p.suffix in ('.sqlite','.dpapi','.key')or p.name in ('.wallet_key','.token_balance'):
+    if p.name.startswith('.env')or p.suffix in ('.sqlite','.dpapi','.key','.log')or p.name in ('.wallet_key','.token_balance'):
         raise ValueError('State/credential file in pristine payload: '+relative)
     if p.suffix=='.db':
         # pykakasi ships immutable transliteration dictionaries with a .db suffix;
@@ -63,6 +57,9 @@ def validate_payload_file(package,relative):
         import pykakasi
         original=Path(pykakasi.__file__).parent/'data'/p.name
         if not original.is_file()or sha(original)!=sha(package/p):raise ValueError('Dictionary provenance mismatch: '+relative)
+    # A secret renamed to an innocent JSON/text file must not bypass the
+    # filename guard. Errors contain types/locations only, never credentials.
+    assert_no_embedded_credentials(Path(package)/p,relative)
 
 
 def clean_env(home):
@@ -268,7 +265,9 @@ def finish_runtime(args,out,source,started,prepared=False):
     # Headless shell has no Windows VERSIONINFO resource. Query the actual owned
     # browser instead; the existing controller closes its browser/profile in finally.
     script="const c=require('./scripts/air_motion_chromium.cjs');(async()=>{const b=await c.launchOwnedChromium();try{console.log(await b.evaluate(()=>navigator.userAgent))}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})"
-    agent=subprocess.check_output([str(package/'runtime/node/node.exe'),'-e',script],cwd=package,text=True,timeout=45).strip()
+    browser_env=clean_env(out/'chromium-version-home')
+    browser_env['CHROME_LOG_FILE']=str((out/'chromium-version.log').resolve())
+    agent=subprocess.check_output([str(package/'runtime/node/node.exe'),'-e',script],cwd=package,env=browser_env,text=True,timeout=45).strip()
     import re
     match=re.search(r'HeadlessChrome/([\d.]+)',agent)
     if not match:raise RuntimeError('Cannot verify live Chromium version: '+agent)

@@ -28,6 +28,10 @@ export async function POST(req: NextRequest, { params }: { params: { jobId: stri
             if(!auth.worker.allowed_job_types.includes(AIR_MOTION_JOB)||!permitted||row.worker_id!==auth.worker.worker_id||row.worker_instance_id!==worker_instance_id||row.lease_id!==lease_id)return NextResponse.json({error:'native_lease_conflict'},{status:409})
             if(row.status==='canceled')return NextResponse.json({job_id:params.jobId,lease_id,lease_expires_at:row.lease_expires_at,cancel_requested:true})
             if(row.status!=='rendering'||!(Date.parse(row.lease_expires_at)>Date.now()))return NextResponse.json({error:'native_lease_expired'},{status:409})
+        }else if(row){
+            if(!auth.worker.allowed_job_types.includes(row.job_type)||row.worker_id!==auth.worker.worker_id||row.worker_instance_id!==worker_instance_id||row.lease_id!==lease_id)return NextResponse.json({error:'render_lease_conflict'},{status:409})
+            if(row.status==='canceled')return NextResponse.json({job_id:params.jobId,lease_id,lease_expires_at:row.lease_expires_at,cancel_requested:true})
+            if(row.status!=='rendering'||!(Date.parse(row.lease_expires_at)>Date.now()))return NextResponse.json({error:'render_lease_expired'},{status:409})
         }
     }
 

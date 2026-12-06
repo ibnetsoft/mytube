@@ -28,7 +28,7 @@ def test_full_gpl_text_tampering_is_rejected_before_copy(tmp_path):
     assert not(notices/'FFmpeg-LICENSE.txt').exists()
 
 
-@pytest.mark.parametrize('relative',['.wallet_key','nested/.wallet_key','nested/private.key'])
+@pytest.mark.parametrize('relative',['.wallet_key','nested/.wallet_key','nested/private.key','runtime/chromium/debug.log'])
 def test_final_payload_cannot_contain_local_private_keys(tmp_path,relative):
     with pytest.raises(ValueError,match='credential'):builder.validate_payload_file(tmp_path,relative)
 
