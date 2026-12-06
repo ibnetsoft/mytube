@@ -1,6 +1,7 @@
 
 import { createClient } from '@supabase/supabase-js'
 import { supabaseTransport } from './supabaseTransport'
+import { assertMotionStagingEnvironment } from './airMotionStaging'
 
 // [AIR-0227D-VALIDATION Stage 2 - security hotfix] This module used to fall
 // back to NEXT_PUBLIC_SUPABASE_ANON_KEY whenever SUPABASE_SERVICE_ROLE_KEY
@@ -23,6 +24,7 @@ function requireEnv(name: string): string {
     return value
 }
 
+assertMotionStagingEnvironment() // Refuse a mixed-environment client before even an auth/claim lookup.
 export const supabaseAdmin = createClient(requireEnv('NEXT_PUBLIC_SUPABASE_URL'), requireEnv('SUPABASE_SERVICE_ROLE_KEY'), {
     // Privileged reads and RPC mutations must never enter Next's fetch cache.
     // In particular, a GET cron handler must claim a fresh lease every run.

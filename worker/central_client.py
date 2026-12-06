@@ -55,17 +55,18 @@ except ImportError:
     load_dotenv = lambda *args, **kwargs: None
 
 _env_values = {}
+from isolated_package import active as isolated_package_active
 _local_worker_home = Path(
     os.environ.get(
         "AIRWORKER_HOME",
         Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "AIRStudio" / "AIRWorker",
     )
 )
-for env_path in (
+for env_path in (() if isolated_package_active() else (
     Path.cwd() / ".env",
     Path(__file__).resolve().parent.parent / ".env",
     _local_worker_home / ".env",
-):
+)):
     if env_path.exists():
         _env_values.update({k: v for k, v in dotenv_values(env_path).items() if v})
         load_dotenv(env_path, override=False)

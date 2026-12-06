@@ -4,6 +4,7 @@ import {AIR_MOTION_JOB, admitMotionJob, assertMotionJobInput, assertMotionOutput
 import {createStoredZip} from './stdStoredZip'
 import {assetStorageRef} from './stdAssetStorage'
 import {SceneMotionError, type SceneMotionLocal} from './stdAirMotionScene'
+import {assertMotionStagingArchive,assertMotionStagingEnvironment} from './airMotionStaging'
 
 const sha=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex')
 const bucket='content-assets', MAX_FILE=150*1024**2, MAX_BUNDLE=256*1024**2
@@ -17,7 +18,7 @@ function scoped(project:string,path:any){return typeof path==='string'&&!/[\\\x0
 export async function archiveCentralMotionOutput(project:string,job:string,digest:string,data:Buffer){
  if(!/^[a-zA-Z0-9_-]+$/.test(project)||!/^[a-zA-Z0-9_-]+$/.test(job)||sha(data)!==digest)throw new SceneMotionError('중앙 출력 archive identity가 다릅니다.')
  const store=await import('./gcsStorage');if(!await store.isGcsConfiguredAsync())throw new SceneMotionError('기존 최종 제작용 GCS archive 설정이 필요합니다.',503)
- const path=`std-projects/${project}/air-motion/verified/${job}/${digest}.mp4`,bucket=store.gcsBucketName();let existing:Buffer|undefined
+ const path=`std-projects/${project}/air-motion/verified/${job}/${digest}.mp4`,bucket=store.gcsBucketName();assertMotionStagingArchive(bucket);let existing:Buffer|undefined
  try{existing=await store.downloadGcsObject({bucket,objectPath:path})}catch(error:any){if(String(error?.code)!=='404')throw new SceneMotionError('영상 archive 상태를 확인하지 못했습니다.',503)}
  if(!existing){await store.uploadGcsBuffer({bucket,objectPath:path,data,contentType:'video/mp4'});existing=await store.downloadGcsObject({bucket,objectPath:path})}
  if(sha(existing)!==digest)throw new SceneMotionError('최종 제작용 영상 archive SHA가 다릅니다.')
@@ -45,6 +46,7 @@ export function recordingWavePcm(data:Buffer):Buffer|null {
 /** No queue, credentials or runtime of its own: adapt the existing render queue
  * and private asset storage to the existing scene service and AIR Worker. */
 export function createSceneMotionCentral(db:any):SceneMotionLocal {
+ assertMotionStagingEnvironment()
  const prepared=new Map<string,{plan:any;compile:any;project:any}>(), buffers=new Map<string,Buffer>()
  async function download(path:string,max=MAX_FILE){const q=await db.storage.from(bucket).download(path);if(q.error||!q.data)throw new SceneMotionError('준비 자산을 읽지 못했습니다.',409,[{asset:path,prepare:'기존 준비 파일을 프로젝트 전용 비공개 저장소에 연결해 주세요.'}]);if(q.data.size>max)throw new SceneMotionError('준비 자산이 너무 큽니다.');return Buffer.from(await q.data.arrayBuffer())}
  async function checked(project:string,ref:any){
@@ -54,7 +56,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
   const key=JSON.stringify([primary.bucket,primary.path,gcsBucket,gcsPath,ref.sha256]);let b=buffers.get(key)
   if(!b){
    if(hasPrimary){const q=await db.storage.from(bucket).download(primary.path);if(q.data){if(q.data.size>MAX_FILE)throw new SceneMotionError('준비 자산이 너무 큽니다.');b=Buffer.from(await q.data.arrayBuffer())}else if(!hasGcs)throw new SceneMotionError('프로젝트 준비 자산을 읽지 못했습니다.',409,[{asset:ref.id,prepare:'기존 준비 파일을 원본 SHA와 같은 프로젝트 저장 경로에 연결해 주세요.'}])}
-   if(!b&&hasGcs){const store=await import('./gcsStorage');if(gcsBucket!==store.gcsBucketName())throw new SceneMotionError('준비 GCS bucket이 다릅니다.');b=await store.downloadGcsObject({bucket:gcsBucket,objectPath:gcsPath})}
+   if(!b&&hasGcs){const store=await import('./gcsStorage');assertMotionStagingArchive(store.gcsBucketName());if(gcsBucket!==store.gcsBucketName())throw new SceneMotionError('준비 GCS bucket이 다릅니다.');b=await store.downloadGcsObject({bucket:gcsBucket,objectPath:gcsPath})}
    if(!b||b.length>MAX_FILE)throw new SceneMotionError('준비 자산이 없거나 너무 큽니다.');if(sha(b)!==ref.sha256)throw new SceneMotionError('준비 자산 SHA가 다릅니다.');buffers.set(key,b);if([...buffers.values()].reduce((n,v)=>n+v.length,0)>MAX_BUNDLE)throw new SceneMotionError('씬 입력이 허용 크기를 초과했습니다.')
   }
   return b
@@ -116,7 +118,7 @@ export function createSceneMotionCentral(db:any):SceneMotionLocal {
  }
  return {mode:'central',files,bundle,submit,capability:async()=>{
   await requirePrivateMotionStorage(db)
-  if(!await(await import('./gcsStorage')).isGcsConfiguredAsync())throw new SceneMotionError('기존 최종 제작용 GCS archive 설정이 필요합니다.',503)
+  const store=await import('./gcsStorage');if(!await store.isGcsConfiguredAsync())throw new SceneMotionError('기존 최종 제작용 GCS archive 설정이 필요합니다.',503);assertMotionStagingArchive(store.gcsBucketName())
   const q=await db.from('worker_tokens').select('worker_id,worker_group,capabilities,allowed_job_types,revoked_at,expires_at').eq('worker_group','air-worker');if(q.error)throw new SceneMotionError('Worker 권한 capability를 읽지 못했습니다.',503)
   const active=(q.data||[]).find((w:any)=>w.worker_group==='air-worker'&&!w.revoked_at&&(!w.expires_at||Date.parse(w.expires_at)>Date.now())&&w.allowed_job_types?.includes(AIR_MOTION_JOB)&&supportsCentralMotion(w.capabilities))
   if(!active)throw new SceneMotionError('중앙 Native 전달 capability가 승인된 Worker를 준비해 주세요.');return {air_motion:active.capabilities.air_motion}

@@ -503,7 +503,11 @@ def mark_abandoned_and_recover(job: dict) -> dict:
         # the adapter, which verifies its source/Plan/MP4 checkpoint before use.
         if job['retry_count']<job['max_retries']:
             return transition(job_id,QUEUED,reason='native restart: revalidate verified checkpoint')
-        return transition(job_id,FAILED,reason='native restart retry budget exhausted',error_code='ABANDONED_MAX_RETRIES_EXCEEDED')
+        result=transition(job_id,FAILED,reason='native restart retry budget exhausted',error_code='ABANDONED_MAX_RETRIES_EXCEEDED')
+        if job.get('source')=='central_server':
+            mark_remote_ack_pending(job_id)
+            return get_job(job_id)
+        return result
     output_path = job.get("output_path")
     if output_path and Path(output_path).exists() and Path(output_path).stat().st_size > 0:
         return transition(job_id, COMPLETED, reason="recovered: valid output already existed, avoided needless re-render")
@@ -511,11 +515,15 @@ def mark_abandoned_and_recover(job: dict) -> dict:
     if job["retry_count"] < job["max_retries"]:
         return transition(job_id, QUEUED, reason=f"recovery retry {job['retry_count'] + 1}/{job['max_retries']}")
 
-    return transition(
+    result = transition(
         job_id, FAILED, reason="recovery exhausted max_retries",
         error_code="ABANDONED_MAX_RETRIES_EXCEEDED",
         error_message=f"Job was abandoned {job['max_retries']} times (owning process died mid-job) and quarantined.",
     )
+    if job.get('source')=='central_server' and job.get('job_type')=='render_video':
+        mark_remote_ack_pending(job_id)
+        return get_job(job_id)
+    return result
 
 
 init_db()

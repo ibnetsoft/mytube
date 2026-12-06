@@ -44,6 +44,16 @@ def activate(root=None):
         LOCALAPPDATA=str(home/'localappdata'), PYTHONUTF8='1', PYTHONIOENCODING='utf-8',
         HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
     (home/'inputs').mkdir(exist_ok=True)
+    from isolated_connection import load as load_connection, addresses
+    connection=load_connection(home,(api,dashboard))
+    peers=addresses(connection,socket.getaddrinfo)if connection else set()
+    dns_hosts={v[1]for v in connection['origins']}if connection else set()
+    if connection:
+        config=connection['config']
+        os.environ.update(AIRWORKER_CENTRAL_SERVER_URL=config['central_origin'],
+            AIRWORKER_STORAGE_ORIGIN=config['storage_origin'],AIRWORKER_TOKEN=connection['token'],
+            AIRWORKER_ID=config['worker_id'],AIR_MOTION_CENTRAL_ENABLED='1')
+        if config['mode']=='staging':os.environ.pop('AIR_MOTION_ISOLATED_TEST',None)
     os.chdir(root)
     # Enforce isolation on every real child, before configuration imports.
     listeners=weakref.WeakSet()
@@ -56,6 +66,8 @@ def activate(root=None):
         if event in ('socket.connect', 'socket.getaddrinfo'):
             address = args[1] if event == 'socket.connect' else args[0]
             host = address[0] if isinstance(address, tuple) else address
+            if event=='socket.getaddrinfo' and host in dns_hosts:return
+            if event=='socket.connect' and isinstance(address,tuple)and address[:2]in peers:return
             if host and str(host).lower() not in ('localhost','127.0.0.1','::1'):
                 raise PermissionError('Isolated package refuses external networking')
             if event == 'socket.connect' and isinstance(address, tuple) and address[1] not in (api, dashboard):
@@ -75,12 +87,18 @@ def activate(root=None):
             if target.startswith('file:') or not Path(target).resolve().is_relative_to(home):
                 raise PermissionError('Isolated package refuses a database outside its data root')
     sys.addaudithook(audit)
-    _ACTIVE = {**data, 'root':str(root), 'home':str(home)}
+    _ACTIVE = {**data, 'root':str(root), 'home':str(home), 'verified_central_connection':bool(connection)}
     return _ACTIVE
 
 
 def active():
     return bool(_ACTIVE)
+
+
+def remote_claim_allowed():
+    # An environment variable alone cannot unlock an offline test package.
+    # activate() validates the connection, DPAPI token and network scope first.
+    return not _ACTIVE or _ACTIVE.get('verified_central_connection')is True
 
 
 def selected_roles(ordinary):

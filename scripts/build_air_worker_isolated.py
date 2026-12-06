@@ -18,7 +18,19 @@ import urllib.request
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
-TEST_VERSION='0.0.8.7'
+TEST_VERSION='0.0.8.8'
+
+
+def validate_output(out, external=False, resume=False):
+    out=Path(out).resolve()
+    if out.is_relative_to(ROOT/'output'):return out
+    if not external or out.name!='build' or not out.parent.name.startswith('AIR-Motion-Staging-'):
+        raise ValueError('Fresh dedicated external Staging build directory required')
+    if out.exists():
+        proof=out/'freeze-result.json'
+        if not resume or not proof.is_file() or json.loads(proof.read_text(encoding='utf-8')).get('exit_code')!=0 or not(out/'source/packaging/windows/isolated_runtime_hook.py').is_file():
+            raise ValueError('Existing external build requires a successful owned freeze')
+    return out
 
 
 def sha(file):
@@ -174,6 +186,8 @@ def main():
     parser.add_argument('--output',required=True);parser.add_argument('--node',required=True)
     parser.add_argument('--chromium',required=True);parser.add_argument('--ffprobe',required=True)
     parser.add_argument('--iscc',required=True)
+    parser.add_argument('--external-output',action='store_true',help='Fresh D: Staging build only; never reuse or clean an existing external directory')
+    parser.add_argument('--runtime-reference',help='Verify and reuse an existing private package runtime and its exact notices')
     parser.add_argument('--resume-runtime',action='store_true',help='Finish a successful, preserved isolated freeze after runtime preparation')
     parser.add_argument('--finish-frozen',action='store_true',help='Prepare runtimes and installer from a successful preserved isolated freeze')
     parser.add_argument('--refreeze',action='store_true',help='Incrementally rebuild only the owned source/work/dist paths after a validated isolated build')
@@ -182,12 +196,12 @@ def main():
     parser.add_argument('--reuse-frozen-package',help='Repackage verified unchanged frozen Python with current Motion scripts/notices; refuses changed analyzed Python')
     args=parser.parse_args();out=Path(args.output).resolve()
     if not args.installer_folder.replace('-','').isalnum():raise ValueError('A single owned installer folder name is required')
-    if not out.is_relative_to(ROOT/'output'):raise ValueError('Dedicated checkout output required')
+    validate_output(out,args.external_output,any((args.refreeze,args.resume_runtime,args.finish_frozen)))
     if args.reuse_frozen_package:
         if any((args.refreeze,args.resume_runtime,args.finish_frozen)):raise ValueError('Choose one isolated build mode')
         reuse_frozen(args,out)
         return
-    if shutil.disk_usage(ROOT).free<(6 if args.refreeze or args.resume_runtime or args.finish_frozen else 7 if args.reuse_input_source else 16)*1024**3:raise OSError('Insufficient isolated build disk headroom')
+    if shutil.disk_usage(out.parent).free<(6 if args.refreeze or args.resume_runtime or args.finish_frozen else 7 if args.reuse_input_source else 16)*1024**3:raise OSError('Insufficient isolated build disk headroom')
     if args.resume_runtime or args.finish_frozen:
         frozen=json.loads((out/'freeze-result.json').read_text(encoding='utf-8'))
         if frozen['exit_code'] != 0 or not (out/'source/packaging/windows/isolated_runtime_hook.py').is_file():
@@ -262,7 +276,7 @@ def build_installer(args,out,source,package,started):
     write(package/'PACKAGE-SHA256.json',{'contract':'air_worker_package_files/v1','files':inventory,'distribution_allowed':False})
     installer=out/args.installer_folder;installer.mkdir(exist_ok=True)
     with(out/'inno.log').open('w',encoding='utf-8')as log:
-        result=subprocess.run([str(Path(args.iscc).resolve()),'/DPackageDir='+str(package),'/DOutputPath='+str(installer),str(source/'packaging/windows/AIRWorkerIsolated.iss')],cwd=source,stdout=log,stderr=subprocess.STDOUT)
+        result=subprocess.run([str(Path(args.iscc).resolve()),'/DPackageDir='+str(package),'/DOutputPath='+str(installer),'/DTestVersion='+TEST_VERSION,str(source/'packaging/windows/AIRWorkerIsolated.iss')],cwd=source,stdout=log,stderr=subprocess.STDOUT)
     if result.returncode:raise RuntimeError('Isolated Inno build failed')
     exe=next(installer.glob('*.exe'))
     if not exe.name.endswith('-'+TEST_VERSION+'.exe'):raise ValueError('Installer/manifest version mismatch')
@@ -284,8 +298,19 @@ def prepare_runtime(args,out,source,package,runtime):
     write(package/'auth-web/package.json',{'name':'air-worker-motion-runtime','version':'0.0.8-test','private':True})
     npm_runtime(ROOT/'auth-web/node_modules',package/'auth-web/node_modules',notices)
     python_notices(out/'pyi-work',notices,source/'packaging/windows/motion-notices')
-    for n,url in [('Node-LICENSE.txt','https://raw.githubusercontent.com/nodejs/node/v'+subprocess.check_output([str(node),'--version'],text=True).strip().lstrip('v')+'/LICENSE'),('Chromium-LICENSE.txt','https://raw.githubusercontent.com/chromium/chromium/main/LICENSE')]:
-        urllib.request.urlretrieve(url,notices/n)
+    reference=Path(args.runtime_reference).resolve()if args.runtime_reference else None
+    if reference:
+        inventory=json.loads((reference/'PACKAGE-SHA256.json').read_text(encoding='utf-8'))
+        indexed={v['path']:v for v in inventory['files']}
+        for n,actual in [('runtime/node/node.exe',node),('runtime/chromium/'+chromium.name,chromium),('runtime/ffmpeg/ffprobe.exe',probe),('runtime/ffmpeg/ffmpeg.exe',ffmpeg)]:
+            if n not in indexed or sha(actual)!=indexed[n]['sha256']:raise ValueError('Referenced runtime SHA mismatch: '+n)
+        for n in ('Node-LICENSE.txt','Chromium-LICENSE.txt'):
+            item=indexed.get('licenses/'+n);file=reference/'licenses'/n
+            if not item or sha(file)!=item['sha256']:raise ValueError('Referenced runtime notice SHA mismatch: '+n)
+            shutil.copy2(file,notices/n)
+    else:
+        for n,url in [('Node-LICENSE.txt','https://raw.githubusercontent.com/nodejs/node/v'+subprocess.check_output([str(node),'--version'],text=True).strip().lstrip('v')+'/LICENSE'),('Chromium-LICENSE.txt','https://raw.githubusercontent.com/chromium/chromium/main/LICENSE')]:
+            urllib.request.urlretrieve(url,notices/n)
     for f in chromium.parent.glob('LICENSE*'):shutil.copy2(f,notices/f.name)
     for f in ('LICENSE.txt','LICENSE'):
         p=Path(sys.base_prefix)/f

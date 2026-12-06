@@ -93,6 +93,8 @@ for src, dest in [
         datas.append((path, dest))
 
 hiddenimports = [
+    "isolated_connection",
+    "air_motion_transport",
     "pykakasi",
     "fastapi",
     "uvicorn.logging",

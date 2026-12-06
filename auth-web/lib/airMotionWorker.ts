@@ -2,6 +2,7 @@ import { canonical, validateMotionPlan, type MotionPlan } from './airMotionPlan'
 import { compileFrozenMotionPlan } from './airMotionFrozenAdapter'
 import type { PreparedAnimation } from './airMotionPreparedAdapter'
 import {regionPackageFromReviewed} from './airMotionPreparedAdapter'
+import {assertMotionStagingEnvironment} from './airMotionStaging'
 
 export const AIR_MOTION_JOB='render_air_motion'
 export const AIR_MOTION_RENDERER='air_worker_canvas_ffmpeg'
@@ -12,7 +13,7 @@ export function supportsAirMotion(value:any){const c=value?.air_motion;return c?
 /** Hard-off in production, regardless of the alternative engine policy. */
 export function isolatedAirMotion(url?:string){if(process.env.NODE_ENV==='production'||process.env.AIR_MOTION_ISOLATED_TEST!=='1')return false;try{return !url||['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostname)}catch{return false}}
 /** Deployment opt-in only. No public flag and no change to the AE default. */
-export function centralAirMotion(){return process.env.AIR_MOTION_CENTRAL_ENABLED==='1'}
+export function centralAirMotion(){if(process.env.AIR_MOTION_CENTRAL_ENABLED!=='1')return false;assertMotionStagingEnvironment();return true}
 export function supportsCentralMotion(value:any){return supportsAirMotion(value)&&Array.isArray(value.air_motion.transports)&&value.air_motion.transports.includes('supabase-scoped/v1')}
 export function narrowMotionJobTypes(types:string[],authorized:any,reported:any,url?:string){return types.filter(t=>t!==AIR_MOTION_JOB||((isolatedAirMotion(url)&&supportsAirMotion(authorized)&&supportsAirMotion(reported))||(centralAirMotion()&&supportsCentralMotion(authorized)&&supportsCentralMotion(reported))))}
 export async function assertWorkerMotionPlan(plan:MotionPlan,projectId:string){await validateMotionPlan(plan);if(plan.projectId!==projectId||!AIR_MOTION_COMPILERS.includes(plan.compiler)||plan.requiredFeatures.some(f=>!AIR_MOTION_FEATURES.includes(f)))throw Error('Native project/compiler/features mismatch');const receiptIdentity=JSON.stringify({source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end}))}).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));if(receiptIdentity.length>160*1024||plan.audio.pcm.sampleCount*4>128*1024*1024)throw Error('Native job receipt/PCM profile resource limit exceeded')}

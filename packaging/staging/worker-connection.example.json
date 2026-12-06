@@ -1,0 +1,13 @@
+{
+  "contract": "air_worker_test_connection/v1",
+  "distribution_allowed": false,
+  "mode": "staging",
+  "execution_approved": false,
+  "central_origin": "",
+  "storage_origin": "",
+  "supabase_project_ref": "",
+  "production_supabase_ref": "giorysjpgxzdypbmxwmx",
+  "production_origins": ["https://mytube.vercel.app", "https://giorysjpgxzdypbmxwmx.supabase.co"],
+  "credential_file": "central-token.dpapi",
+  "worker_id": "air-motion-staging-only"
+}

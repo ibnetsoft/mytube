@@ -63,8 +63,8 @@ SUPPORTED_JOB_TYPES = ["render_video"]
 from air_motion_native import enabled as native_enabled, capabilities as native_capabilities, JOB_TYPE as NATIVE_JOB_TYPE
 if native_capabilities().get('air_motion'):SUPPORTED_JOB_TYPES.append(NATIVE_JOB_TYPE)
 LEASE_RENEW_INTERVAL_SECONDS = 3.0
-from isolated_package import active as isolated_package_active
-REMOTE_ENABLED = bool(os.environ.get("AIRWORKER_CENTRAL_SERVER_URL")) and not isolated_package_active()
+from isolated_package import remote_claim_allowed
+REMOTE_ENABLED = bool(os.environ.get("AIRWORKER_CENTRAL_SERVER_URL")) and remote_claim_allowed()
 REMOTE_CLAIM_RETRY_SECONDS = 60.0
 _next_remote_claim_at = 0.0
 
@@ -213,12 +213,13 @@ def _report_remote_outcome(job: dict, job_log, *, success: bool, output_ref: str
     if not _is_remote(job):
         return
     idem_key = job["job_id"]  # local job_id is stable and unique per attempt - safe as the idempotency key
+    claimed_instance = job.get("worker_instance_id") or WORKER_INSTANCE_ID
     try:
         if success:
             extra={'result_payload':job['payload'].get('native_result')}if job.get('job_type')==NATIVE_JOB_TYPE else {}
-            central_client.complete_job(job["remote_job_id"], job["lease_id"], WORKER_INSTANCE_ID, idem_key, output_ref,**extra)
+            central_client.complete_job(job["remote_job_id"], job["lease_id"], claimed_instance, idem_key, output_ref,**extra)
         else:
-            central_client.fail_job(job["remote_job_id"], job["lease_id"], WORKER_INSTANCE_ID, idem_key, error_code, error_message)
+            central_client.fail_job(job["remote_job_id"], job["lease_id"], claimed_instance, idem_key, error_code, error_message)
         job_store.mark_remote_acked(job["job_id"])
         job_log.info(f"Central server acknowledged {'completion' if success else 'failure'}")
     except central_client.LeaseConflict as e:

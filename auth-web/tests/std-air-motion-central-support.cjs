@@ -1,13 +1,13 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),ts=require('typescript'),load=require('./load-ts-module.cjs'),{memoryDb}=require('./std-air-motion-test-support.cjs'),{dialogueFixture}=require('./std-air-motion-dialogue-fixture.cjs')
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex')
-async function centralFixture(out){
+async function centralFixture(out, tokenId='bridgeToken1', secretEncoding='hex'){
  const fixture=await dialogueFixture(path.join(out,'fixture')),objects=new Map(),prefix=`std-projects/${fixture.project.id}/prepared/`
  for(const asset of fixture.assets){
   const metadata=asset.metadata,root=path.join(out,'fixture/isolated-data/inputs/std-projects',sha(fixture.project.id))
   if(metadata.air_motion_local_path){const file=path.join(root,metadata.air_motion_local_path),key=prefix+path.basename(file);objects.set(key,fs.readFileSync(file));metadata.storage_bucket='content-assets';metadata.storage_path=key;metadata.storage_provider='supabase';delete metadata.air_motion_local_path}
   for(const [id,ref]of Object.entries(metadata.air_motion_files||{})){const file=path.join(root,ref.file),key=prefix+path.basename(file);objects.set(key,fs.readFileSync(file));metadata.air_motion_files[id]={sha256:ref.sha256,storage_bucket:'content-assets',storage_path:key}}
  }
- const capability={...load('lib/airMotionWorker.ts').airMotionCapability(),transports:['supabase-scoped/v1']},secret=crypto.randomBytes(32).toString('hex'),tokenId='bridgeToken1',raw=`awt_${tokenId}_${secret}`
+ const capability={...load('lib/airMotionWorker.ts').airMotionCapability(),transports:['supabase-scoped/v1']},secret=crypto.randomBytes(32).toString(secretEncoding),raw=`awt_${tokenId}_${secret}`
  const db=memoryDb({std_projects:[fixture.project],std_project_scenes:[fixture.scene],std_project_assets:fixture.assets,remote_render_queue:[],remote_hermes_queue:[],worker_tokens:[{token_id:tokenId,worker_id:'bridge-worker',token_hash:sha(secret),allowed_job_types:['render_video','render_air_motion'],worker_group:'air-worker',capabilities:{air_motion:capability}}]})
  let origin='http://127.0.0.1:1';const signs=new Map(),rpcCalls=[],completions=new Map(),gcsObjects=new Map()
  db.storage={getBucket:async()=>({data:{public:false}}),from(bucket){if(bucket!=='content-assets')throw Error('Unexpected bucket');return {download:async key=>objects.has(key)?{data:new Blob([objects.get(key)]),error:null}:{data:null,error:{message:'not found'}},upload:async(key,b)=>{if(objects.has(key))return {error:{statusCode:'409'}};objects.set(key,Buffer.from(b));return {data:{path:key}}},createSignedUrl:async key=>{const t=crypto.randomUUID();signs.set(t,{key,method:'GET'});return {data:{signedUrl:origin+'/storage/'+t}}},createSignedUploadUrl:async key=>{const t=crypto.randomUUID();signs.set(t,{key,method:'PUT'});return {data:{signedUrl:origin+'/storage/'+t}}}}}}

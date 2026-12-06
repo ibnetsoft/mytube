@@ -14,7 +14,7 @@ def validate_scope(install,workspace,registration=None):
     if data.get('contract')!=CONTRACT or data.get('distribution_allowed')is not False:raise ValueError('Invalid private scope contract')
     uuid.UUID(data['id'])
     raw=Path(data['root']);root=raw.resolve()
-    if not raw.is_absolute()or not root.name.startswith('AIR-Motion-Isolated-Closeout-')or install!=root/'install':raise ValueError('External install must be the exact registered child')
+    if not raw.is_absolute()or not root.name.startswith(('AIR-Motion-Isolated-Closeout-','AIR-Motion-Isolated-Staging-'))or install!=root/'install':raise ValueError('External install must be the exact registered child')
     owner=json.loads((root/'.air-motion-test-root.json').read_text(encoding='utf-8'))
     if owner!=data:raise ValueError('External root ownership mismatch')
     return install
