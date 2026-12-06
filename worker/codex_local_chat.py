@@ -357,7 +357,7 @@ class LocalChat:
                     try:
                         with self.lock: task=json.loads(json.dumps(self.data['tasks'][identity]))
                         self.check_cancel()
-                        result=verify_result(task,read_manifest(path),self.workspace,check_cancel=self.check_cancel)
+                        result=verify_result(task,read_manifest(path),self.workspace,check_cancel=self.check_cancel,output_root=self.root)
                         self.check_cancel()
                         self.phase(identity,'completed','새 영상 등록과 파일 검증 완료',result=result,verified_at=time.time())
                     except ChatCancelled:

@@ -163,6 +163,23 @@ def test_late_result_from_previous_attempt_is_excluded(result_fixture):
     assert result['asset_id']==ASSET
 
 
+def test_separate_chat_output_root_is_limited_to_the_same_request(result_fixture):
+    import shutil
+    task,manifest,store,workspace=result_fixture
+    output=workspace.parent/(workspace.name+'-console')
+    target=output/'chat'/'execution'/IDENTITY/'1'/'result.mp4';target.parent.mkdir(parents=True)
+    shutil.copyfile(manifest['local_path'],target)
+    changed={**manifest,'local_path':str(target)}
+    remote=lambda metadata,size:(manifest['sha256'],size)
+    with pytest.raises(ValueError,match='로컬 영상'):
+        verify_result(task,changed,workspace,store,remote_hash=remote)
+    assert verify_result(task,changed,workspace,store,remote_hash=remote,output_root=output)['asset_id']==ASSET
+    other=output/'chat'/'execution'/'other-request'/'result.mp4';other.parent.mkdir(parents=True)
+    shutil.copyfile(target,other)
+    with pytest.raises(ValueError,match='로컬 영상'):
+        verify_result(task,{**changed,'local_path':str(other)},workspace,store,remote_hash=remote,output_root=output)
+
+
 def test_result_keeps_private_paths_off_api_and_rejects_replaced_local_file(tmp_path):
     chat = LocalChat(tmp_path, tmp_path, Pool())
     request(chat)

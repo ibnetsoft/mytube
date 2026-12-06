@@ -32,7 +32,7 @@ def registered_file_hash(metadata, expected_size, check_cancel=lambda:None):
     return digest.hexdigest(), size
 
 
-def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash=None, check_cancel=lambda:None):
+def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash=None, check_cancel=lambda:None, output_root=None):
     from worker.script_worker_store import ScriptStore
     check_cancel()
     context, receipt = task['context'], task['receipt']
@@ -50,6 +50,8 @@ def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash
         raise ValueError('결과 파일과 검수 기록을 확인하지 못했습니다.')
     path = Path(manifest.get('local_path', '')).resolve()
     allowed = [Path(workspace).resolve()]
+    if output_root is not None:
+        allowed.append((Path(output_root)/'chat'/'execution'/task['id']).resolve())
     try:
         from worker import worker_config
         allowed.extend([worker_config.OUTPUT_DIR.resolve(), worker_config.TEMP_DIR.resolve()])
