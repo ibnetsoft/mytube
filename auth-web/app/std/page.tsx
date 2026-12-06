@@ -9858,7 +9858,7 @@ export default function StdPortalPage() {
                         ? 'px-2 pb-2 pt-0.5 sm:px-5 sm:pb-5 sm:pt-[5px] md:px-6 md:pb-6 md:pt-1.5 overflow-y-auto lg:pb-0 lg:overflow-hidden'
                         : 'p-2 sm:p-5 md:p-6 overflow-y-auto'
                 }`}>
-                    {!selectedProject && ['image_gen', 'subtitle_vrew', 'thumbnail'].includes(currentNav) && (
+                    {!selectedProject && ['image_gen', 'subtitle_vrew', 'thumbnail', 'render'].includes(currentNav) && (
                         <div role={projectLoading || loading ? 'status' : 'alert'} className="rounded-xl border border-white/10 bg-[#1c2129] p-6 text-gray-200">
                             <p>{projectLoading || loading
                                 ? ({ ko: '프로젝트를 불러오는 중입니다…', en: 'Loading project…', vi: 'Đang tải dự án…', th: 'กำลังโหลดโปรเจกต์…' }[currentLocale])
@@ -14030,7 +14030,7 @@ export default function StdPortalPage() {
                                                 💬 자막 레이아웃 (설정됨)
                                             </div>
                                             <div className="p-2 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-lg text-center font-bold">
-                                                🎨 16:9 썸네일 (완료)
+                                                {projectOutputFormat.mode === 'shorts' ? `🎨 9:16 커버 (${savedStdOutputStepStatus(selectedProject.project, selectedProject.assets || []).isThumbnailDone ? '완료' : '준비 중'})` : '🎨 16:9 썸네일 (완료)'}
                                             </div>
                                             <div className="p-2 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 rounded-lg text-center font-bold">
                                                 ⚙️ 인코더 libx264
@@ -14092,6 +14092,7 @@ export default function StdPortalPage() {
                                                 preload="metadata"
                                                 aria-label={`최종본 v${latestPlayableRender?.render_version}`}
                                                 controls
+                                                playsInline
                                                 className="w-full h-full object-contain"
                                             />
                                         ) : (
