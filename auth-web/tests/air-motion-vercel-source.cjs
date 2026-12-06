@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ignore=require('ignore')
+const root=path.resolve(__dirname,'../..')
+test('Git deployments retain only the shared Motion runtime helper and protect workstation credentials',()=>{
+ const rules=ignore().add(fs.readFileSync(path.join(root,'.vercelignore'),'utf8'))
+ assert.equal(rules.ignores('scripts/air_motion_runtime.cjs'),false)
+ assert.equal(rules.ignores('auth-web/lib/stdAirMotionLocal.ts'),false)
+ assert.equal(rules.ignores('auth-web/public/fonts/BlackHanSans-Regular.ttf'),false)
+ for(const file of ['scripts/air_motion_worker.cjs','scripts/private-admin-tool.py','scripts/nested/tool.py','_dev/operator.py','.env','auth-web/.env.local','.wallet_key','private/.wallet_key','output/result.mp4'])assert.equal(rules.ignores(file),true,file)
+ assert.equal(typeof require('../../scripts/air_motion_runtime.cjs').loadRuntime,'function')
+})

@@ -31,7 +31,8 @@
 /project_status/
 /saas-frontend/
 /scratch/
-/scripts/
+/scripts/*
+!/scripts/air_motion_runtime.cjs
 /services/
 /static/
 /stitch/
@@ -65,3 +66,11 @@ __pycache__/
 *.mkv
 *.msi
 *.exe
+
+# Never upload workstation credentials, including ignored local files.
+.env
+.env.*
+**/.env
+**/.env.*
+.wallet_key
+**/.wallet_key
