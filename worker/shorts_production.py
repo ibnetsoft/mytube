@@ -90,6 +90,6 @@ def attach(package, request):
     if not is_shorts(request): return package
     selected = profile(request); structure = package.setdefault('structure', {})
     structure['shorts_production'] = copy.deepcopy(selected)
-    structure.setdefault('render_settings', {}).update(output_format=copy.deepcopy(request['output_format']), shorts_production=copy.deepcopy(selected), subtitle_pos_y=20, subtitle_max_chars='20')
+    structure.setdefault('render_settings', {}).update(output_format=copy.deepcopy(request['output_format']), shorts_production=copy.deepcopy(selected), subtitle_pos_y=20, subtitle_max_chars='20', subtitle_font_size='8')
     package.setdefault('render_settings', {}).update(output_format=copy.deepcopy(request['output_format']), shorts_production=copy.deepcopy(selected))
     return package
