@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { signDesktopSessionToken } from '@/lib/desktopSession'
 import { ensureStage1WalletForUser, publicStage1Wallet } from '@/lib/walletStage1'
 import { supabaseTransport } from '@/lib/supabaseTransport'
+import { issueMotionPilotSession, PILOT_SESSION_COOKIE } from '@/lib/airMotionPilotSession'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +23,19 @@ function isApproved(profile: any) {
 function isStdMember(profile: any) {
     const membership = String(profile?.membership_tier || profile?.membership || 'std').toLowerCase()
     return ['std', 'standard'].includes(membership)
+}
+
+// The active STD web uses its established opaque primary session. Bind Native
+// access only after this route verified the PIN or the actual GoTrue identity.
+function loginResponse(payload: any, profile: any, verifiedId?: string) {
+    const response = NextResponse.json(payload)
+    const proof = isApproved(profile) && profile?.id === verifiedId
+        ? issueMotionPilotSession(profile.id, String(payload.user?.email || '').toLowerCase(), payload.session_token)
+        : null
+    if (proof) response.cookies.set(PILOT_SESSION_COOKIE, proof, {
+        httpOnly: true, secure: true, sameSite: 'strict', path: '/api/std', maxAge: 8 * 60 * 60,
+    })
+    return response
 }
 
 function userPayload(profile: any) {
@@ -67,14 +81,14 @@ export async function POST(req: Request) {
         // 1. PIN 코드 또는 비밀번호 일치 확인
         if (profile && pinCode && (pinCode === inputPassword || pinCode === inputPassword.toLowerCase())) {
             const wallet = await ensureStage1WalletForUser(profile.id)
-            return NextResponse.json({
+            return loginResponse({
                 success: true,
                 auth_type: 'pin',
                 session_token: signDesktopSessionToken(normalizedEmail),
                 user: userPayload(profile),
                 wallet: publicStage1Wallet(wallet),
                 wallet_address: wallet?.address || '',
-            })
+            }, profile, profile.id)
         }
 
         const fallbackProfile = {
@@ -118,14 +132,14 @@ export async function POST(req: Request) {
 
             const wallet = resolvedProfile?.id ? await ensureStage1WalletForUser(resolvedProfile.id) : null
 
-            return NextResponse.json({
+            return loginResponse({
                 success: true,
                 auth_type: 'desktop',
                 session_token: signDesktopSessionToken(normalizedEmail),
                 user: userPayload(resolvedProfile || fallbackProfile),
                 wallet: publicStage1Wallet(wallet),
                 wallet_address: wallet?.address || '',
-            })
+            }, resolvedProfile, String(authData.user.email).toLowerCase() === normalizedEmail ? authData.user.id : undefined)
         }
 
         return NextResponse.json({
