@@ -9,6 +9,20 @@ export function normalizeShortsProduction(raw: any): ShortsProduction {
     return { version: 1, target_seconds: raw.target_seconds, structure: raw.structure }
 }
 export function isShortsProject(project: any) { return outputFormatForProject(project).mode === 'shorts' }
+/** Initial claim only: retain the prepared manual Shorts subtitle style. */
+export function shortsSubtitleSettingsForNewTopic(topic: any): Record<string, any> {
+    const structure = topic?.pregenerated_structure || {}
+    if (structure.manual_workflow_contract !== 'script_manual_workflow/v1'
+        || !isShortsProject({ project_payload: { structure } })) return {}
+    const planned = structure.render_settings || {}
+    const keys = ['subtitle_font_family', 'subtitle_font_size', 'subtitle_text_color',
+        'subtitle_stroke_color', 'subtitle_stroke_width', 'subtitle_line_spacing',
+        'subtitle_max_chars', 'subtitle_pos_y', 'subtitle_bg_enabled', 'subtitle_bg_color',
+        'subtitle_bg_opacity', 'subtitle_bg_padding', 'subtitle_bg_offset']
+    return { subtitle_font_size: '8', ...Object.fromEntries(keys
+        .filter(key => planned[key] !== undefined && planned[key] !== null)
+        .map(key => [key, planned[key]])) }
+}
 /** New manual shorts have explicitly selected clips, not 18 opening videos. */
 export function shortsSelectedVideoScenes(project: any): number[] | null {
     const structure = project?.project_payload?.structure || project?.pregenerated_structure || project?.structure || {}
