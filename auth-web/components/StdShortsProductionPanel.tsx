@@ -4,6 +4,7 @@ import { SHORTS_STRUCTURES, shortsProductionForProject, type ShortsProduction } 
 
 export default function StdShortsProductionPanel({project,actualSeconds,headers,onSaved}:{project:any;actualSeconds?:number;headers:Record<string,string>;onSaved:(value:any)=>void}) {
     const saved=shortsProductionForProject(project)
+    const [base,setBase]=useState(saved)
     const [plan,setPlan]=useState<ShortsProduction>(saved||{version:1,target_seconds:60,structure:'story_turn'})
     const [busy,setBusy]=useState(false),[message,setMessage]=useState('')
     const locked=Boolean(project.submitted_at)||['approved','canceled','review_requested'].includes(project.status)
@@ -17,7 +18,7 @@ export default function StdShortsProductionPanel({project,actualSeconds,headers,
             <label>대본 구성<select aria-label="프로젝트 쇼츠 대본 구성" value={plan.structure} disabled={busy||locked} onChange={e=>setPlan({...plan,structure:e.target.value as ShortsProduction['structure']})} className="ml-2 rounded bg-slate-900 p-2">{Object.entries(SHORTS_STRUCTURES).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
             <button disabled={busy||locked} type="button" className="rounded bg-cyan-700 px-3 py-2 disabled:opacity-40" onClick={async()=>{
                 setBusy(true);setMessage('')
-                try{const r=await fetch(`/api/std/projects/${project.id}/shorts-production`,{method:'PUT',headers,body:JSON.stringify({kind:'plan',base:saved,plan})});const data=await r.json();if(!r.ok)throw Error(data.error);if(alive.current){onSaved(data);setMessage('기획 목표를 저장했습니다. 기존 대본·음성·타이밍은 유지됩니다.')}}
+                try{const r=await fetch(`/api/std/projects/${project.id}/shorts-production`,{method:'PUT',headers,body:JSON.stringify({kind:'plan',base,plan})});const data=await r.json();if(!r.ok)throw Error(data.error);if(alive.current){setBase(data.shorts_production);onSaved(data);setMessage('기획 목표를 저장했습니다. 기존 대본·음성·타이밍은 유지됩니다.')}}
                 catch(e:any){if(alive.current)setMessage(e.message)}finally{if(alive.current)setBusy(false)}
             }}>기획 목표 저장</button>
         </div>

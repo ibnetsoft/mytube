@@ -24,7 +24,8 @@ export async function PUT(req: Request, { params }: { params: { projectId: strin
         let patch: Record<string,any>, progressPatch = progress
         if (body.kind === 'plan') {
             const previous = payload.render_settings?.shorts_production || payload.structure?.shorts_production || null
-            if (JSON.stringify(previous) !== JSON.stringify(body.base ?? null)) return NextResponse.json({error:'쇼츠 설정이 변경되었습니다. 다시 열어 주세요.'},{status:409})
+            const canonical = (value:any) => value == null ? null : normalizeShortsProduction(value)
+            if (JSON.stringify(canonical(previous)) !== JSON.stringify(canonical(body.base))) return NextResponse.json({error:'쇼츠 설정이 변경되었습니다. 다시 열어 주세요.'},{status:409})
             patch = { ...payload, render_settings:{...payload.render_settings,shorts_production:normalizeShortsProduction(body.plan)} }
         } else if (body.kind === 'cover') {
             const previous = payload.shorts_cover_design || null

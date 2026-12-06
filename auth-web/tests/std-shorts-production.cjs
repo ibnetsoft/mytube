@@ -38,6 +38,8 @@ test('owner plan edits preserve longform thumbnail, approved script and audio; a
  const old=structuredClone(f.project.project_payload);assert.equal((await f.put(body)).status,200)
  for(const key of ['script','audio_url','thumbnail_url','thumbnail_design'])assert.deepEqual(f.project.project_payload[key],old[key])
  assert.equal((await f.put(body)).status,409);assert.equal(f.state.writes.length,1)
+ f.project.project_payload.render_settings.shorts_production={structure:plan.structure,target_seconds:35,version:1}
+ assert.equal((await f.put({...body,base:plan,plan:{...plan,target_seconds:40}})).status,200,'JSONB property order is not an edit conflict')
  f.project.project_payload.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'};assert.equal((await f.put({...body,base:plan})).status,409)
 })
 test('cover accepts verified project-owned 1080x1920 PNG, keeps revisions and never overwrites horizontal assets',async()=>{

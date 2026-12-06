@@ -6,6 +6,7 @@ import { imagePromptForOutput } from '@/lib/stdShortsProduction'
 
 export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{project:any;scenes:any[];headers:Record<string,string>;onSaved:(value:any)=>void}) {
     const saved=project.project_payload?.shorts_cover_design
+    const [base,setBase]=useState<string|null>(saved?.revision||null)
     const [background,setBackground]=useState(saved?.background_url||scenes.find(s=>s.image_url)?.image_url||'')
     const [layers,setLayers]=useState<ThumbnailLayer[]>(saved?.text_layers||[{id:'headline',text:project.project_payload?.thumbnail_hook_texts?.[0]||project.title||'',fontSize:32,fontFamily:'GmarketSansBold',color:'#ffffff',strokeColor:'#000000',strokeWidth:3,x:50,y:20}])
     const [frame,setFrame]=useState<CoverFrame>({fit:saved?.fit||'cover',focus_x:saved?.focus_x??.5,focus_y:saved?.focus_y??.5})
@@ -45,8 +46,8 @@ export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{p
                     const extension=blob.type==='image/jpeg'?'jpg':blob.type==='image/webp'?'webp':'png'
                     const bg=await upload(new File([blob],`shorts_cover_background_${Date.now()}.${extension}`,{type:blob.type||'image/png'}))
                     const rendered=await upload(new File([final],`shorts_cover_final_${Date.now()}.png`,{type:'image/png'}))
-                    const response=await fetch(`/api/std/projects/${project.id}/shorts-production`,{method:'PUT',headers,body:JSON.stringify({kind:'cover',base:saved?.revision||null,design:{background_asset_id:bg.id,final_asset_id:rendered.id,text_layers:layers,...frame}})}),data=await response.json();if(!response.ok)throw Error(data.error)
-                    if(alive.current){onSaved(data);setBackground(data.shorts_cover_design.background_url);setMessage('세로 커버 PNG를 저장했습니다.')}
+                    const response=await fetch(`/api/std/projects/${project.id}/shorts-production`,{method:'PUT',headers,body:JSON.stringify({kind:'cover',base,design:{background_asset_id:bg.id,final_asset_id:rendered.id,text_layers:layers,...frame}})}),data=await response.json();if(!response.ok)throw Error(data.error)
+                    if(alive.current){setBase(data.shorts_cover_design.revision);onSaved(data);setBackground(data.shorts_cover_design.background_url);setMessage('세로 커버 PNG를 저장했습니다.')}
                 }catch(e:any){if(alive.current){setError(e.message);setMessage('')}}finally{if(alive.current)setBusy(false)}
             }}>{busy?'저장 중…':'세로 커버 저장'}</button>
             {saved?.url&&<button type="button" className="ml-3 underline" onClick={async()=>{const r=await fetch(saved.url,{headers});if(!r.ok){setError('커버 다운로드 실패');return}const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='shorts-cover-1080x1920.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>저장된 커버 다운로드</button>}
