@@ -217,9 +217,12 @@ class LocalChat:
         threading.Thread(target=read,daemon=True).start();threading.Thread(target=drain,daemon=True).start()
         try:
             self.check_cancel();process.stdin.write(prompt);process.stdin.close();started=time.monotonic()
+            scene_task=bool(key and key[0] in self.data['tasks'])
+            try: timeout=max(60,min(86400,int(os.environ.get('CODEX_CHAT_TASK_TIMEOUT_SECONDS','21600')))) if scene_task else 900
+            except ValueError: timeout=21600 if scene_task else 900
             while True:
                 self.check_cancel()
-                if time.monotonic()-started>900: raise TimeoutError()
+                if time.monotonic()-started>timeout: raise TimeoutError()
                 try: line=events.get(timeout=.2)
                 except queue.Empty: continue
                 if line is None: break
@@ -304,10 +307,21 @@ class LocalChat:
             except OSError:
                 raise ValueError('이전 실행의 종료를 확인하지 못해 재시도를 보류했습니다.')
             verify_only=task['state']=='result_failed'
+            if not verify_only:
+                from worker.codex_chat_result import manifest_path,read_manifest
+                try:
+                    recorded=read_manifest(manifest_path(self.root,identity))
+                    expected={'contract':'ai_chat_scene_result/v1','request_id':identity,
+                              'project_id':task['context']['project_id'],'scene_number':task['context']['scene_number'],
+                              'direction_revision':task['receipt']['draft_revision'],
+                              'attempt_id':task.get('_attempt_id'),'attempt':task.get('_artifact_attempt',previous)}
+                    verify_only=all(recorded.get(field)==value for field,value in expected.items())
+                except (OSError,ValueError,TypeError): pass
             attempt=previous+1;key=(identity,attempt);self._controls[key]=threading.Event()
             task.update(attempt=attempt,message=message,last_retry_at=time.time())
             task.pop('finished_at',None);task.pop('verified_at',None)
             if verify_only:
+                self.data.update(state='idle',error='')
                 task['_checked_manifest']=None
                 self.phase(identity,'awaiting_result','같은 요청의 기존 결과를 다시 확인합니다.')
                 self.refresh_results()

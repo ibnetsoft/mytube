@@ -90,6 +90,20 @@ def test_result_retry_reuses_artifact_without_duplicate_generation(tmp_path):
     assert len(pool.calls)==1
 
 
+def test_execution_failure_after_receipt_retries_verification_without_rendering(tmp_path):
+    chat,pool=create(tmp_path);chat.data.update(state='failed',error='old execution failure');chat.phase(IDENTITY,'failed','execution timed out after delivery')
+    task=chat.data['tasks'][IDENTITY];path=manifest_path(tmp_path,IDENTITY);path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({'contract':'ai_chat_scene_result/v1','request_id':IDENTITY,
+        'project_id':CONTEXT['project_id'],'scene_number':CONTEXT['scene_number'],
+        'direction_revision':RECEIPT['draft_revision'],'attempt_id':task['_attempt_id'],'attempt':1}))
+    chat.refresh_results=lambda:None
+    result=chat.retry(IDENTITY,1)
+    assert result['tasks'][IDENTITY]['state']=='awaiting_result'
+    assert result['tasks'][IDENTITY]['attempt']==2 and task['_artifact_attempt']==1
+    assert result['state']=='idle' and result['error']==''
+    assert len(pool.calls)==1
+
+
 def test_known_stopped_owner_does_not_block_result_retry(tmp_path):
     chat,pool=create(tmp_path)
     class Owner:
