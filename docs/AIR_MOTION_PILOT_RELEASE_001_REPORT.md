@@ -1,7 +1,7 @@
 # AIR-MOTION-PILOT-RELEASE-001 결과 보고
 
 작성일: 2026-12-06 KST. 저장소 ibnetsoft/mytube, `codex/air-motion-phase1`.
-기준 `74cf8b5b43379ada810fa08a95409adc4ec368b6`, 제품 수정 커밋 `89b148cc923c81cae7ce2c3b22a1a903ee13cc9f`.
+기준 `74cf8b5b43379ada810fa08a95409adc4ec368b6`, 보안 제품 커밋 `89b148cc923c81cae7ce2c3b22a1a903ee13cc9f`, main 출력 호환성 제품 커밋 `6006804b50d8e2ff60553271efbe6f480e3f702d`.
 
 ## 1. 결론과 작업 범위
 
@@ -18,7 +18,7 @@
 - **비밀 파일**: 기존 `.wallet_key`를 Git 추적에서 제거하고 ignore했다. 원본 SHA/파일은 그대로 보존했다. QA 사본은 현재 사용자/SYSTEM ACL의 별도 보존 위치로 이동했다. 실제 자금 사용·주소/키 정합·키 회수는 검증하지 않았다. 원격 이력에 이미 존재하므로 보안 담당자의 사용 확인·필요시 지갑 교체/이동·이력 대응이 필요하다. 비밀값은 보고서·검토 diff·ZIP에 넣지 않는다.
 - **라이선스 고지**: 실제 0.0.8.8 설치본의 FFmpeg 고지가 606-byte `ffmpeg -L` 안내뿐이고 약속된 전체 GPL 문서가 없었다. 기존 fresh/repack builder 모두 정확한 GPLv3 원문 SHA를 검증하여 포함하게 수정했다. 패키징 최종 검사에서 `.wallet_key`/`.key`/`.token_balance`도 거부한다. 기존 설치본 자체는 수정/재빌드하지 않았다.
 
-실제 변경 파일(24개; key 삭제의 내용은 보안상 표시하지 않음):
+실제 변경 파일(26개; key 삭제의 내용은 보안상 표시하지 않음):
 
 - `.gitignore`
 - `.wallet_key`
@@ -44,10 +44,12 @@
 - `supabase/diagnostics/motion_pilot_control_acl_preflight.sql`
 - `supabase/migrations/20261206093313_secure_motion_pilot_control_tables.sql`
 - `tests/test_isolated_build_inputs.py`
+- `auth-web/components/StdSceneAeEditor.tsx`
+- `auth-web/tests/std-air-motion-uat-ui.cjs`
 
 ## 3. 단일 계정 보안 검증
 
-기존357 Node 전체를 보존하고9개 시험을 추가했다. 단순 문자열 숨김 대신 실제 route/서비스의 거부 응답, queue/asset 변경 없음, 서명 검증을 검사했다.
+기존357 Node 전체를 보존하고9개 보안 시험과1개 Native 세로/가로 결과 재생 컴포넌트 시험을 추가했다. 단순 문자열 숨김 대신 실제 route/서비스의 거부 응답, queue/asset 변경 없음, 서명 검증을 검사했다.
 
 | 항목 | 결과 및 범위 |
 |---|---|
@@ -104,26 +106,35 @@
 
 ## 5. 최신 main 격리 통합
 
-읽기 전용 fetch/조회 기준 `origin/main=f512b2767fc8fbf6479a4e189624f6ba3e0830c1`. 검사 도중 main에 AI채팅/active-project 변경2커밋이 추가되어 기존 cdcb 결과를 최신 결과로 재사용하지 않고 다시 검증했다. 제품 커밋 시점 분기: merge-base `09b8c2a46d7bf0a85b39b54a6a1dea8cebcdb6e2`, main전용12/작업전용47커밋.
+중간 읽기 전용 fetch/조회 기준 `origin/main=f512b2767fc8fbf6479a4e189624f6ba3e0830c1`. 검사 도중 main에 AI채팅/active-project 변경2커밋이 추가되어 기존 cdcb 결과를 최신 결과로 재사용하지 않고 다시 검증했다. 제품 커밋 시점 분기: merge-base `09b8c2a46d7bf0a85b39b54a6a1dea8cebcdb6e2`, main전용12/작업전용47커밋.
 
 실제 detached worktree `D:/AIR-Motion-Pilot-Release-001-20261206/integration`에서 임시 index/commit-tree/merge-tree로 통합 tree를 만들었다. **실제 main/작업 branch merge·reset은 하지 않았다.** 기계적 충돌은 `auth-web/app/std/page.tsx`, `auth-web/components/StdSceneAeEditor.tsx` 2개다. Native 선택/상태/행동과 upstream AI채팅의 현재 프로젝트 및 saveChatInstruction을 모두 보존했다. bubble-layout의 기존 main ffmpeg tracing 설정도 보존했다. 의미 검토상 identity/녹음/queue/PRO 설정을 바꾸지 않았으며 새 chat Python5개도 통과했다.
 
-통합본 타입/build PASS, Node **379PASS/2FAIL**이다.2개는 main에 추가된 `std-ai-chat-browser.cjs`, `std-ai-chat-context-browser.cjs`가 `127.0.0.1:3027`에 접속하다 `ERR_CONNECTION_REFUSED`한 실제 실패다. 기존 거절 서버를 시작하거나 재시도/우회하지 않았다. 이를 skip/PASS로 바꾸지 않았다. 현재 branch Node366 test title은 통합본에 전부 유지되었다. `LATEST_MAIN_UI_RESOLUTION.diff`는 upstream을 기준으로 한 검토용 UI 해결안이며 아직 제품 branch에 main을 병합한 상태는 아니다. 실제 PR 통합 시 재검토가 필요하다.
+통합본 타입/build PASS, Node **379PASS/2FAIL**이다.2개는 main에 추가된 `std-ai-chat-browser.cjs`, `std-ai-chat-context-browser.cjs`가 `127.0.0.1:3027`에 접속하다 `ERR_CONNECTION_REFUSED`한 실제 실패다. 기존 거절 서버를 시작하거나 재시도/우회하지 않았다. 이를 skip/PASS로 바꾸지 않았다. 당시 branch Node366 test title은 해당 f512 통합본에 전부 유지되었다. 최종367개는 아래 main83 통합본에서 전부 확인했다. `LATEST_MAIN_UI_RESOLUTION.diff`는 upstream을 기준으로 한 검토용 UI 해결안이며 아직 제품 branch에 main을 병합한 상태는 아니다. 실제 PR 통합 시 재검토가 필요하다.
 
 현재 branch 시험 사본1035개 active-web 파일은 Git EOL 정규화 후 원본과 비교했다. 사본의 유일한 의도된 설정 차이는 webpack disk cache OFF(72자 hook)이며 type/page 검사나 인증을 없애지 않았다. 실제 main 통합본의 추가 tracing은 upstream 변경으로 구분했다.
+
+
+### 최종 main83 추가 확인
+
+최종 원격 조회는 **83a1cdff169a30b2560c1882e79d55946a760ecc**이며, 위 f512 이후 출력 비율/프로젝트 전환 중 저장 완료가 다른 프로젝트에 적용되지 않도록 하는4커밋을 추가 반영했다. 기존 f512 관측/실패 로그를 지우지 않았다.2개 UI 해결안은 새 출력 설정/세션 guard와 Native를 모두 보존한다. Native 및 기존 AE의 공통 결과 video가 선택된9:16/16:9 비율을 따르도록 실제 제품 코드를 한 줄 보완하고 실제 Chromium 컴포넌트 재생 DOM/비율 전환 회귀1개를 추가했다. 현재 Node367 PASS, 타입/build PASS다.
+
+최종 격리본은 **415 Node PASS/0 FAIL**, 별도 실제 Native 서비스 prepare→canonical Plan의 명시9:16(효과 enabled/disabled) **2 PASS**, 타입/build PASS다. 실제 영상/저장 음성 SHA와 프레임 계약은 바꾸지 않았다. 새 main helper가 기존 frozen adapter에 정확한 비율을 전달하므로 별도 renderer/변환기를 개발하지 않았다. 실제 서버가 필요한 기존chat2개 및 새 output-format-browser1개는 **NOT_RUN**으로 명시적으로 분리했고, 같은 접속 실패/거절 서버 작업을 반복하지 않았다. 이전f512 실행2FAIL은 보존한다. 실제 로그인UAT PASS가 아니다.
+
+main83 Node/test 목록·입력 tree는 MAIN83_INTEGRATION_INPUT.json, integration-main83-*.log/results.json, main83-output-plan.log에 있다. 초기 추가 Plan fixture2개가 render_settings/valid motion 필드를 빠뜨려 실패한 로그도 별도 보존했으며 fixture를 실제 저장 계약에 맞춘 후2PASS를 확인했다. test assertion을 약화하지 않았다. 실제 UI 비율 보완은 출력/음성 시계 변경이 없어 MP4/15분 재렌더는 반복하지 않았다.
 
 ## 6. 전체 회귀 결과
 
 | 검사 | 최종 결과 |
 |---|---|
-| 현재 Node(기존357+신규9) | 366 PASS /0 FAIL /0 SKIP |
-| 최신 main 통합 Node | auth-web372 PASS/2 FAIL + root7 PASS =379 PASS/2 FAIL |
+| 현재 Node(기존357+보안9+UI1) | 367 PASS /0 FAIL /0 SKIP |
+| 최신 main83 통합 Node | auth-web408 PASS + root7 PASS =415 PASS/0 FAIL; 별도 Native 출력 Plan2 PASS; 서버 UI3 NOT_RUN |
 | 필수 Python34 및 관련43 | 현재59 PASS에 포함,43의 중복 합산 없음 |
 | Python 선택 전체 | unique220:59 PASS/161 FAIL/0 SKIP/0 collection error |
 | 위 실패161 단일 실행 | collected209:48 PASS/161 FAIL; subtest 포함 실패 report162 |
 | 관련/outbox/packaging | 59 PASS(관련43+outbox5+packaging11) |
 | 최신 main 새 Python | 5 PASS/0 FAIL, deprecation warning4 |
-| TypeScript / production build | 현재 및 최신 main 통합 모두 PASS; 기존 lint skip 설정 유지 |
+| TypeScript / production build | 마지막 portrait 수정 포함 현재 및 최신 main83 통합 모두 PASS; 기존 lint skip 설정 유지 |
 | 기존 STD/PRO/AE·SHA·HTTP409 | 관련 계약/회귀 PASS; 실제 운영 제작/After Effects 실행은 NOT_RUN |
 | 실제 0.0.8.8 NVENC/CPU/취소/철회/복구/outbox | 6개 PASS_LOCAL |
 | 실제 STD 인증 UI | BLOCKED/NOT_RUN; 컴포넌트/API/영상 재생 시험으로 대체 PASS 금지 |
@@ -183,7 +194,7 @@ migration `20261206093313_secure_motion_pilot_control_tables.sql`은 server-only
 | DB table/RPC 직접 접근 방어 | 로컬 수정/SQL검사 PASS, live미적용 | 실제 ACL/direct-client 검증 및 승인된 적용 필요 |
 | 정상 Worker operating 연결/전체 GPL 고지 | ENGINEERING_REQUIRED | 기존 정상 패키징 qualification;888 guard 우회 금지 |
 | 실제 STD 로그인 UAT | BLOCKED/NOT_RUN | 승인된 실행 환경에서 실제 절차; 거절 서버 재시도 금지 |
-| 최신 main 실제 통합/2 browser 검사 | 격리379PASS/2FAIL | 검토용 UI 해결안 PR 반영/서버 허용 환경 재검증 |
+| 최신 main 실제 통합/서버 UI3 | 격리415+2PASS/서버 UI3 NOT_RUN(이전2FAIL 보존) | 검토용 UI 해결안 PR 반영/서버 허용 환경 재검증 |
 | Python161 제외 후보 | CTO_REVIEW_REQUIRED | 개별/그룹별 근거 검토, 일괄 허용 없음 |
 | 재배포 라이선스/대응 소스 | REVIEW_REQUIRED/BLOCKED | 법률/소스 제공 및 패키지 최종 확인 |
 | 실제 작품 품질·어린이 만화 | 사용자 승인 대기 / NOT_RUN | 실제 이미지·청취 검수, 기존 승인 자산 확보 |
@@ -199,6 +210,6 @@ Native부터 비활성화하고 기존 owner cancel/lease 종료/부분 출력 �
 
 ## 14. 로컬 커밋 및 검토 자료
 
-제품 수정: `89b148cc923c81cae7ce2c3b22a1a903ee13cc9f`. 이 보고서와 gate 갱신을 별도 로컬 문서 커밋하며, 자기참조 SHA 수정 반복 없이 **최종 HEAD는 `D:/AIR-Motion-Pilot-Release-001-20261206/commit-evidence.json` 및 최종 사용자 보고**에 기록한다. 검토 자료는 같은 D: 폴더의 `AIR_MOTION_PILOT_RELEASE_001_REVIEW.zip`, `AIR_MOTION_PILOT_RELEASE_001.diff`, `PR_FULL_REDACTED.diff`, `LATEST_MAIN_UI_RESOLUTION.diff`, `FAILURE_MATRIX.json`, `LICENSE_REVIEW.json`, `VALIDATION_SUMMARY.json`에 보존한다.
+제품 수정: `89b148cc923c81cae7ce2c3b22a1a903ee13cc9f` 및 `6006804b50d8e2ff60553271efbe6f480e3f702d`. 이 보고서와 gate 갱신을 별도 로컬 문서 커밋하며, 자기참조 SHA 수정 반복 없이 **최종 HEAD는 `D:/AIR-Motion-Pilot-Release-001-20261206/commit-evidence.json` 및 최종 사용자 보고**에 기록한다. 검토 자료는 같은 D: 폴더의 `AIR_MOTION_PILOT_RELEASE_001_REVIEW.zip`, `AIR_MOTION_PILOT_RELEASE_001.diff`, `PR_FULL_REDACTED.diff`, `LATEST_MAIN_UI_RESOLUTION.diff`, `FAILURE_MATRIX.json`, `LICENSE_REVIEW.json`, `VALIDATION_SUMMARY.json`에 보존한다.
 
 정식 출시, 실제 PR 생성, operating 변경 및 MOTION-008B는 승인되지 않았다.

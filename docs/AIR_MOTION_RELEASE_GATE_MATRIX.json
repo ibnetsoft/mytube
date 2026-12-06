@@ -2,7 +2,7 @@
   "contract": "air_motion_release_gates/v1",
   "date_kst": "2026-12-06",
   "baseline_head": "74cf8b5b43379ada810fa08a95409adc4ec368b6",
-  "implementation_commit": "89b148cc923c81cae7ce2c3b22a1a903ee13cc9f",
+  "implementation_commit": "6006804b50d8e2ff60553271efbe6f480e3f702d",
   "branch": "codex/air-motion-phase1",
   "release_approved": false,
   "motion008b_allowed": false,
@@ -12,7 +12,7 @@
       "id": "new_regressions",
       "status": "PASS_SCOPED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
-      "reason": "Current Node366 PASS; selected Python59 PASS; selected existing161 FAIL unchanged; no full-system zero-failure claim.",
+      "reason": "Current Node367 PASS; selectedPython59PASS/161sameFAIL. Latestmain415+2PASS, type/buildPASS. Actual serverUI remains unexecuted.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
@@ -59,7 +59,7 @@
       "id": "node273_plus_new",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap",
-      "reason": "Current branch366 PASS (prior357 +9). Latest main isolated379PASS/2server-dependent testsFAIL, explicit separate result.",
+      "reason": "Current367 PASS (357 baseline +9security +1Native portrait playback). Latest83a1cdff isolated415PASS/0FAIL plus2Native outputPlan testsPASS.3serverdependent UI NOT_RUN; earlierf5122FAIL retained.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
@@ -79,7 +79,7 @@
       "id": "std_real_authenticated_ui",
       "status": "BLOCKED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-final-20261205\\std-ui-approval-status.json",
-      "reason": "Actual designatedaccount login/project/render/playback NOT_RUN; denied STD server not retried or bypassed. New main2 browser tests attempted and got connectionrefused3027; those are2FAIL, notPASS.",
+      "reason": "Actual designatedaccount login UAT BLOCKED/NOT_RUN. Historicalf5122browserFAIL connectionrefused3027; latest3serverdependent UI not retried or bypassed. Component/API/Worker cannot substitute.",
       "evidence_reused": false,
       "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
       "previous_status": "BLOCKED",
@@ -205,7 +205,7 @@
       "id": "secret_scan",
       "status": "P0_BLOCKED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/payload-audit.json / signature-review-final.json",
-      "reason": "Existing tracked .wallet_key is a real-shape32byte private key, already in origin history. User says use UNKNOWN. Removed from current index/ignored, original and quarantined copies preserved. Not revoked/history-purged. Push/external review containing secret blocked pending incident disposition.",
+      "reason": "Existing tracked .wallet_key is a real-shape32byte private key, already in origin history. User says use UNKNOWN. Committed removal from current tree/ignored, original and quarantined copies preserved. Not revoked/history-purged. Push/external review containing secret blocked pending incident disposition.",
       "evidence_reused": false,
       "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
       "previous_status": "REVIEW_REQUIRED",
@@ -280,9 +280,9 @@
     },
     {
       "id": "rc_origin_main_compatibility",
-      "status": "PASS_SCOPED_UI_BLOCKED",
+      "status": "PASS_SCOPED_UI_NOT_RUN",
       "evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\integration-resolution-proof.json",
-      "reason": "origin/main f512b2767fc8fbf6479a4e189624f6ba3e0830c1; real detached worktree virtual integration;2 UI conflicts resolved only there. Node379 PASS/2 FAIL connection refused3027; type/buildPASS; new main Python5PASS. Actual main/branch not merged.",
+      "reason": "origin/main83a1cdff169a30b2560c1882e79d55946a760ecc virtual integration actual detached worktree;2UI conflicts resolved there.415Node+2NativePlanPASS; type/buildPASS.3serverUI NOT_RUN. Earlierf5122connectionrefusedFAIL retained. No branch/main merge.",
       "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
       "evidence_reused": false,
       "staging_evidence": "D:\\AIR-Motion-Staging-001-20261206\\VALIDATION_SUMMARY.json",
@@ -619,8 +619,8 @@
   },
   "previous_pilot_implementation_commit": "58f464ccc10fae9b7265f2f98b9f8a5796c122b8",
   "pilot_release_001": {
-    "implementation_commit": "89b148cc923c81cae7ce2c3b22a1a903ee13cc9f",
-    "origin_main": "f512b2767fc8fbf6479a4e189624f6ba3e0830c1",
+    "implementation_commit": "6006804b50d8e2ff60553271efbe6f480e3f702d",
+    "origin_main": "83a1cdff169a30b2560c1882e79d55946a760ecc",
     "actual_main_merged": false,
     "report": "docs/AIR_MOTION_PILOT_RELEASE_001_REPORT.md",
     "evidence_root": "D:\\AIR-Motion-Pilot-Release-001-20261206",
@@ -634,13 +634,14 @@
       "ae_queue_yield": true
     },
     "node_current": {
-      "passed": 366,
+      "passed": 367,
       "failed": 0
     },
     "node_latest_main": {
-      "passed": 379,
-      "failed": 2,
-      "reason": "STD serverconnectionrefused3027"
+      "passed": 415,
+      "failed": 0,
+      "separate_native_format_pass": 2,
+      "server_dependent_not_run": 3
     },
     "python_selected_current": {
       "collected_unique": 220,
@@ -665,6 +666,15 @@
     "distribution_allowed": false,
     "quality_user_approved": false,
     "std_authenticated_ui": "BLOCKED_NOT_RUN",
-    "motion008b_allowed": false
+    "motion008b_allowed": false,
+    "implementation_commits": [
+      "89b148cc923c81cae7ce2c3b22a1a903ee13cc9f",
+      "6006804b50d8e2ff60553271efbe6f480e3f702d"
+    ],
+    "historical_f512_node": {
+      "passed": 379,
+      "failed": 2,
+      "reason": "connectionrefused3027 preserved"
+    }
   }
 }
