@@ -64,6 +64,16 @@ export function reviewedScenePostprocessAsset(project: any, sceneNumber: number)
     return storageSourceForAsset(wrapped) ? wrapped : null
 }
 
+/** Bind an applied native preview to the scene's current persisted source selection.
+ * Arrays keep the key stable through JSONB serialization. Result/job rows are excluded. */
+export function nativeSceneSourceSelection(scene:any,assets:any[],projectId:string):string {
+    const metadata=scene.metadata||{}
+    const sources=assets.filter(a=>a.project_id===projectId&&Number(a.scene_number)===Number(scene.scene_number)
+        &&['uploaded','assigned'].includes(a.status)&&['image','video','original'].includes(a.asset_type)
+        &&a.metadata?.kind!=='air_motion_scene_video').map(a=>[a.id,a.metadata?.sha256||null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))
+    return JSON.stringify([metadata.image_asset_id||null,metadata.video_asset_id||null,metadata.director_visual_preview?.asset_id||null,sources])
+}
+
 /** One authoritative visual selector for frozen continuity review and final composition. */
 export function resolveSceneMedia(project: any, scene: any, assets: any[], override?: any) {
     const number = Number(scene.scene_number)
@@ -77,8 +87,11 @@ export function resolveSceneMedia(project: any, scene: any, assets: any[], overr
     if(process.env.NODE_ENV!=='production'&&nativeBinding?.isolated_only===true){
         const result=assets.find(a=>a.id===nativeBinding.asset_id&&a.project_id===project.id&&Number(a.scene_number)===number&&a.metadata?.kind==='air_motion_scene_video')
         const job=assets.find(a=>a.id===nativeBinding.job_asset_id&&a.project_id===project.id&&Number(a.scene_number)===number&&a.metadata?.kind==='air_motion_scene_job')
+        if(job?.metadata?.base_source_assets?.some((a:any)=>originals.some(v=>v.id===a.id&&v.metadata?.sha256!==a.sha256)))throw new Error('현재 원화와 연결된 검증 Motion 영상이 아닙니다.')
+        if(nativeBinding.source_selection===nativeSceneSourceSelection(scene,assets,project.id)){
         if(!result||job?.metadata?.output_verified!==true||result.metadata.sha256!==nativeBinding.sha256||job.metadata.result?.sha256!==nativeBinding.sha256||job.metadata.input?.plan_sha256!==nativeBinding.plan_sha256||!job.metadata.base_source_assets?.length||!job.metadata.base_source_assets.every((a:any)=>originals.some(v=>v.id===a.id&&v.project_id===project.id&&v.metadata?.sha256===a.sha256)&&result.metadata.source_assets?.some((v:any)=>v.id===a.id&&v.sha256===a.sha256)))throw new Error('현재 원화와 연결된 검증 Motion 영상이 아닙니다.')
         return result
+        }
     }
     if (project.project_payload?.strict_content_identity === true) {
         const videoRequired = isStdVideoPromptScene(number, project)

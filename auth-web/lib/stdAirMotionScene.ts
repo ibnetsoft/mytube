@@ -5,6 +5,7 @@ import { frameAt } from './airMotionClock'
 import { validateSceneRecording } from './stdSceneRecordingContract'
 import { sceneAeEditingEnabled } from './stdSceneAeEditing'
 import { loadStdProjectAssets } from './stdProjectAssets'
+import { nativeSceneSourceSelection } from './stdSceneMedia'
 
 export class SceneMotionError extends Error { constructor(message:string,public status=409,public missing:any[]=[]){super(message)} }
 export type SceneMotionLocal={capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string}>}
@@ -104,13 +105,14 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
     if(row.metadata.selection_sha256!==selectionHash(project,q.data,await rows(projectId)))throw new SceneMotionError('원화·음성 또는 씬 설정이 변경되었습니다. 현재 설정으로 다시 제작해 주세요.')
     if(!row.metadata.output_verified||!row.metadata.video_asset_id)throw new SceneMotionError('실제 영상 검증이 끝난 뒤 적용해 주세요.')
     // A separate explicit choice, preserving any approved/AE clip and settings.
-    const bound=await db.from('std_project_scenes').update({metadata:{...q.data.metadata,air_motion_result:{asset_id:row.metadata.video_asset_id,job_asset_id:row.id,plan_sha256:row.metadata.input.plan_sha256,sha256:row.metadata.result.sha256,isolated_only:true}}}).eq('id',q.data.id).eq('project_id',projectId).eq('updated_at',q.data.updated_at).select('id').maybeSingle()
+    const binding={asset_id:row.metadata.video_asset_id,job_asset_id:row.id,plan_sha256:row.metadata.input.plan_sha256,sha256:row.metadata.result.sha256,isolated_only:true,source_selection:nativeSceneSourceSelection(q.data,await rows(projectId),projectId)}
+    const bound=await db.from('std_project_scenes').update({metadata:{...q.data.metadata,air_motion_result:binding}}).eq('id',q.data.id).eq('project_id',projectId).eq('updated_at',q.data.updated_at).select('id').maybeSingle()
     if(bound.error||!bound.data)throw new SceneMotionError('씬이 변경되었습니다. 다시 확인해 주세요.')
     const video=(await rows(projectId)).find((a:any)=>a.id===row.metadata.video_asset_id)
     if(!video)throw new SceneMotionError('연결할 영상 자산이 없습니다.')
     const applied=await db.from('std_project_assets').update({metadata:{...video.metadata,scene_applied:true}}).eq('id',video.id).eq('project_id',projectId).select('*').single()
     if(applied.error)throw new SceneMotionError('씬 영상 적용을 저장하지 못했습니다.',503)
-    return {job:view(row),asset:applied.data,binding:{asset_id:video.id,job_asset_id:row.id,plan_sha256:row.metadata.input.plan_sha256,sha256:row.metadata.result.sha256,isolated_only:true}}
+    return {job:view(row),asset:applied.data,binding}
 
    }
    if(action==='result'){if(!row.metadata.output_verified)throw new SceneMotionError('완료된 영상이 없습니다.');return {job:view(row),file:row.metadata.result.local_path,sha256:row.metadata.result.sha256}}
@@ -153,10 +155,13 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
   }
   const input=await local.bundle(plan,compile,assets,retryOf);await admitMotionJob(input,plan,projectId)
   const id=stableId(canonical([projectId,n,plan.planHash,input.bundle_sha256])),metadata={...(retryOf?{retry_of:retryOf}:{}),selection_sha256:selectionHash(project,q.data,assets),kind:KIND,state:'queued',renderer:'air_worker_canvas_ffmpeg',input,base_source_assets:frozen.ordered.map((s:any)=>({id:s.source.id,sha256:s.source.metadata.sha256})),source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:plan.audio.pcm.sha256,output_verified:false}
-  const insert=await db.from('std_project_assets').insert({id,project_id:projectId,scene_number:n,asset_type:'other',status:'uploaded',metadata})
+  const insert=await db.from('std_project_assets').insert({id,project_id:projectId,scene_number:n,asset_type:'other',file_name:`scene_${n}_air_motion_job.json`,mime_type:'application/json',status:'uploaded',metadata})
   if(insert.error&&insert.error.code!=='23505')throw new SceneMotionError('작업 연결을 저장하지 못했습니다.',503)
   const stored=await db.from('std_project_assets').select('*').eq('id',id).eq('project_id',projectId).single();if(stored.error||canonical(stored.data?.metadata?.input)!==canonical(input))throw new SceneMotionError('기존 작업 연결이 일치하지 않습니다.')
-  const row=stored.data
+  let row=stored.data
+  // Fresh server compilation matched this exact Plan/bundle; a deliberate cache hit
+  // may rebind unchanged pixels to current notes. Direct stale apply still fails.
+  if(row.metadata.selection_sha256!==metadata.selection_sha256)row=await save(row,{...row.metadata,selection_sha256:metadata.selection_sha256})
   if(!row.metadata.worker_job_id){
    try{const jobId=await local.submit(input);return {job:view(await save(row,{...row.metadata,state:'queued',error:null,worker_job_id:jobId})),planHash:plan.planHash}}
    catch(error){await save(row,{...row.metadata,state:'failed',error:'Worker 접수 결과를 확인하지 못했습니다. 명시적으로 재시도해 주세요.'});throw error}
