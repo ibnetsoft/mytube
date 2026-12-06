@@ -10675,7 +10675,9 @@ export default function StdPortalPage() {
                                                 const isActive = !silentScenePreview && selectedSubIndex >= group.firstIndex && selectedSubIndex <= group.lastIndex
                                                 const sNum = group.scene_number
                                                 const isChecked = selectedSubtitleSceneNumbers.includes(Number(sNum))
-                                                const isHook = sNum <= 12
+                                                const isHook = projectOutputFormat.mode === 'shorts'
+                                                    ? getProjectPayloadScenes().find((s:any,i:number)=>Number(s.scene_number||s.scene_order||i+1)===Number(sNum))?.shorts_beat === 'hook'
+                                                    : sNum <= 12
                                                 const duration = Math.max(0, Number(group.end_num || 0) - Number(group.start_num || 0))
                                                 const groupText = group.subtitles.map((item: any) => item.text).filter(Boolean).join(' ')
                                                 const groupVoiceId = String(group.subtitles.find((item: any) => item.voice_id)?.voice_id || selectedVoice)
@@ -11356,7 +11358,7 @@ export default function StdPortalPage() {
                                                     <span className="font-mono text-white font-bold whitespace-nowrap">
                                                         {formatTime(playbackTime)} <span className="text-gray-500">/</span> {formatTime(totalDuration)}
                                                     </span>
-                                                    {currentSub.is_hook_zone && (
+                                                    {currentSub.is_hook_zone && projectOutputFormat.mode !== 'shorts' && (
                                                         <span className="text-[9px] bg-orange-600/30 text-orange-400 px-1.5 py-0.5 rounded font-bold border border-orange-500/30">
                                                             🎬 {currentLocale === "th" ? "ช่วงเปิด 5 วินาที ฉาก" : ui("5초 훅 씬")} #{currentSub.scene_number}
                                                         </span>
@@ -11943,6 +11945,7 @@ export default function StdPortalPage() {
 
                     {currentNav === 'image_gen' && selectedProject && (
                         <div className="space-y-6 max-w-7xl mx-auto w-full">
+                            {message && <p role="status" className="rounded-lg border border-cyan-500/30 p-3 text-sm text-cyan-100">{message}</p>}
                             <StdCharacterReferences payload={selectedProject.project.project_payload} impersonateEmail={impersonateEmail} locale={currentLocale} />
                             <StdBgmPrompt payload={selectedProject.project.project_payload} locale={currentLocale} />
 
@@ -12054,6 +12057,11 @@ export default function StdPortalPage() {
                                                                     onChange={e => { const file = e.target.files?.[0] || null; e.target.value = ''; void uploadAsset(scene, 'video', file) }}
                                                                 />
                                                             </label>
+                                                            {imageFirstProject && <label className="cursor-pointer text-sky-300 hover:text-sky-200">
+                                                                {scene.image_url ? '기준 이미지 교체' : '기준 이미지 업로드'}
+                                                                <input type="file" accept="image/*" className="hidden" disabled={isUploading || !canEditStdAsset(selectedProject.project,'image',Number(sNum))}
+                                                                    onChange={e=>{const file=e.target.files?.[0]||null;e.target.value='';void uploadAsset(scene,'image',file)}}/>
+                                                            </label>}
                                                         </div>
                                                     </div>
                                                 )

@@ -5,7 +5,7 @@ import { canEditStdAsset, optInSceneVisualUpload } from '@/lib/stdAssetEditPolic
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireStdUser } from '@/lib/stdWeb'
-import { isStdRequiredClipScene, isStdVideoPromptScene, stdRequiredVideoSceneCount, strictRevisionSceneUploadAllowed } from '@/lib/stdPolicy'
+import { isStdImageFirstProject, isStdRequiredClipScene, isStdVideoPromptScene, stdRequiredVideoSceneCount, strictRevisionSceneUploadAllowed } from '@/lib/stdPolicy'
 import {
     buildStdGcsObjectPath,
     createGcsSignedUploadUrl,
@@ -79,6 +79,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         sceneNumber != null
         && !sceneEditorUpload
         && !isComicProject(project)
+        && !isStdImageFirstProject(project)
         && project.project_payload?.strict_content_identity !== true
         && sceneNumber > stdRequiredVideoSceneCount(project)
         && ['image', 'video'].includes(assetType)
