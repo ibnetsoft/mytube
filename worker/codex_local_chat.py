@@ -16,6 +16,7 @@ class LocalChat:
     def __init__(self, root, workspace, pool):
         self.root=Path(root); self.workspace=Path(workspace); self.pool=pool
         self.path=self.root/'chat'/'conversation.json'; self.lock=threading.RLock()
+        self._version_lock=threading.Lock()
         self.data={'thread_id':None,'messages':[],'state':'idle','error':''}
         if self.path.exists():
             try: self.data=json.loads(self.path.read_text(encoding='utf-8'))
@@ -111,7 +112,9 @@ class LocalChat:
                 baseline=self.verify_scene_request(context,receipt)
                 self.check_cancel()
                 with self.lock:
-                    self.data['tasks'][identity]['_baseline']={'asset_id':baseline.get('video_asset_id'),'duration_seconds':baseline.get('duration_seconds')}
+                    self.data['tasks'][identity].setdefault('_baseline',{'asset_id':baseline.get('video_asset_id'),
+                        'sha256':(baseline.get('preview') or {}).get('sha256'),'preview':baseline.get('preview'),
+                        'duration_seconds':baseline.get('duration_seconds')})
                 self.phase(identity,'working','Codex 수정 작업을 시작했습니다.',started_at=time.time())
             executable=os.environ.get('CODEX_EXECUTABLE','codex').strip() or 'codex'
             executable=shutil.which(executable) or executable
@@ -382,12 +385,50 @@ class LocalChat:
                 raise ValueError('완료 영상 변경')
             return path
 
+    def comparison(self,identity):
+        from worker.codex_chat_versions import comparison
+        from worker.script_worker_store import ScriptStore
+        with self.lock:
+            task=json.loads(json.dumps(self.data['tasks'][identity]))
+        return comparison(ScriptStore(),task)
+
+    def version_media_path(self,identity,version):
+        from worker.codex_chat_versions import cached_video
+        from worker.script_worker_store import ScriptStore
+        with self.lock:
+            task=json.loads(json.dumps(self.data['tasks'][identity]))
+        with self._version_lock:
+            return cached_video(ScriptStore(),task,self.root,version)
+
+    def select_version(self,identity,attempt,version,revision):
+        from worker.codex_chat_versions import select_version
+        from worker.script_worker_store import ScriptStore
+        # Verify the actual preserved file before changing the web selection.
+        path=self.version_media_path(identity,version)
+        from imageio_ffmpeg import count_frames_and_secs
+        frames,duration=count_frames_and_secs(str(path))
+        if frames<=0 or duration<=0: raise ValueError('선택할 영상을 재생 가능한 파일로 확인하지 못했습니다.')
+        with self.lock:
+            task=self.data['tasks'][identity]
+            if task.get('attempt',1)!=attempt: raise ValueError('작업 회차가 바뀌었습니다. 카드를 다시 확인해 주세요.')
+            if self.data['state'] in ('queued','running','cancelling') or any(
+                other.get('state') in ('queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending')
+                and other.get('context',{}).get('project_id')==task['context']['project_id']
+                and other.get('context',{}).get('scene_number')==task['context']['scene_number']
+                for other in self.data['tasks'].values()):
+                raise ValueError('진행 중인 작업이 끝난 뒤 영상 버전을 선택해 주세요.')
+            result=select_version(ScriptStore(),task,version,revision)
+            now=time.time();task.update(video_selection=result,updated_at=now)
+            task.setdefault('timeline',[]).append({'state':'completed','detail':'이전 영상 복원 확인' if version=='before' else '수정 영상 다시 적용 확인','at':now})
+            self.save()
+            return result
+
     @staticmethod
     def verify_scene_request(context,receipt,store=None):
         from worker.script_worker_store import ScriptStore
         store=store or ScriptStore()
         rows,_=store.request('GET','std_project_scenes',params={
-            'select':'scene_number,draft:metadata->scene_ae_draft,video_asset_id:metadata->>video_asset_id,duration_seconds:metadata->duration_seconds,timing_basis:metadata->>timing_basis',
+            'select':'scene_number,draft:metadata->scene_ae_draft,video_asset_id:metadata->>video_asset_id,preview:metadata->director_visual_preview,duration_seconds:metadata->duration_seconds,timing_basis:metadata->>timing_basis',
             'project_id':'eq.'+context['project_id'], 'scene_number':'eq.'+str(context['scene_number']), 'limit':'1'})
         current=(rows[0].get('draft') or {}) if rows else {}
         if (current.get('revision')!=receipt.get('draft_revision')

@@ -695,9 +695,21 @@ def chat_task_media(identity: str, request: Request):
     if not secrets.compare_digest(request.query_params.get('local_token',''), TOKEN):
         raise HTTPException(401)
     try:
-        return FileResponse(chat.media_path(identity), media_type='video/mp4')
-    except ValueError:
+        version=request.query_params.get('version','after')
+        if version not in ('before','after'): raise ValueError('영상 버전 오류')
+        path=chat.version_media_path(identity,'before') if version=='before' else chat.media_path(identity)
+        return FileResponse(path, media_type='video/mp4')
+    except (ValueError,KeyError):
         raise HTTPException(404, '완료 영상을 확인하지 못했습니다.')
+
+@app.get('/api/chat/tasks/{identity}/comparison')
+def chat_comparison(identity: str):
+    try:
+        return chat.comparison(identity)
+    except KeyError:
+        raise HTTPException(404,'요청을 찾지 못했습니다.')
+    except ValueError as exc:
+        raise HTTPException(409,str(exc))
 
 @app.post('/api/chat')
 def chat_send(request: ChatMessage):
@@ -718,6 +730,21 @@ def chat_new():
 
 class ChatTaskAction(BaseModel):
     expected_attempt: int = Field(ge=1, le=1000000)
+
+
+class ChatVideoSelection(ChatTaskAction):
+    version: Literal['before','after']
+    expected_revision: str = Field(min_length=10,max_length=80)
+
+
+@app.post('/api/chat/tasks/{identity}/select-version')
+def chat_select_version(identity: str, action: ChatVideoSelection):
+    try:
+        return chat.select_version(identity,action.expected_attempt,action.version,action.expected_revision)
+    except KeyError:
+        raise HTTPException(404,'요청을 찾지 못했습니다.')
+    except ValueError as exc:
+        raise HTTPException(409,str(exc))
 
 
 @app.post('/api/chat/tasks/{identity}/cancel')
