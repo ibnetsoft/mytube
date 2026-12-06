@@ -12,7 +12,7 @@ import { completedScriptTtsProgress } from '@/lib/stdTtsCompletion'
 import { createHash, randomUUID } from 'crypto'
 import { segmentAudioKey, legacySegmentMatches, persistSegmentAudio, persistTtsAudio } from '@/lib/stdSegmentAudioCache'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
+import { shortsSelectedVideoScenes, shortsRenderSettingsForNewTopic } from '@/lib/stdShortsProduction'
 import { requireStdUser } from '@/lib/stdWeb'
 import {
     driveFileLink, downloadStdDriveFile,
@@ -592,7 +592,7 @@ export async function loadStdProject(projectId: string, employeeEmail: string) {
     if (topicQueueId != null && Number.isFinite(topicQueueId)) {
         const topicRes = await readProjectWithRetry(() => supabaseAdmin
             .from('topics_queue')
-            .select('*')
+            .select('*, categories(*)')
             .eq('id', topicQueueId)
             .maybeSingle())
         if (topicRes.error) return topicRes
@@ -603,6 +603,7 @@ export async function loadStdProject(projectId: string, employeeEmail: string) {
             const struct = topicRow.pregenerated_structure || {}
             const scenes = Array.isArray(struct.scenes) ? struct.scenes : []
             const now = new Date().toISOString()
+            const shortsSettings = shortsRenderSettingsForNewTopic(topicRow)
 
             const insertPayload = {
                 topic_queue_id: topicRow.id,
@@ -622,6 +623,7 @@ export async function loadStdProject(projectId: string, employeeEmail: string) {
                     structure: struct,
                     status: 'claimed',
                     tts_speed: topicRow.progress_payload?.tts_speed || 1,
+                    ...(shortsSettings ? { render_settings: shortsSettings } : {}),
                 },
                 progress_payload: {
                     status: 'claimed',

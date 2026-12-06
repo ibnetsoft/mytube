@@ -8,6 +8,7 @@ function editor(file,initial){
   if(id==='react')return react
   if(id==='react/jsx-runtime')return require(id)
   if(id.endsWith('stdShortsProduction'))return load('lib/stdShortsProduction.ts')
+  if(id.endsWith('stdOutputFormat'))return load('lib/stdOutputFormat.ts')
   if(id.endsWith('stdThumbnailRender'))return {renderThumbnailFile:async()=>new File(['png'],'cover.png',{type:'image/png'})}
   return {__esModule:true,default:()=>null}
  })
