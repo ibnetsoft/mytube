@@ -716,6 +716,30 @@ def chat_new():
         raise HTTPException(409, str(exc))
 
 
+class ChatTaskAction(BaseModel):
+    expected_attempt: int = Field(ge=1, le=1000000)
+
+
+@app.post('/api/chat/tasks/{identity}/cancel')
+def chat_cancel(identity: str, action: ChatTaskAction):
+    try:
+        return chat.cancel(identity, action.expected_attempt)
+    except KeyError:
+        raise HTTPException(404, '요청을 찾지 못했습니다.')
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post('/api/chat/tasks/{identity}/retry')
+def chat_retry(identity: str, action: ChatTaskAction):
+    try:
+        return chat.retry(identity, action.expected_attempt)
+    except KeyError:
+        raise HTTPException(404, '요청을 찾지 못했습니다.')
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
 @app.on_event('startup')
 def start_subtitle_translations():
     from worker.script_delivery_status import start as start_delivery_status

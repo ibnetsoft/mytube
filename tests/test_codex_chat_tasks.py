@@ -81,6 +81,7 @@ def result_fixture(tmp_path):
     class Store:
         pointer = ASSET
         request_id = IDENTITY
+        attempt_id = None
         def request(self, method, table, params):
             assert method == 'GET' and params['project_id'] == 'eq.' + PROJECT
             assert params['scene_number'] == 'eq.7' and params['limit'] == '1'
@@ -88,7 +89,7 @@ def result_fixture(tmp_path):
                 return [{'video_asset_id': self.pointer, 'preview': {'asset_id': self.pointer, 'sha256': sha}}], None
             assert table == 'std_project_assets' and params['id'] == 'eq.' + ASSET
             return [{'id': ASSET, 'status': 'uploaded', 'created_at': datetime.now(timezone.utc).isoformat(),
-                     'metadata': {'gcs_bucket':'fixture','gcs_path':'scene.mp4','sha256': sha, 'ai_chat_request_id': self.request_id, 'source_draft_revision': REVISION}}], None
+                     'metadata': {'gcs_bucket':'fixture','gcs_path':'scene.mp4','sha256': sha, 'ai_chat_request_id': self.request_id, 'source_draft_revision': REVISION, 'ai_chat_attempt_id': self.attempt_id}}], None
     return task, manifest, Store(), tmp_path
 
 
@@ -107,6 +108,17 @@ def test_actual_video_decode_hash_and_scene_registration_are_required(result_fix
     store.pointer = ASSET
     store.request_id = 'other-request'
     with pytest.raises(ValueError, match='이번 수정 요청'): verify_result(task, manifest, workspace, store, remote_hash=lambda metadata,size:(manifest['sha256'],size))
+
+
+def test_late_result_from_previous_attempt_is_excluded(result_fixture):
+    task, manifest, store, workspace = result_fixture
+    task.update(attempt=2,_artifact_attempt=2,_attempt_id='current-attempt')
+    with pytest.raises(ValueError, match='연결이 일치하지'):
+        verify_result(task,{**manifest,'attempt':1,'attempt_id':'old-attempt'},workspace,store)
+    store.attempt_id='current-attempt'
+    result=verify_result(task,{**manifest,'attempt':2,'attempt_id':'current-attempt'},workspace,store,
+                         remote_hash=lambda metadata,size:(manifest['sha256'],size))
+    assert result['asset_id']==ASSET
 
 
 def test_result_keeps_private_paths_off_api_and_rejects_replaced_local_file(tmp_path):
@@ -128,11 +140,13 @@ def test_background_verification_promotes_only_the_bound_actual_result(result_fi
     chat = LocalChat(workspace, workspace, Pool())
     request(chat)
     chat.phase(IDENTITY, 'awaiting_result', 'response received', _baseline=task['_baseline'])
+    manifest.update(attempt=1,attempt_id=chat.data['tasks'][IDENTITY]['_attempt_id'])
+    store.attempt_id=manifest['attempt_id']
     target = manifest_path(workspace, IDENTITY)
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps(manifest), encoding='utf-8')
     original = results.verify_result
-    monkeypatch.setattr(results, 'verify_result', lambda task, manifest, root: original(task, manifest, root, store, remote_hash=lambda metadata,size:(manifest['sha256'],size)))
+    monkeypatch.setattr(results, 'verify_result', lambda task, manifest, root, **kwargs: original(task, manifest, root, store, remote_hash=lambda metadata,size:(manifest['sha256'],size), **kwargs))
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         snapshot = chat.snapshot()

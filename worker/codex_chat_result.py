@@ -11,7 +11,7 @@ def manifest_path(root, request_id):
     return Path(root) / 'chat' / 'results' / (hashlib.sha256(request_id.encode()).hexdigest() + '.json')
 
 
-def registered_file_hash(metadata, expected_size):
+def registered_file_hash(metadata, expected_size, check_cancel=lambda:None):
     import requests
     from worker.gcs_media_storage import _gcs_credentials
     bucket, path = metadata.get('gcs_bucket'), metadata.get('gcs_path')
@@ -24,6 +24,7 @@ def registered_file_hash(metadata, expected_size):
         if response.status_code != 200:
             raise ValueError('웹에 등록된 영상 파일을 읽지 못했습니다.')
         for block in response.iter_content(1024 * 1024):
+            check_cancel()
             size += len(block)
             if size > expected_size:
                 raise ValueError('웹 영상과 로컬 결과의 파일 크기가 다릅니다.')
@@ -31,12 +32,15 @@ def registered_file_hash(metadata, expected_size):
     return digest.hexdigest(), size
 
 
-def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash=None):
+def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash=None, check_cancel=lambda:None):
     from worker.script_worker_store import ScriptStore
+    check_cancel()
     context, receipt = task['context'], task['receipt']
     expected = {'contract': 'ai_chat_scene_result/v1', 'request_id': task['id'],
                 'project_id': context['project_id'], 'scene_number': context['scene_number'],
                 'direction_revision': receipt['draft_revision'], 'kind': 'video'}
+    if task.get('_attempt_id'):
+        expected.update(attempt_id=task['_attempt_id'],attempt=task.get('_artifact_attempt',task.get('attempt',1)))
     if any(manifest.get(key) != value for key, value in expected.items()):
         raise ValueError('결과의 요청·프로젝트·씬 연결이 일치하지 않습니다.')
     asset_id, sha = manifest.get('asset_id', ''), manifest.get('sha256', '')
@@ -59,19 +63,20 @@ def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash
     digest = hashlib.sha256()
     with path.open('rb') as source:
         for block in iter(lambda: source.read(1024 * 1024), b''):
-            digest.update(block)
+            check_cancel();digest.update(block)
     if digest.hexdigest() != sha:
         raise ValueError('결과 영상의 SHA가 등록 기록과 다릅니다.')
     if probe is None:
         from imageio_ffmpeg import count_frames_and_secs
         probe = count_frames_and_secs
-    frames, duration = probe(str(path))
+    check_cancel();frames, duration = probe(str(path));check_cancel()
     if frames <= 0 or duration <= 0:
         raise ValueError('결과 영상을 재생 가능한 파일로 확인하지 못했습니다.')
     expected_duration = task.get('_baseline', {}).get('duration_seconds')
     if expected_duration and abs(float(expected_duration) - duration) > .12:
         raise ValueError('결과 영상이 확정된 씬 길이와 다릅니다.')
     store = store or ScriptStore()
+    check_cancel()
     rows, _ = store.request('GET', 'std_project_scenes', params={
         'select': 'scene_number,video_asset_id:metadata->>video_asset_id,preview:metadata->director_visual_preview',
         'project_id': 'eq.' + context['project_id'], 'scene_number': 'eq.' + str(context['scene_number']), 'limit': '1'})
@@ -81,11 +86,14 @@ def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash
         raise ValueError('완료 영상이 해당 웹 씬에 선택되어 있지 않습니다.')
     if task.get('_baseline', {}).get('asset_id') == asset_id:
         raise ValueError('수정 전 영상을 새 완료 결과로 사용할 수 없습니다.')
+    check_cancel()
     assets, _ = store.request('GET', 'std_project_assets', params={'select': 'id,metadata,status,created_at',
         'project_id': 'eq.' + context['project_id'], 'scene_number': 'eq.' + str(context['scene_number']),
         'asset_type': 'eq.video', 'id': 'eq.' + asset_id, 'limit': '1'})
     asset = assets[0] if assets else {}
     metadata = asset.get('metadata') or {}
+    if task.get('_attempt_id') and metadata.get('ai_chat_attempt_id')!=task['_attempt_id']:
+        raise ValueError('다른 실행 회차의 결과입니다.')
     if (asset.get('status') not in ('uploaded', 'ready', 'completed') or metadata.get('sha256') != sha
             or metadata.get('ai_chat_request_id') != task['id']
             or metadata.get('source_draft_revision') != receipt['draft_revision']):
@@ -96,7 +104,9 @@ def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash
             raise ValueError()
     except (ValueError, KeyError, TypeError):
         raise ValueError('수정 요청 이전의 영상 자산입니다.')
-    remote_sha, remote_size = (remote_hash or registered_file_hash)(metadata, before.st_size)
+    check_cancel()
+    remote_sha, remote_size = remote_hash(metadata,before.st_size) if remote_hash else registered_file_hash(metadata,before.st_size,check_cancel)
+    check_cancel()
     if remote_sha != sha or remote_size != before.st_size:
         raise ValueError('웹 영상과 검증한 로컬 결과의 SHA가 다릅니다.')
     after = path.stat()

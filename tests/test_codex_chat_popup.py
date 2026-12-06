@@ -103,3 +103,19 @@ def test_completed_media_endpoint_keeps_local_auth_and_cross_site_boundary(monke
     assert response.status_code == 200 and response.content == b'fixture video'
     assert response.headers['content-type'] == 'video/mp4'
     assert client.get(path, params={'local_token': console.TOKEN}, headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
+
+
+def test_task_actions_require_local_auth_and_exact_attempt(monkeypatch):
+    calls=[]
+    class Chat:
+        def cancel(self,identity,attempt): calls.append(('cancel',identity,attempt));return {'state':'idle','tasks':{}}
+        def retry(self,identity,attempt): calls.append(('retry',identity,attempt));return {'state':'queued','tasks':{}}
+    monkeypatch.setattr(console,'chat',Chat())
+    client=TestClient(console.app,base_url=console.ORIGIN)
+    for action in ('cancel','retry'):
+        path='/api/chat/tasks/request-1/'+action
+        assert client.post(path,json={'expected_attempt':1}).status_code==401
+        assert client.post(path,headers={'X-Codex-Local':console.TOKEN,'Sec-Fetch-Site':'cross-site'},json={'expected_attempt':1}).status_code==403
+        assert client.post(path,headers={'X-Codex-Local':console.TOKEN},json={'expected_attempt':0}).status_code==422
+        assert client.post(path,headers={'X-Codex-Local':console.TOKEN},json={'expected_attempt':2}).status_code==200
+    assert calls==[('cancel','request-1',2),('retry','request-1',2)]

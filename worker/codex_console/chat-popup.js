@@ -3,7 +3,8 @@ const token=document.querySelector('meta[name="local-token"]').content;
 const messages=document.getElementById('messages'),input=document.getElementById('message'),send=document.getElementById('send'),edit=document.getElementById('scene-edit'),status=document.getElementById('status'),retry=document.getElementById('retry');
 const bridge=new URLSearchParams(location.hash.slice(1)).get('bridge');
 let loading=false,sending=false,busy=false,signature='',timer,webContext=null,source=null,sourceOrigin='',lastContext=0,operation=null,clientError='';
-const pending=new Map(),taskCards=new Map();
+const pending=new Map(),taskCards=new Map(),taskActionPending=new Set();
+let mutationVersion=0;
 const lineBox=document.createElement('div'),taskBox=document.createElement('div');lineBox.className='chat-lines';taskBox.className='task-list';taskBox.setAttribute('aria-label','수정 요청 작업');messages.append(lineBox,taskBox);
 try{input.value=localStorage.getItem('codex-chat-popup-draft')||'';}catch{}
 input.addEventListener('input',()=>{operation=null;try{localStorage.setItem('codex-chat-popup-draft',input.value);}catch{}updateSend();});
@@ -43,17 +44,35 @@ function prepare(mode,message){
         source.postMessage({type:'air:chat:prepare',bridge,id,mode,message,target:target()},sourceOrigin);
     });
 }
-async function api(method='GET',body){
-    const response=await fetch('/api/chat',{method,headers:{'X-Codex-Local':token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});
-    if(!response.ok)throw Error('로컬 Codex 요청을 처리하지 못했습니다. 연결 상태와 요청 정보를 확인해 주세요.');
+async function api(method='GET',body,path=''){
+    const response=await fetch('/api/chat'+path,{method,headers:{'X-Codex-Local':token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});
+    if(!response.ok){const failure=await response.json().catch(()=>null);throw Error(typeof failure?.detail==='string'?failure.detail:'로컬 Codex 요청을 처리하지 못했습니다. 연결 상태와 요청 정보를 확인해 주세요.');}
     return response.json();
 }
-const taskLabels={queued:'대기 중',checking:'저장 지시 확인 중',working:'수정 작업 중',reviewing:'결과 확인 중',awaiting_result:'응답 도착 · 결과 확인 대기',completed:'결과 등록 확인',failed:'실행 실패',interrupted:'실행 중단',result_failed:'결과 확인 필요',history:'이전 요청'};
+const taskLabels={queued:'대기 중',checking:'저장 지시 확인 중',working:'수정 작업 중',reviewing:'결과 확인 중',awaiting_result:'응답 도착 · 결과 확인 대기',completed:'결과 등록 확인',failed:'실행 실패',interrupted:'실행 중단',result_failed:'결과 확인 필요',history:'이전 요청',cancelling:'취소 중',cancelled:'취소됨',cancel_pending:'취소 확인 필요'};
 function sceneLink(context){
     if(!/^[a-f0-9-]{36}$/i.test(context?.project_id)||!Number.isSafeInteger(context?.scene_number)||context.scene_number<1)return null;
     return (sourceOrigin||'https://studio.airing.work')+'/std?'+new URLSearchParams({tab:'subtitle_vrew',projectId:context.project_id,scene:String(context.scene_number)});
 }
 function setText(node,text){if(node.textContent!==text)node.textContent=text;}
+function updateTaskActions(card){
+    const task=card.task,waiting=taskActionPending.has(task.id);
+    card.cancel.hidden=!['queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending'].includes(task.state);
+    card.cancel.disabled=waiting||task.state==='cancelling';
+    setText(card.cancel,task.state==='cancelling'?'취소 중…':task.state==='cancel_pending'?'취소 다시 시도':'작업 취소');
+    card.retry.hidden=!['failed','interrupted','result_failed'].includes(task.state);
+    card.retry.disabled=waiting||busy;
+    setText(card.retry,waiting?'처리 중…':'같은 요청 다시 시도');
+}
+async function taskAction(card,action){
+    const task=card.task;if(taskActionPending.has(task.id))return;
+    taskActionPending.add(task.id);mutationVersion++;updateTaskActions(card);clientError='';
+    try{
+        const data=await api('POST',{expected_attempt:task.attempt||1},'/tasks/'+encodeURIComponent(task.id)+'/'+action);
+        render(data);
+    }catch(error){clientError=error.message;status.textContent=clientError;status.classList.add('error');retry.hidden=false;}
+    finally{taskActionPending.delete(task.id);updateTaskActions(card);void load();}
+}
 function renderTasks(tasks){
     for(const task of Object.values(tasks||{})){
         if(!task||typeof task.id!=='string')continue;
@@ -62,9 +81,12 @@ function renderTasks(tasks){
             const root=document.createElement('article');root.className='task-card';root.dataset.taskId=task.id;
             const title=document.createElement('strong'),state=document.createElement('span'),detail=document.createElement('p'),elapsed=document.createElement('small'),link=document.createElement('a'),history=document.createElement('details'),summary=document.createElement('summary'),timeline=document.createElement('ol'),reply=document.createElement('p');
             state.className='task-state';detail.className='task-detail';elapsed.className='task-elapsed';elapsed.setAttribute('aria-live','off');link.textContent='씬 편집기 열기';link.target='_blank';link.rel='noopener noreferrer';summary.textContent='진행 기록과 작업 응답';reply.className='task-reply';history.append(summary,timeline,reply);root.append(title,state,detail,elapsed,link,history);taskBox.append(root);
-            card={root,title,state,detail,elapsed,link,timeline,reply,video:null,task};taskCards.set(task.id,card);
+            const actions=document.createElement('div'),cancel=document.createElement('button'),repeat=document.createElement('button');actions.className='task-actions';cancel.type='button';repeat.type='button';actions.append(cancel,repeat);root.append(actions);
+            card={root,title,state,detail,elapsed,link,timeline,reply,cancel,retry:repeat,video:null,task};taskCards.set(task.id,card);
+            cancel.onclick=()=>void taskAction(card,'cancel');repeat.onclick=()=>void taskAction(card,'retry');
         }
-        card.task=task;card.root.dataset.state=task.state;
+        if(card.task?.updated_at>task.updated_at)continue;
+        card.task=task;card.root.dataset.state=task.state;updateTaskActions(card);
         setText(card.title,(task.context?.project_title||'수정 요청')+' · 씬 '+(task.context?.scene_number||''));
         setText(card.state,taskLabels[task.state]||'상태 확인 중');setText(card.detail,task.detail||'');
         const link=sceneLink(task.context);card.link.hidden=!link;if(link)card.link.href=link;
@@ -81,7 +103,7 @@ function renderTasks(tasks){
     }
     updateElapsed();
 }
-function updateElapsed(){for(const card of taskCards.values()){const task=card.task;const end=task.verified_at||task.finished_at||(['failed','interrupted'].includes(task.state)?task.updated_at:Date.now()/1000);const seconds=Math.max(0,Math.floor(end-task.created_at));card.elapsed.textContent='경과 '+Math.floor(seconds/60)+'분 '+seconds%60+'초 · 갱신 '+new Date(task.updated_at*1000).toLocaleTimeString('ko-KR');}}
+function updateElapsed(){for(const card of taskCards.values()){const task=card.task;const end=task.verified_at||task.finished_at||(['failed','interrupted'].includes(task.state)?task.updated_at:Date.now()/1000);const seconds=Math.max(0,Math.floor(end-task.created_at));card.elapsed.textContent='경과 '+Math.floor(seconds/60)+'분 '+seconds%60+'초 · '+(task.attempt||1)+'회차 · 갱신 '+new Date(task.updated_at*1000).toLocaleTimeString('ko-KR');}}
 setInterval(updateElapsed,1000);
 function render(data){
     const follow=messages.scrollTop+messages.clientHeight>=messages.scrollHeight-60;
@@ -100,12 +122,12 @@ function render(data){
     }
     renderTasks(data.tasks);
     if(follow)messages.scrollTop=messages.scrollHeight;
-    busy=['queued','running'].includes(data.state);status.textContent=data.error||clientError||({queued:'앞선 작업이 끝나기를 기다리고 있습니다.',running:'Codex가 작업하고 있습니다.',interrupted:'이전 응답이 중단되었습니다. 메시지를 다시 보내 주세요.'}[data.state]||'');
-    status.classList.toggle('error',Boolean(data.error||clientError));retry.hidden=!(data.error||clientError);updateSend();
+    busy=['queued','running','cancelling'].includes(data.state);status.textContent=data.error||clientError||({cancelling:'취소 요청을 처리하고 있습니다.',queued:'앞선 작업이 끝나기를 기다리고 있습니다.',running:'Codex가 작업하고 있습니다.',interrupted:'이전 응답이 중단되었습니다. 메시지를 다시 보내 주세요.'}[data.state]||'');
+    status.classList.toggle('error',Boolean(data.error||clientError));retry.hidden=!(data.error||clientError);updateSend();for(const card of taskCards.values())updateTaskActions(card);
 }
 async function load(){
-    if(loading||sending)return;loading=true;updateSend();
-    try{render(await api());}
+    if(loading||sending||taskActionPending.size)return;loading=true;updateSend();const version=mutationVersion;
+    try{const data=await api();if(version===mutationVersion&&!taskActionPending.size)render(data);}
     catch{status.textContent='로컬 작업자에 연결하지 못했습니다. 대본워커 실행 상태를 확인하고 다시 시도해 주세요.';status.classList.add('error');retry.hidden=false;}
     finally{loading=false;updateContext();schedule();}
 }
