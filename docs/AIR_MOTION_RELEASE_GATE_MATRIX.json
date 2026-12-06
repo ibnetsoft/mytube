@@ -1,8 +1,8 @@
 {
   "contract": "air_motion_release_gates/v1",
   "date_kst": "2026-12-06",
-  "baseline_head": "fa98146457e8f3de413a0f624f5f18e4968390a9",
-  "implementation_commit": "283b6df3b3ff3fb035252a1546ee6103cbb25d62",
+  "baseline_head": "d1057b12d2001f1676be5d1744a0edd1bee62166",
+  "implementation_commit": "be4135a2a82153c34c3da344b4335b9370f61f7f",
   "branch": "codex/air-motion-phase1",
   "release_approved": false,
   "motion008b_allowed": false,
@@ -12,40 +12,45 @@
       "id": "new_regressions",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/failure-set-final.json / node-final.tap",
-      "reason": "Current active321 and combined337 Node pass. New schema/media/cache defects fixed; original315 titles preserved. Full Python164 remains separate FAIL.",
+      "reason": "Current source Node337; combined main candidate346+root7; Python required34+new6+corrected contract3=43 pass. Not a full-system zero-failure claim.",
       "evidence_reused": false,
-      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json"
+      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "full_python_suite",
       "status": "FAIL",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/full-python-final-registered/pytest-results.json",
-      "reason": "2391 collected/executed: 2220 pass, 164 unique fail, 7 skip, 0 collection/setup/teardown errors; xfail/xpass0. 165 failed reports include one subtest.",
-      "evidence_reused": true
+      "reason": "Prior full-system run remains failed and was not rerun wholesale. Exact previous164 cases re-executed: 3 pass, 161 fail, 0 skip, 0 collection/setup errors. Do not infer new overall totals.",
+      "evidence_reused": true,
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "python_failure_exclusion",
       "status": "REVIEW_REQUIRED",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/maintenance-candidates.json",
-      "reason": "All164 final IDs matched; reused pre-motion FAIL evidence for164. D153/C9/E2 remain CTO review; no security/major-production exemption inferred.",
-      "evidence_reused": true,
-      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json"
+      "reason": "Remaining161: D150/C9/E2 from retained analysis. Exact current failures preserved. No launch exclusion approved.",
+      "evidence_reused": false,
+      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "required34_original35",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/required-and-original35-final.json",
-      "reason": "Required34 pass in both scopes; original35 prior closeout evidence reused. No Python product changes.",
+      "reason": "Required34 plus new6/three corrected current-route tests:43 PASS. Original35 prior evidence retained, not newly rerun as a separate set.",
       "evidence_reused": true,
-      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json"
+      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "node273_plus_new",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap",
-      "reason": "Active321 and isolated integration330+7=337 Node pass, zero failures/skips. Original315 titles retained.",
+      "reason": "Current337 and combined remote-main353 PASS; all previous321 titles preserved, zero fail/skip/cancel.",
       "evidence_reused": false,
-      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json"
+      "rc_evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\regression-summary.json",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "typescript_and_build",
@@ -74,8 +79,9 @@
       "id": "std_pro_ae_contracts",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/node-final.tap / full-python-final-registered/pytest-results.json",
-      "reason": "Supported contracts and negative auth/ownership/SHA/HTTP409 tests pass. Actual STD UI and AE execution are separate NOT_RUN; policies/models unchanged.",
-      "evidence_reused": false
+      "reason": "Existing STD/PRO/AE ownership/editing/submit/reopen contracts pass in related Node suites. Actual AE application execution and real authenticated UI are separate NOT_RUN/BLOCKED.",
+      "evidence_reused": false,
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "ae_actual_execution",
@@ -88,22 +94,25 @@
       "id": "installer_and_runtime",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/build/build-result.json / new-install-result.json / install-cycle/qa-result.json",
-      "reason": "New registered D test install7, upgrade7, rollback6, restore7; runtime/settings checks pass. C disk-full failure and automatic rollback preserved, not counted success.",
-      "evidence_reused": false
+      "reason": "Historical isolated0.0.8.7 installation/runtime evidence retained. This does not qualify that installer for the new scoped central transport; new package gate is separate.",
+      "evidence_reused": true,
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "native_nvenc_cpu",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/installed-benchmark/qa-result.json / installed-cpu/qa-result.json",
-      "reason": "Installed Worker10/60s native h264_nvenc and actual failed-NVENC to libx264 fallback with full decode; system-only PATH.",
-      "evidence_reused": false
+      "reason": "Fresh current-source central NVENC MP4 and prior actual CPU fallback MP4 verified; CPU bytes replayed through current API/archive/apply. Installed0.0.8.7 is unchanged.",
+      "evidence_reused": false,
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "cancel_recover_receipt",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/installed-lifecycle/qa-result.json",
-      "reason": "Actual frame25 cancellation, partial cleanup, render-role crash/recovery, idempotent completion, Manager graceful stop/restart/settings preservation.",
-      "evidence_reused": false
+      "reason": "Actual owned central cancellation, completion response loss/outbox replay, one completion; invalid/expired/foreign lease, missing storage503 and SHA checks pass.",
+      "evidence_reused": false,
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "existing_worker_roles",
@@ -216,8 +225,9 @@
       "id": "preservation",
       "status": "PASS",
       "evidence": "C:\\Projects\\air-motion-phase1\\output\\air-motion-008a-closeout-20261205/preservation.json / owned-processes-final.json",
-      "reason": "56 preservation comparisons including18initial untracked; main unchanged; no owned processes left. Lossless compression only; originals/installers retained.",
-      "evidence_reused": false
+      "reason": "Local main, previous22 untracked review files and original input assets preserved. Large new outputs/builds/evidence are on D:. No denied deletion retried.",
+      "evidence_reused": false,
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json"
     },
     {
       "id": "release_and_008b",
@@ -237,7 +247,9 @@
       "id": "rc_origin_main_compatibility",
       "status": "PASS_IN_SOURCE_SNAPSHOT_WITH_MANUAL_RESOLUTION",
       "evidence": "D:\\AIR-Motion-RC-001-Evidence-20261206\\integration-resolution-proof.json",
-      "reason": "Pinned cdcb4c77 has2 conflicted files/3 hunks, resolved only in isolated candidate. No main merge. API/Worker/MP4 playback proof passes; actual authenticated browser UAT remains blocked."
+      "reason": "Latest origin/main cdcb4c77 fetched/read and rechecked. Combined candidate353 Node, typecheck and build PASS. Actual merge-tree still conflicts in two UI files; no branch/main merge performed.",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
+      "evidence_reused": false
     },
     {
       "id": "rc_schema_job_name",
@@ -247,9 +259,26 @@
     },
     {
       "id": "rc_production_native_transport",
-      "status": "ENGINEERING_REQUIRED",
+      "status": "IMPLEMENTED_ISOLATED_VERIFIED",
       "evidence": "auth-web/lib/stdAirMotionLocal.ts / auth-web/lib/airMotionWorker.ts",
-      "reason": "Current product path is Windows isolated Local API and hard-OFF in production. Do not enable a Vercel feature by flag alone; an approved operating admission/asset transport and real Auth/DB/Worker run are required in a separately authorized scope."
+      "reason": "Windows-local web dependency replaced by explicit opt-in existing central queue + scoped private storage + existing render_worker. Actual cloud PostgreSQL/Storage/Auth and updated Worker installer remain unverified; production activation remains OFF.",
+      "bridge_evidence": "D:/AIR-Motion-Production-Bridge-001-20261206/VALIDATION_SUMMARY.json",
+      "evidence_reused": false
+    },
+    {
+      "id": "bridge_real_cloud_staging",
+      "status": "NOT_RUN",
+      "reason": "Real PostgreSQL RPCs, Supabase Auth/Storage and GCS IAM/network staging were not used. Docker daemon unavailable. Memory adapters are clearly separated from actual Worker/MP4 execution."
+    },
+    {
+      "id": "bridge_worker_package",
+      "status": "NOT_RUN",
+      "reason": "Source Worker implements supabase-scoped/v1; existing0.0.8.7 installer preserved and lacks this transport capability. No new installer built or operating Worker changed. Approved package build/test remains engineering work."
+    },
+    {
+      "id": "bridge_authenticated_ui",
+      "status": "BLOCKED",
+      "reason": "Historical STD server approval rejection UNKNOWN was not retried or bypassed. Video/component tests do not equal real STD login UAT."
     }
   ],
   "python_failure_decisions": {
@@ -348,5 +377,38 @@
     "production_native_transport": "Windows isolated Local API only in product route; production-capable admission/transport and authenticated deployment validation remain engineering work, not an approval-only gate."
   },
   "previous_baseline_head": "e2302a14014ba2b30aeb81fd3eff473458909bbc",
-  "previous_implementation_commit": "27d9c9ba77328bd44247d83e59b98612ac10d259"
+  "previous_implementation_commit": "27d9c9ba77328bd44247d83e59b98612ac10d259",
+  "production_bridge_previous": {
+    "baseline_head": "fa98146457e8f3de413a0f624f5f18e4968390a9",
+    "implementation_commit": "283b6df3b3ff3fb035252a1546ee6103cbb25d62"
+  },
+  "production_bridge_001": {
+    "implementation_commit": "be4135a2a82153c34c3da344b4335b9370f61f7f",
+    "baseline_head": "d1057b12d2001f1676be5d1744a0edd1bee62166",
+    "origin_main": "cdcb4c77c18f46e222d046b4b5d42bf8116fcec0",
+    "source_transport": "supabase-scoped/v1",
+    "server_default_enabled": false,
+    "worker_default_enabled": false,
+    "queue": "remote_render_queue",
+    "new_queue_created": false,
+    "actual_native_mp4": "D:/AIR-Motion-Production-Bridge-001-20261206/verified/scene8-central-native-24fps.mp4",
+    "mp4_sha256": "15308918c5b5cdc365d3709c91455bdc40d7232df1de6847d2976fd3a2b0b635",
+    "node_pass": 337,
+    "combined_main_node_pass": 353,
+    "required_plus_new_python_pass": 43,
+    "previous_failure_set": {
+      "total": 164,
+      "pass": 3,
+      "fail": 161,
+      "skip": 0,
+      "collection_error": 0
+    },
+    "failure_review": "D:/AIR-Motion-Production-Bridge-001-20261206/FAILURE_REVIEW.json",
+    "full_std_login": "BLOCKED/NOT_RUN",
+    "actual_cloud_database_storage": "NOT_RUN",
+    "current_worker_installer_replaced": false,
+    "production_activated": false,
+    "release_approved": false,
+    "motion008b_allowed": false
+  }
 }
