@@ -4,17 +4,19 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { MessageCircle } from 'lucide-react'
 import type { AiChatContext } from '@/lib/stdAiChatContext'
+import {sceneCommandRegistry, type SceneCommand, type SceneCommandResult} from '@/lib/stdAiChatSceneCommands'
 
 const LABELS: Record<string, string> = { ko: 'AI채팅', en: 'AI Chat', vi: 'Chat AI', th: 'แชต AI' }
 
 // Only project context and saved direction receipts cross the same-origin bridge.
 // Execution credentials stay on the integrated worker.
-type ChatSource = { footer?:boolean; context: AiChatContext | null; saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>; headers?: Record<string,string> }
+type ChatSource = { footer?:boolean; context: AiChatContext | null; saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>; headers?: Record<string,string>; runSceneCommand?: (scene:number,action:SceneCommand)=>Promise<SceneCommandResult> }
 function useChatBridge(getSource: () => ChatSource) {
     const popup = useRef<Window | null>(null)
     const bridge = useRef('')
     const current = useRef(getSource)
     current.current = getSource
+    const commands=useRef(sceneCommandRegistry())
     const operations = useRef(new Map<string, { fingerprint: string; result: Promise<unknown> }>())
     const [open, setOpen] = useState(false)
     const [blocked, setBlocked] = useState(false)
@@ -25,6 +27,20 @@ function useChatBridge(getSource: () => ChatSource) {
         const receive = async (event: MessageEvent) => {
             if (event.origin !== window.location.origin || event.source !== popup.current || event.data?.bridge !== bridge.current) return
             const data = event.data
+            if(data.type==='air:chat:scene-command'){
+                const destination=popup.current,nonce=bridge.current,authScope=JSON.stringify(current.current().headers||{})
+                try{
+                    const callback=current.current().runSceneCommand
+                    if(!callback)throw Error('씬 편집기를 새로 열어 채팅을 연결해 주세요.')
+                    const result=await commands.current(data.id,data.action,data.target,current.current().context,callback)
+                    if(destination!==popup.current||nonce!==bridge.current||authScope!==JSON.stringify(current.current().headers||{})||current.current().context?.project_id!==data.target[0]||current.current().context?.scene_number!==data.target[1]){
+                        if(result.videoUrl?.startsWith('blob:'))URL.revokeObjectURL(result.videoUrl)
+                        return
+                    }
+                    destination?.postMessage({type:'air:chat:scene-command-result',bridge:nonce,id:data.id,result},event.origin)
+                }catch(error){if(destination===popup.current&&nonce===bridge.current&&authScope===JSON.stringify(current.current().headers||{}))destination?.postMessage({type:'air:chat:scene-command-result',bridge:nonce,id:data.id,error:error instanceof Error?error.message:'씬 실행 실패'},event.origin)}
+                return
+            }
             if (data.type === 'air:chat:media-selected') {
                 if (data.project_id === current.current().context?.project_id && Number.isSafeInteger(data.scene_number))
                     window.dispatchEvent(new CustomEvent('std:scene-media-selected', { detail: { projectId: data.project_id } }))
@@ -80,6 +96,7 @@ function useChatBridge(getSource: () => ChatSource) {
         if (!next) { setBlocked(true); return }
         next.opener = null
         bridge.current = crypto.randomUUID()
+        commands.current=sceneCommandRegistry()
         operations.current.clear()
         next.location.replace('/std/ai-chat#bridge=' + bridge.current)
         popup.current = next
@@ -110,11 +127,11 @@ export function StdAiChatProvider({children}:{children:React.ReactNode}) {
     </ChatController.Provider>
 }
 
-export function useStdAiChat(context:AiChatContext|null, saveInstruction:ChatSource['saveInstruction'], headers?:Record<string,string>,footer=true) {
+export function useStdAiChat(context:AiChatContext|null, saveInstruction:ChatSource['saveInstruction'], headers?:Record<string,string>,footer=true,runSceneCommand?:ChatSource['runSceneCommand']) {
     const control=useContext(ChatController)
     if(!control)throw Error('AI채팅 공통 연결을 찾지 못했습니다.')
     const source=useRef<ChatSource>({context,saveInstruction,headers})
-    source.current={context,saveInstruction,headers,footer}
+    source.current={context,saveInstruction,headers,footer,runSceneCommand}
     const register=control.register
     useEffect(()=>register(source),[register,footer])
     return control

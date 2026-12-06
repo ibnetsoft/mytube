@@ -1,6 +1,8 @@
 export type AiChatContext = {
     project_id: string; project_title: string; view: string; scene_number: number | null
     cut_id: string; scene_text: string; direction: string; can_edit: boolean
+    motion_enabled?: boolean
+    motion_job?: {state?:string;error?:string;progress?:number}|null
 }
 
 export function aiChatContext(project: any, view: string, sceneNumber: number | null, direction: string, canEdit: boolean): AiChatContext | null {

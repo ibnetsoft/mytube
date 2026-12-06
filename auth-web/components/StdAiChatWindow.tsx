@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import {supabase} from '@/lib/supabaseClient'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
+import {parseSceneCommand, sceneCommandStateLabel, type SceneCommand, type SceneCommandResult} from '@/lib/stdAiChatSceneCommands'
 
 type Task=any
 let impersonation=''
@@ -131,6 +132,10 @@ export function StdAiChatWindow(){
     const source=useRef<Window|null>(null),bridge=useRef(''),pending=useRef(new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>()),operation=useRef<any>(null),mutation=useRef(0),list=useRef<HTMLElement>(null),contextAt=useRef(0)
     const knownTasks=useRef<string[]>([])
     const follow=useRef(true)
+    const [commandResult,setCommandResult]=useState<{target:string;result:SceneCommandResult}|null>(null),[commandBusy,setCommandBusy]=useState(false)
+    const commandFlight=useRef(false),commandOperation=useRef<{key:string;id:string}|null>(null),commandTarget=useRef(''),commandMedia=useRef('')
+    const clearCommandMedia=()=>{if(commandMedia.current.startsWith('blob:'))URL.revokeObjectURL(commandMedia.current);commandMedia.current=''}
+    useEffect(()=>()=>clearCommandMedia(),[])
     useEffect(()=>{knownTasks.current=Object.keys(data.tasks).slice(-100)},[data.tasks])
     useEffect(()=>{if(follow.current&&list.current)list.current.scrollTop=list.current.scrollHeight},[data.messages,data.tasks,data.actions])
     const merge=useCallback((next:any,older=false)=>setData((old:any)=>({...next,messages:[...new Map((older?[...next.messages,...old.messages]:[...old.messages,...next.messages]).map((m:any)=>[m.seq,m])).values()].sort((a:any,b:any)=>a.seq-b.seq),tasks:{...old.tasks,...next.tasks},
@@ -144,13 +149,16 @@ export function StdAiChatWindow(){
             if(event.origin!==location.origin||event.data?.bridge!==bridge.current||!bridge.current||!event.source||source.current&&event.source!==source.current)return
             if(event.data.type==='air:chat:context'){
                 const nextScope=typeof event.data.impersonate_email==='string'?event.data.impersonate_email:''
+                const target=JSON.stringify([event.data.context?.project_id,event.data.context?.scene_number,nextScope,localStorage.getItem('std_session_token')])
+                if(commandTarget.current!==target){commandTarget.current=target;clearCommandMedia();setCommandResult(null);commandOperation.current=null;for(const [id,request] of pending.current)if(id.startsWith('scene-cmd-')){clearTimeout(request.timer);pending.current.delete(id);request.reject(Error('선택한 사용자·프로젝트·씬이 변경되었습니다. 기존 작업 상태는 해당 씬에서 확인해 주세요.'))}}
                 if(nextScope!==impersonation){impersonation=nextScope;setScope(nextScope);mutation.current++;setData({messages:[],tasks:{},actions:[],state:'idle'});operation.current=null}
                 source.current=event.source as Window;setContext(event.data.context);contextAt.current=Date.now();setConnected(true)
             }
             if(event.data.type==='air:chat:prepared'){const request=pending.current.get(event.data.id);if(!request)return;clearTimeout(request.timer);pending.current.delete(event.data.id);if(event.data.error)request.reject(Error(event.data.error));else request.resolve(event.data.prepared)}
+            if(event.data.type==='air:chat:scene-command-result'){const request=pending.current.get(event.data.id);if(!request){if(event.data.result?.videoUrl?.startsWith('blob:'))URL.revokeObjectURL(event.data.result.videoUrl);return}clearTimeout(request.timer);pending.current.delete(event.data.id);if(event.data.error)request.reject(Error(event.data.error));else request.resolve(event.data.result)}
         }
         window.addEventListener('message',receive)
-        const sessionChanged=(event:StorageEvent)=>{if(event.key==='std_session_token'){mutation.current++;setData({messages:[],tasks:{},actions:[],state:'idle'});setConnected(false);setText('');setError('로그인 계정이 바뀌어 대화를 다시 불러옵니다.');operation.current=null}}
+        const sessionChanged=(event:StorageEvent)=>{if(event.key==='std_session_token'){mutation.current++;commandTarget.current='';clearCommandMedia();setCommandResult(null);setData({messages:[],tasks:{},actions:[],state:'idle'});setConnected(false);setText('');setError('로그인 계정이 바뀌어 대화를 다시 불러옵니다.');operation.current=null}}
         window.addEventListener('storage',sessionChanged)
         const timer=setInterval(()=>{if(source.current?.closed||Date.now()-contextAt.current>15000)setConnected(false)},3000)
         return()=>{window.removeEventListener('message',receive);window.removeEventListener('storage',sessionChanged);clearInterval(timer);for(const request of pending.current.values()){clearTimeout(request.timer);request.reject(Error('채팅 창 연결이 종료됐습니다.'))}pending.current.clear()}
@@ -164,8 +172,31 @@ export function StdAiChatWindow(){
     const scriptTasks=Object.values(data.tasks).filter((t:any)=>t.mode==='script_generate'&&t.state==='completed').sort((a:any,b:any)=>b.created_at-a.created_at) as Task[]
     const imageScript=sourceScript==='auto'?(!context?scriptTasks[0]?.id||'':''):sourceScript
     const busy=data.state==='running'
+    const runCommand=async(action:SceneCommand,number?:number)=>{
+        if(commandFlight.current||sending||busy)return
+        if(!connected||!context?.can_edit||!context.scene_number||!source.current||source.current.closed){setError('씬 편집기에서 대상 씬을 선택하고 AI채팅을 열어 주세요.');return}
+        if(number!==undefined&&number!==context.scene_number){setError('지시한 씬과 현재 선택한 씬이 다릅니다. 편집기에서 해당 씬을 먼저 선택해 주세요.');return}
+        const target=commandTarget.current,key=JSON.stringify([action,target])
+        if(commandOperation.current?.key!==key)commandOperation.current={key,id:'scene-cmd-'+crypto.randomUUID()}
+        const op=commandOperation.current
+        commandFlight.current=true;setCommandBusy(true);setError('')
+        try{
+            const result=await new Promise<SceneCommandResult>((resolve,reject)=>{
+                pending.current.set(op.id,{resolve,reject,timer:setTimeout(()=>{pending.current.delete(op.id);reject(Error('실행 응답을 확인하지 못했습니다. 상태 확인 후 같은 요청으로 복구해 주세요.'))},120000)})
+                source.current!.postMessage({type:'air:chat:scene-command',bridge:bridge.current,id:op.id,action,target:[context.project_id,context.scene_number]},location.origin)
+            })
+            if(target!==commandTarget.current){if(result.videoUrl?.startsWith('blob:'))URL.revokeObjectURL(result.videoUrl);return}
+            clearCommandMedia();commandMedia.current=result.videoUrl||''
+            setCommandResult({target:context.project_title+' · 씬 '+context.scene_number,result});commandOperation.current=null
+            if(action==='motion_apply')selected({context})
+            return !result.missing?.length&&!['failed','preparation_required'].includes(result.state||'')
+        }catch(e){if(target===commandTarget.current)setError(e instanceof Error?e.message:'씬 실행 실패')}
+        finally{commandFlight.current=false;setCommandBusy(false)}
+    }
     const send=async(mode:'chat'|'scene_edit'|'script_generate'|'image_generate',settings?:any)=>{
-        if(sending||busy||!text.trim())return
+        if(sending||busy||commandFlight.current||!text.trim())return
+        const command=mode==='chat'?parseSceneCommand(text):null
+        if(command){const submitted=text;if(await runCommand(command.action,command.scene)){setText(current=>current===submitted?'':current);if(localStorage.getItem('std-ai-chat-draft')===submitted)localStorage.removeItem('std-ai-chat-draft')}return}
         setSending(true);setError('');mutation.current++
         const key=JSON.stringify([text,mode,context?.project_id,context?.scene_number,settings,mode==='image_generate'?imageScript:null,sourceScene])
         if(operation.current?.key!==key)operation.current={key,id:crypto.randomUUID(),prepared:null}
@@ -187,17 +218,25 @@ export function StdAiChatWindow(){
         {scriptSettings&&<ScriptSettings message={text.trim()} onClose={()=>setScriptSettings(false)} onStart={settings=>void send('script_generate',settings)} pending={sending} requestError={error}/>}
         <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-slate-900 p-4"><div><h1 className="text-sm font-semibold">AI채팅</h1><p className="mt-1 text-xs text-blue-200">{data.worker_online?'통합워커 연결됨':data.worker_paired===false?'이 계정의 통합워커 연결 설정이 필요합니다 · 대화는 저장됩니다':'통합워커 연결 대기 · 요청은 웹에 저장됩니다'}</p><p className="mt-1 text-xs text-blue-200">{data.script_worker_online?'대본·이미지 워커 연결됨':'대본·이미지 워커 연결 대기'}</p></div><button aria-label="채팅 닫기" onClick={()=>window.close()}>✕</button></header>
         <section aria-label="현재 프로젝트와 씬" className="shrink-0 border-b border-white/10 p-3 text-xs"><strong>{connected&&context?context.project_title+(context.scene_number?' · 씬 '+context.scene_number:''):'연결된 프로젝트·씬 없음'}</strong><p className="mt-1 text-slate-400">대화와 작업 상태는 계정에 저장되어 다른 기기에서도 확인할 수 있습니다.</p></section>
+        {connected&&context?.can_edit&&<section aria-label="현재 씬 기능 실행" className="shrink-0 border-b border-white/10 p-3 text-xs">
+            <p className="mb-2 text-slate-300">현재 저장된 씬 설정으로 실행합니다. 세부 연출 변경은 아래 ‘씬 수정 요청’을 사용하세요.</p>
+            <div className="flex flex-wrap gap-2">
+                {([['ae_render','AE 제작 요청'],['ae_status','AE 상태'],['ae_play','AE 결과 재생'],...(context.motion_enabled?[['motion_prepare','Motion 준비 확인'],['motion_render','Motion 영상 제작'],['motion_status','Motion 상태'],['motion_cancel','Motion 작업 취소'],['motion_retry','Motion 실패 재시도'],['motion_apply','Motion 결과 적용'],['motion_play','Motion 결과 재생']]:[])] as [SceneCommand,string][]).map(([action,label])=><button type="button" key={action} disabled={commandBusy||sending||busy} className="rounded border border-blue-400/30 px-2 py-1 disabled:opacity-40" onClick={()=>void runCommand(action)}>{label}</button>)}
+            </div>
+            {context.motion_enabled&&<p role="status" className="mt-2 text-blue-200">{context.motion_job?.state?'Motion 상태: '+sceneCommandStateLabel(context.motion_job.state):'예: “Motion으로 영상 제작해줘”, “Motion 결과 적용해줘”'}{context.motion_job?.error?' · '+context.motion_job.error:''}</p>}
+        </section>}
         <main ref={list} role="log" aria-label="대화" onScroll={e=>{const node=e.currentTarget;follow.current=node.scrollTop+node.clientHeight>=node.scrollHeight-80}} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
             {data.older_cursor&&<button onClick={async()=>{try{merge(await api('?before='+data.older_cursor),true)}catch(e){setError(String(e))}}} className="w-full text-xs text-blue-200">이전 대화 불러오기</button>}
             {!data.messages.length&&<p className="my-10 text-center text-sm text-slate-400">무엇을 도와드릴까요?</p>}
             {data.messages.map((m:any)=><article key={m.seq} className={m.role==='user'?'ml-6 rounded-xl bg-blue-700 p-3':'mr-3 rounded-xl bg-slate-800 p-3'}><strong className="text-xs text-slate-300">{m.role==='user'?'나':'Codex'}{m.context?.scene_number?' · '+m.context.project_title+' / 씬 '+m.context.scene_number:''}</strong><p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.text}</p></article>)}
             <section aria-label="수정 요청 작업" className="space-y-3">{Object.values(data.tasks).sort((a:any,b:any)=>a.created_at-b.created_at).map((task:any)=><TaskCard key={task.id} task={task} actions={data.actions} onChange={next=>{mutation.current++;merge(next)}} onSelected={selected}/>)}</section>
         </main>
+        {commandResult&&<section aria-label="씬 기능 실행 결과" className="shrink-0 max-h-[45dvh] overflow-auto border-t border-blue-400/20 p-3 text-xs"><strong>{commandResult.target}</strong><p role="status" className="mt-1">{commandResult.result.message}</p>{commandResult.result.missing?.map((item,i)=><p key={i} className="mt-1 text-amber-200">준비 필요: {item.prepare||item.asset}</p>)}{commandResult.result.videoUrl&&<video aria-label="채팅에서 요청한 씬 결과" src={commandResult.result.videoUrl} controls preload="metadata" className="mt-2 max-h-64 w-full bg-black"/>}</section>}
         {error&&<p role="alert" className="shrink-0 px-3 py-2 text-xs text-amber-200">{error}</p>}
         <form className="shrink-0 border-t border-white/15 bg-slate-900 p-3" onSubmit={event=>{event.preventDefault();void send('chat')}}>
             {scriptTasks.length>0&&<div className="mb-2 flex gap-2 text-xs"><label className="min-w-0 flex-1">이미지 원본 대본<select aria-label="이미지 원본 대본" value={sourceScript} onChange={e=>{setSourceScript(e.target.value);operation.current=null}} className="mt-1 w-full rounded bg-slate-800 p-1"><option value="auto">{context?'현재 웹 프로젝트 기준':'최근 생성 대본 기준'}</option><option value="">독립 이미지</option>{scriptTasks.map(t=><option key={t.id} value={t.id}>{t.receipt?.settings?.title||t.id.slice(0,8)}</option>)}</select></label>{imageScript&&<label>대본 씬<input aria-label="대본 씬" type="number" min={1} max={999} value={sourceScene} onChange={e=>{setSourceScene(Number(e.target.value));operation.current=null}} className="mt-1 block w-16 rounded bg-slate-800 p-1"/></label>}</div>}
-            <label htmlFor="cloud-chat-message" className="sr-only">메시지</label><textarea id="cloud-chat-message" value={text} onChange={e=>{setText(e.target.value);operation.current=null;localStorage.setItem('std-ai-chat-draft',e.target.value)}} maxLength={12000} rows={3} readOnly={sending} placeholder="Codex에게 메시지를 입력하세요…" className="w-full resize-y rounded-lg border border-white/20 bg-slate-950 p-2 text-sm focus:outline-blue-400" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send('chat')}}}/>
-            <div className="mt-2 flex flex-wrap gap-2"><button type="submit" disabled={sending||busy||!text.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs disabled:opacity-40">{sending?'저장 중…':'보내기'}</button><button type="button" disabled={sending||busy||!text.trim()||!connected||!context?.can_edit} onClick={()=>void send('scene_edit')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">씬 수정 요청</button><button type="button" disabled={sending||busy||!text.trim()} onClick={()=>setScriptSettings(true)} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">대본 생성</button><button type="button" disabled={sending||busy||!text.trim()} onClick={()=>void send('image_generate')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">이미지 생성</button></div><div className="mt-2 flex"><small className="ml-auto self-center text-[10px] text-slate-400">Enter 전송 · Shift+Enter 줄바꿈</small></div>
+            <label htmlFor="cloud-chat-message" className="sr-only">메시지</label><textarea id="cloud-chat-message" value={text} onChange={e=>{setText(e.target.value);operation.current=null;localStorage.setItem('std-ai-chat-draft',e.target.value)}} maxLength={12000} rows={3} readOnly={sending||commandBusy} placeholder="Codex에게 메시지를 입력하세요…" className="w-full resize-y rounded-lg border border-white/20 bg-slate-950 p-2 text-sm focus:outline-blue-400" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send('chat')}}}/>
+            <div className="mt-2 flex flex-wrap gap-2"><button type="submit" disabled={sending||busy||commandBusy||!text.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs disabled:opacity-40">{commandBusy?'씬 실행 중…':sending?'저장 중…':'보내기'}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()||!connected||!context?.can_edit} onClick={()=>void send('scene_edit')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">씬 수정 요청</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>setScriptSettings(true)} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">대본 생성</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>void send('image_generate')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">이미지 생성</button></div><div className="mt-2 flex"><small className="ml-auto self-center text-[10px] text-slate-400">Enter 전송 · Shift+Enter 줄바꿈</small></div>
         </form>
     </div>
 }

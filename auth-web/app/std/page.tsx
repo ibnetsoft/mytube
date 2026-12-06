@@ -7848,7 +7848,11 @@ export default function StdPortalPage() {
     const chatDirection = chatSceneNumber ? sceneAe.drafts[chatSceneNumber]?.direction ?? sceneAe.storedDrafts[chatSceneNumber]?.direction ?? sceneAe.status[chatSceneNumber]?.direction ?? sceneAeBaseline(selectedProject?.scenes?.find((item: any) => Number(item.scene_number) === chatSceneNumber), chatSceneNumber) : ''
     const chatContext = aiChatContext(selectedProject, currentNav, chatSceneNumber, chatDirection,
         sceneAeEnabled && sceneAe.loaded && !sceneAe.offline && currentNav === 'subtitle_vrew')
-    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction, authedJsonHeaders, Boolean(token && user && !(isImpersonating && viewMode === 'login_form')))
+    if(chatContext){chatContext.motion_enabled=sceneAe.native.enabled;chatContext.motion_job=chatSceneNumber?sceneAe.native.jobs[chatSceneNumber]||null:null}
+    const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction, authedJsonHeaders, Boolean(token && user && !(isImpersonating && viewMode === 'login_form')), (number,action)=>{
+        if(isSceneEffectSaving)throw Error('카메라·효과 설정 저장이 끝난 뒤 다시 실행해 주세요.')
+        return sceneAe.runChatSceneCommand(number,action)
+    })
     const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
     const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
     const projectOutputFormat = outputFormatForProject(selectedProject?.project)

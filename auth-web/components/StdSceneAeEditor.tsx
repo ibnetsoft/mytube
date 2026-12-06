@@ -6,6 +6,7 @@ import { createSceneEffectUi, sceneEffectActivity, sceneEffectNotice } from '@/l
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import {executeSceneCommand, type SceneCommand} from '@/lib/stdAiChatSceneCommands'
 import StdSceneWhipEditor from './StdSceneWhipEditor'
 import type { SceneWhip } from '@/lib/stdSceneWhip'
 import StdSceneTypographyEditor, { newSceneTypographyItem } from './StdSceneTypographyEditor'
@@ -206,7 +207,8 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             if(!res.ok||!data.job)nativeChecks.current.add(number)
             if(res.ok&&action==='apply'&&data.asset)onNativeApplied?.(number,data.asset,data.binding)
             setNativeJobs(previous=>({...previous,[number]:res.ok?(data.job||{state:data.state||'prepared'}):{state:data.state||'failed',error:data.error,missing:data.missing}}))
-        }catch{if(project.current===projectId&&scope===nativeScope.current){nativeChecks.current.add(number);setNativeJobs(previous=>({...previous,[number]:{state:'failed',error:'Worker 작업 결과를 확인하지 못했습니다. 상태를 다시 확인해 주세요.'}}))}}
+            return data
+        }catch{if(project.current===projectId&&scope===nativeScope.current){const failure={state:'failed',error:'Worker 작업 결과를 확인하지 못했습니다. 상태를 다시 확인해 주세요.'};nativeChecks.current.add(number);setNativeJobs(previous=>({...previous,[number]:failure}));return failure}}
         finally{if(project.current===projectId&&scope===nativeScope.current){nativePosting.current.delete(number);setNativeBusy(previous=>{const next=new Set(previous);next.delete(number);return next})}}
     }
     const nativeClip=async(number:number)=>{
@@ -216,9 +218,9 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         const blob=await res.blob();if(project.current!==projectId||scope!==nativeScope.current)throw Error('사용자 또는 프로젝트가 변경되었습니다.')
         return URL.createObjectURL(blob)
     }
-    const requestSavedWork = async (number: number, work: SceneWork, onAsset: (asset: any) => void, onAeAccepted: () => void) => {
+    const requestSavedWork = async (number: number, work: SceneWork, onAsset: (asset: any) => void, onAeAccepted: () => void, explicitAe = false) => {
         if (workPosting.current.has(number) || drafts[number] || (!work.ae && !work.sound)) return
-        if(renderers[number]==='air_motion'&&work.ae){
+        if(!explicitAe&&renderers[number]==='air_motion'&&work.ae){
             if(work.sound){setWorkResults(previous=>({...previous,[number]:{message:'Motion 시험은 확정 저장 음성을 사용합니다. 효과음 작업은 별도로 요청해 주세요.',version:(previous[number]?.version||0)+1}}));return}
             return nativeAction(number,'render')
         }
@@ -245,6 +247,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             const message = data.message || data.error || (res.ok ? '작업 접수' : '작업 요청 실패')
             setWorkResults(previous => ({ ...previous, [number]: { message, version: (previous[number]?.version || 0) + 1 } }))
             await refresh().catch(() => {})
+            return data
         } catch {
             if (current()) setWorkResults(previous => ({ ...previous, [number]: {
                 message: '작업 요청 결과를 확인하지 못했습니다. 다시 확인해 주세요.', version: (previous[number]?.version || 0) + 1,
@@ -305,8 +308,15 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
             if (project.current === projectId) { posting.current = false; setSaving(false) }
         }
     }
+    const runChatSceneCommand=async(number:number,action:SceneCommand)=>executeSceneCommand(action,{
+        ready:active&&loaded&&!offline&&!posting.current&&!workPosting.current.has(number),dirty:Boolean(drafts[number]),motionEnabled:nativeEnabled,
+        native:async command=>{setRenderers(previous=>({...previous,[number]:'air_motion'}));return nativeAction(number,command)},nativePlay:()=>nativeClip(number),
+        aeRender:async()=>{setRenderers(previous=>({...previous,[number]:'ae'}));return requestSavedWork(number,{ae:true,sound:false},()=>{},()=>{},true)},
+        aeRead:async()=>{const response=await fetch(endpoint,{headers,cache:'no-store'});if(!response.ok)throw Error('AE 상태를 읽지 못했습니다.');const data=await response.json();if(project.current!==projectId)throw Error('프로젝트가 변경되었습니다.');return data.scenes?.[number]},
+        aePlay:clipUrl,
+    })
     return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>{nativeChecks.current.delete(scene);nativeRevision.current.set(scene,(nativeRevision.current.get(scene)||0)+1);setRenderers(previous=>({...previous,[scene]:renderer}))},action:nativeAction,clip:nativeClip}, projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, saveChatInstruction,
-        workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, saveScene: (number: number) => save([number]),
+        workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, runChatSceneCommand, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
