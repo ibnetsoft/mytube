@@ -1,3 +1,4 @@
+import 'server-only'
 import { Wallet } from 'ethers'
 import { supabaseAdmin } from './supabaseAdmin'
 
@@ -23,7 +24,7 @@ async function getWalletChainId(): Promise<number> {
         .maybeSingle()
 
     if (error) {
-        console.warn('[WalletStage1] wallet_chain_id setting fetch failed:', error.message)
+        console.warn('[WalletStage1] wallet_chain_id setting fetch failed')
         return DEFAULT_CHAIN_ID
     }
     return normalizeChainId(data?.value)
@@ -67,7 +68,7 @@ async function syncLegacyProfileWalletAddress(userId: string, address: string) {
     // stage-1 wallet address remains wallet_accounts.address, so do not block
     // login/signup on this legacy mirror.
     if (error && !['42703', 'PGRST204'].includes(String(error.code || ''))) {
-        console.warn('[WalletStage1] legacy profile wallet sync failed:', error.message)
+        console.warn('[WalletStage1] legacy profile wallet sync failed')
     }
 }
 
@@ -126,10 +127,11 @@ export async function ensureStage1WalletForUser(userId: string): Promise<Stage1W
             chain_id: normalizeChainId(data.chain_id),
             created: true,
         }
-    } catch (error: any) {
+    } catch {
         // The migration may not be applied yet in early rollout. Keep auth
-        // usable and log the exact server-side failure for deployment checks.
-        console.warn('[WalletStage1] ensure wallet skipped:', error?.message || error)
+        // Database/network errors can reflect the insert payload, which includes
+        // signing material. Do not send arbitrary error text to hosted logs.
+        console.warn('[WalletStage1] ensure wallet skipped')
         return null
     }
 }

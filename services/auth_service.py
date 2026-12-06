@@ -631,7 +631,13 @@ class AuthService:
             except Exception as e:
                 self.logger.error(f"Error syncing balance to Supabase: {e}")
 
-        return wallet_data
+        # This object enters a page template. Never propagate stored signing
+        # material (including future extra fields) beyond the wallet store.
+        return {
+            "address": wallet_data.get("address", ""),
+            "balance": current_balance,
+            "saved_external_wallet": wallet_data.get("saved_external_wallet", ""),
+        }
 
     def enforce_app_mode(self):
         """멤버십 등급에 따라 강제로 앱 모드를 세팅하여 무단 전환을 막음"""

@@ -169,6 +169,8 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+from scripts.air_motion_secret_guard import assert_safe_pyinstaller_inputs
+assert_safe_pyinstaller_inputs(a.scripts, a.pure, a.datas, a.binaries)
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(

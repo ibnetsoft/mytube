@@ -114,6 +114,11 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+# Incident gate only; this does not revive/release the retired desktop product.
+import sys
+if root not in sys.path: sys.path.insert(0, root)
+from scripts.air_motion_secret_guard import assert_safe_pyinstaller_inputs
+assert_safe_pyinstaller_inputs(a.scripts, a.pure, a.datas, a.binaries)
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(

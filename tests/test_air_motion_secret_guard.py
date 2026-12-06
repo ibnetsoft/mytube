@@ -11,6 +11,64 @@ from scripts import air_motion_secret_guard as guard
 from scripts import build_air_worker_isolated as builder
 
 
+@pytest.mark.parametrize('name', ['.env', 'app/.env.local', 'data/.wallet_key'])
+def test_pyinstaller_gate_rejects_private_config_before_compression(tmp_path, name):
+    file = tmp_path / 'input.txt'
+    file.write_text('non-secret content')
+    with pytest.raises(ValueError, match='Private configuration'):
+        guard.assert_safe_pyinstaller_inputs([(name, str(file), 'DATA')])
+    assert file.read_text() == 'non-secret content'
+
+
+def test_pyinstaller_gate_checks_pure_modules_and_never_reflects_secret_material(tmp_path):
+    file = tmp_path / 'module.py'
+    token = service_token()
+    file.write_bytes(b'KEY = "' + token + b'"')
+    with pytest.raises(ValueError, match='supabase_privileged_jwt') as result:
+        guard.assert_safe_pyinstaller_inputs([('worker.module', str(file), 'PYMODULE')])
+    assert token.decode() not in str(result.value)
+
+
+def test_pyinstaller_gate_preserves_public_anon_keys_and_fails_on_missing_inputs(tmp_path):
+    file = tmp_path / 'public.py'
+    token = b'.'.join([encoded({'alg': 'HS256'}), encoded({'role': 'anon'}), b'synthetic-signature-never-signed'])
+    file.write_bytes(token)
+    guard.assert_safe_pyinstaller_inputs([('worker.public', str(file), 'PYMODULE')])
+    with pytest.raises(ValueError, match='readable file'):
+        guard.assert_safe_pyinstaller_inputs([('worker.absent', str(tmp_path / 'absent.py'), 'PYMODULE')])
+
+
+def test_pyinstaller_gate_does_not_reflect_a_file_read_error(monkeypatch, tmp_path):
+    file = tmp_path / 'source.py'
+    file.write_text('non-secret input')
+    reflected = 'synthetic-secret-from-file-error'
+    def fail(*args, **kwargs):
+        raise OSError(reflected)
+    monkeypatch.setattr(guard, 'scan_file', fail)
+    with pytest.raises(ValueError, match='Cannot inspect distribution input') as result:
+        guard.assert_safe_pyinstaller_inputs([('worker.source', str(file), 'PYMODULE')])
+    assert reflected not in str(result.value)
+
+
+def test_underscore_provider_key_is_blocked_in_frozen_source_without_disclosure(tmp_path):
+    token = 'sk_' + 'c1' * 24
+    file = tmp_path / 'provider.py'
+    file.write_text("api_key = '" + token + "'")
+    findings = guard.scan_bytes(file.read_bytes(), 'provider.py')
+    assert any(f['kind'] == 'provider_api_key' and f['material_present'] for f in findings)
+    assert token not in json.dumps(findings)
+    with pytest.raises(ValueError, match='provider_api_key') as result:
+        guard.assert_safe_pyinstaller_inputs([('provider', str(file), 'PYMODULE')])
+    assert token not in str(result.value)
+
+
+def test_pyinstaller_gate_rejects_env_source_renamed_in_the_destination(tmp_path):
+    file = tmp_path / '.env'
+    file.write_text('SMTP_PASS=synthetic-app-password')
+    with pytest.raises(ValueError, match='Private configuration'):
+        guard.assert_safe_pyinstaller_inputs([('innocent.cfg', str(file), 'DATA')])
+
+
 def encoded(value):
     return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b'=')
 

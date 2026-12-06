@@ -20,7 +20,7 @@ PATTERNS = {
     'wallet_private_key': rb'''["']?(?:private_key|privateKey|WALLET_PRIVATE_KEY)["']?\s*[:=]\s*["'](?:0x)?[a-fA-F0-9]{64}["']''',
     'worker_token': rb'awt_[A-Za-z0-9_-]{4,64}?_[A-Za-z0-9_-]{32,128}(?![A-Za-z0-9_-])',
     'supabase_secret_key': rb'sb_secret_[A-Za-z0-9_-]{20,}',
-    'provider_api_key': rb'(?<![A-Za-z0-9_])(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16})',
+    'provider_api_key': rb'(?<![A-Za-z0-9_])(?:sk_[A-Za-z0-9_-]{32,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16})',
 }
 JWT = re.compile(rb'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}')
 MAX_MEMBER = 64 * 1024 * 1024
@@ -124,3 +124,39 @@ def assert_no_embedded_credentials(file: Path, source: str) -> None:
     if findings:
         kinds = ', '.join(sorted({f['kind'] for f in findings}))
         raise ValueError('Credential content in pristine payload (' + kinds + '): ' + safe_label(source))
+
+
+def assert_safe_pyinstaller_inputs(*tables) -> None:
+    """Check Analysis TOCs before PYZ compression hides source literals.
+
+    Does not execute a packaged module, extract archives or mutate inputs. The
+    installed-payload audit is still required: this is an additional build gate.
+    Strong vendor key candidates also require review; do not waive them here.
+    """
+    privileged = {'supabase_privileged_jwt', 'supabase_secret_key',
+                  'wallet_private_key', 'private_key_pem', 'worker_token',
+                  'provider_api_key'}
+    checked = set()
+    for table in tables:
+        for destination, source, *_ in table:
+            label = safe_label(destination)
+            file = Path(source)
+            parts = Path(str(destination).replace('\\', '/')).parts + (file.name, file.resolve().name)
+            if any(p.lower() == '.wallet_key' or p.lower() == '.env'
+                   or (p.lower().startswith('.env.') and p.lower() != '.env.example')
+                   for p in parts):
+                raise ValueError('Private configuration in distribution: ' + label)
+            if not file.is_file():
+                raise ValueError('Distribution input is not a readable file: ' + label)
+            identity = file.resolve()
+            if identity in checked:
+                continue
+            checked.add(identity)
+            try:
+                findings = [f for f in scan_file(file, label)
+                            if f['material_present'] and f['kind'] in privileged]
+            except (OSError, ValueError, zipfile.BadZipFile):
+                raise ValueError('Cannot inspect distribution input: ' + label) from None
+            if findings:
+                kinds = ', '.join(sorted({f['kind'] for f in findings}))
+                raise ValueError('Server credential in distribution (' + kinds + '): ' + label)
