@@ -2,6 +2,7 @@
 // Default is read-only. Write verification additionally restores then reapplies the same two assets.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('@playwright/test')
 const rt=require('../../scripts/std_web_runtime.cjs'),db=rt.load('supabaseAdmin').supabaseAdmin,auth=rt.load('desktopSession')
+require('dotenv').config({path:path.join(rt.web,'.env.local'),override:false,quiet:true})
 const base=process.env.STD_CHAT_LIVE_BASE||'http://127.0.0.1:3038',writes=process.env.STD_CHAT_LIVE_WRITE_TEST==='1'
 assert(['127.0.0.1','localhost','studio.airing.work'].includes(new URL(base).hostname))
 const projectId='f04642b9-d68b-5aa1-bac3-684d4e83e436',taskId='aea41350-8131-4590-bb46-81ac866ea30a'
@@ -9,10 +10,21 @@ const proofDir=path.join(rt.root,'output/codex-local-console/chat')
 async function ck(query){const r=await query.abortSignal(AbortSignal.timeout(20000));if(r.error)throw Error(r.error.message);return r.data}
 const scene=()=>ck(db.from('std_project_scenes').select('metadata').eq('project_id',projectId).eq('scene_number',1).single())
 const protectedMeta=meta=>{const copy={...meta};for(const key of ['video_asset_id','video_url','director_visual_preview','ai_chat_video_selection','scene_video_version_history'])delete copy[key];return copy}
+async function testSession(owner){
+ if(new URL(base).hostname!=='studio.airing.work')return {token:auth.signDesktopSessionToken(owner),close:async()=>{}}
+ // Production uses a real existing-user session. generateLink does not send email.
+ const profile=await ck(db.from('profiles').select('id').eq('email',owner).single())
+ const existing=await db.auth.admin.getUserById(profile.id);if(existing.error)throw existing.error;assert.equal(existing.data.user.email,owner)
+ const link=await db.auth.admin.generateLink({type:'magiclink',email:owner});if(link.error)throw link.error;assert.equal(link.data.user.id,profile.id)
+ const {createClient}=require('@supabase/supabase-js'),client=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}})
+ const verified=await client.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'email'});if(verified.error)throw verified.error;assert.equal(verified.data.user.id,profile.id)
+ return {token:verified.data.session.access_token,close:async()=>{const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error}}
+}
 ;(async()=>{
  const project=await ck(db.from('std_projects').select('employee_email,title,project_payload,progress_payload').eq('id',projectId).single())
  assert(project.title.startsWith('[AE 테스트]'))
- const token=auth.signDesktopSessionToken(project.employee_email),headers={Authorization:'Bearer '+token,'Content-Type':'application/json'}
+ const session=await testSession(project.employee_email),token=session.token,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'}
+ try{
  const before=await scene(),proof={base,real_database:true,real_integrated_worker:true,write_verification:writes,task_id:taskId}
  const api=async(url)=>{const r=await fetch(base+'/api/std/ai-chat'+url,{headers,signal:AbortSignal.timeout(30000)});assert.equal(r.status,200);return r.json()}
  const comparison=await api('/requests/'+taskId+'/comparison');assert.equal(comparison.selected,'after')
@@ -46,4 +58,5 @@ const protectedMeta=meta=>{const copy={...meta};for(const key of ['video_asset_i
   fs.writeFileSync(path.join(proofDir,new URL(base).hostname==='studio.airing.work'?'cloud-chat-production-browser.json':'cloud-chat-live-browser.json'),JSON.stringify(proof,null,2))
   console.log(JSON.stringify({actual_authenticated_page:true,real_video_sha_verification:true,full_playback:proof.full_playback,restore:proof.restored_asset_id||'read-only',reapply:proof.reapplied_asset_id||'read-only',history_persisted:true}))
  }finally{await browser.close()}
+ }finally{await session.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})
