@@ -1,0 +1,143 @@
+import hashlib
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+
+import pytest
+
+from worker.codex_local_chat import LocalChat
+from worker.codex_chat_result import verify_result, manifest_path
+
+IDENTITY = '11111111-1111-4111-a111-111111111111'
+PROJECT = '22222222-2222-4222-a222-222222222222'
+REVISION = '33333333-3333-4333-a333-333333333333'
+ASSET = '44444444-4444-4444-a444-444444444444'
+
+
+class Pool:
+    def submit(self, *args): self.call = args
+
+
+def request(chat):
+    return chat.send('손 동작 수정', mode='scene_edit', request_id=IDENTITY,
+                     context={'project_id': PROJECT, 'project_title': 'Fixture', 'scene_number': 7},
+                     receipt={'draft_revision': REVISION, 'direction': '수정 요청'})
+
+
+def test_live_progress_and_reply_are_persisted_without_fake_media_completion(tmp_path, monkeypatch):
+    pool = Pool()
+    chat = LocalChat(tmp_path, tmp_path, pool)
+    queued = request(chat)
+    assert queued['tasks'][IDENTITY]['state'] == 'queued'
+    monkeypatch.setattr(chat, 'verify_scene_request', lambda *args: {'video_asset_id': 'old', 'duration_seconds': 1})
+    def stream(command, prompt):
+        assert 'ai_chat_scene_result/v1' in prompt and IDENTITY in prompt
+        yield {'type': 'thread.started', 'thread_id': '55555555-5555-4555-a555-555555555555'}
+        yield {'type': 'item.started', 'item': {'type': 'command_execution', 'command': 'PRIVATE-COMMAND-SECRET'}}
+        running = chat.snapshot()
+        assert running['tasks'][IDENTITY]['state'] == 'working'
+        assert 'PRIVATE-COMMAND-SECRET' not in json.dumps(running)
+        assert '_baseline' not in running['tasks'][IDENTITY]
+        yield {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': '작업 응답'}}
+    monkeypatch.setattr(chat, 'stream', stream)
+    fn, *args = pool.call
+    fn(*args)
+    after = chat.snapshot()
+    assert after['state'] == 'idle'
+    assert after['tasks'][IDENTITY]['state'] == 'awaiting_result'
+    assert after['tasks'][IDENTITY]['reply'] == '작업 응답'
+    assert [event['state'] for event in after['tasks'][IDENTITY]['timeline']][:3] == ['queued', 'checking', 'working']
+    restored = LocalChat(tmp_path, tmp_path, pool).snapshot()
+    assert restored['tasks'][IDENTITY]['state'] == 'awaiting_result'
+    chat.reset()
+    assert chat.snapshot()['tasks'][IDENTITY]['reply'] == '작업 응답'
+
+
+def test_restart_and_failure_keep_truthful_task_state(tmp_path, monkeypatch):
+    chat = LocalChat(tmp_path, tmp_path, Pool())
+    request(chat)
+    interrupted = LocalChat(tmp_path, tmp_path, Pool()).snapshot()
+    assert interrupted['tasks'][IDENTITY]['state'] == 'interrupted'
+    monkeypatch.setattr(chat, 'verify_scene_request', lambda *args: (_ for _ in ()).throw(ValueError('버전 충돌')))
+    fn, *args = chat.pool.call
+    fn(*args)
+    assert chat.snapshot()['tasks'][IDENTITY]['state'] == 'failed'
+    assert chat.snapshot()['tasks'][IDENTITY]['detail'] == '버전 충돌'
+
+
+@pytest.fixture
+def result_fixture(tmp_path):
+    import imageio_ffmpeg
+    path = tmp_path / 'new-scene.mp4'
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                    'color=c=blue:s=32x32:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(path)], check=True, timeout=15)
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    task = {'id': IDENTITY, 'created_at': time.time() - 5, 'context': {'project_id': PROJECT, 'scene_number': 7},
+            'receipt': {'draft_revision': REVISION}, '_baseline': {'asset_id': 'old', 'duration_seconds': 1}}
+    manifest = {'contract': 'ai_chat_scene_result/v1', 'request_id': IDENTITY, 'project_id': PROJECT, 'scene_number': 7,
+                'direction_revision': REVISION, 'kind': 'video', 'asset_id': ASSET, 'sha256': sha, 'reviewed_sha256': sha,
+                'local_path': str(path), 'review_notes': 'Fixture output review receipt'}
+    class Store:
+        pointer = ASSET
+        request_id = IDENTITY
+        def request(self, method, table, params):
+            assert method == 'GET' and params['project_id'] == 'eq.' + PROJECT
+            assert params['scene_number'] == 'eq.7' and params['limit'] == '1'
+            if table == 'std_project_scenes':
+                return [{'video_asset_id': self.pointer, 'preview': {'asset_id': self.pointer, 'sha256': sha}}], None
+            assert table == 'std_project_assets' and params['id'] == 'eq.' + ASSET
+            return [{'id': ASSET, 'status': 'uploaded', 'created_at': datetime.now(timezone.utc).isoformat(),
+                     'metadata': {'gcs_bucket':'fixture','gcs_path':'scene.mp4','sha256': sha, 'ai_chat_request_id': self.request_id, 'source_draft_revision': REVISION}}], None
+    return task, manifest, Store(), tmp_path
+
+
+def test_actual_video_decode_hash_and_scene_registration_are_required(result_fixture):
+    task, manifest, store, workspace = result_fixture
+    result = verify_result(task, manifest, workspace, store, remote_hash=lambda metadata,size:(manifest['sha256'],size))
+    assert result['kind'] == 'video' and result['duration_seconds'] == 1
+    assert result['asset_id'] == ASSET
+    assert str(manifest_path(workspace, '../unsafe')).startswith(str(workspace))
+    for change in ({'request_id': 'other'}, {'scene_number': 8}, {'sha256': 'a' * 64}, {'local_path': str(workspace)}, {'reviewed_sha256': ''}):
+        with pytest.raises(ValueError): verify_result(task, {**manifest, **change}, workspace, store, remote_hash=lambda metadata,size:(manifest['sha256'],size))
+    with pytest.raises(ValueError, match='웹 영상과 검증한 로컬'):
+        verify_result(task, manifest, workspace, store, remote_hash=lambda metadata,size:('b'*64,size))
+    store.pointer = 'different-scene-selection'
+    with pytest.raises(ValueError, match='선택되어 있지'): verify_result(task, manifest, workspace, store, remote_hash=lambda metadata,size:(manifest['sha256'],size))
+    store.pointer = ASSET
+    store.request_id = 'other-request'
+    with pytest.raises(ValueError, match='이번 수정 요청'): verify_result(task, manifest, workspace, store, remote_hash=lambda metadata,size:(manifest['sha256'],size))
+
+
+def test_result_keeps_private_paths_off_api_and_rejects_replaced_local_file(tmp_path):
+    chat = LocalChat(tmp_path, tmp_path, Pool())
+    request(chat)
+    video = tmp_path / 'result.mp4'; video.write_bytes(b'fixture')
+    chat.phase(IDENTITY, 'completed', 'verified', result={'kind': 'video', 'asset_id': ASSET,
+               '_local_path': str(video), '_size': video.stat().st_size, '_mtime_ns': video.stat().st_mtime_ns})
+    assert '_local_path' not in chat.snapshot()['tasks'][IDENTITY]['result']
+    assert chat.media_path(IDENTITY) == video
+    video.write_bytes(b'changed fixture')
+    with pytest.raises(ValueError): chat.media_path(IDENTITY)
+    assert chat.snapshot()['tasks'][IDENTITY]['state'] == 'result_failed'
+
+
+def test_background_verification_promotes_only_the_bound_actual_result(result_fixture, monkeypatch):
+    import worker.codex_chat_result as results
+    task, manifest, store, workspace = result_fixture
+    chat = LocalChat(workspace, workspace, Pool())
+    request(chat)
+    chat.phase(IDENTITY, 'awaiting_result', 'response received', _baseline=task['_baseline'])
+    target = manifest_path(workspace, IDENTITY)
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps(manifest), encoding='utf-8')
+    original = results.verify_result
+    monkeypatch.setattr(results, 'verify_result', lambda task, manifest, root: original(task, manifest, root, store, remote_hash=lambda metadata,size:(manifest['sha256'],size)))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        snapshot = chat.snapshot()
+        if snapshot['tasks'][IDENTITY]['state'] == 'completed': break
+        time.sleep(.02)
+    assert snapshot['tasks'][IDENTITY]['state'] == 'completed'
+    assert snapshot['tasks'][IDENTITY]['result']['asset_id'] == ASSET
+    assert chat.media_path(IDENTITY).is_file()

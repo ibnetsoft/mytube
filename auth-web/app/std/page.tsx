@@ -7811,6 +7811,24 @@ export default function StdPortalPage() {
         || ''
     const currentSubVideoCandidate = currentSubVisual.video_url
         || ''
+    const chatSceneLinkApplied = useRef('')
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search)
+        const requested = Number(params.get('scene')), projectId = params.get('projectId')
+        const key = projectId + ':' + requested
+        if (currentNav !== 'subtitle_vrew' || selectedProject?.project?.id !== projectId || !Number.isSafeInteger(requested) || requested < 1 || chatSceneLinkApplied.current === key) return
+        const record = selectedProject?.scenes?.find((scene: any) => Number(scene.scene_number) === requested)
+        if (!record || (selectedProject?.project?.project_payload?.subtitles?.length && !localSubtitles.length)) return
+        const index = localSubtitles.findIndex(row => Number(row.scene_number) === requested)
+        setSilentScenePlaying(false); setPreviewTransition(null)
+        if (index >= 0) {
+            setSilentScenePreview(null); setSelectedSubIndex(index); setSelectedSubtitleBlockIndexes([index])
+            setSelectedSubtitleSceneNumbers([]); subtitleBlockSelectionAnchorRef.current = index
+            setPlaybackTime(Number(localSubtitles[index].start_num ?? localSubtitles[index].start_time ?? 0))
+        } else setSilentScenePreview({ sceneNumber: requested, start: recordedClocks.get(requested)?.start || 0,
+            duration: sceneEditorSeconds(record, requested, 5) || 5, elapsed: 0 })
+        chatSceneLinkApplied.current = key
+    }, [currentNav, selectedProject, localSubtitles, recordedClocks])
     const currentPreviewSceneNumber = Number(silentScenePreview?.sceneNumber || currentSub?.scene_number || currentSubVisual.scene_number || selectedSubIndex + 1)
     const chatSceneNumber = currentNav === 'subtitle_vrew' ? currentPreviewSceneNumber
         : currentNav === 'image_gen' && selectedSceneIndexes.length === 1 ? Number(selectedProject?.scenes?.[selectedSceneIndexes[0]]?.scene_number) : null

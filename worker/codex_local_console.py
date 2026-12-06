@@ -679,6 +679,16 @@ class ChatMessage(BaseModel):
 def chat_status():
     return chat.snapshot()
 
+@app.get('/api/chat/tasks/{identity}/media')
+def chat_task_media(identity: str, request: Request):
+    # A media element cannot attach the normal local API header.
+    if not secrets.compare_digest(request.query_params.get('local_token',''), TOKEN):
+        raise HTTPException(401)
+    try:
+        return FileResponse(chat.media_path(identity), media_type='video/mp4')
+    except ValueError:
+        raise HTTPException(404, '완료 영상을 확인하지 못했습니다.')
+
 @app.post('/api/chat')
 def chat_send(request: ChatMessage):
     try:
@@ -741,7 +751,9 @@ async def local_boundary(request: Request, call_next):
     media_file = (request.method == 'GET' and re.fullmatch(r'/api/jobs/[a-f0-9]{32}/sermon-media', request.url.path)
                   and secrets.compare_digest(request.query_params.get('token', ''), TOKEN))
     prepared_media = (request.method in ('GET','PUT') and ('/assets/file' in request.url.path or request.url.path=='/api/std/assets/gcs-file' or request.url.path.startswith('/api/local/uploads/') or '/artwork/file/' in request.url.path or request.url.path.startswith('/api/manual-reference-images/')) and secrets.compare_digest(request.query_params.get('local_token',''),TOKEN))
-    if request.url.path.startswith('/api/') and not prepared_media and not media_file and not secrets.compare_digest(request.headers.get('x-codex-local', ''), TOKEN):
+    chat_media = (request.method == 'GET' and re.fullmatch(r'/api/chat/tasks/[a-zA-Z0-9-]{1,80}/media', request.url.path)
+                  and secrets.compare_digest(request.query_params.get('local_token',''),TOKEN))
+    if request.url.path.startswith('/api/') and not prepared_media and not media_file and not chat_media and not secrets.compare_digest(request.headers.get('x-codex-local', ''), TOKEN):
         return JSONResponse({'error': '로컬 화면을 새로고침하세요.'}, status_code=401)
     if request.url.path.startswith('/api/ae-highlight'):
         return JSONResponse({'error':'AE 실행·출력 검수는 제출 후 통합워커에서 담당합니다.'}, status_code=410)

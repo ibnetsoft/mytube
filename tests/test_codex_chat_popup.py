@@ -85,3 +85,21 @@ def test_queued_scene_request_checks_exact_saved_revision_before_execution():
     store.draft = {'revision': 'changed-on-web', 'direction': 'new user edit'}
     with pytest.raises(ValueError, match='현재 지시를 보존'):
         LocalChat.verify_scene_request(context, receipt, store)
+
+
+def test_completed_media_endpoint_keeps_local_auth_and_cross_site_boundary(monkeypatch, tmp_path):
+    video = tmp_path / 'result.mp4'
+    video.write_bytes(b'fixture video')
+    class Chat:
+        def media_path(self, identity):
+            assert identity == 'request-1'
+            return video
+    monkeypatch.setattr(console, 'chat', Chat())
+    client = TestClient(console.app, base_url=console.ORIGIN)
+    path = '/api/chat/tasks/request-1/media'
+    assert client.get(path).status_code == 401
+    assert client.get(path + '?local_token=wrong').status_code == 401
+    response = client.get(path, params={'local_token': console.TOKEN})
+    assert response.status_code == 200 and response.content == b'fixture video'
+    assert response.headers['content-type'] == 'video/mp4'
+    assert client.get(path, params={'local_token': console.TOKEN}, headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403

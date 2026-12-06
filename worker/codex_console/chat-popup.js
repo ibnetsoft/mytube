@@ -3,7 +3,8 @@ const token=document.querySelector('meta[name="local-token"]').content;
 const messages=document.getElementById('messages'),input=document.getElementById('message'),send=document.getElementById('send'),edit=document.getElementById('scene-edit'),status=document.getElementById('status'),retry=document.getElementById('retry');
 const bridge=new URLSearchParams(location.hash.slice(1)).get('bridge');
 let loading=false,sending=false,busy=false,signature='',timer,webContext=null,source=null,sourceOrigin='',lastContext=0,operation=null,clientError='';
-const pending=new Map();
+const pending=new Map(),taskCards=new Map();
+const lineBox=document.createElement('div'),taskBox=document.createElement('div');lineBox.className='chat-lines';taskBox.className='task-list';taskBox.setAttribute('aria-label','수정 요청 작업');messages.append(lineBox,taskBox);
 try{input.value=localStorage.getItem('codex-chat-popup-draft')||'';}catch{}
 input.addEventListener('input',()=>{operation=null;try{localStorage.setItem('codex-chat-popup-draft',input.value);}catch{}updateSend();});
 function trustedOrigin(origin){try{const url=new URL(origin);return (url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))||['https://studio.airing.work','https://mytube-ashy-seven.vercel.app','https://mytube-eclozers-projects.vercel.app','https://mytube-git-main-eclozers-projects.vercel.app'].includes(origin)||/^https:\/\/mytube-[a-z0-9]+-eclozers-projects\.vercel\.app$/.test(origin);}catch{return false;}}
@@ -18,6 +19,7 @@ function updateContext(){
     document.getElementById('context-title').textContent=current?current.project_title+(current.scene_number?' · 씬 '+current.scene_number:' · 씬 선택 없음'):'연결된 프로젝트·씬 없음';
     document.getElementById('context-detail').textContent=current?(current.cut_id?current.cut_id+' · ':'')+(current.can_edit?'질문하거나 씬 수정 요청을 보낼 수 있습니다.':'연출 화면에서 씬을 선택하면 수정 요청을 보낼 수 있습니다.'):'웹의 AI채팅 버튼으로 열고 프로젝트와 씬을 선택해 주세요.';
     updateSend();
+    for(const card of taskCards.values()){const link=sceneLink(card.task.context);if(link)card.link.href=link;}
 }
 window.addEventListener('message',event=>{
     if(!bridge||event.data?.bridge!==bridge||!trustedOrigin(event.origin)||!event.source)return;
@@ -46,20 +48,58 @@ async function api(method='GET',body){
     if(!response.ok)throw Error('로컬 Codex 요청을 처리하지 못했습니다. 연결 상태와 요청 정보를 확인해 주세요.');
     return response.json();
 }
+const taskLabels={queued:'대기 중',checking:'저장 지시 확인 중',working:'수정 작업 중',reviewing:'결과 확인 중',awaiting_result:'응답 도착 · 결과 확인 대기',completed:'결과 등록 확인',failed:'실행 실패',interrupted:'실행 중단',result_failed:'결과 확인 필요',history:'이전 요청'};
+function sceneLink(context){
+    if(!/^[a-f0-9-]{36}$/i.test(context?.project_id)||!Number.isSafeInteger(context?.scene_number)||context.scene_number<1)return null;
+    return (sourceOrigin||'https://studio.airing.work')+'/std?'+new URLSearchParams({tab:'subtitle_vrew',projectId:context.project_id,scene:String(context.scene_number)});
+}
+function setText(node,text){if(node.textContent!==text)node.textContent=text;}
+function renderTasks(tasks){
+    for(const task of Object.values(tasks||{})){
+        if(!task||typeof task.id!=='string')continue;
+        let card=taskCards.get(task.id);
+        if(!card){
+            const root=document.createElement('article');root.className='task-card';root.dataset.taskId=task.id;
+            const title=document.createElement('strong'),state=document.createElement('span'),detail=document.createElement('p'),elapsed=document.createElement('small'),link=document.createElement('a'),history=document.createElement('details'),summary=document.createElement('summary'),timeline=document.createElement('ol'),reply=document.createElement('p');
+            state.className='task-state';detail.className='task-detail';elapsed.className='task-elapsed';elapsed.setAttribute('aria-live','off');link.textContent='씬 편집기 열기';link.target='_blank';link.rel='noopener noreferrer';summary.textContent='진행 기록과 작업 응답';reply.className='task-reply';history.append(summary,timeline,reply);root.append(title,state,detail,elapsed,link,history);taskBox.append(root);
+            card={root,title,state,detail,elapsed,link,timeline,reply,video:null,task};taskCards.set(task.id,card);
+        }
+        card.task=task;card.root.dataset.state=task.state;
+        setText(card.title,(task.context?.project_title||'수정 요청')+' · 씬 '+(task.context?.scene_number||''));
+        setText(card.state,taskLabels[task.state]||'상태 확인 중');setText(card.detail,task.detail||'');
+        const link=sceneLink(task.context);card.link.hidden=!link;if(link)card.link.href=link;
+        const signature=JSON.stringify(task.timeline||[]);
+        if(card.signature!==signature){card.signature=signature;card.timeline.replaceChildren();for(const event of task.timeline||[]){const line=document.createElement('li');line.textContent=new Date(event.at*1000).toLocaleTimeString('ko-KR')+' · '+event.detail;card.timeline.append(line);}}
+        setText(card.reply,task.reply||'');
+        if(task.state==='completed'&&task.result?.kind==='video'&&!card.video){
+            const video=document.createElement('video');video.controls=true;video.preload='none';video.setAttribute('aria-label','씬 '+task.context.scene_number+' 완료 영상');
+            video.src='/api/chat/tasks/'+encodeURIComponent(task.id)+'/media?local_token='+encodeURIComponent(token);
+            video.addEventListener('error',()=>{card.detail.textContent='완료 영상을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.';});
+            const note=document.createElement('p');note.className='task-review';note.textContent=task.result.review_notes||'';card.root.append(video,note);card.video=video;
+        }
+        if(card.video&&task.state!=='completed'){card.video.pause();card.video.hidden=true;}else if(card.video)card.video.hidden=false;
+    }
+    updateElapsed();
+}
+function updateElapsed(){for(const card of taskCards.values()){const task=card.task;const end=task.verified_at||task.finished_at||(['failed','interrupted'].includes(task.state)?task.updated_at:Date.now()/1000);const seconds=Math.max(0,Math.floor(end-task.created_at));card.elapsed.textContent='경과 '+Math.floor(seconds/60)+'분 '+seconds%60+'초 · 갱신 '+new Date(task.updated_at*1000).toLocaleTimeString('ko-KR');}}
+setInterval(updateElapsed,1000);
 function render(data){
+    const follow=messages.scrollTop+messages.clientHeight>=messages.scrollHeight-60;
     if(!Array.isArray(data.messages)||typeof data.state!=='string')throw Error('올바르지 않은 작업자 응답입니다.');
     const next=JSON.stringify(data.messages);
     if(next!==signature){
-        const atBottom=messages.scrollTop+messages.clientHeight>=messages.scrollHeight-60,initial=!signature;signature=next;messages.replaceChildren();
-        if(!data.messages.length){const empty=document.createElement('p');empty.className='empty';const title=document.createElement('strong');title.textContent='무엇을 도와드릴까요?';empty.append(title,'대본이나 제작 작업을 Codex에게 요청하세요.');messages.append(empty);}
+        const atBottom=messages.scrollTop+messages.clientHeight>=messages.scrollHeight-60,initial=!signature;signature=next;lineBox.replaceChildren();
+        if(!data.messages.length){const empty=document.createElement('p');empty.className='empty';const title=document.createElement('strong');title.textContent='무엇을 도와드릴까요?';empty.append(title,'대본이나 제작 작업을 Codex에게 요청하세요.');lineBox.append(empty);}
         for(const message of data.messages){
             const article=document.createElement('article'),name=document.createElement('strong'),text=document.createElement('p');
             article.className='message '+(message.role==='user'?'user':'assistant');name.textContent=message.role==='user'?'나':'Codex';text.textContent=String(message.text||'');article.append(name);
             if(message.context){const scope=document.createElement('span');scope.className='scope';scope.textContent=message.context.project_title+(message.context.scene_number?' · 씬 '+message.context.scene_number:'')+(message.mode==='scene_edit'?' · 수정 요청':'');article.append(scope);}
-            article.append(text);messages.append(article);
+            article.append(text);lineBox.append(article);
         }
         if(initial||atBottom)messages.scrollTop=messages.scrollHeight;
     }
+    renderTasks(data.tasks);
+    if(follow)messages.scrollTop=messages.scrollHeight;
     busy=['queued','running'].includes(data.state);status.textContent=data.error||clientError||({queued:'앞선 작업이 끝나기를 기다리고 있습니다.',running:'Codex가 작업하고 있습니다.',interrupted:'이전 응답이 중단되었습니다. 메시지를 다시 보내 주세요.'}[data.state]||'');
     status.classList.toggle('error',Boolean(data.error||clientError));retry.hidden=!(data.error||clientError);updateSend();
 }
