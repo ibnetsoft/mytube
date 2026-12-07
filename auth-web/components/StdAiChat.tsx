@@ -97,7 +97,7 @@ function useChatBridge(getSource: () => ChatSource) {
         const availableTop = screen.availTop ?? 0
         const left = Math.max(availableLeft, Math.min(window.screenX + window.outerWidth - width, availableLeft + window.screen.availWidth - width))
         const top = Math.max(availableTop, Math.min(window.screenY, availableTop + window.screen.availHeight - height))
-        const next = window.open('', 'air-studio-codex-chat', `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`)
+        const next = window.open('', 'air-studio-ai-chat', `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`)
         if (!next) { setBlocked(true); return }
         next.opener = null
         bridge.current = crypto.randomUUID()

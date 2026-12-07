@@ -1,5 +1,6 @@
 'use client'
 import {useState} from 'react'
+import {chatDisplayText} from '@/lib/stdAiChatDisplay'
 
 export function StdAiChatDelivery({task,api,onChange,onRegistered}:{task:any;api:(path:string,body?:any)=>Promise<any>;onChange:(data:any)=>void;onRegistered:(data:any)=>void}){
  const [pending,setPending]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState<any>(null)
@@ -30,6 +31,6 @@ export function StdAiChatDelivery({task,api,onChange,onRegistered}:{task:any;api
    {delivered.project_id&&<a href={href(delivered.project_id,delivered.scene_number||1)} target="_blank" rel="noopener noreferrer" className="rounded border border-cyan-400/40 px-3 py-2 text-cyan-200">씬 편집기 열기</a>}
   </div>
   {preview&&<div role="dialog" aria-label="씬 이미지 선택 확인" className="mt-2 rounded bg-slate-900 p-2"><p>씬 {preview.scene_number}의 기존 이미지를 보관하고 이 이미지를 선택할까요?</p><button disabled={pending} onClick={()=>void commit(preview)} className="mr-3 mt-2 rounded bg-cyan-700 px-3 py-1">보관 후 선택</button><button disabled={pending} onClick={()=>setPreview(null)}>취소</button></div>}
-  {error&&<p role="alert" className="mt-2 text-amber-200">{error} 다시 등록해도 같은 프로젝트를 확인합니다.</p>}
+  {error&&<p role="alert" className="mt-2 text-amber-200">{chatDisplayText(error)} 다시 등록해도 같은 프로젝트를 확인합니다.</p>}
  </section>
 }
