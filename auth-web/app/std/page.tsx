@@ -9883,35 +9883,6 @@ export default function StdPortalPage() {
                             )}
                         </div>
                     )}
-                    {selectedProject && ['script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'template', 'render'].includes(currentNav) &&
-                        <StdOutputFormatControl key={`output-${selectedProject.project.id}`} project={selectedProject.project} locale={currentLocale}
-                            disabled={generatingTts || Boolean(submittingProjectId) || subtitleSaveState === 'saving' || sceneAe.saving || sceneAeDraftCount > 0}
-                            onSave={async (format: OutputFormat) => {
-                                const id = selectedProject.project.id
-                                const requestScope = { ...mediaScopeRef.current }
-                                const isCurrent = () => requestScope.session === mediaScopeRef.current.session && subtitleActiveProjectRef.current === id
-                                const base = outputFormatForProject(selectedProject.project)
-                                if (navigationConfigRef.current.needsSave()) await handleSaveSubtitles(false)
-                                if (!isCurrent()) return
-                                const response = await fetch(`/api/std/projects/${encodeURIComponent(id)}/output-format`, {
-                                    method: 'PUT', headers: authedJsonHeaders, body: JSON.stringify({ output_format: format, base }),
-                                })
-                                const result = await response.json()
-                                if (!response.ok) throw new Error(result.error || '출력 설정 저장 실패')
-                                if (!isCurrent()) return
-                                setSelectedProject(previous => {
-                                    if (!previous || previous.project.id !== id) return previous
-                                    const next = { ...previous, project: { ...previous.project, updated_at: result.updated_at,
-                                        project_payload: { ...previous.project.project_payload, render_settings: result.render_settings } } }
-                                    rememberProjectState(next)
-                                    return next
-                                })
-                                if (result.render_settings.subtitle_pos_y !== undefined) setSubPosY(Number(result.render_settings.subtitle_pos_y))
-                                if (result.render_settings.std_image_template_enabled && result.render_settings.std_template_text_layers?.length) {
-                                    const renderSettings = await templateOverlaySettings(result.render_settings)
-                                    await persistVrewVoiceSubtitles(speechSubtitlesRef.current, { strict: true, renderSettings })
-                                }
-                            }} />}
                     {selectedProject && projectOutputFormat.mode === 'shorts' && ['script_plan','script_gen','image_gen','subtitle_vrew'].includes(currentNav) &&
                         <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
                     {selectedProject && currentNav === 'thumbnail' && portraitOutput &&
@@ -14194,6 +14165,41 @@ export default function StdPortalPage() {
                                 {/* [탭 1: 기본 설정] */}
                                 {settingsSubTab === 'basic' && (
                                     <div className="space-y-5">
+                                        <section className="rounded-2xl border border-white/10 bg-[#1c2027] p-5 shadow space-y-3">
+                                            <h4 className="text-xs font-bold text-gray-200">{ui('프로젝트 출력 설정')}</h4>
+                                            {selectedProject
+                                                ? <p className="text-xs text-gray-400 break-words">{ui('적용 프로젝트')}: {selectedProject.project.title}</p>
+                                                : <p className="text-xs text-gray-400">{ui('프로젝트를 열면 영상 모드와 비율을 변경할 수 있습니다.')}</p>}
+                                            {selectedProject &&
+                                                <StdOutputFormatControl key={`output-${selectedProject.project.id}`} project={selectedProject.project} locale={currentLocale}
+                                                    disabled={generatingTts || Boolean(submittingProjectId) || subtitleSaveState === 'saving' || sceneAe.saving || sceneAeDraftCount > 0}
+                                                    onSave={async (format: OutputFormat) => {
+                                                        const id = selectedProject.project.id
+                                                        const requestScope = { ...mediaScopeRef.current }
+                                                        const isCurrent = () => requestScope.session === mediaScopeRef.current.session && subtitleActiveProjectRef.current === id
+                                                        const base = outputFormatForProject(selectedProject.project)
+                                                        if (navigationConfigRef.current.needsSave()) await handleSaveSubtitles(false)
+                                                        if (!isCurrent()) return
+                                                        const response = await fetch(`/api/std/projects/${encodeURIComponent(id)}/output-format`, {
+                                                            method: 'PUT', headers: authedJsonHeaders, body: JSON.stringify({ output_format: format, base }),
+                                                        })
+                                                        const result = await response.json()
+                                                        if (!response.ok) throw new Error(result.error || '출력 설정 저장 실패')
+                                                        if (!isCurrent()) return
+                                                        setSelectedProject(previous => {
+                                                            if (!previous || previous.project.id !== id) return previous
+                                                            const next = { ...previous, project: { ...previous.project, updated_at: result.updated_at,
+                                                                project_payload: { ...previous.project.project_payload, render_settings: result.render_settings } } }
+                                                            rememberProjectState(next)
+                                                            return next
+                                                        })
+                                                        if (result.render_settings.subtitle_pos_y !== undefined) setSubPosY(Number(result.render_settings.subtitle_pos_y))
+                                                        if (result.render_settings.std_image_template_enabled && result.render_settings.std_template_text_layers?.length) {
+                                                            const renderSettings = await templateOverlaySettings(result.render_settings)
+                                                            await persistVrewVoiceSubtitles(speechSubtitlesRef.current, { strict: true, renderSettings })
+                                                        }
+                                                    }} />}
+                                        </section>
                                         {/* (1) 내 추천 코드 & 추천 링크 카드 (보라색 강조) */}
                                         <div className="rounded-2xl border border-purple-500/30 bg-purple-500/10 p-5 shadow-lg space-y-4">
                                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-purple-500/20 pb-3">
