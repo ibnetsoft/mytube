@@ -4,7 +4,7 @@ let kit
 test.before(async()=>{const root=path.join(process.env.AIR_MOTION_BRIDGE_TEST_OUTPUT||os.tmpdir(),'pilot-'+process.pid);fs.mkdirSync(root,{recursive:true});kit=await centralFixture(root)})
 const setting=()=>kit.db.state.global_settings[0]
 const request=(action,extra={})=>kit.native.POST(new Request('http://127.0.0.1/api/std/projects/'+kit.fixture.project.id+'/air-motion',{method:'POST',headers:{Authorization:'Bearer bridge-owner-test','Content-Type':'application/json',Cookie:'air_motion_pilot_session='+kit.pilotProof,...extra.headers},body:JSON.stringify({action,scene:8,...extra.body})}),{params:{projectId:kit.fixture.project.id}})
-test('pilot configuration has no wildcard, duplicate, automatic administrator or multi-account grant',()=>{
+test('pilot configuration has no wildcard, duplicate or automatic administrator grant',()=>{
  assert.equal(policy.MOTION_PILOT_EMAIL,'ejsh0519@naver.com');assert.deepEqual(policy.parseMotionPilot(JSON.stringify(kit.pilot)),kit.pilot)
  for(const change of [{enabled:'true'},{accounts:[...kit.pilot.accounts,...kit.pilot.accounts]},{accounts:[{...kit.pilot.accounts[0],project_ids:['*']}]},{worker_ids:['*']},{worker_ids:['bridge-worker','bridge-worker']},{enabled:true,worker_ids:[]},{unexpected:true}])assert.throws(()=>policy.parseMotionPilot(JSON.stringify({...kit.pilot,...change})))
 })
