@@ -132,7 +132,7 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
 
 export function StdAiChatWindow(){
     const [data,setData]=useState<any>({messages:[],tasks:{},actions:[],state:'idle'}),[context,setContext]=useState<AiChatContext|null>(null),[text,setText]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState(false),[connected,setConnected]=useState(false),[scope,setScope]=useState('')
-    const source=useRef<Window|null>(null),bridge=useRef(''),pending=useRef(new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>()),operation=useRef<any>(null),mutation=useRef(0),list=useRef<HTMLElement>(null),contextAt=useRef(0)
+    const source=useRef<Window|null>(null),bridge=useRef(''),pending=useRef(new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>()),operation=useRef<any>(null),mutation=useRef(0),list=useRef<HTMLElement>(null),conversation=useRef<HTMLElement>(null),contextAt=useRef(0)
     const knownTasks=useRef<string[]>([])
     const follow=useRef(true)
     const [commandResult,setCommandResult]=useState<{target:string;result:SceneCommandResult}|null>(null),[commandBusy,setCommandBusy]=useState(false)
@@ -141,6 +141,12 @@ export function StdAiChatWindow(){
     useEffect(()=>()=>clearCommandMedia(),[])
     useEffect(()=>{knownTasks.current=Object.keys(data.tasks).slice(-100)},[data.tasks])
     useEffect(()=>{if(follow.current&&list.current)list.current.scrollTop=list.current.scrollHeight},[data.messages,data.tasks,data.actions])
+    useEffect(()=>{
+        if(!conversation.current)return
+        const observer=new ResizeObserver(()=>{if(follow.current&&list.current)list.current.scrollTop=list.current.scrollHeight})
+        observer.observe(conversation.current)
+        return()=>observer.disconnect()
+    },[])
     const merge=useCallback((next:any,older=false)=>setData((old:any)=>({...next,messages:[...new Map((older?[...next.messages,...old.messages]:[...old.messages,...next.messages]).map((m:any)=>[m.seq,m])).values()].sort((a:any,b:any)=>a.seq-b.seq),tasks:{...old.tasks,...next.tasks},
         older_cursor:older?next.older_cursor:old.older_cursor===null?null:old.older_cursor||next.older_cursor,
         actions:[...new Map([...(old.actions||[]),...next.actions].map((a:any)=>[a.id,a])).values()].sort((a:any,b:any)=>b.created_at-a.created_at)})),[])
@@ -200,7 +206,7 @@ export function StdAiChatWindow(){
         if(sending||busy||commandFlight.current||!text.trim())return
         const command=mode==='chat'?parseSceneCommand(text):null
         if(command){const submitted=text;if(await runCommand(command.action,command.scene)){setText(current=>current===submitted?'':current);if(localStorage.getItem('std-ai-chat-draft')===submitted)localStorage.removeItem('std-ai-chat-draft')}return}
-        setSending(true);setError('');mutation.current++
+        follow.current=true;setSending(true);setError('');mutation.current++
         const key=JSON.stringify([text,mode,context?.project_id,context?.scene_number,settings,mode==='image_generate'?imageScript:null,sourceScene])
         if(operation.current?.key!==key)operation.current={key,id:crypto.randomUUID(),prepared:null}
         const op=operation.current
@@ -217,6 +223,13 @@ export function StdAiChatWindow(){
             requestAnimationFrame(()=>list.current?.scrollTo({top:list.current.scrollHeight,behavior:'smooth'}))
         }catch(e){setError((op.prepared?.receipt?.stage==='direction_saved'?'씬 지시는 저장됐습니다. ':'')+(e instanceof Error?e.message:'요청 실패')+' 입력 내용은 보관했습니다.')}finally{setSending(false);mutation.current++}
     }
+    // Keep each task beside its request, then show its answer in message order.
+    // Older tasks without a loaded request stay above the current conversation.
+    const anchors=new Map(data.messages.filter((m:any)=>m.role==='user').map((m:any)=>[m.request_id,m.seq]))
+    const timeline:any[]=[
+        ...Object.values(data.tasks).filter((t:any)=>!anchors.has(t.id)).sort((a:any,b:any)=>a.created_at-b.created_at).map(task=>({task})),
+        ...data.messages.flatMap((message:any)=>[{message},...(message.role==='user'&&anchors.get(message.request_id)===message.seq&&data.tasks[message.request_id]?[{task:data.tasks[message.request_id]}]:[])]),
+    ]
     return <div className="flex h-dvh flex-col bg-slate-950 text-slate-100">
         {scriptSettings&&<ScriptSettings message={text.trim()} onClose={()=>setScriptSettings(false)} onStart={settings=>void send('script_generate',settings)} pending={sending} requestError={chatDisplayText(error)}/>}
         <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-slate-900 p-4"><div><h1 className="text-sm font-semibold">AI채팅</h1><p className="mt-1 text-xs text-blue-200">{data.worker_online?'통합워커 연결됨':data.worker_paired===false?'이 계정의 통합워커 연결 설정이 필요합니다 · 대화는 저장됩니다':'통합워커 연결 대기 · 요청은 웹에 저장됩니다'}</p><p className="mt-1 text-xs text-blue-200">{data.script_worker_online?'대본·이미지 워커 연결됨':'대본·이미지 워커 연결 대기'}</p></div><button aria-label="채팅 닫기" onClick={()=>window.close()}>✕</button></header>
@@ -228,11 +241,10 @@ export function StdAiChatWindow(){
             </div>
             {context.motion_enabled&&<p role="status" className="mt-2 text-blue-200">{context.motion_job?.state?'Motion 상태: '+sceneCommandStateLabel(context.motion_job.state):'예: “Motion으로 영상 제작해줘”, “Motion 결과 적용해줘”'}{context.motion_job?.error?' · '+context.motion_job.error:''}</p>}
         </section>}
-        <main ref={list} role="log" aria-label="대화" onScroll={e=>{const node=e.currentTarget;follow.current=node.scrollTop+node.clientHeight>=node.scrollHeight-80}} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+        <main ref={list} role="log" aria-label="대화" onScroll={e=>{const node=e.currentTarget;follow.current=node.scrollTop+node.clientHeight>=node.scrollHeight-80}} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 [overflow-anchor:none]">
             {data.older_cursor&&<button onClick={async()=>{try{merge(await api('?before='+data.older_cursor),true)}catch(e){setError(String(e))}}} className="w-full text-xs text-blue-200">이전 대화 불러오기</button>}
             {!data.messages.length&&<p className="my-10 text-center text-sm text-slate-400">무엇을 도와드릴까요?</p>}
-            {data.messages.map((m:any)=><article key={m.seq} className={m.role==='user'?'ml-auto w-fit max-w-[88%] rounded-2xl rounded-tr-sm bg-[#fee500] p-3 text-[#191919] shadow-sm':'mr-3 rounded-xl bg-slate-800 p-3'}><strong className={'text-xs '+(m.role==='user'?'text-black/60':'text-slate-300')}>{m.role==='user'?'나':'AI'}{m.context?.scene_number?' · '+chatDisplayText(m.context.project_title)+' / 씬 '+m.context.scene_number:''}</strong><p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{chatDisplayText(m.text)}</p></article>)}
-            <section aria-label="수정 요청 작업" className="space-y-3">{Object.values(data.tasks).sort((a:any,b:any)=>a.created_at-b.created_at).map((task:any)=><TaskCard key={task.id} task={task} actions={data.actions} onChange={next=>{mutation.current++;merge(next)}} onSelected={selected}/>)}</section>
+            <section ref={conversation} aria-label="대화와 작업" className="space-y-4">{timeline.map(({message:m,task})=>task?<TaskCard key={'task-'+task.id} task={task} actions={data.actions} onChange={next=>{mutation.current++;merge(next)}} onSelected={selected}/>:<article key={'message-'+m.seq} data-message-role={m.role} className={m.role==='user'?'ml-auto w-fit max-w-[88%] rounded-2xl rounded-tr-sm bg-[#fee500] p-3 text-[#191919] shadow-sm':'mr-3 rounded-xl bg-slate-800 p-3'}><strong className={'text-xs '+(m.role==='user'?'text-black/60':'text-slate-300')}>{m.role==='user'?'나':'AI'}{m.context?.scene_number?' · '+chatDisplayText(m.context.project_title)+' / 씬 '+m.context.scene_number:''}</strong><p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{chatDisplayText(m.text)}</p></article>)}</section>
         </main>
         {commandResult&&<section aria-label="씬 기능 실행 결과" className="shrink-0 max-h-[45dvh] overflow-auto border-t border-blue-400/20 p-3 text-xs"><strong>{chatDisplayText(commandResult.target)}</strong><p role="status" className="mt-1">{chatDisplayText(commandResult.result.message)}</p>{commandResult.result.missing?.map((item,i)=><p key={i} className="mt-1 text-amber-200">준비 필요: {chatDisplayText(item.prepare||item.asset)}</p>)}{commandResult.result.videoUrl&&<video aria-label="채팅에서 요청한 씬 결과" src={commandResult.result.videoUrl} controls preload="metadata" className="mt-2 max-h-64 w-full bg-black"/>}</section>}
         {error&&<p role="alert" className="shrink-0 px-3 py-2 text-xs text-amber-200">{chatDisplayText(error)}</p>}
