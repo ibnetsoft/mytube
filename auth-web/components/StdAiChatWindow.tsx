@@ -6,6 +6,7 @@ import {chatDisplayText} from '@/lib/stdAiChatDisplay'
 import {ChatLocaleContext,useChatUi} from '@/components/StdAiChatLocale'
 import {CHAT_LOCALE_KEY,chatLocale,chatUiText} from '@/lib/stdAiChatLocale'
 import type {SupportedLocale} from '@/lib/i18n'
+import styles from './StdAiChatWindow.module.css'
 import {supabase} from '@/lib/supabaseClient'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
@@ -15,6 +16,7 @@ type Task=any
 let impersonation=''
 const labels:Record<string,string>={queued:'통합워커 수신 대기',checking:'저장 지시 확인 중',working:'작업 중',reviewing:'결과 확인 중',awaiting_result:'응답 도착 · 결과 확인 대기',completed:'완료',failed:'실행 실패',interrupted:'실행 중단',result_failed:'결과 확인 필요',cancelling:'취소 중',cancelled:'취소됨',cancel_pending:'취소 확인 필요'}
 const active=['queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending']
+function RunningDots(){return <span className={styles.runningDots} aria-hidden="true" data-running-indicator><span>.</span><span>.</span><span>.</span><span>.</span></span>}
 async function api(path='',body?:any,raw=false){
     const scope=impersonation
     const storedToken=localStorage.getItem('std_session_token')||''
@@ -98,7 +100,7 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
     }
     return <article className="rounded-xl border border-white/15 bg-slate-800/60 p-3" data-task-id={task.id}>
         <strong className="text-sm">{chatDisplayText(task.context?.project_title||ui("AI채팅"))}{task.context?.scene_number?ui(" · 씬 ")+task.context.scene_number:''}</strong>
-        <span className="ml-2 text-xs text-blue-200">{ui(labels[task.state]||task.state)} · {task.attempt}{ui("회차")}</span><p className="my-2 text-xs text-slate-300">{ui(task.detail)}</p>
+        <span className="ml-2 text-xs text-blue-200">{ui(labels[task.state]||task.state)} · {task.attempt}{ui("회차")}</span><p className="my-2 text-xs text-slate-300">{ui(task.detail)}{task.state==='working'&&<RunningDots/>}</p>
         <div className="flex flex-wrap gap-2 text-xs">
             {active.includes(task.state)&&<button disabled={pending||task.state==='cancelling'} onClick={()=>void act('cancel')} className="rounded border border-amber-400/40 px-2 py-1">{task.state==='cancelling'?ui("취소 중…"):ui("작업 취소")}</button>}
             {['failed','interrupted','result_failed'].includes(task.state)&&<button disabled={pending} onClick={()=>void act('retry')} className="rounded border border-white/25 px-2 py-1">{ui("같은 요청 다시 시도")}</button>}
@@ -246,8 +248,11 @@ export function StdAiChatWindow(){
     ]
     return <ChatLocaleContext.Provider value={locale}><div className="flex h-dvh flex-col bg-slate-950 text-slate-100">
         {scriptSettings&&<ScriptSettings message={text.trim()} onClose={()=>setScriptSettings(false)} onStart={settings=>void send('script_generate',settings)} pending={sending} requestError={ui(error)}/>}
-        <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-slate-900 p-4"><div><h1 className="text-sm font-semibold">{ui("AI채팅")}</h1><p className="mt-1 text-xs text-blue-200">{data.worker_online?ui("통합워커 연결됨"):data.worker_paired===false?ui("이 계정의 통합워커 연결 설정이 필요합니다 · 대화는 저장됩니다"):ui("통합워커 연결 대기 · 요청은 웹에 저장됩니다")}</p><p className="mt-1 text-xs text-blue-200">{data.script_worker_online?ui("대본·이미지 워커 연결됨"):ui("대본·이미지 워커 연결 대기")}</p></div><button aria-label={ui("채팅 닫기")} onClick={()=>window.close()}>✕</button></header>
-        <section aria-label={ui("현재 프로젝트와 씬")} className="shrink-0 border-b border-white/10 p-3 text-xs"><strong>{connected&&context?chatDisplayText(context.project_title)+(context.scene_number?ui(" · 씬 ")+context.scene_number:''):ui("연결된 프로젝트·씬 없음")}</strong><p className="mt-1 text-slate-400">{ui("대화와 작업 상태는 계정에 저장되어 다른 기기에서도 확인할 수 있습니다.")}</p></section>
+        <header data-chat-header className="flex shrink-0 items-center gap-3 border-b border-white/15 bg-slate-900 px-3 py-3"><h1 className="shrink-0 text-sm font-semibold">{ui("AI채팅")}</h1><div className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-[10px] text-blue-200">{[
+            {kind:'integrated',online:data.worker_online,label:data.worker_online?ui("통합워커 연결됨"):data.worker_paired===false?ui("통합워커 연결 설정 필요"):ui("통합워커 연결 대기")},
+            {kind:'script',online:data.script_worker_online,label:data.script_worker_online?ui("대본·이미지 워커 연결됨"):ui("대본·이미지 워커 연결 대기")},
+        ].map(worker=><span key={worker.kind} data-chat-worker={worker.kind} title={worker.label} className="inline-flex min-w-0 flex-1 items-center gap-1"><span className="truncate">{worker.label}</span><span aria-hidden="true" data-online={Boolean(worker.online)} className={'h-1.5 w-1.5 shrink-0 rounded-full '+(worker.online?'bg-[#b7ff3c] shadow-[0_0_5px_#b7ff3c66]':'bg-slate-600')}/></span>)}</div><button className="shrink-0" aria-label={ui("채팅 닫기")} onClick={()=>window.close()}>✕</button></header>
+        <section aria-label={ui("현재 프로젝트와 씬")} className="shrink-0 border-b border-white/10 p-3 text-xs"><strong>{connected&&context?chatDisplayText(context.project_title)+(context.scene_number?ui(" · 씬 ")+context.scene_number:''):ui("연결된 프로젝트·씬 없음")}</strong></section>
         {connected&&context?.can_edit&&<section aria-label={ui("현재 씬 기능 실행")} className="shrink-0 border-b border-white/10 p-3 text-xs">
             <p className="mb-2 text-slate-300">{ui("현재 저장된 씬 설정으로 실행합니다. 세부 연출 변경은 아래 ‘씬 수정 요청’을 사용하세요.")}</p>
             <div className="flex flex-wrap gap-2">
@@ -265,7 +270,7 @@ export function StdAiChatWindow(){
         <form className="shrink-0 border-t border-white/15 bg-slate-900 p-3" onSubmit={event=>{event.preventDefault();void send('chat')}}>
             {scriptTasks.length>0&&<div className="mb-2 flex gap-2 text-xs"><label className="min-w-0 flex-1">{ui("이미지 원본 대본")}<select aria-label={ui("이미지 원본 대본")} value={sourceScript} onChange={e=>{setSourceScript(e.target.value);operation.current=null}} className="mt-1 w-full rounded bg-slate-800 p-1"><option value="auto">{context?ui("현재 웹 프로젝트 기준"):ui("최근 생성 대본 기준")}</option><option value="">{ui("독립 이미지")}</option>{scriptTasks.map(t=><option key={t.id} value={t.id}>{chatDisplayText(t.receipt?.settings?.title||t.id.slice(0,8))}</option>)}</select></label>{imageScript&&<label>{ui("대본 씬")}<input aria-label={ui("대본 씬")} type="number" min={1} max={999} value={sourceScene} onChange={e=>{setSourceScene(Number(e.target.value));operation.current=null}} className="mt-1 block w-16 rounded bg-slate-800 p-1"/></label>}</div>}
             <label htmlFor="cloud-chat-message" className="sr-only">{ui("메시지")}</label><textarea id="cloud-chat-message" value={text} onChange={e=>{setText(e.target.value);operation.current=null;localStorage.setItem('std-ai-chat-draft',e.target.value)}} maxLength={12000} rows={3} readOnly={sending||commandBusy} placeholder={ui("메시지를 입력하세요…")} className="w-full resize-y rounded-lg border border-white/20 bg-slate-950 p-2 text-sm focus:outline-blue-400" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send('chat')}}}/>
-            <div className="mt-2 flex flex-wrap gap-2"><button type="submit" disabled={sending||busy||commandBusy||!text.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs disabled:opacity-40">{commandBusy?ui("씬 실행 중…"):sending?ui("저장 중…"):ui("보내기")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()||!connected||!context?.can_edit} onClick={()=>void send('scene_edit')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("씬 수정 요청")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>setScriptSettings(true)} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("대본 생성")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>void send('image_generate')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("이미지 생성")}</button></div><div className="mt-2 flex"><small className="ml-auto self-center text-[10px] text-slate-400">{ui("Enter 전송 · Shift+Enter 줄바꿈")}</small></div>
+            <div className="mt-2 flex flex-wrap gap-2"><button type="submit" disabled={sending||busy||commandBusy||!text.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs disabled:opacity-40">{commandBusy?ui("씬 실행 중…"):sending?ui("저장 중…"):ui("보내기")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()||!connected||!context?.can_edit} onClick={()=>void send('scene_edit')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("씬 수정 요청")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>setScriptSettings(true)} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("대본 생성")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>void send('image_generate')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("이미지 생성")}</button></div>
         </form>
     </div></ChatLocaleContext.Provider>
 }

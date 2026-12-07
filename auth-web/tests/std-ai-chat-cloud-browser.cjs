@@ -33,7 +33,7 @@ const projectId='11111111-1111-4111-a111-111111111111',taskId='22222222-2222-422
  })
  try{
   await page.goto(base+'/std/ai-chat')
-  await page.getByText('통합워커 연결 대기 · 요청은 웹에 저장됩니다',{exact:true}).waitFor()
+  await page.getByText('통합워커 연결 대기',{exact:true}).waitFor()
   await page.getByRole('textbox',{name:'메시지',exact:true}).fill('다른 기기에서도 볼 수 있는 질문')
   await page.getByRole('button',{name:'보내기',exact:true}).click()
   await page.getByRole('button',{name:'작업 취소',exact:true}).click();await page.getByText(/취소됨/).waitFor()

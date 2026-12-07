@@ -5,6 +5,7 @@ export const CHAT_LOCALE_KEY='air-ai-chat-locale'
 export function chatLocale(value:unknown):SupportedLocale{return ['ko','en','vi','th'].includes(String(value))?value as SupportedLocale:'ko'}
 // Interface text only. Authored messages, scripts, titles and media remain source-bound.
 export const CHAT_THAI:Record<string,string>={
+ '통합워커 연결 대기':'กำลังรอเวิร์กเกอร์รวม','통합워커 연결 설정 필요':'ต้องตั้งค่าเวิร์กเกอร์รวม',
  '작업 중':'กำลังประมวลผล','완료':'เสร็จแล้ว','적용':'นำไปใช้','취소':'ยกเลิก','언어':'ภาษา','한국':'เกาหลีใต้','실사':'ภาพสมจริง','자동':'อัตโนมัติ','작업 대기':'รอประมวลผล','확인 필요':'ต้องตรวจสอบ',
  'AI채팅':'แชต AI','AI채팅 · AIR STUDIO':'แชต AI · AIR STUDIO','AI채팅 생성 이미지':'ภาพที่สร้างในแชต AI','나':'ฉัน','씬':'ฉากที่','· 씬':'· ฉากที่','/ 씬':'/ ฉากที่','회차':'ครั้ง','불러오기':'โหลด',
  '채팅 닫기':'ปิดแชต','대화':'การสนทนา','대화와 작업':'การสนทนาและงาน','현재 프로젝트와 씬':'โปรเจกต์และฉากปัจจุบัน','연결된 프로젝트·씬 없음':'ยังไม่ได้เชื่อมต่อโปรเจกต์หรือฉาก',
