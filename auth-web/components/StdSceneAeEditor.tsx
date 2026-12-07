@@ -320,6 +320,25 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
 
+/** The thumbnail column owns renderer selection; the main editor keeps its work controls. */
+export function StdSceneRendererChoice({scene,editor}:{scene:number;editor:ReturnType<typeof useStdSceneAe>}) {
+    const native=editor.native
+    if(!native?.enabled)return null
+    const working=['queued','preparing','rendering','verifying'].includes(native.jobs[scene]?.state)
+    return <fieldset aria-label={`씬 ${scene} 제작 방식`} disabled={native.busy.has(scene)||working}
+        className="mt-2 min-w-0 space-y-1 rounded border border-cyan-500/30 bg-[#101923] px-1.5 pb-1.5 text-[10px] leading-4 text-slate-100 sm:text-[11px]"
+        onClick={event=>event.stopPropagation()}>
+        <legend className="px-0.5 text-[10px] font-semibold text-cyan-200">제작 방식</legend>
+        {([['ae','기존 After Effects'],['air_motion','AIR Motion Engine']] as const).map(([value,label])=><label key={value}
+            className="flex min-w-0 cursor-pointer items-start gap-1.5 rounded py-0.5 has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
+            <input type="radio" name={`scene-renderer-${editor.projectId}-${scene}`} value={value}
+                checked={(native.renderers[scene]||'ae')===value} onChange={()=>native.select(scene,value)}
+                className="mt-0.5 h-3 w-3 shrink-0 accent-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300" />
+            <span className="min-w-0 break-words">{label}</span>
+        </label>)}
+    </fieldset>
+}
+
 export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl, videoPrompt, aspect, fps, sceneSeconds, sourceFit, panelRevision, effectDirections = [], whipZoom, cameraSaving, saveFace, saveFaceMotion, captionDefaults, productionNotes }: {
     productionNotes?: {transition_text?:string;timing_text?:string;source_text?:string}
     panelRevision?:string|null
@@ -392,11 +411,7 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
     return <StdSceneEditorPreviewScope scene={scene}>
     {bubbleLayoutOpen && <StdBubbleLayoutEditor key={editor.projectId + ':' + scene} projectId={editor.projectId} scene={scene} headers={editor.headers} onClose={() => setBubbleLayoutOpen(false)} />}
     <div role="group" aria-label={ui('씬 {scene} 연출 도구', {scene})} className="my-1 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
-    {editor.native?.enabled&&<div className="flex w-full flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2" aria-label="씬 제작 방식">
-        <label>제작 방식 <select aria-label="제작 방식" value={editor.native.renderers[scene]||'ae'} disabled={editor.native.busy.has(scene)||nativeWorking} onChange={event=>editor.native.select(scene,event.target.value as 'ae'|'air_motion')}>
-            <option value="ae">기존 After Effects</option><option value="air_motion">AIR Motion Engine</option>
-        </select></label>
-        {editor.native.renderers[scene]==='air_motion'&&<>
+    {editor.native?.enabled&&editor.native.renderers[scene]==='air_motion'&&<div className="flex w-full flex-wrap items-center gap-2 rounded border border-cyan-500/30 p-2" aria-label="Motion 제작 도구">
             <span>기존 씬의 저장된 효과·원화·확정 음성을 사용합니다.</span>
             <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)||nativeWorking} onClick={()=>void editor.native.action(scene,'prepare')}>준비 자산 확인</button>
             <button type="button" disabled={!!draft||cameraSaving||editor.saving||editor.native.busy.has(scene)||nativeWorking} onClick={()=>void editor.native.action(scene,'render')}>Motion 영상 제작</button>
@@ -406,7 +421,6 @@ export function StdSceneAeEditor({ scene, baseline, editor, lines = [], imageUrl
             <span role="status">{({preparing:'준비 자산 확인',prepared:'준비 완료',queued:'작업 대기',rendering:'렌더링',verifying:'영상 검증',complete:'완료',failed:'실패',canceled:'취소',preparation_required:'준비 필요'} as Record<string,string>)[editor.native.jobs[scene]?.state]||''}</span>
             {editor.native.jobs[scene]?.error&&<span role="alert">{editor.native.jobs[scene].error}</span>}
             {editor.native.jobs[scene]?.missing?.map((m:any,i:number)=><span key={i}>{m.asset}: {m.prepare||m.reason}</span>)}
-        </>}
     </div>}
     <button type="button" aria-haspopup="dialog" aria-label={ui('씬 {scene} 영상 생성', {scene})}
         className="my-1 mr-1 rounded border border-violet-400/45 bg-violet-950/30 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-900/45 disabled:opacity-40"

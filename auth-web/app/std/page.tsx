@@ -1,6 +1,6 @@
 'use client'
 import { stdRenderDisplay } from '@/lib/stdRenderVersion'
-import { StdSceneAeEditor, useStdSceneAe } from '@/components/StdSceneAeEditor'
+import { StdSceneAeEditor, StdSceneRendererChoice, useStdSceneAe } from '@/components/StdSceneAeEditor'
 import { mergeSceneDirectionState } from '@/lib/stdSceneDirectionSync'
 import { StdSceneEditorPreviewProvider, StdSceneEditorPreviewHost, StdSceneEditorPreviewToolbar } from '@/components/StdSceneEditorPreview'
 import { NEW_POINT_CAPTION } from '@/lib/stdEffectText'
@@ -10630,6 +10630,8 @@ export default function StdPortalPage() {
                                                         <div className={portraitOutput ? "w-24 shrink-0 sm:w-28" : "w-28 shrink-0 sm:w-40"}>
                                                             <div className={`${portraitOutput ? "aspect-[9/16]" : "aspect-video"} overflow-hidden rounded-lg border border-white/10`}><LazySceneMedia imageUrl={group.image_url} videoUrl={group.video_url} /></div>
                                                             <div className="flex flex-wrap items-start gap-x-1">{sceneImageUploadControl(sceneRecord, sNum)}{sceneClipUploadControl(sceneRecord,sNum,selectSilentScene,duration)}{panelControl(sceneRecord,sNum,sceneSeconds||duration,selectSilentScene)}{sceneRefreshControl(sNum)}<StdSceneVideoStatus projectId={selectedProject.project.id} scene={sNum} locale={currentLocale}/></div>
+                                                            <div className="mt-1 text-[9px] leading-tight text-gray-400 sm:text-[10px]">{ui('미리보기 {seconds}초',{seconds:duration.toFixed(1)})}</div>
+                                                            {sceneAeEnabled && <StdSceneRendererChoice scene={sNum} editor={sceneAe} />}
                                                             {sceneCamera(sNum, sceneRecord, Boolean(group.video_url || sceneVideos.get(sNum)))}
                                                         </div>
                                                         {!finalSceneEffects.has(sNum) && <SubtitleWorkerTransition locale={currentLocale} project={selectedProject?.project} scene={sceneRecord} number={sNum} />}
@@ -10772,6 +10774,7 @@ export default function StdPortalPage() {
                                                                 {Number(group.start_time).toFixed(1)}s ~ {Number(group.end_time).toFixed(1)}s
                                                                 <span className="ml-1 text-[9px] text-gray-500">{duration.toFixed(1)}s</span>
                                                             </div>
+                                                            {sceneAeEnabled && <StdSceneRendererChoice scene={Number(sNum)} editor={sceneAe} />}
                                                             {!finalSceneEffects.has(Number(sNum)) && <SubtitleWorkerTransition locale={currentLocale} project={selectedProject?.project} scene={sceneRecord} number={Number(sNum)} />}
                                                             {transitionEffect && transitionEffect !== 'none' && (
                                                                 <div

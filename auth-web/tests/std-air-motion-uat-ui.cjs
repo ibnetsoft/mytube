@@ -5,7 +5,7 @@ let browser,bundle
 test.before(async()=>{
  fs.mkdirSync(OUT,{recursive:true})
  const directory=fs.mkdtempSync(path.join(OUT,'component-')),entry=path.join(directory,'entry.tsx')
- fs.writeFileSync(entry,`import React,{useMemo,useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{StdSceneAeEditor,useStdSceneAe}from${JSON.stringify(path.join(ROOT,'components/StdSceneAeEditor.tsx').replaceAll('\\','/'))};function App(){const [aspect,setAspect]=useState('16:9');window.__setAspect=setAspect;const headers=useMemo(()=>({Authorization:'Bearer synthetic-component-only'}),[]),editor=useStdSceneAe('uat-project',headers,true);useEffect(()=>{window.__native=editor.native},[editor.native]);return <StdSceneAeEditor scene={1} baseline='' editor={editor} imageUrl='data:image/png;base64,iVBORw0KGgo=' fps={24} sceneSeconds={1} aspect={aspect} effectDirections={[]} cameraSaving={false} saveFace={async()=>{}} saveFaceMotion={async()=>{}}/>}createRoot(document.getElementById('root')!).render(<App/>);`)
+ fs.writeFileSync(entry,`import React,{useMemo,useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{StdSceneAeEditor,StdSceneRendererChoice,useStdSceneAe}from${JSON.stringify(path.join(ROOT,'components/StdSceneAeEditor.tsx').replaceAll('\\','/'))};function App(){const [aspect,setAspect]=useState('16:9');window.__setAspect=setAspect;const headers=useMemo(()=>({Authorization:'Bearer synthetic-component-only'}),[]),editor=useStdSceneAe('uat-project',headers,true);useEffect(()=>{window.__native=editor.native},[editor.native]);return <><StdSceneRendererChoice scene={1} editor={editor}/><StdSceneAeEditor scene={1} baseline='' editor={editor} imageUrl='data:image/png;base64,iVBORw0KGgo=' fps={24} sceneSeconds={1} aspect={aspect} effectDirections={[]} cameraSaving={false} saveFace={async()=>{}} saveFaceMotion={async()=>{}}/></>}createRoot(document.getElementById('root')!).render(<App/>);`)
  bundle=path.join(directory,'component.js');await esbuild.build({entryPoints:[entry],bundle:true,platform:'browser',format:'iife',jsx:'automatic',outfile:bundle,nodePaths:[path.join(ROOT,'node_modules')],tsconfig:path.join(ROOT,'tsconfig.json'),define:{'process.env.NODE_ENV':'"test"'}})
  const install=process.env.AIR_MOTION_UAT_INSTALL;assert.ok(install,'Dedicated existing test Worker installation is required');const runtime=JSON.parse(fs.readFileSync(path.join(install,'runtime/motion-runtime.json')))
  browser=await chromium.launch({executablePath:path.join(install,runtime.tools.chromium.path),headless:true})
@@ -24,7 +24,7 @@ async function fixture({status=async()=>({job:null}),action=async()=>({job:null}
   else throw Error('Unexpected component test request '+url.pathname)
   await route.fulfill({status:result.httpStatus||200,contentType:'application/json',body:JSON.stringify(result)})
  })
- await page.goto('http://localhost/');if(options.enabled===true)await page.getByRole('combobox',{name:'제작 방식',exact:true}).selectOption('air_motion')
+ await page.goto('http://localhost/');if(options.enabled===true)await page.getByRole('radio',{name:'AIR Motion Engine',exact:true}).check()
  return {page,errors,close:()=>context.close(),polls:()=>polls}
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -43,7 +43,7 @@ test('UAT: a pre-cancel status response cannot revive the canceled UI state',asy
 })
 test('UAT: Worker PREPARING prevents duplicate production and renderer switching while cancellation remains available',async()=>{
  let actions=0;const f=await fixture({status:async()=>({job:job('preparing')}),action:async()=>{actions++;return {job:null}}})
- try{await f.page.getByRole('button',{name:'Motion 작업 취소',exact:true}).waitFor();assert.equal(await f.page.getByRole('button',{name:'Motion 영상 제작',exact:true}).isDisabled(),true);assert.equal(await f.page.getByRole('button',{name:'준비 자산 확인',exact:true}).isDisabled(),true);assert.equal(await f.page.getByRole('combobox',{name:'제작 방식',exact:true}).isDisabled(),true);assert.equal(await f.page.getByRole('button',{name:'Motion 작업 취소',exact:true}).isEnabled(),true);await f.page.evaluate(()=>window.__native.action(1,'render'));assert.equal(actions,0)}finally{await f.close()}
+ try{await f.page.getByRole('button',{name:'Motion 작업 취소',exact:true}).waitFor();assert.equal(await f.page.getByRole('button',{name:'Motion 영상 제작',exact:true}).isDisabled(),true);assert.equal(await f.page.getByRole('button',{name:'준비 자산 확인',exact:true}).isDisabled(),true);for(const name of ['기존 After Effects','AIR Motion Engine'])assert.equal(await f.page.getByRole('radio',{name,exact:true}).isDisabled(),true);assert.equal(await f.page.getByRole('button',{name:'Motion 작업 취소',exact:true}).isEnabled(),true);await f.page.evaluate(()=>window.__native.action(1,'render'));assert.equal(actions,0)}finally{await f.close()}
 })
 
 test('UAT: an explicit render after preparation resumes real job-status polling',async()=>{
@@ -54,7 +54,7 @@ test('UAT: an explicit render after preparation resumes real job-status polling'
 
 test('UAT: a server-denied account never receives the Native renderer selector',async()=>{
  const f=await fixture({options:{httpStatus:403,error:'pilot_not_authorized'}})
- try{await f.page.waitForFunction(()=>window.__native&&window.__native.enabled===false);await delay(150);assert.equal(await f.page.getByRole('combobox',{name:'제작 방식',exact:true}).count(),0);assert.equal(await f.page.getByText('AIR Motion Engine',{exact:true}).count(),0);assert.deepEqual(f.errors,[])}finally{await f.close()}
+ try{await f.page.waitForFunction(()=>window.__native&&window.__native.enabled===false);await delay(150);assert.equal(await f.page.getByRole('group',{name:'씬 1 제작 방식',exact:true}).count(),0);assert.equal(await f.page.getByRole('radio',{name:'AIR Motion Engine',exact:true}).count(),0);assert.deepEqual(f.errors,[])}finally{await f.close()}
 })
 
 
