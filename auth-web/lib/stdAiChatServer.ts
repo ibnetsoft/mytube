@@ -5,7 +5,7 @@ import { requireStdUser } from './stdWeb'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const terminal = ['completed','failed','interrupted','result_failed','cancelled']
-const columns = 'id,mode,state,attempt,context,receipt,progress,created_at,updated_at,parent_request_id'
+const columns = 'id,mode,state,attempt,context,receipt,progress,created_at,updated_at,parent_request_id,reply_locale'
 export class ChatError extends Error { constructor(message: string, public status=409) { super(message) } }
 const failure: Record<string,string> = { busy:'현재 요청이 끝난 뒤 보내 주세요.',identity:'같은 요청 ID의 내용이 변경되었습니다.',stale:'작업 회차가 바뀌었습니다.',missing:'요청을 찾지 못했습니다.',state:'현재 상태에서는 이 동작을 실행할 수 없습니다.',parent:'완료된 씬 수정 요청을 찾지 못했습니다.' }
 async function rpc(name:string,args:any) {
@@ -30,7 +30,7 @@ export async function ownedChat(owner:string,id:string,privateData=false):Promis
 }
 function task(row:any) {
     const labels:Record<string,string>={queued:'통합워커 수신 대기',checking:'요청 확인 중',cancelling:'통합워커에 취소를 요청했습니다.',cancelled:'요청 실행이 취소됐습니다.',interrupted:'작업자 연결이 끊겼습니다. 종료 확인 후 재시도할 수 있습니다.',cancel_pending:'기존 작업자의 실제 종료 확인이 필요합니다.'}
-    return {...row.progress,id:row.id,mode:row.mode,context:row.context,receipt:row.receipt,state:row.state,attempt:row.attempt,
+    return {...row.progress,id:row.id,mode:row.mode,context:row.context,receipt:row.receipt,state:row.state,attempt:row.attempt,reply_locale:row.reply_locale,
         created_at:Date.parse(row.created_at)/1000,updated_at:Date.parse(row.updated_at)/1000,
         detail:labels[row.state]||row.progress?.detail||'통합워커 작업 중'}
 }
@@ -66,12 +66,14 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
         older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null}
 }
 export async function enqueueChat(owner:string,body:any) {
+    const locale=body?.locale??'ko'
+    if(!['ko','en','vi','th'].includes(locale))throw new ChatError('채팅 언어를 확인해 주세요.',400)
     if(!uuid.test(body?.request_id)||typeof body.message!=='string'||!body.message.trim()||body.message.length>12000||!['chat','scene_edit','script_generate','image_generate'].includes(body.mode)) throw new ChatError('올바르지 않은 채팅 요청입니다.',400)
-    const previous=await db.from('std_ai_chat_requests').select('id,message,mode,context,receipt,state').eq('id',body.request_id).eq('owner_email',owner).maybeSingle()
+    const previous=await db.from('std_ai_chat_requests').select('id,message,mode,context,receipt,state,reply_locale').eq('id',body.request_id).eq('owner_email',owner).maybeSingle()
     if(previous.error)throw new ChatError('기존 채팅 요청을 확인하지 못했습니다.',503)
     if(previous.data){
         const row=previous.data
-        if(row.message!==body.message.trim()||row.mode!==body.mode||row.context?.project_id!==(body.context?.project_id)||row.context?.scene_number!==(body.context?.scene_number)
+        if(row.reply_locale!==locale||row.message!==body.message.trim()||row.mode!==body.mode||row.context?.project_id!==(body.context?.project_id)||row.context?.scene_number!==(body.context?.scene_number)
             ||JSON.stringify(row.receipt?.settings)!==JSON.stringify(body.receipt?.settings)||row.receipt?.source_script_request_id!==body.receipt?.source_script_request_id||row.receipt?.source_scene_number!==body.receipt?.source_scene_number||row.receipt?.draft_revision!==body.receipt?.draft_revision||row.receipt?.direction!==body.receipt?.direction)throw new ChatError('같은 요청 ID의 내용이 변경되었습니다.')
         return {id:row.id,state:row.state}
     }
@@ -102,7 +104,7 @@ export async function enqueueChat(owner:string,body:any) {
         if(!Number.isSafeInteger(scene)||scene<1||scene>999)throw new ChatError('대본의 이미지 대상 씬을 선택해 주세요.')
         receipt={contract:'ai_chat_image_source/v1',source_script_request_id:source.id,source_scene_number:scene,source_script_sha256:source.progress.result.sha256}
     }
-    return rpc('std_ai_chat_enqueue',{p_owner:owner,p_id:body.request_id,p_message:body.message.trim(),p_mode:body.mode,p_context:context,p_receipt:receipt})
+    return rpc('std_ai_chat_enqueue_localized',{p_owner:owner,p_id:body.request_id,p_message:body.message.trim(),p_mode:body.mode,p_context:context,p_receipt:receipt,p_locale:locale})
 }
 export async function imageArtifact(owner:string,id:string) {
     const row=await ownedChat(owner,id,true)

@@ -49,6 +49,14 @@ class CloudExecutor(LocalChat):
     @property
     def task(self): return self.data['tasks'][self.record['id']]
 
+    def request_prompt(self,message,context=None,mode='chat',receipt=None):
+        prompt=super().request_prompt(message,context,mode,receipt)
+        language={'ko':'Korean','en':'English','vi':'Vietnamese','th':'Thai'}.get(self.record.get('reply_locale'),'Korean')
+        prompt+='\n[Conversation response language]\nReply in '+language+'. This is the selected web chat language, regardless of the language of the user message or earlier conversation. Use it for explanations, progress summaries and final answers. Preserve proper names and quoted source text. Do not change the language or content of the actual script, subtitles, recordings or other production assets unless the user explicitly requests that change.'
+        if language=='Thai':
+            prompt+='\nUse the Thai interface labels when giving instructions: ส่ง (send), ขอแก้ไขฉาก (scene edit request), สร้างบท (create script), เริ่มสร้างบทด้วยการตั้งค่านี้ (confirm settings and start), สร้างภาพ (create image), ยกเลิกงาน (cancel), ลองคำขอเดิมอีกครั้ง (retry). New scripts must use the script settings confirmation flow, not the scene edit button.'
+        return prompt
+
     def save(self):
         # Runtime/private paths are server-only columns. The UI reads progress.
         runtime=copy.deepcopy(self.data);task=runtime['tasks'][self.record['id']]

@@ -21,6 +21,23 @@ class Store:
 def record():return {'id':ID,'created_at':datetime.now(timezone.utc).isoformat(),'attempt':1,'attempt_id':'attempt-token','lease_token':'lease-token','mode':'chat','message':'이름만 답해 주세요.','owner_email':'fixture@example.invalid','context':None,'receipt':None,'runtime':{},'cancel_requested':False}
 
 
+def test_selected_thai_language_reaches_prompt_without_rewriting_source(tmp_path):
+    row=record();row['reply_locale']='th';store=Store(row);executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
+    context={'project_id':'original','scene_number':85,'scene_text':'원래 대본','direction':'원래 지시'}
+    before=copy.deepcopy(context)
+    prompt=executor.request_prompt(row['message'],context,'chat')
+    assert 'Reply in Thai.' in prompt and 'ขอแก้ไขฉาก' in prompt and 'สร้างบท' in prompt
+    assert row['message'] in prompt and '원래 대본' in prompt and context==before
+    assert 'Do not change the language or content of the actual script' in prompt
+    executor.pool.shutdown()
+
+
+def test_legacy_question_language_stays_korean(tmp_path):
+    row=record();executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row))
+    assert 'Reply in Korean.' in executor.request_prompt(row['message'])
+    executor.pool.shutdown()
+
+
 def test_question_runs_codex_stream_and_publishes_only_public_progress(tmp_path,monkeypatch):
     row=record();store=Store(row);executor=CloudExecutor(row,tmp_path,'integrated-fixture',store)
     def stream(command,prompt):

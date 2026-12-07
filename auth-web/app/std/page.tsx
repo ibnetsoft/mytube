@@ -7852,7 +7852,7 @@ export default function StdPortalPage() {
     const { open: aiChatOpen, openChat: openAiChat, blocked: aiChatBlocked } = useStdAiChat(chatContext, sceneAe.saveChatInstruction, authedJsonHeaders, Boolean(token && user && !(isImpersonating && viewMode === 'login_form')), (number,action)=>{
         if(isSceneEffectSaving)throw Error('카메라·효과 설정 저장이 끝난 뒤 다시 실행해 주세요.')
         return sceneAe.runChatSceneCommand(number,action)
-    })
+    },currentLocale)
     const previewMotionScene = selectedProject?.scenes?.find((s:any)=>Number(s.scene_number)===currentPreviewSceneNumber)
     const panelRevision=previewMotionScene?.metadata?.panel_composition_revision||null
     const projectOutputFormat = outputFormatForProject(selectedProject?.project)

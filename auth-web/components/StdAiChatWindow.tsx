@@ -3,6 +3,9 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {StdAiChatDelivery} from '@/components/StdAiChatDelivery'
 import {chatDisplayText} from '@/lib/stdAiChatDisplay'
+import {ChatLocaleContext,useChatUi} from '@/components/StdAiChatLocale'
+import {CHAT_LOCALE_KEY,chatLocale,chatUiText} from '@/lib/stdAiChatLocale'
+import type {SupportedLocale} from '@/lib/i18n'
 import {supabase} from '@/lib/supabaseClient'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
@@ -26,6 +29,7 @@ async function api(path='',body?:any,raw=false){
     return raw?response:data
 }
 function VerifiedVideo({id,version,label}:{id:string;version:'before'|'after';label:string}){
+    const {ui}=useChatUi()
     const [url,setUrl]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false)
     const object=useRef('')
     const controller=useRef<AbortController|null>(null),mounted=useRef(true)
@@ -47,9 +51,10 @@ function VerifiedVideo({id,version,label}:{id:string;version:'before'|'after';la
             object.current=URL.createObjectURL(blob);setUrl(object.current)
         }catch(e){setError(e instanceof Error?e.message:'영상 확인 실패')}finally{setLoading(false)}
     }
-    return <div className="my-2"><strong className="text-xs text-blue-200">{label}</strong>{url?<video aria-label={label} data-version={version} src={url} controls preload="metadata" muted={version==='before'} className="mt-1 w-full rounded bg-black" onError={()=>setError('영상을 재생하지 못했습니다.')}/>:<button type="button" disabled={loading} onClick={()=>void load()} className="mt-1 block w-full rounded border border-white/20 p-3 text-xs">{loading?'영상 검증 중…':label+' 불러오기'}</button>}{error&&<p role="alert" className="text-xs text-amber-200">{chatDisplayText(error)} <button onClick={()=>void load()}>다시 불러오기</button></p>}</div>
+    return <div className="my-2"><strong className="text-xs text-blue-200">{label}</strong>{url?<video aria-label={label} data-version={version} src={url} controls preload="metadata" muted={version==='before'} className="mt-1 w-full rounded bg-black" onError={()=>setError('영상을 재생하지 못했습니다.')}/>:<button type="button" disabled={loading} onClick={()=>void load()} className="mt-1 block w-full rounded border border-white/20 p-3 text-xs">{loading?ui("영상 검증 중…"):label+ui(" 불러오기")}</button>}{error&&<p role="alert" className="text-xs text-amber-200">{ui(error)} <button onClick={()=>void load()}>{ui("다시 불러오기")}</button></p>}</div>
 }
 function GeneratedImage({task}:{task:Task}){
+    const {ui}=useChatUi()
     const [url,setUrl]=useState(''),[error,setError]=useState('')
     useEffect(()=>{let stopped=false,object='';void(async()=>{try{
         const response=await api('/requests/'+task.id+'/image',undefined,true),blob=await response.blob()
@@ -57,20 +62,22 @@ function GeneratedImage({task}:{task:Task}){
         if(sha!==task.result.sha256)throw Error('이미지 검증값이 다릅니다.')
         if(!stopped){object=URL.createObjectURL(blob);setUrl(object)}
     }catch(e){if(!stopped)setError(e instanceof Error?e.message:'이미지 확인 실패')}})();return()=>{stopped=true;if(object)URL.revokeObjectURL(object)}},[task.id,task.attempt,task.result.sha256])
-    return <div className="mt-3">{url?<><img src={url} alt="AI채팅 생성 이미지" className="w-full rounded"/><a href={url} download={'ai-chat-'+task.id+'.png'} className="mt-2 inline-block text-xs text-blue-200 underline">이미지 다운로드</a></>:<p className="text-xs text-slate-400">{chatDisplayText(error||'생성 이미지 검증 중…')}</p>}<p className="mt-1 text-xs text-slate-400">새 이미지 후보 · 기존 선택 원화는 보존됩니다.</p></div>
+    return <div className="mt-3">{url?<><img src={url} alt={ui("AI채팅 생성 이미지")} className="w-full rounded"/><a href={url} download={'ai-chat-'+task.id+'.png'} className="mt-2 inline-block text-xs text-blue-200 underline">{ui("이미지 다운로드")}</a></>:<p className="text-xs text-slate-400">{ui(error||ui("생성 이미지 검증 중…"))}</p>}<p className="mt-1 text-xs text-slate-400">{ui("새 이미지 후보 · 기존 선택 원화는 보존됩니다.")}</p></div>
 }
 function ScriptSettings({message,onStart,onClose,pending,requestError}:{message:string;onStart:(settings:any)=>void;onClose:()=>void;pending:boolean;requestError:string}){
+    const {ui}=useChatUi()
     const [settings,setSettings]=useState<Record<string,string|number>>(()=>({...scriptDefaults(),title:message.slice(0,200)})),[error,setError]=useState('')
     return <div role="dialog" aria-modal="true" aria-labelledby="script-settings-title" className="fixed inset-0 z-50 flex flex-col bg-slate-950 p-4">
-        <header className="flex shrink-0 justify-between"><h2 id="script-settings-title">대본 제작 설정 확인</h2><button type="button" onClick={onClose} disabled={pending} aria-label="설정 닫기">✕</button></header>
+        <header className="flex shrink-0 justify-between"><h2 id="script-settings-title">{ui("대본 제작 설정 확인")}</h2><button type="button" onClick={onClose} disabled={pending} aria-label={ui("설정 닫기")}>✕</button></header>
         <form className="mt-3 flex min-h-0 flex-1 flex-col" onSubmit={e=>{e.preventDefault();try{onStart(validatedScriptSettings(settings))}catch(err){setError(err instanceof Error?err.message:'설정을 확인해 주세요.')}}}>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"><p className="text-xs text-slate-400">아래 설정과 채팅 요청으로 대본 초안을 생성합니다. 이미지·음성·영상 제작은 각각 별도 요청으로 진행합니다.</p><p className="whitespace-pre-wrap rounded bg-slate-800 p-2 text-xs">{chatDisplayText(message)}</p>
-        {scriptFields.map(f=><label key={f.key} className="block text-xs">{f.label}{'options' in f?<select disabled={pending} value={settings[f.key]} onChange={e=>setSettings(old=>({...old,[f.key]:typeof f.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2">{f.options.map(v=><option key={v} value={v}>{scriptOptionLabels[String(v)]||v}</option>)}</select>:<input disabled={pending} autoFocus={f.key==='title'} type={typeof f.value==='number'?'number':'text'} min={'min' in f?f.min:undefined} max={'max' in f?f.max:undefined} value={settings[f.key]} required={!['notes','youtube_url'].includes(f.key)} onChange={e=>setSettings(old=>({...old,[f.key]:typeof f.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2"/>}</label>)}</div>
-        {(error||requestError)&&<p role="alert" className="py-2 text-xs text-amber-200">{chatDisplayText(error||requestError)}</p>}<button disabled={pending} className="mt-3 rounded bg-blue-600 p-3 text-sm">이 설정으로 대본 생성 시작</button>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"><p className="text-xs text-slate-400">{ui("아래 설정과 채팅 요청으로 대본 초안을 생성합니다. 이미지·음성·영상 제작은 각각 별도 요청으로 진행합니다.")}</p><p className="whitespace-pre-wrap rounded bg-slate-800 p-2 text-xs">{chatDisplayText(message)}</p>
+        {scriptFields.map(f=><label key={f.key} className="block text-xs">{ui(f.label)}{'options' in f?<select disabled={pending} value={settings[f.key]} onChange={e=>setSettings(old=>({...old,[f.key]:typeof f.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2">{f.options.map(v=><option key={v} value={v}>{ui(scriptOptionLabels[String(v)]||v)}</option>)}</select>:<input disabled={pending} autoFocus={f.key==='title'} type={typeof f.value==='number'?'number':'text'} min={'min' in f?f.min:undefined} max={'max' in f?f.max:undefined} value={settings[f.key]} required={!['notes','youtube_url'].includes(f.key)} onChange={e=>setSettings(old=>({...old,[f.key]:typeof f.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2"/>}</label>)}</div>
+        {(error||requestError)&&<p role="alert" className="py-2 text-xs text-amber-200">{ui(error||requestError)}</p>}<button disabled={pending} className="mt-3 rounded bg-blue-600 p-3 text-sm">{ui("이 설정으로 대본 생성 시작")}</button>
         </form>
     </div>
 }
 function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];onChange:(data:any)=>void;onSelected:(task:Task)=>void}){
+    const {locale,ui}=useChatUi()
     const [pending,setPending]=useState(false),[error,setError]=useState(''),[compare,setCompare]=useState(false),[comparison,setComparison]=useState<any>(null),[intent,setIntent]=useState<'before'|'after'|null>(null)
     const section=useRef<HTMLElement>(null),operation=useRef<{key:string;id:string}|null>(null)
     const latest=actions.find(a=>a.parent_request_id===task.id),actionBusy=latest&&active.includes(latest.state)
@@ -90,16 +97,16 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
         try{before.currentTime=Math.min(after.currentTime,before.duration);before.muted=true;await Promise.all([before.play(),after.play()])}catch{setError('각 영상의 재생 버튼으로 준비한 뒤 다시 시도해 주세요.')}
     }
     return <article className="rounded-xl border border-white/15 bg-slate-800/60 p-3" data-task-id={task.id}>
-        <strong className="text-sm">{chatDisplayText(task.context?.project_title||'AI채팅')}{task.context?.scene_number?' · 씬 '+task.context.scene_number:''}</strong>
-        <span className="ml-2 text-xs text-blue-200">{labels[task.state]||task.state} · {task.attempt}회차</span><p className="my-2 text-xs text-slate-300">{chatDisplayText(task.detail)}</p>
+        <strong className="text-sm">{chatDisplayText(task.context?.project_title||ui("AI채팅"))}{task.context?.scene_number?ui(" · 씬 ")+task.context.scene_number:''}</strong>
+        <span className="ml-2 text-xs text-blue-200">{ui(labels[task.state]||task.state)} · {task.attempt}{ui("회차")}</span><p className="my-2 text-xs text-slate-300">{ui(task.detail)}</p>
         <div className="flex flex-wrap gap-2 text-xs">
-            {active.includes(task.state)&&<button disabled={pending||task.state==='cancelling'} onClick={()=>void act('cancel')} className="rounded border border-amber-400/40 px-2 py-1">{task.state==='cancelling'?'취소 중…':'작업 취소'}</button>}
-            {['failed','interrupted','result_failed'].includes(task.state)&&<button disabled={pending} onClick={()=>void act('retry')} className="rounded border border-white/25 px-2 py-1">같은 요청 다시 시도</button>}
-            {task.context?.scene_number&&<a href={'/std?'+new URLSearchParams({tab:'subtitle_vrew',projectId:task.context.project_id,scene:String(task.context.scene_number)})} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">씬 편집기 열기</a>}
-            {task.state==='completed'&&task.mode==='scene_edit'&&<button onClick={()=>{setCompare(!compare);if(!compare)void reload()}} className="rounded border border-blue-400/40 px-2 py-1">{compare?'비교 닫기':'수정 전후 비교'}</button>}
+            {active.includes(task.state)&&<button disabled={pending||task.state==='cancelling'} onClick={()=>void act('cancel')} className="rounded border border-amber-400/40 px-2 py-1">{task.state==='cancelling'?ui("취소 중…"):ui("작업 취소")}</button>}
+            {['failed','interrupted','result_failed'].includes(task.state)&&<button disabled={pending} onClick={()=>void act('retry')} className="rounded border border-white/25 px-2 py-1">{ui("같은 요청 다시 시도")}</button>}
+            {task.context?.scene_number&&<a href={'/std?'+new URLSearchParams({tab:'subtitle_vrew',projectId:task.context.project_id,scene:String(task.context.scene_number)})} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">{ui("씬 편집기 열기")}</a>}
+            {task.state==='completed'&&task.mode==='scene_edit'&&<button onClick={()=>{setCompare(!compare);if(!compare)void reload()}} className="rounded border border-blue-400/40 px-2 py-1">{compare?ui("비교 닫기"):ui("수정 전후 비교")}</button>}
         </div>
-        {task.state==='completed'&&task.mode==='scene_edit'&&!compare&&<VerifiedVideo id={task.id} version="after" label={'씬 '+task.context.scene_number+' 완료 영상'}/>}
-        {compare&&<section ref={section} aria-label="수정 전후 영상 비교" className="mt-3 border-t border-white/15 pt-2" onTimeUpdate={event=>{
+        {task.state==='completed'&&task.mode==='scene_edit'&&!compare&&<VerifiedVideo id={task.id} version="after" label={ui("씬 ")+task.context.scene_number+ui(" 완료 영상")}/>}
+        {compare&&<section ref={section} aria-label={ui("수정 전후 영상 비교")} className="mt-3 border-t border-white/15 pt-2" onTimeUpdate={event=>{
             const after=event.target as HTMLVideoElement,before=section.current?.querySelector<HTMLVideoElement>('video[data-version="before"]')
             if(after.dataset?.version==='after'&&before&&!before.paused&&!after.paused&&Math.abs(before.currentTime-after.currentTime)>.2)before.currentTime=Math.min(after.currentTime,before.duration)
         }} onPause={event=>{const v=event.target as HTMLVideoElement;if(v.dataset?.version==='after'){
@@ -109,28 +116,32 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
             const before=section.current?.querySelector<HTMLVideoElement>('video[data-version="before"]')
             if(before&&Number.isFinite(before.duration)){before.currentTime=before.duration;before.pause()}
         }}}>
-            <VerifiedVideo id={task.id} version="before" label={'씬 '+task.context.scene_number+' 수정 전 영상'}/><VerifiedVideo id={task.id} version="after" label={'씬 '+task.context.scene_number+' 수정 후 영상'}/>
+            <VerifiedVideo id={task.id} version="before" label={ui("씬 ")+task.context.scene_number+ui(" 수정 전 영상")}/><VerifiedVideo id={task.id} version="after" label={ui("씬 ")+task.context.scene_number+ui(" 수정 후 영상")}/>
             <div className="flex flex-wrap gap-2 text-xs">
-                <button onClick={()=>void playBoth()} className="rounded border border-white/20 p-2">같은 구간 재생</button>
-                <button disabled={pending||actionBusy||!comparison?.can_restore} onClick={()=>setIntent('before')} className="rounded border border-white/20 p-2">이전 영상으로 되돌리기</button>
-                <button disabled={pending||actionBusy||!comparison?.can_reapply} onClick={()=>setIntent('after')} className="rounded border border-white/20 p-2">수정본 다시 적용</button>
-                <button onClick={()=>void reload()} className="rounded border border-white/20 p-2">선택 상태 새로고침</button>
+                <button onClick={()=>void playBoth()} className="rounded border border-white/20 p-2">{ui("같은 구간 재생")}</button>
+                <button disabled={pending||actionBusy||!comparison?.can_restore} onClick={()=>setIntent('before')} className="rounded border border-white/20 p-2">{ui("이전 영상으로 되돌리기")}</button>
+                <button disabled={pending||actionBusy||!comparison?.can_reapply} onClick={()=>setIntent('after')} className="rounded border border-white/20 p-2">{ui("수정본 다시 적용")}</button>
+                <button onClick={()=>void reload()} className="rounded border border-white/20 p-2">{ui("선택 상태 새로고침")}</button>
             </div>
-            <p role="status" className="mt-2 text-xs text-blue-200">{actionBusy?'통합워커에서 영상 선택 처리 중 · '+(labels[latest.state]||latest.state):comparison?comparison.selected==='before'?'현재 씬: 이전 영상 선택됨':comparison.selected==='after'?'현재 씬: 수정 후 영상 선택됨':'다른 작업의 영상이 선택되어 있습니다.':'현재 선택 확인 중'}</p>
-            {actionBusy&&<button disabled={latest.state==='cancelling'} className="mt-2 text-xs text-amber-200" onClick={async()=>{try{onChange(await api('/requests/'+latest.id+'/cancel',{expected_attempt:latest.attempt}))}catch(e){setError(String(e))}}}>버전 선택 작업 취소</button>}
-            {latest&&['failed','interrupted'].includes(latest.state)&&<p className="text-xs text-amber-200">{chatDisplayText(latest.detail)} <button onClick={async()=>{try{onChange(await api('/requests/'+latest.id+'/retry',{expected_attempt:latest.attempt}))}catch(e){setError(String(e))}}}>버전 선택 다시 시도</button></p>}
-            <p className="mt-2 text-xs text-slate-400">영상 선택만 변경하며 대본·음성·연출 편집과 두 영상은 보존합니다. 비교 중 소리는 수정 후 영상에서 재생됩니다.</p>
-            {intent&&<div className="mt-2 rounded border border-blue-300/40 p-2 text-xs"><p>{intent==='before'?'이전 영상으로 되돌릴까요?':'수정본을 다시 적용할까요?'}</p><button disabled={pending} onClick={()=>void select()} className="mr-3 mt-2 rounded bg-blue-600 px-3 py-1">적용</button><button onClick={()=>setIntent(null)}>취소</button></div>}
+            <p role="status" className="mt-2 text-xs text-blue-200">{actionBusy?ui("통합워커에서 영상 선택 처리 중 · ")+ui(labels[latest.state]||latest.state):comparison?comparison.selected==='before'?ui("현재 씬: 이전 영상 선택됨"):comparison.selected==='after'?ui("현재 씬: 수정 후 영상 선택됨"):ui("다른 작업의 영상이 선택되어 있습니다."):ui("현재 선택 확인 중")}</p>
+            {actionBusy&&<button disabled={latest.state==='cancelling'} className="mt-2 text-xs text-amber-200" onClick={async()=>{try{onChange(await api('/requests/'+latest.id+'/cancel',{expected_attempt:latest.attempt}))}catch(e){setError(String(e))}}}>{ui("버전 선택 작업 취소")}</button>}
+            {latest&&['failed','interrupted'].includes(latest.state)&&<p className="text-xs text-amber-200">{ui(latest.detail)} <button onClick={async()=>{try{onChange(await api('/requests/'+latest.id+'/retry',{expected_attempt:latest.attempt}))}catch(e){setError(String(e))}}}>{ui("버전 선택 다시 시도")}</button></p>}
+            <p className="mt-2 text-xs text-slate-400">{ui("영상 선택만 변경하며 대본·음성·연출 편집과 두 영상은 보존합니다. 비교 중 소리는 수정 후 영상에서 재생됩니다.")}</p>
+            {intent&&<div className="mt-2 rounded border border-blue-300/40 p-2 text-xs"><p>{intent==='before'?ui("이전 영상으로 되돌릴까요?"):ui("수정본을 다시 적용할까요?")}</p><button disabled={pending} onClick={()=>void select()} className="mr-3 mt-2 rounded bg-blue-600 px-3 py-1">{ui("적용")}</button><button onClick={()=>setIntent(null)}>{ui("취소")}</button></div>}
         </section>}
-        {(task.reply||task.timeline?.length>0||task.result?.review_notes)&&<details className="mt-3 text-xs"><summary>진행 기록과 작업 응답</summary><ol className="my-2 space-y-1 text-slate-400">{task.timeline?.map((e:any,i:number)=><li key={i}>{new Date(e.at*1000).toLocaleTimeString('ko-KR')} · {chatDisplayText(e.detail)}</li>)}</ol>{task.reply&&<p className="whitespace-pre-wrap break-words">{chatDisplayText(task.reply)}</p>}{task.result?.review_notes&&<div className="mt-3 border-t border-white/15 pt-2"><strong>출력 검토 메모</strong><p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{chatDisplayText(task.result.review_notes)}</p></div>}</details>}
+        {(task.reply||task.timeline?.length>0||task.result?.review_notes)&&<details className="mt-3 text-xs"><summary>{ui("진행 기록과 작업 응답")}</summary><ol className="my-2 space-y-1 text-slate-400">{task.timeline?.map((e:any,i:number)=><li key={i}>{new Date(e.at*1000).toLocaleTimeString(locale==='th'?'th-TH':locale==='vi'?'vi-VN':locale==='en'?'en-US':'ko-KR')} · {ui(e.detail)}</li>)}</ol>{task.reply&&<p className="whitespace-pre-wrap break-words">{ui(task.reply)}</p>}{task.result?.review_notes&&<div className="mt-3 border-t border-white/15 pt-2"><strong>{ui("출력 검토 메모")}</strong><p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{chatDisplayText(task.result.review_notes)}</p></div>}</details>}
         {task.state==='completed'&&task.mode==='image_generate'&&task.result?.artifact_id&&<GeneratedImage task={task}/>}
-        {task.state==='completed'&&task.result?.script&&<details className="mt-3 text-xs"><summary>생성된 대본 전체 보기</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans">{chatDisplayText(task.result.script)}</pre></details>}
+        {task.state==='completed'&&task.result?.script&&<details className="mt-3 text-xs"><summary>{ui("생성된 대본 전체 보기")}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans">{chatDisplayText(task.result.script)}</pre></details>}
         <StdAiChatDelivery task={task} api={api} onChange={onChange} onRegistered={delivery=>onSelected({...task,context:{project_id:delivery.project_id,scene_number:delivery.scene_number||1},project_registered:true})}/>
-        {error&&<p role="alert" className="mt-2 text-xs text-amber-200">{chatDisplayText(error)}</p>}
+        {error&&<p role="alert" className="mt-2 text-xs text-amber-200">{ui(error)}</p>}
     </article>
 }
 
 export function StdAiChatWindow(){
+    const [locale,setLocale]=useState<SupportedLocale>('ko')
+    const ui=(key:unknown)=>chatUiText(locale,key)
+    useEffect(()=>{setLocale(chatLocale(localStorage.getItem(CHAT_LOCALE_KEY)))},[])
+    useEffect(()=>{document.title=chatUiText(locale,'AI채팅 · AIR STUDIO');document.documentElement.lang=locale},[locale])
     const [data,setData]=useState<any>({messages:[],tasks:{},actions:[],state:'idle'}),[context,setContext]=useState<AiChatContext|null>(null),[text,setText]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState(false),[connected,setConnected]=useState(false),[scope,setScope]=useState('')
     const source=useRef<Window|null>(null),bridge=useRef(''),pending=useRef(new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>()),operation=useRef<any>(null),mutation=useRef(0),list=useRef<HTMLElement>(null),conversation=useRef<HTMLElement>(null),contextAt=useRef(0)
     const knownTasks=useRef<string[]>([])
@@ -154,11 +165,12 @@ export function StdAiChatWindow(){
         actions:[...new Map([...(old.actions||[]),...next.actions].map((a:any)=>[a.id,a])).values()].sort((a:any,b:any)=>b.created_at-a.created_at)})),[])
     const selected=useCallback((task:Task)=>{if(source.current&&!source.current.closed)source.current.postMessage({type:task.project_registered?'air:chat:project-registered':'air:chat:media-selected',bridge:bridge.current,project_id:task.context?.project_id,scene_number:task.context?.scene_number},location.origin)},[])
     useEffect(()=>{
-        document.title='AI채팅 · AIR STUDIO';bridge.current=new URLSearchParams(location.hash.slice(1)).get('bridge')||''
+        bridge.current=new URLSearchParams(location.hash.slice(1)).get('bridge')||''
         setText(localStorage.getItem('std-ai-chat-draft')||'')
         const receive=(event:MessageEvent)=>{
             if(event.origin!==location.origin||event.data?.bridge!==bridge.current||!bridge.current||!event.source||source.current&&event.source!==source.current)return
             if(event.data.type==='air:chat:context'){
+                const nextLocale=chatLocale(event.data.locale);setLocale(nextLocale);localStorage.setItem(CHAT_LOCALE_KEY,nextLocale)
                 const nextScope=typeof event.data.impersonate_email==='string'?event.data.impersonate_email:''
                 const target=JSON.stringify([event.data.context?.project_id,event.data.context?.scene_number,nextScope,localStorage.getItem('std_session_token')])
                 if(commandTarget.current!==target){commandTarget.current=target;clearCommandMedia();setCommandResult(null);commandOperation.current=null;for(const [id,request] of pending.current)if(id.startsWith('scene-cmd-')){clearTimeout(request.timer);pending.current.delete(id);request.reject(Error('선택한 사용자·프로젝트·씬이 변경되었습니다. 기존 작업 상태는 해당 씬에서 확인해 주세요.'))}}
@@ -169,7 +181,7 @@ export function StdAiChatWindow(){
             if(event.data.type==='air:chat:scene-command-result'){const request=pending.current.get(event.data.id);if(!request){if(event.data.result?.videoUrl?.startsWith('blob:'))URL.revokeObjectURL(event.data.result.videoUrl);return}clearTimeout(request.timer);pending.current.delete(event.data.id);if(event.data.error)request.reject(Error(event.data.error));else request.resolve(event.data.result)}
         }
         window.addEventListener('message',receive)
-        const sessionChanged=(event:StorageEvent)=>{if(event.key==='std_session_token'){mutation.current++;commandTarget.current='';clearCommandMedia();setCommandResult(null);setData({messages:[],tasks:{},actions:[],state:'idle'});setConnected(false);setText('');setError('로그인 계정이 바뀌어 대화를 다시 불러옵니다.');operation.current=null}}
+        const sessionChanged=(event:StorageEvent)=>{if(event.key===CHAT_LOCALE_KEY)setLocale(chatLocale(event.newValue));if(event.key==='std_session_token'){mutation.current++;commandTarget.current='';clearCommandMedia();setCommandResult(null);setData({messages:[],tasks:{},actions:[],state:'idle'});setConnected(false);setText('');setError('로그인 계정이 바뀌어 대화를 다시 불러옵니다.');operation.current=null}}
         window.addEventListener('storage',sessionChanged)
         const timer=setInterval(()=>{if(source.current?.closed||Date.now()-contextAt.current>15000)setConnected(false)},3000)
         return()=>{window.removeEventListener('message',receive);window.removeEventListener('storage',sessionChanged);clearInterval(timer);for(const request of pending.current.values()){clearTimeout(request.timer);request.reject(Error('채팅 창 연결이 종료됐습니다.'))}pending.current.clear()}
@@ -209,7 +221,7 @@ export function StdAiChatWindow(){
         const command=mode==='chat'?parseSceneCommand(text):null
         if(command){const submitted=text;if(await runCommand(command.action,command.scene)){setText(current=>current===submitted?'':current);if(localStorage.getItem('std-ai-chat-draft')===submitted)localStorage.removeItem('std-ai-chat-draft')}return}
         follow.current=true;scrollIntentUntil.current=0;setSending(true);setError('');mutation.current++
-        const key=JSON.stringify([text,mode,context?.project_id,context?.scene_number,settings,mode==='image_generate'?imageScript:null,sourceScene])
+        const key=JSON.stringify([text,mode,context?.project_id,context?.scene_number,settings,mode==='image_generate'?imageScript:null,sourceScene,locale])
         if(operation.current?.key!==key)operation.current={key,id:crypto.randomUUID(),prepared:null}
         const op=operation.current
         try{
@@ -221,7 +233,7 @@ export function StdAiChatWindow(){
             }
             if(mode==='script_generate')op.prepared={...op.prepared,receipt:{contract:'ai_chat_script_settings/v1',confirmed:true,settings}}
             if(mode==='image_generate'&&imageScript)op.prepared={...op.prepared,receipt:{source_script_request_id:imageScript,source_scene_number:sourceScene}}
-            merge(await api('',{request_id:op.id,message:text.trim(),mode,...op.prepared}));setScriptSettings(false);setText('');localStorage.removeItem('std-ai-chat-draft');operation.current=null
+            merge(await api('',{request_id:op.id,message:text.trim(),mode,...op.prepared,locale}));setScriptSettings(false);setText('');localStorage.removeItem('std-ai-chat-draft');operation.current=null
             requestAnimationFrame(()=>list.current?.scrollTo({top:list.current.scrollHeight,behavior:'smooth'}))
         }catch(e){setError((op.prepared?.receipt?.stage==='direction_saved'?'씬 지시는 저장됐습니다. ':'')+(e instanceof Error?e.message:'요청 실패')+' 입력 내용은 보관했습니다.')}finally{setSending(false);mutation.current++}
     }
@@ -232,28 +244,28 @@ export function StdAiChatWindow(){
         ...Object.values(data.tasks).filter((t:any)=>!anchors.has(t.id)).sort((a:any,b:any)=>a.created_at-b.created_at).map(task=>({task})),
         ...data.messages.flatMap((message:any)=>[{message},...(message.role==='user'&&anchors.get(message.request_id)===message.seq&&data.tasks[message.request_id]?[{task:data.tasks[message.request_id]}]:[])]),
     ]
-    return <div className="flex h-dvh flex-col bg-slate-950 text-slate-100">
-        {scriptSettings&&<ScriptSettings message={text.trim()} onClose={()=>setScriptSettings(false)} onStart={settings=>void send('script_generate',settings)} pending={sending} requestError={chatDisplayText(error)}/>}
-        <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-slate-900 p-4"><div><h1 className="text-sm font-semibold">AI채팅</h1><p className="mt-1 text-xs text-blue-200">{data.worker_online?'통합워커 연결됨':data.worker_paired===false?'이 계정의 통합워커 연결 설정이 필요합니다 · 대화는 저장됩니다':'통합워커 연결 대기 · 요청은 웹에 저장됩니다'}</p><p className="mt-1 text-xs text-blue-200">{data.script_worker_online?'대본·이미지 워커 연결됨':'대본·이미지 워커 연결 대기'}</p></div><button aria-label="채팅 닫기" onClick={()=>window.close()}>✕</button></header>
-        <section aria-label="현재 프로젝트와 씬" className="shrink-0 border-b border-white/10 p-3 text-xs"><strong>{connected&&context?chatDisplayText(context.project_title)+(context.scene_number?' · 씬 '+context.scene_number:''):'연결된 프로젝트·씬 없음'}</strong><p className="mt-1 text-slate-400">대화와 작업 상태는 계정에 저장되어 다른 기기에서도 확인할 수 있습니다.</p></section>
-        {connected&&context?.can_edit&&<section aria-label="현재 씬 기능 실행" className="shrink-0 border-b border-white/10 p-3 text-xs">
-            <p className="mb-2 text-slate-300">현재 저장된 씬 설정으로 실행합니다. 세부 연출 변경은 아래 ‘씬 수정 요청’을 사용하세요.</p>
+    return <ChatLocaleContext.Provider value={locale}><div className="flex h-dvh flex-col bg-slate-950 text-slate-100">
+        {scriptSettings&&<ScriptSettings message={text.trim()} onClose={()=>setScriptSettings(false)} onStart={settings=>void send('script_generate',settings)} pending={sending} requestError={ui(error)}/>}
+        <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-slate-900 p-4"><div><h1 className="text-sm font-semibold">{ui("AI채팅")}</h1><p className="mt-1 text-xs text-blue-200">{data.worker_online?ui("통합워커 연결됨"):data.worker_paired===false?ui("이 계정의 통합워커 연결 설정이 필요합니다 · 대화는 저장됩니다"):ui("통합워커 연결 대기 · 요청은 웹에 저장됩니다")}</p><p className="mt-1 text-xs text-blue-200">{data.script_worker_online?ui("대본·이미지 워커 연결됨"):ui("대본·이미지 워커 연결 대기")}</p></div><button aria-label={ui("채팅 닫기")} onClick={()=>window.close()}>✕</button></header>
+        <section aria-label={ui("현재 프로젝트와 씬")} className="shrink-0 border-b border-white/10 p-3 text-xs"><strong>{connected&&context?chatDisplayText(context.project_title)+(context.scene_number?ui(" · 씬 ")+context.scene_number:''):ui("연결된 프로젝트·씬 없음")}</strong><p className="mt-1 text-slate-400">{ui("대화와 작업 상태는 계정에 저장되어 다른 기기에서도 확인할 수 있습니다.")}</p></section>
+        {connected&&context?.can_edit&&<section aria-label={ui("현재 씬 기능 실행")} className="shrink-0 border-b border-white/10 p-3 text-xs">
+            <p className="mb-2 text-slate-300">{ui("현재 저장된 씬 설정으로 실행합니다. 세부 연출 변경은 아래 ‘씬 수정 요청’을 사용하세요.")}</p>
             <div className="flex flex-wrap gap-2">
-                {([['ae_render','AE 제작 요청'],['ae_status','AE 상태'],['ae_play','AE 결과 재생'],...(context.motion_enabled?[['motion_prepare','Motion 준비 확인'],['motion_render','Motion 영상 제작'],['motion_status','Motion 상태'],['motion_cancel','Motion 작업 취소'],['motion_retry','Motion 실패 재시도'],['motion_apply','Motion 결과 적용'],['motion_play','Motion 결과 재생']]:[])] as [SceneCommand,string][]).map(([action,label])=><button type="button" key={action} disabled={commandBusy||sending||busy} className="rounded border border-blue-400/30 px-2 py-1 disabled:opacity-40" onClick={()=>void runCommand(action)}>{label}</button>)}
+                {([['ae_render',ui("AE 제작 요청")],['ae_status',ui("AE 상태")],['ae_play',ui("AE 결과 재생")],...(context.motion_enabled?[['motion_prepare',ui("Motion 준비 확인")],['motion_render',ui("Motion 영상 제작")],['motion_status',ui("Motion 상태")],['motion_cancel',ui("Motion 작업 취소")],['motion_retry',ui("Motion 실패 재시도")],['motion_apply',ui("Motion 결과 적용")],['motion_play',ui("Motion 결과 재생")]]:[])] as [SceneCommand,string][]).map(([action,label])=><button type="button" key={action} disabled={commandBusy||sending||busy} className="rounded border border-blue-400/30 px-2 py-1 disabled:opacity-40" onClick={()=>void runCommand(action)}>{label}</button>)}
             </div>
-            {context.motion_enabled&&<p role="status" className="mt-2 text-blue-200">{context.motion_job?.state?'Motion 상태: '+sceneCommandStateLabel(context.motion_job.state):'예: “Motion으로 영상 제작해줘”, “Motion 결과 적용해줘”'}{context.motion_job?.error?' · '+context.motion_job.error:''}</p>}
+            {context.motion_enabled&&<p role="status" className="mt-2 text-blue-200">{context.motion_job?.state?ui("Motion 상태: ")+ui(sceneCommandStateLabel(context.motion_job.state)):ui("예: “Motion으로 영상 제작해줘”, “Motion 결과 적용해줘”")}{context.motion_job?.error?' · '+ui(context.motion_job.error):''}</p>}
         </section>}
-        <main ref={list} role="log" aria-label="대화" tabIndex={0} onWheelCapture={noteScrollIntent} onTouchMoveCapture={noteScrollIntent} onPointerDownCapture={noteScrollIntent} onPointerMoveCapture={e=>{if(e.buttons)noteScrollIntent()}} onKeyDownCapture={e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))noteScrollIntent()}} onScroll={e=>{if(performance.now()>scrollIntentUntil.current)return;const node=e.currentTarget;follow.current=node.scrollTop+node.clientHeight>=node.scrollHeight-80}} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 [overflow-anchor:none]">
-            {data.older_cursor&&<button onClick={async()=>{try{merge(await api('?before='+data.older_cursor),true)}catch(e){setError(String(e))}}} className="w-full text-xs text-blue-200">이전 대화 불러오기</button>}
-            {!data.messages.length&&<p className="my-10 text-center text-sm text-slate-400">무엇을 도와드릴까요?</p>}
-            <section ref={conversation} aria-label="대화와 작업" className="space-y-4">{timeline.map(({message:m,task})=>task?<TaskCard key={'task-'+task.id} task={task} actions={data.actions} onChange={next=>{mutation.current++;merge(next)}} onSelected={selected}/>:<article key={'message-'+m.seq} data-message-role={m.role} className={m.role==='user'?'ml-auto w-fit max-w-[88%] rounded-2xl rounded-tr-sm bg-[#fee500] p-3 text-[#191919] shadow-sm':'mr-3 rounded-xl bg-slate-800 p-3'}><strong className={'text-xs '+(m.role==='user'?'text-black/60':'text-slate-300')}>{m.role==='user'?'나':'AI'}{m.context?.scene_number?' · '+chatDisplayText(m.context.project_title)+' / 씬 '+m.context.scene_number:''}</strong><p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{chatDisplayText(m.text)}</p></article>)}</section>
+        <main ref={list} role="log" aria-label={ui("대화")} tabIndex={0} onWheelCapture={noteScrollIntent} onTouchMoveCapture={noteScrollIntent} onPointerDownCapture={noteScrollIntent} onPointerMoveCapture={e=>{if(e.buttons)noteScrollIntent()}} onKeyDownCapture={e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))noteScrollIntent()}} onScroll={e=>{if(performance.now()>scrollIntentUntil.current)return;const node=e.currentTarget;follow.current=node.scrollTop+node.clientHeight>=node.scrollHeight-80}} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 [overflow-anchor:none]">
+            {data.older_cursor&&<button onClick={async()=>{try{merge(await api('?before='+data.older_cursor),true)}catch(e){setError(String(e))}}} className="w-full text-xs text-blue-200">{ui("이전 대화 불러오기")}</button>}
+            {!data.messages.length&&<p className="my-10 text-center text-sm text-slate-400">{ui("무엇을 도와드릴까요?")}</p>}
+            <section ref={conversation} aria-label={ui("대화와 작업")} className="space-y-4">{timeline.map(({message:m,task})=>task?<TaskCard key={'task-'+task.id} task={task} actions={data.actions} onChange={next=>{mutation.current++;merge(next)}} onSelected={selected}/>:<article key={'message-'+m.seq} data-message-role={m.role} className={m.role==='user'?'ml-auto w-fit max-w-[88%] rounded-2xl rounded-tr-sm bg-[#fee500] p-3 text-[#191919] shadow-sm':'mr-3 rounded-xl bg-slate-800 p-3'}><strong className={'text-xs '+(m.role==='user'?'text-black/60':'text-slate-300')}>{m.role==='user'?ui("나"):'AI'}{m.context?.scene_number?' · '+chatDisplayText(m.context.project_title)+ui(" / 씬 ")+m.context.scene_number:''}</strong><p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{m.role==='assistant'?ui(m.text):chatDisplayText(m.text)}</p></article>)}</section>
         </main>
-        {commandResult&&<section aria-label="씬 기능 실행 결과" className="shrink-0 max-h-[45dvh] overflow-auto border-t border-blue-400/20 p-3 text-xs"><strong>{chatDisplayText(commandResult.target)}</strong><p role="status" className="mt-1">{chatDisplayText(commandResult.result.message)}</p>{commandResult.result.missing?.map((item,i)=><p key={i} className="mt-1 text-amber-200">준비 필요: {chatDisplayText(item.prepare||item.asset)}</p>)}{commandResult.result.videoUrl&&<video aria-label="채팅에서 요청한 씬 결과" src={commandResult.result.videoUrl} controls preload="metadata" className="mt-2 max-h-64 w-full bg-black"/>}</section>}
-        {error&&<p role="alert" className="shrink-0 px-3 py-2 text-xs text-amber-200">{chatDisplayText(error)}</p>}
+        {commandResult&&<section aria-label={ui("씬 기능 실행 결과")} className="shrink-0 max-h-[45dvh] overflow-auto border-t border-blue-400/20 p-3 text-xs"><strong>{ui(commandResult.target)}</strong><p role="status" className="mt-1">{ui(commandResult.result.message)}</p>{commandResult.result.missing?.map((item,i)=><p key={i} className="mt-1 text-amber-200">{ui("준비 필요:")}{ui(item.prepare||item.asset)}</p>)}{commandResult.result.videoUrl&&<video aria-label={ui("채팅에서 요청한 씬 결과")} src={commandResult.result.videoUrl} controls preload="metadata" className="mt-2 max-h-64 w-full bg-black"/>}</section>}
+        {error&&<p role="alert" className="shrink-0 px-3 py-2 text-xs text-amber-200">{ui(error)}</p>}
         <form className="shrink-0 border-t border-white/15 bg-slate-900 p-3" onSubmit={event=>{event.preventDefault();void send('chat')}}>
-            {scriptTasks.length>0&&<div className="mb-2 flex gap-2 text-xs"><label className="min-w-0 flex-1">이미지 원본 대본<select aria-label="이미지 원본 대본" value={sourceScript} onChange={e=>{setSourceScript(e.target.value);operation.current=null}} className="mt-1 w-full rounded bg-slate-800 p-1"><option value="auto">{context?'현재 웹 프로젝트 기준':'최근 생성 대본 기준'}</option><option value="">독립 이미지</option>{scriptTasks.map(t=><option key={t.id} value={t.id}>{chatDisplayText(t.receipt?.settings?.title||t.id.slice(0,8))}</option>)}</select></label>{imageScript&&<label>대본 씬<input aria-label="대본 씬" type="number" min={1} max={999} value={sourceScene} onChange={e=>{setSourceScene(Number(e.target.value));operation.current=null}} className="mt-1 block w-16 rounded bg-slate-800 p-1"/></label>}</div>}
-            <label htmlFor="cloud-chat-message" className="sr-only">메시지</label><textarea id="cloud-chat-message" value={text} onChange={e=>{setText(e.target.value);operation.current=null;localStorage.setItem('std-ai-chat-draft',e.target.value)}} maxLength={12000} rows={3} readOnly={sending||commandBusy} placeholder="메시지를 입력하세요…" className="w-full resize-y rounded-lg border border-white/20 bg-slate-950 p-2 text-sm focus:outline-blue-400" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send('chat')}}}/>
-            <div className="mt-2 flex flex-wrap gap-2"><button type="submit" disabled={sending||busy||commandBusy||!text.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs disabled:opacity-40">{commandBusy?'씬 실행 중…':sending?'저장 중…':'보내기'}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()||!connected||!context?.can_edit} onClick={()=>void send('scene_edit')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">씬 수정 요청</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>setScriptSettings(true)} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">대본 생성</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>void send('image_generate')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">이미지 생성</button></div><div className="mt-2 flex"><small className="ml-auto self-center text-[10px] text-slate-400">Enter 전송 · Shift+Enter 줄바꿈</small></div>
+            {scriptTasks.length>0&&<div className="mb-2 flex gap-2 text-xs"><label className="min-w-0 flex-1">{ui("이미지 원본 대본")}<select aria-label={ui("이미지 원본 대본")} value={sourceScript} onChange={e=>{setSourceScript(e.target.value);operation.current=null}} className="mt-1 w-full rounded bg-slate-800 p-1"><option value="auto">{context?ui("현재 웹 프로젝트 기준"):ui("최근 생성 대본 기준")}</option><option value="">{ui("독립 이미지")}</option>{scriptTasks.map(t=><option key={t.id} value={t.id}>{chatDisplayText(t.receipt?.settings?.title||t.id.slice(0,8))}</option>)}</select></label>{imageScript&&<label>{ui("대본 씬")}<input aria-label={ui("대본 씬")} type="number" min={1} max={999} value={sourceScene} onChange={e=>{setSourceScene(Number(e.target.value));operation.current=null}} className="mt-1 block w-16 rounded bg-slate-800 p-1"/></label>}</div>}
+            <label htmlFor="cloud-chat-message" className="sr-only">{ui("메시지")}</label><textarea id="cloud-chat-message" value={text} onChange={e=>{setText(e.target.value);operation.current=null;localStorage.setItem('std-ai-chat-draft',e.target.value)}} maxLength={12000} rows={3} readOnly={sending||commandBusy} placeholder={ui("메시지를 입력하세요…")} className="w-full resize-y rounded-lg border border-white/20 bg-slate-950 p-2 text-sm focus:outline-blue-400" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send('chat')}}}/>
+            <div className="mt-2 flex flex-wrap gap-2"><button type="submit" disabled={sending||busy||commandBusy||!text.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs disabled:opacity-40">{commandBusy?ui("씬 실행 중…"):sending?ui("저장 중…"):ui("보내기")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()||!connected||!context?.can_edit} onClick={()=>void send('scene_edit')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("씬 수정 요청")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>setScriptSettings(true)} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("대본 생성")}</button><button type="button" disabled={sending||busy||commandBusy||!text.trim()} onClick={()=>void send('image_generate')} className="rounded border border-blue-400/40 px-3 py-2 text-xs disabled:opacity-40">{ui("이미지 생성")}</button></div><div className="mt-2 flex"><small className="ml-auto self-center text-[10px] text-slate-400">{ui("Enter 전송 · Shift+Enter 줄바꿈")}</small></div>
         </form>
-    </div>
+    </div></ChatLocaleContext.Provider>
 }

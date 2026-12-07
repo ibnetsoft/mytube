@@ -4,13 +4,15 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { MessageCircle } from 'lucide-react'
 import type { AiChatContext } from '@/lib/stdAiChatContext'
+import type {SupportedLocale} from '@/lib/i18n'
+import {CHAT_LOCALE_KEY,chatLocale,chatUiText} from '@/lib/stdAiChatLocale'
 import {sceneCommandRegistry, type SceneCommand, type SceneCommandResult} from '@/lib/stdAiChatSceneCommands'
 
 const LABELS: Record<string, string> = { ko: 'AI채팅', en: 'AI Chat', vi: 'Chat AI', th: 'แชต AI' }
 
 // Only project context and saved direction receipts cross the same-origin bridge.
 // Execution credentials stay on the integrated worker.
-type ChatSource = { footer?:boolean; context: AiChatContext | null; saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>; headers?: Record<string,string>; runSceneCommand?: (scene:number,action:SceneCommand)=>Promise<SceneCommandResult> }
+type ChatSource = { locale?:SupportedLocale;footer?:boolean; context: AiChatContext | null; saveInstruction: (scene: number, instruction: string, direction: string) => Promise<unknown>; headers?: Record<string,string>; runSceneCommand?: (scene:number,action:SceneCommand)=>Promise<SceneCommandResult> }
 function useChatBridge(getSource: () => ChatSource) {
     const popup = useRef<Window | null>(null)
     const bridge = useRef('')
@@ -22,7 +24,7 @@ function useChatBridge(getSource: () => ChatSource) {
     const [blocked, setBlocked] = useState(false)
     useEffect(() => {
         if (!open) return
-        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current().context,
+        const publish = () => popup.current?.postMessage({ type: 'air:chat:context', bridge: bridge.current, context: current.current().context,locale:current.current().locale||chatLocale(localStorage.getItem(CHAT_LOCALE_KEY)),
             impersonate_email:current.current().headers?.['x-impersonate-email']||'' }, window.location.origin)
         const receive = async (event: MessageEvent) => {
             if (event.origin !== window.location.origin || event.source !== popup.current || event.data?.bridge !== bridge.current) return
@@ -89,6 +91,7 @@ function useChatBridge(getSource: () => ChatSource) {
     }, [open])
 
     function openChat() {
+        localStorage.setItem(CHAT_LOCALE_KEY,current.current().locale||chatLocale(localStorage.getItem(CHAT_LOCALE_KEY)))
         if (popup.current && !popup.current.closed) { popup.current.focus(); return }
         const width = Math.min(window.innerWidth >= 1280 ? 450 : 430, window.screen.availWidth)
         const height = Math.min(window.outerHeight, window.screen.availHeight)
@@ -121,24 +124,25 @@ export function StdAiChatProvider({children}:{children:React.ReactNode}) {
     const control = useChatBridge(() => registration.current?.current || emptySource)
     const pathname = usePathname()
     const [hasFooter,setHasFooter]=useState(false)
+    const [locale,setLocale]=useState<SupportedLocale>('ko')
     const [ready,setReady]=useState(false)
-    useEffect(()=>setReady(true),[])
+    useEffect(()=>{setReady(true);setLocale(chatLocale(localStorage.getItem(CHAT_LOCALE_KEY)))},[])
     const [register] = useState(() => (source:{current:ChatSource}) => {
-        registration.current=source;setHasFooter(Boolean(source.current.footer))
+        registration.current=source;setHasFooter(Boolean(source.current.footer));setLocale(source.current.locale||'ko');localStorage.setItem(CHAT_LOCALE_KEY,source.current.locale||'ko')
         return () => { if(registration.current===source){registration.current=null;setHasFooter(false)} }
     })
     return <ChatController.Provider value={{...control,register}}>{children}
-        {ready&&pathname!=='/std/ai-chat'&&<div className={'fixed bottom-4 right-4 z-[100] rounded-lg bg-slate-950 p-1 shadow-xl'+(pathname==='/std'&&hasFooter?' md:hidden':'')}><StdAiChatButton locale="ko" open={control.open} onClick={control.openChat}/>{control.blocked&&<p role="alert" className="max-w-52 p-2 text-xs text-amber-200">팝업을 허용하고 다시 눌러 주세요.</p>}</div>}
+        {ready&&pathname!=='/std/ai-chat'&&<div className={'fixed bottom-4 right-4 z-[100] rounded-lg bg-slate-950 p-1 shadow-xl'+(pathname==='/std'&&hasFooter?' md:hidden':'')}><StdAiChatButton locale={locale} open={control.open} onClick={control.openChat}/>{control.blocked&&<p role="alert" className="max-w-52 p-2 text-xs text-amber-200">{chatUiText(locale,'팝업을 허용하고 다시 눌러 주세요.')}</p>}</div>}
     </ChatController.Provider>
 }
 
-export function useStdAiChat(context:AiChatContext|null, saveInstruction:ChatSource['saveInstruction'], headers?:Record<string,string>,footer=true,runSceneCommand?:ChatSource['runSceneCommand']) {
+export function useStdAiChat(context:AiChatContext|null, saveInstruction:ChatSource['saveInstruction'], headers?:Record<string,string>,footer=true,runSceneCommand?:ChatSource['runSceneCommand'],locale:SupportedLocale='ko') {
     const control=useContext(ChatController)
     if(!control)throw Error('AI채팅 공통 연결을 찾지 못했습니다.')
     const source=useRef<ChatSource>({context,saveInstruction,headers})
-    source.current={context,saveInstruction,headers,footer,runSceneCommand}
+    source.current={context,saveInstruction,headers,footer,runSceneCommand,locale}
     const register=control.register
-    useEffect(()=>register(source),[register,footer])
+    useEffect(()=>register(source),[register,footer,locale])
     return control
 }
 
