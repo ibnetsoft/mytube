@@ -4,6 +4,7 @@ import StdThumbnailPreview from './StdThumbnailPreview'
 import { renderThumbnailFile, type ThumbnailLayer, type CoverFrame } from '@/lib/stdThumbnailRender'
 import { outputFormatForProject } from '@/lib/stdOutputFormat'
 import { imagePromptForOutput } from '@/lib/stdShortsProduction'
+import { shoppingCompositionForProject } from '@/lib/shoppingShorts'
 
 export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{project:any;scenes:any[];headers:Record<string,string>;onSaved:(value:any)=>void}) {
     const saved=project.project_payload?.shorts_cover_design
@@ -25,7 +26,7 @@ export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{p
     }
     const first=layers[0]
     const sourcePrompt=project.project_payload?.thumbnail_image_prompt||project.progress_payload?.thumbnail_image_prompt||''
-    const coverPrompt=sourcePrompt?imagePromptForOutput(sourcePrompt,project)+'\nCover background: one focal face/action, clear mobile hierarchy and space for a short editable headline. No baked text.':''
+    const coverPrompt=sourcePrompt?imagePromptForOutput(sourcePrompt,project)+(shoppingCompositionForProject(project)?'\nCover background: the actual product as the focal subject, source-supported detail, clear mobile hierarchy and space for a short editable headline. No invented result, no baked text.':'\nCover background: one focal face/action, clear mobile hierarchy and space for a short editable headline. No baked text.') : ''
     const change=(value:Partial<ThumbnailLayer>)=>setLayers(old=>[{...old[0],...value},...old.slice(1)])
     return <section data-testid="std-portrait-cover-editor" className="std-portrait-cover-editor space-y-4 rounded-xl border border-cyan-500/30 bg-[#191e27] p-3 text-gray-100 sm:p-5">
         <div><h1 className="text-xl font-bold">{outputFormatForProject(project).mode === 'shorts' ? '쇼츠 세로 커버' : '세로형 썸네일'} · 1080×1920</h1><p className="mt-1 text-xs text-gray-400">가로 썸네일과 별도 저장합니다. 커버 배경·문구·구도를 편집하고 최종 PNG를 확인하세요.</p></div>

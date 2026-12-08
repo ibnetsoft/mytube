@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "categories": [
+    {"id":"household","label":"수납·청소·생활용품","keywords":["수납","정리함","청소","세제","걸레","쓰레기통","organizer","storage box","cleaner","mop","収納","清掃"],"format":"problem_solution","visual_style":"hands_demo","reason":"생활 속 불편과 사용 과정을 연결해 쓰임새를 설명하기 좋습니다."},
+    {"id":"electronics","label":"전자기기·액세서리","keywords":["ssd","usb","외장","충전기","충전 케이블","이어폰","키보드","마우스","보조배터리","전자기기","electronics","charger","headphone","keyboard","power bank","充電","イヤホン"],"format":"feature_focus","visual_style":"detail_graphic","reason":"연결 방식과 확인된 사양을 제품 디테일과 함께 설명하기 좋습니다."},
+    {"id":"fashion","label":"패션·잡화","keywords":["의류","원피스","셔츠","바지","신발","가방","목걸이","귀걸이","fashion","dress","shirt","shoes","handbag","backpack","necklace","バッグ","服"],"format":"styling","visual_style":"lifestyle","reason":"착용·사용 상황과 소재·수납 디테일을 연결하기 좋습니다."},
+    {"id":"food_kitchen","label":"식품·주방용품","keywords":["식품","식재료","커피","간식","프라이팬","조리","주방","칼세트","food","coffee","snack","cookware","kitchen","frying pan","調理","キッチン"],"format":"demonstration","visual_style":"hands_demo","reason":"준비부터 사용·완성까지 순서대로 보여주기 좋습니다."},
+    {"id":"beauty","label":"뷰티·위생용품","keywords":["화장품","스킨케어","세럼","크림","립스틱","샴푸","선크림","cosmetics","skincare","serum","lipstick","shampoo","sunscreen","化粧","美容"],"format":"purchase_check","visual_style":"product_closeup","reason":"제형·표시 성분·사용법 등 확인할 정보를 중심으로 설명하기 좋습니다. 효능이나 전후 효과는 추정하지 않습니다."},
+    {"id":"decor","label":"인테리어·소품","keywords":["인테리어","조명","무드등","화병","커튼","러그","액자","decor","lamp","vase","curtain","rug","照明","花瓶"],"format":"styling","visual_style":"lifestyle","reason":"배치할 공간과 제품 크기·디테일을 함께 보여주기 좋습니다."},
+    {"id":"outdoor","label":"운동·야외용품","keywords":["캠핑","텐트","등산","요가","운동용","camping","tent","hiking","yoga","fitness","キャンプ"],"format":"demonstration","visual_style":"hands_demo","reason":"준비·조작 순서와 사용 환경을 설명하기 좋습니다."}
+  ],
+  "formats": {
+    "problem_solution":{"label":"문제·해결형","structure":"problem_solution","beats":["구체적인 불편 제시","확인된 사용법·기능 설명","쓰임새와 선택 포인트 정리"]},
+    "demonstration":{"label":"사용 시연형","structure":"explain","beats":["어떤 상황에 쓰는지 제시","준비·조작 순서를 설명","사용 시 확인할 점 정리"]},
+    "before_after":{"label":"전후 비교형","structure":"problem_solution","beats":["비교 기준과 사용 전 상태","동일 조건의 실제 사용 과정","확인 가능한 사용 후 차이"]},
+    "feature_focus":{"label":"핵심 기능 설명형","structure":"explain","beats":["필요한 상황·질문 제시","근거가 있는 핵심 사양·기능 설명","적합한 사용 목적 정리"]},
+    "styling":{"label":"코디·공간 활용형","structure":"explain","beats":["착용·배치할 상황 제시","제품과 주변 요소의 조합 설명","크기·소재·선택 포인트 정리"]},
+    "purchase_check":{"label":"구매 전 확인형","structure":"explain","beats":["구매 전 확인할 질문","확인된 정보와 미확인 항목 구분","옵션·사양 확인 안내"]}
+  },
+  "visual_styles": {
+    "product_closeup":{"label":"실제 상품 이미지·클로즈업","direction":"Use actual reviewed product imagery and motivated close details. Preserve product geometry, color and markings; do not invent invisible surfaces."},
+    "hands_demo":{"label":"손·제품 사용 장면","direction":"Frame a stationary product with brief readable hand operations in portrait 9:16. Actual operation requires reviewed real footage or source-supported artwork. Generated scenes must not imply a measured performance test."},
+    "lifestyle":{"label":"착용·공간 사용 장면","direction":"Show a source-supported wearing or placement context in portrait 9:16. Preserve actual product proportions and identity. Do not invent fit, dimensions or an observed result."},
+    "detail_graphic":{"label":"상품 디테일·그래픽 설명","direction":"Use reviewed actual product imagery with editable diagrams for sourced specifications. Keep text editable and reserve subtitle safe space. Do not fabricate benchmarks or product footage."}
+  },
+  "guardrails":["판매페이지의 설명과 실제 검증된 성능은 구분합니다.","상품 이미지 URL은 확보한 후보 자료이며 실제 이미지 검수를 뜻하지 않습니다.","시연·전후 비교에는 확인 가능한 사용 자료가 필요합니다. 자료가 없으면 상품 이미지와 설명으로 대체하고 시연 성공을 주장하지 않습니다."]
+}

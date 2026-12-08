@@ -188,7 +188,7 @@ def extract_product(html, final_url):
             'image_only_details_not_extracted', 'images_not_downloaded_or_pixel_reviewed']}
 
 
-def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=None, provided_details=''):
+def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=None, provided_details='', shopping_production=None):
     if runner is None:
         raise ProductSourceError('상품 분석 실행기가 준비되지 않았습니다.')
     notify('상품 상세 페이지 수집')
@@ -239,22 +239,30 @@ def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=
     except Exception:
         record({'contract': CONTRACT, 'status': 'analysis_failed', 'source': page['source'], 'product': product})
         raise
+    from worker.shopping_shorts_plan import recommend
+    notify('상품 분류 · 쇼핑 영상 구성·화면 스타일 결정')
+    video_plan = recommend(product, shopping_production)
     report = {'contract': CONTRACT, 'status': 'partial' if product['unknown_fields'] or product['extraction_method'] != 'jsonld_product'
             or any(i.startswith('provided-') for i in selected['selected_evidence_ids']) else 'ready',
         'source': page['source'], 'product': product, 'selling_points': [copy.deepcopy(facts[i]) for i in selected['selected_evidence_ids']],
-        'hook_structure': selected['hook_structure'], 'input_fingerprint': input_fingerprint(url, provided_details),
+        'hook_structure': {'problem_solution':'problem_solution','before_after':'problem_solution','purchase_check':'purchase_check'}.get(video_plan['format'], 'feature_focus'),
+        'shopping_video_plan': video_plan, 'input_fingerprint': input_fingerprint(url, provided_details),
         'analysis_fingerprint': hashlib.sha256(json.dumps(
-            [page['source']['sha256'], product, selected], sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
+            [page['source']['sha256'], product, selected, video_plan], sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
     record(report)
     return report
 
 
 def brief_notes(report):
-    return DIRECTIVE + '\n[상품 상세 분석 · 확인한 판매자 자료와 미확인 항목]\n' + json.dumps(report, ensure_ascii=False)
+    from worker.shopping_shorts_plan import stage_task
+    return DIRECTIVE + '\n[상품 상세 분석 · 확인한 판매자 자료와 미확인 항목]\n' + json.dumps(report, ensure_ascii=False) + stage_task(report)
 
 
 def attach(package, report):
     if report:
         package['shopping_product_analysis'] = copy.deepcopy(report)
         package.setdefault('structure', {})['shopping_product_analysis'] = copy.deepcopy(report)
+        if report.get('shopping_video_plan'):
+            package['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])
+            package['structure']['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])
     return package

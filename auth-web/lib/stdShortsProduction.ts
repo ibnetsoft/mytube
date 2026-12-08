@@ -1,4 +1,5 @@
 import { outputFormatForProject, outputFormatForTopic, outputSubtitleDefaults, normalizeOutputFormat } from './stdOutputFormat'
+import { shoppingCompositionForProject } from './shoppingShorts'
 
 export type ShortsStructure = 'story_turn' | 'problem_solution' | 'explain'
 export type ShortsProduction = { version: 1; target_seconds: number; structure: ShortsStructure }
@@ -91,7 +92,8 @@ export function imagePromptForOutput(prompt: string, project: any) {
     if (outputFormatForProject(project).aspect_ratio !== '9:16') return prompt
     const body = prompt.replace(/^\[Portrait composition\][\s\S]*?\[Source prompt\]\s*/i, '')
         .replace(/--ar\s+\d+\s*:\s*\d+/gi, '--ar 9:16').replace(/\b16:9\b/g, '9:16')
-    return `[Portrait composition]\n${PORTRAIT_COMPOSITION}\n\n[Source prompt]\n${body}`
+    const shopping = shoppingCompositionForProject(project)
+    return `[Portrait composition]\n${PORTRAIT_COMPOSITION}${shopping ? '\n' + shopping : ''}\n\n[Source prompt]\n${body}`
 }
 export function selectedCoverAsset(project: any, assets: any[]) {
     if (outputFormatForProject(project).aspect_ratio !== '9:16') return assets.find(a => String(a.asset_type).toLowerCase() === 'thumbnail')

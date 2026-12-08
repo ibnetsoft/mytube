@@ -25,6 +25,7 @@ function form() {
         if (id === 'react/jsx-runtime') return require(id)
         if (id.endsWith('topicUiText')) return { topicUiText: (_locale, text) => text }
         if (id.endsWith('stdShortsProduction')) return load('lib/stdShortsProduction.ts')
+        if (id.endsWith('ShoppingShortsPlanner')) return { __esModule:true, default:function ShoppingShortsPlanner(){} }
         return { __esModule: true, default: () => null }
     }, fetch, class { constructor(form) { this.entries = () => Object.entries(form.fields)[Symbol.iterator]() } })
     function render() { cursor = 0; tree = exported.default({ headers: { Authorization: 'fixture' } }); return tree }
@@ -40,21 +41,21 @@ function form() {
 const fields = { title: '책상 정리 상품', story: '사용자가 입력한 상품 소개', category: '이야기', language: 'ko', production_mode: 'standard',
     setting_country: '한국', era_region: '현대', image_style: 'realistic', target_seconds: '35', shorts_structure: 'problem_solution' }
 
-test('shopping Shorts adds only its required URL field to the existing Shorts form', () => {
+test('shopping Shorts replaces the generic structure with its dedicated product planner', () => {
     const f = form(), names = () => f.nodes().filter(n => n.props?.name).map(n => n.props.name).sort()
     assert(names().includes('duration_minutes'))
     f.mode('shorts'); const ordinary = names()
     f.mode('shopping_shorts')
-    assert.deepEqual(names().filter(n => n !== 'product_url'), ordinary)
-    const url = f.nodes().find(n => n.props?.name === 'product_url')
-    assert.equal(url.props.type, 'url'); assert.equal(url.props.required, true)
+    assert(f.nodes().some(n=>n.type?.name==='ShoppingShortsPlanner'))
+    assert(!names().includes('shorts_structure'))
+    assert(ordinary.includes('shorts_structure'))
     f.mode('shorts'); assert(!names().includes('product_url'))
     f.mode('longform'); assert(names().includes('duration_minutes')); assert(!names().includes('target_seconds'))
 })
 test('the real form submits the shopping URL and portrait plan and resets to longform after success', async () => {
     const f = form(), product_url = 'https://shop.example.com/products/123?ref=test&color=blue'
     f.mode('shopping_shorts')
-    const { fake } = await f.submit({ ...fields, product_url })
+    const { fake } = await f.submit({ ...fields, product_url, shopping_structure:'problem_solution',shopping_format:'auto',shopping_visual_style:'auto' })
     assert.equal(f.requests.length, 1)
     const { payload, url, headers } = f.requests[0]
     assert.equal(url, '/api/std/topic-submissions'); assert(headers['Idempotency-Key'])

@@ -1,0 +1,11 @@
+[
+  {"name":"접이식 책상 수납함","description":"사용하지 않을 때 접어서 보관합니다.","images":1,"category":"household","format":"problem_solution","visual":"hands_demo"},
+  {"name":"USB-C 외장 SSD","description":"USB-C 방식으로 연결하는 저장 장치입니다.","images":1,"category":"electronics","format":"feature_focus","visual":"detail_graphic"},
+  {"name":"여행용 가방","description":"여러 수납 칸이 있는 가방입니다.","images":1,"category":"fashion","format":"styling","visual":"lifestyle"},
+  {"name":"주방 프라이팬","description":"조리용 손잡이가 있습니다.","images":1,"category":"food_kitchen","format":"demonstration","visual":"hands_demo"},
+  {"name":"선크림","description":"표시된 사용법을 확인하세요.","images":1,"category":"beauty","format":"purchase_check","visual":"product_closeup"},
+  {"name":"테이블 무드등","description":"책상 위에 배치하는 조명입니다.","images":0,"category":"decor","format":"styling","visual":"detail_graphic"},
+  {"name":"외장 SSD","description":"","images":1,"category":"electronics","format":"purchase_check","visual":"detail_graphic"},
+  {"name":"모델 AB-12","description":"규격 24 cm","images":1,"category":"general","format":"purchase_check","visual":"detail_graphic"},
+  {"name":"가방과 외장 SSD 세트","description":"구성 확인 필요","images":1,"category":"general","format":"purchase_check","visual":"detail_graphic"}
+]

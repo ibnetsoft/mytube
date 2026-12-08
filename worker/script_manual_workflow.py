@@ -128,17 +128,22 @@ def generate(index, request, workflow, identity, notify, runner=None):
         runner=CodexStagedContentRunner()
     from worker.shopping_product_analysis import applies as shopping, analyze_product, input_fingerprint, DIRECTIVE, CONTRACT
     if shopping(request):
+        from worker.shopping_shorts_plan import provided_details, apply, selection
         from worker.public_product_source import public_url, ProductSourceError
         from worker.web_topic_submissions import BriefPreparationError
         try:
             url = public_url(request['web_brief'].get('product_url', ''))
-            details = request['web_brief'].get('transcript', '') if not request['web_brief'].get('youtube_url') else ''
+            details = provided_details(request['web_brief'])
             saved = workflow.get('shopping_product_analysis') or {}
-            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != input_fingerprint(url, details):
+            expected_selection = selection(request['web_brief'].get('shopping_production'))
+            changed_plan = (saved['shopping_video_plan']['selection'] != expected_selection if saved.get('shopping_video_plan')
+                            else expected_selection != selection())
+            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != input_fingerprint(url, details) or changed_plan:
                 if index != 0:
                     raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')
                 workflow['shopping_product_analysis'] = analyze_product(url, runner, identity, notify,
-                    provided_details=details)
+                    provided_details=details, shopping_production=request['web_brief'].get('shopping_production'))
+            apply(request, workflow['shopping_product_analysis'])
         except ProductSourceError as exc:
             raise BriefPreparationError(str(exc)) from exc
     from worker.script_worker_guidance import load_production_guidance
@@ -162,8 +167,12 @@ def generate(index, request, workflow, identity, notify, runner=None):
         if index == 0:
             validate_manual_tags(value['scenes'], required=True)
             if shorts_plan: validate_script(value, request)
+    shopping_task = ''
+    if shopping(request):
+        from worker.shopping_shorts_plan import stage_task as shopping_stage_task
+        shopping_task = '\n' + DIRECTIVE + shopping_stage_task(workflow['shopping_product_analysis'])
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
-        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request) + ('\n' + DIRECTIVE if shopping(request) else ''),validate_generated)
+        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request) + shopping_task,validate_generated)
     if index == 0:
         value['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
     notify(f'{index+1}/5 {LABELS[index]} 결과 검토 중')

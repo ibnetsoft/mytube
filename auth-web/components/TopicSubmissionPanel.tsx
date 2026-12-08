@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { topicUiText } from '@/lib/topicUiText'
 import Image from 'next/image'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
+import ShoppingShortsPlanner from './ShoppingShortsPlanner'
 import { SHORTS_STRUCTURES } from '@/lib/stdShortsProduction'
 
 const imageStyles = [
@@ -89,8 +90,8 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             const body = JSON.stringify({ ...data, language: documentary ? 'ja' : data.language,
                 production_mode: documentary ? 'standard' : data.production_mode,
                 ae_scene_delivery: 'gcs', input_language: locale, duration_minutes: Number(data.duration_minutes), character_images: images,
-                ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:data.shorts_structure} } : {}),
-                ...(shopping ? { content_type: 'shopping_shorts' } : {}) })
+                ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:shopping ? data.shopping_structure : data.shorts_structure} } : {}),
+                ...(shopping ? { content_type: 'shopping_shorts', shopping_production:{version:1,format:data.shopping_format,visual_style:data.shopping_visual_style} } : {}) })
             if (submission.current.body !== body) submission.current = { key: crypto.randomUUID(), body }
             inFlight.current = true; setBusy(true); setError(''); setNotice('')
             try {
@@ -103,10 +104,10 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
         }}>
             <fieldset disabled={busy} className="space-y-5">
                 <label className="block">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option></select></label>
-                {shopping && <label className="block">{ui('쇼핑몰 상품 페이지 URL *')}<input aria-label={ui('쇼핑몰 상품 페이지 URL')} name="product_url" type="url" required maxLength={2048} className={input} placeholder="https://shop.example.com/products/..." /><span className="mt-2 block text-xs text-gray-400">{ui('승인 후 상품 상세를 분석해 대본의 근거 자료로 사용합니다. 접근이 제한되거나 상세 정보가 없으면 추가 자료가 필요합니다.')}</span></label>}
+                {shopping && <ShoppingShortsPlanner headers={headers} locale={locale} busy={busy}/>}
                 {shorts && <div className="grid gap-4 rounded-lg border border-cyan-500/30 p-4 sm:grid-cols-2">
                     <label>{ui('목표 길이 (초)')}<input aria-label="쇼츠 목표 길이" name="target_seconds" type="number" min={10} max={180} step={1} defaultValue={60} required className={input}/></label>
-                    <label>{ui('대본 구성')}<select name="shorts_structure" className={input}>{Object.entries(SHORTS_STRUCTURES).map(([key,label])=><option key={key} value={key}>{ui(label)}</option>)}</select></label>
+                    {!shopping && <label>{ui('대본 구성')}<select name="shorts_structure" className={input}>{Object.entries(SHORTS_STRUCTURES).map(([key,label])=><option key={key} value={key}>{ui(label)}</option>)}</select></label>}
                     <p className="text-xs text-gray-400 sm:col-span-2">{ui('도입 훅 → 핵심 전개 → 결말로 구성합니다. 목표 길이는 기획값이며 실제 음성 길이는 녹음 후 확인합니다.')}</p>
                 </div>}
                 <p className="text-sm text-gray-400">{ui('입력 내용은 태국어·베트남어로 작성할 수 있습니다. 최종 대본은 선택한 대본 언어로 각색합니다.')}</p>
@@ -196,7 +197,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                     <label className="block">{ui('사료·참고 출처 (선택)')}<textarea name="historical_source_notes" maxLength={12000} rows={5} className={input} placeholder={ui('박물관·문서관·학술 자료 URL, 자료명, 원문 발췌와 확인할 쟁점을 적어주세요. 입력하지 않으면 워커가 자료를 조사합니다.')} /></label>
                 </div>}
                 <label className="block">{ui('필수·금지 사항')}<textarea name="requirements" maxLength={1000} rows={3} className={input} placeholder={ui('꼭 넣을 장면, 타깃 시청자, 원하는 분위기, 피할 표현')} /></label>
-                <details><summary className="cursor-pointer text-gray-300">{ui(shopping ? '상품 상세 설명·참고 자료 직접 입력 (선택)' : '참고 자막·영상 요약 직접 입력 (선택)')}</summary><textarea name="transcript" maxLength={40000} rows={6} className={input} placeholder={ui(shopping ? '상품 페이지에서 확인한 설명과 사양을 입력하세요. YouTube URL도 입력했다면 이 칸은 해당 영상의 자막·요약으로 사용합니다.' : '유튜브 자막을 가져오지 못하는 경우 사용할 자료를 입력하세요.')} /><p className="mt-2 text-gray-400">{ui(shopping ? '직접 입력한 상품 자료는 페이지에서 추출한 정보와 구분해 보관합니다.' : 'URL을 입력하면 승인 후 자막을 수집합니다. 직접 입력한 자료가 있으면 이를 우선 사용합니다.')}</p></details>
+                {!shopping && <details><summary className="cursor-pointer text-gray-300">{ui('참고 자막·영상 요약 직접 입력 (선택)')}</summary><textarea name="transcript" maxLength={40000} rows={6} className={input} placeholder={ui('유튜브 자막을 가져오지 못하는 경우 사용할 자료를 입력하세요.')} /><p className="mt-2 text-gray-400">{ui('URL을 입력하면 승인 후 자막을 수집합니다. 직접 입력한 자료가 있으면 이를 우선 사용합니다.')}</p></details>}
                 <button disabled={busy || reading} className="rounded-lg bg-indigo-500 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? ui('등록 중…') : reading ? ui('이미지 읽는 중…') : ui('토픽 등록 · 승인 요청')}</button>
             </fieldset>
         </form>

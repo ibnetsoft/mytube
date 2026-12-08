@@ -6,7 +6,7 @@ const compile = file => ts.transpileModule(fs.readFileSync(file, 'utf8'), { comp
 const nv = {}
 new Function('exports', compile(path.join(__dirname, '../lib/stdNonverbal.ts')))(nv)
 const lib = {}
-new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : name === './stdShortsProduction' ? require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdShortsProduction.ts')) : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
+new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : ['./stdShortsProduction','./shoppingShorts'].includes(name) ? require('./load-ts-module.cjs')(path.join(__dirname,'../lib',name+'.ts')) : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
 const valid = { title: '토픽', story: '줄거리', category: '이야기', duration_minutes: 15, language: 'ko', production_mode: 'standard', setting_country: '한국', era_region: '현대', image_style: '실사' }
 const shopping = { ...valid, content_type: 'shopping_shorts', product_url: 'https://shop.example.com/products/123?option=blue&ref=test',
     output_format: { version: 1, mode: 'shorts', aspect_ratio: '9:16' }, shorts_production: { version: 1, target_seconds: 35, structure: 'problem_solution' } }
