@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import { SHOPPING_CATALOG, type ShoppingPlan } from '@/lib/shoppingShorts'
 import { topicUiText } from '@/lib/topicUiText'
 
-const missingLabels: Record<string,string> = { description:'상품 상세 설명',specifications:'구체적인 사양',images:'상품 이미지',product_details:'상품별 상세 정보',reviewed_usage_material:'검수한 실제 사용 자료',same_condition_before_after_evidence:'동일 조건의 실제 전후 비교 자료' }
+const missingLabels: Record<string,string> = { product_page:'판매페이지 확인',description:'상품 상세 설명',specifications:'구체적인 사양',images:'상품 이미지',product_details:'상품별 상세 정보',reviewed_usage_material:'검수한 실제 사용 자료',same_condition_before_after_evidence:'동일 조건의 실제 전후 비교 자료' }
 export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Record<string,string>;locale:string;busy:boolean}) {
     const ui=(text:string)=>topicUiText(locale,text)
     const [url,setUrl]=useState(''),[details,setDetails]=useState('')
     const [format,setFormat]=useState('auto'),[visual,setVisual]=useState('auto')
-    const [result,setResult]=useState<{source:{final_url:string;fetched_at:string};plan:ShoppingPlan}|null>(null)
+    const [result,setResult]=useState<{source:{final_url:string|null;fetched_at:string|null;requested_url?:string;provided_at?:string;acquisition?:string};plan:ShoppingPlan}|null>(null)
     const [error,setError]=useState(''),[analyzing,setAnalyzing]=useState(false)
     const revision=useRef(0),controller=useRef<AbortController|null>(null)
     useEffect(()=>()=>controller.current?.abort(),[])
@@ -44,6 +44,7 @@ export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Rec
         </div>
         <input type="hidden" name="shopping_structure" value={formats[selectedFormat].structure}/>
         {result&&<div role="status" className="space-y-3 rounded-lg bg-cyan-950/30 p-4 text-sm">
+            {result.source.acquisition==='user_submission_only'&&<p className="text-amber-200">{ui('판매페이지를 읽지 못해 직접 입력한 상품 설명으로 추천했습니다. 페이지 검증 결과가 아닙니다.')}</p>}
             <p className="font-semibold break-words">{result.plan.product_name}</p>
             <p>{ui('상품 분류')}: {ui(result.plan.category.label)} · {ui(result.plan.category.confidence==='supported'?'상품 정보에 근거':result.plan.category.confidence==='tentative'?'잠정 분류':'분류 확인 필요')}</p>
             <p>{ui('적용할 구성')}: {ui(formats[selectedFormat].label)} · {ui(visuals[selectedVisual].label)}</p>
@@ -51,7 +52,7 @@ export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Rec
             {result.plan.reasons.map(reason=><p key={reason} className="text-gray-300">{ui(reason)}</p>)}
             <p className="text-gray-300">{ui('상품 이미지 후보')}: {result.plan.available_material.image_candidates} · {ui('이미지 내용·실제 사용 영상은 별도 확인이 필요합니다.')}</p>
             {missing.length>0&&<p className="text-amber-200">{ui('보완할 자료')}: {missing.map(m=>ui(missingLabels[m]||m)).join(', ')}</p>}
-            <details><summary className="cursor-pointer">{ui('분석 출처·주의사항')}</summary><p className="mt-2 break-all">{result.source.final_url}</p><p>{new Date(result.source.fetched_at).toLocaleString(locale)}</p>{result.plan.guardrails.map(rule=><p key={rule} className="mt-2 text-gray-400">{ui(rule)}</p>)}</details>
+            <details><summary className="cursor-pointer">{ui('분석 출처·주의사항')}</summary><p className="mt-2 break-all">{result.source.final_url||result.source.requested_url}</p><p>{new Date(result.source.fetched_at||result.source.provided_at||'').toLocaleString(locale)}</p>{result.plan.guardrails.map(rule=><p key={rule} className="mt-2 text-gray-400">{ui(rule)}</p>)}</details>
         </div>}
         {!result&&<p className="text-xs text-gray-400">{ui('분석 전에는 상품 분류를 확정하지 않습니다. 자동 추천을 유지하면 승인 후 분석 결과로 구성이 정해집니다.')}</p>}
     </section>

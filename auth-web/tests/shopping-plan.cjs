@@ -63,3 +63,17 @@ test('compressed payloads stay bounded and HTTPS cannot downgrade',async()=>{
  const a=transport([[{address:'8.8.8.8',family:4}]],[{headers:{'content-encoding':'gzip'},body:bomb}]);await assert.rejects(()=>a.out.fetchPublicProduct('https://shop.example.com/a'),/압축|용량/)
  const b=transport([[{address:'8.8.8.8',family:4}]],[{status:302,headers:{location:'http://shop.example.com/a'}}]);await assert.rejects(()=>b.out.fetchPublicProduct('https://shop.example.com/a'),/안전하지/)
 })
+test('unavailable page can use explicit supplied details without claiming a page read',async()=>{
+ const a=transport([[{address:'8.8.8.8',family:4}]],[{status:403}])
+ const result=await a.out.previewShoppingProduct('https://shop.example.com/a','USB-C 외장 SSD. 사용자가 입력한 연결 설명입니다.')
+ assert.equal(result.source.acquisition,'user_submission_only');assert.equal(result.source.fetched_at,null);assert.equal(result.source.final_url,null)
+ assert.equal(result.source.sha256_scope,'user_provided_details');assert.equal(result.plan.category.id,'electronics');assert(result.plan.missing_material.includes('product_page'))
+ const b=transport([[{address:'127.0.0.1',family:4}]],[])
+ await assert.rejects(()=>b.out.previewShoppingProduct('https://shop.example.com/a','USB-C 외장 SSD'),/공개 인터넷/)
+})
+test('public dual-stack DNS pins a usable IPv4 while still rejecting any private answer',async()=>{
+ const a=transport([[{address:'2606:4700:4700::1111',family:6},{address:'8.8.8.8',family:4}]],[{body:Buffer.from('<meta property="og:title" content="SSD">')}])
+ await a.out.fetchPublicProduct('https://shop.example.com/a')
+ assert.equal(a.calls[0].options.family,4)
+ const pinned=await new Promise(resolve=>a.calls[0].options.lookup('shop.example.com',{},(_error,ip)=>resolve(ip)));assert.equal(pinned,'8.8.8.8')
+})

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireStdUser } from '@/lib/stdWeb'
-import { previewShoppingProduct, publicProductUrl } from '@/lib/shoppingProductSource'
+import { previewShoppingProduct, publicProductUrl, ProductReadError } from '@/lib/shoppingProductSource'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 export const maxDuration = 40
@@ -17,5 +17,8 @@ export async function POST(req: Request) {
         if(value.details != null && (typeof value.details!=='string' || value.details.length>12000)) throw new Error('추가 상품 설명은 12,000자 이하로 입력하세요.')
     } catch(e) { return NextResponse.json({error:e instanceof Error ? e.message : '상품 입력을 확인하세요.'},{status:400}) }
     try { return NextResponse.json(await previewShoppingProduct(value.product_url,value.details || ''),{headers:{'Cache-Control':'no-store'}}) }
-    catch { return NextResponse.json({error:'상품 페이지를 분석하지 못했습니다. 공개 단일 상품 URL인지 확인하고, 접근 제한이 있으면 다른 URL을 사용하세요.'},{status:422}) }
+    catch(error) {
+        console.warn('[shopping-plan]',{code:error instanceof ProductReadError ? error.code : 'analysis_error'})
+        return NextResponse.json({error:error instanceof ProductReadError ? error.message : '상품 페이지를 분석하지 못했습니다. 상품 설명을 직접 입력하거나 다른 공개 상품 URL을 사용하세요.'},{status:422})
+    }
 }

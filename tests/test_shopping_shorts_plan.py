@@ -42,6 +42,31 @@ def test_product_notes_never_become_youtube_transcripts():
             selection({'version': 1, 'format': fmt, 'visual_style': 'auto'})
 
 
+def test_unavailable_page_uses_explicit_notes_without_fabricated_html_or_page_timestamp(monkeypatch, tmp_path):
+    from tests.test_shopping_product_analysis import Runner, URL
+    from worker import shopping_product_analysis as product
+    from worker.public_product_source import ProductSourceError
+    def unavailable(_):
+        raise ProductSourceError('쇼핑몰에서 자동 접근을 제한했습니다.')
+    monkeypatch.setattr(product, 'fetch_product_page', unavailable)
+    report = product.analyze_product(URL, Runner(), 'supplied', source_dir=tmp_path,
+        provided_details='USB-C 외장 SSD. 직접 입력한 연결 설명입니다.')
+    assert report['status'] == 'partial'
+    assert report['source']['acquisition'] == 'user_submission_only'
+    assert report['source']['fetched_at'] is None and report['source']['final_url'] is None
+    assert report['source']['sha256_scope'] == 'user_provided_details'
+    assert report['shopping_video_plan']['category']['id'] == 'electronics'
+    assert all(f['source'].startswith('user_submission:') for f in report['product']['evidence'])
+    assert list(tmp_path.glob('*/provided-details.txt')) and not list(tmp_path.glob('*/source.html'))
+    with pytest.raises(ProductSourceError):
+        product.analyze_product(URL, Runner(), 'without-source', source_dir=tmp_path)
+    def blocked(_):
+        raise ProductSourceError('공개 인터넷 주소의 상품 페이지만 분석할 수 있습니다.')
+    monkeypatch.setattr(product, 'fetch_product_page', blocked)
+    with pytest.raises(ProductSourceError):
+        product.analyze_product(URL, Runner(), 'blocked', source_dir=tmp_path, provided_details='USB-C 외장 SSD')
+
+
 def test_frozen_selection_flows_to_script_images_and_later_changes_invalidate(monkeypatch, tmp_path):
     from tests.test_shopping_product_analysis import Runner, page, URL
     from worker import shopping_product_analysis as product

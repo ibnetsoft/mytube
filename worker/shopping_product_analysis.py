@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, parse_qsl
 from bs4 import BeautifulSoup
@@ -192,24 +193,44 @@ def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=
     if runner is None:
         raise ProductSourceError('상품 분석 실행기가 준비되지 않았습니다.')
     notify('상품 상세 페이지 수집')
-    page = fetch_product_page(url)
+    url = public_url(url)
+    if not isinstance(provided_details, str):
+        raise ProductSourceError('추가 상품 설명 형식을 확인하세요.')
+    extra = _text(provided_details, 12000)
+    def supplied_product():
+        return {'name': extra[:160], 'description': '', 'offers': [], 'images': [], 'evidence': [],
+            'unknown_fields': ['product_page', 'price', 'currency', 'brand', 'images', 'specifications'],
+            'extraction_method': 'user_submission_only',
+            'limitations': ['page_unavailable', 'user_provided_details_not_page_verified', 'images_not_downloaded_or_pixel_reviewed']}
+    try:
+        page = fetch_product_page(url)
+    except ProductSourceError as exc:
+        if not extra or any(message in str(exc) for message in ('공개 인터넷 주소', '공개 HTTP/HTTPS', '상품 페이지 URL 형식')):
+            raise
+        raw = extra.encode('utf-8')
+        page = {'html': '', 'raw': raw, 'source': {'requested_url': url, 'final_url': None,
+            'fetched_at': None, 'provided_at': datetime.now(timezone.utc).isoformat(),
+            'sha256': hashlib.sha256(raw).hexdigest(), 'sha256_scope': 'user_provided_details',
+            'acquisition': 'user_submission_only', 'page_error': str(exc)[:500]}}
     root = Path(source_dir) if source_dir else Path(__file__).resolve().parents[1] / 'output/shopping-product-sources'
     archive = root / (page['source']['sha256'][:16] + '-' + uuid.uuid4().hex[:12])
     archive.mkdir(parents=True, exist_ok=True)
-    (archive / 'source.html').write_bytes(page.get('raw') or page['html'].encode('utf-8'))
+    (archive / ('provided-details.txt' if page['source'].get('acquisition') == 'user_submission_only' else 'source.html')).write_bytes(page.get('raw') or page['html'].encode('utf-8'))
     page['source']['archive_id'] = archive.name
     def record(value):
         (archive / 'analysis.json').write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
     record({'contract': CONTRACT, 'status': 'source_received', 'source': page['source']})
     try:
-        product = extract_product(page['html'], page['source']['final_url'])
+        product = supplied_product() if page['source'].get('acquisition') == 'user_submission_only' else extract_product(page['html'], page['source']['final_url'])
     except ProductSourceError as exc:
-        record({'contract': CONTRACT, 'status': 'needs_product_source', 'source': page['source'], 'error': str(exc)})
-        raise
+        if not extra:
+            record({'contract': CONTRACT, 'status': 'needs_product_source', 'source': page['source'], 'error': str(exc)})
+            raise
+        product = supplied_product()
+        product['limitations'].append('page_product_identity_not_confirmed')
     if provided_details:
         if not isinstance(provided_details, str):
             raise ProductSourceError('추가 상품 설명 형식을 확인하세요.')
-        extra = _text(provided_details, 12000)
         for start in range(0, len(extra), 2400):
             product['evidence'].append({'id': 'provided-' + str(start // 2400 + 1), 'field': 'provided_detail',
                 'value': extra[start:start + 2400], 'source': 'user_submission:product_details_not_page_verified'})
