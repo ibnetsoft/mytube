@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),rt=require('../../scripts/std_web_runtime.cjs'),ts=require('typescript')
-const {chatLocale,chatUiText}=rt.load('stdAiChatLocale'),{scriptFields,scriptOptionLabels}=rt.load('stdAiChatProduction')
-const keys=new Set([...scriptFields.map(f=>f.label),...Object.values(scriptOptionLabels)])
-for(const file of ['components/StdAiChatWindow.tsx','components/StdAiChatDelivery.tsx']){
+const {chatLocale,chatUiText}=rt.load('stdAiChatLocale'),{scriptFields,scriptOptionLabels,scriptDefaults}=rt.load('stdAiChatProduction')
+const keys=new Set([...scriptFields.map(f=>f.label),...Object.values(scriptOptionLabels),...Object.values(scriptDefaults()).filter(v=>typeof v==='string'&&v)])
+for(const file of ['components/StdAiChatWindow.tsx','components/StdAiChatDelivery.tsx','components/StdAiChatProductionSetup.tsx']){
  const tree=ts.createSourceFile(file,fs.readFileSync(path.join(rt.web,file),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX)
  function walk(n){if(ts.isCallExpression(n)&&n.expression.getText(tree)==='ui'&&ts.isStringLiteral(n.arguments[0]))keys.add(n.arguments[0].text);ts.forEachChild(n,walk)}walk(tree)
 }

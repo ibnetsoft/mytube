@@ -2,6 +2,7 @@ import {ChatDeliveryError,chatDelivery,registerChatProject,registerChatImage} fr
 import { validatedScriptSettings } from './stdAiChatProduction'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { requireStdUser } from './stdWeb'
+import {ProductionPlanError,productionPlans,productionChannels,saveProductionPlan} from './stdAiChatProductionPlans'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const terminal = ['completed','failed','interrupted','result_failed','cancelled']
@@ -137,6 +138,13 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
     try{
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
         const owner=auth.requester.email.toLowerCase()
+        if(parts.length===1&&parts[0]==='production-plans'){
+            if(req.method==='GET'){
+                const [history,channels]=await Promise.all([productionPlans(owner),productionChannels()])
+                return Response.json({...history,channels},{headers})
+            }
+            if(req.method==='POST')return Response.json(await saveProductionPlan(owner,await req.json()),{headers})
+        }
         if(!parts.length){
             if(req.method==='GET'){const url=new URL(req.url);return Response.json(await chatState(owner,url.searchParams.get('before'),(url.searchParams.get('requests')||'').split(',')),{headers})}
             if(req.method==='POST'){await enqueueChat(owner,await req.json());return Response.json(await chatState(owner),{headers})}
@@ -195,5 +203,5 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
             }
         }
         throw new ChatError('요청을 찾지 못했습니다.',404)
-    }catch(error){return Response.json({error:error instanceof ChatError||error instanceof ChatDeliveryError?error.message:'채팅 요청을 처리하지 못했습니다.'},{status:error instanceof ChatError||error instanceof ChatDeliveryError?error.status:503,headers})}
+    }catch(error){return Response.json({error:error instanceof ChatError||error instanceof ChatDeliveryError||error instanceof ProductionPlanError?error.message:'채팅 요청을 처리하지 못했습니다.'},{status:error instanceof ChatError||error instanceof ChatDeliveryError||error instanceof ProductionPlanError?error.status:503,headers})}
 }

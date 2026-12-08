@@ -11,6 +11,7 @@ assert(['127.0.0.1','localhost'].includes(new URL(base).hostname))
   const url=new URL(route.request().url());if(url.origin!==base)return route.abort()
   if(!url.pathname.startsWith('/api/'))return route.continue()
   if(!url.pathname.startsWith('/api/std/ai-chat'))return route.fulfill({json:{success:true,workers:[],templates:[]}})
+  if(url.pathname.endsWith('/production-plans'))return route.fulfill({json:{plans:[],channels:[],execution_enabled:false}})
   if(url.pathname.endsWith('/image'))return route.fulfill({contentType:'image/png',body:bytes})
   if(route.request().method()==='POST'){
    const body=route.request().postDataJSON();writes.push(body)
@@ -44,7 +45,7 @@ assert(['127.0.0.1','localhost'].includes(new URL(base).hostname))
   const authContext=await browser.newContext(),authPage=await authContext.newPage();let fallbackAuthorization=''
   process.loadEnvFile('.env.local');const key='sb-'+new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.split('.')[0]+'-auth-token'
   await authContext.addInitScript(({key})=>localStorage.setItem(key,JSON.stringify({access_token:'fixture-gotrue-token',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:{id:'11111111-2222-4333-a444-555555555555',email:'fixture@example.invalid',aud:'authenticated',role:'authenticated'}})),{key})
-  await authContext.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==base)return route.abort();if(url.pathname.startsWith('/api/std/ai-chat')){fallbackAuthorization=route.request().headers().authorization;return route.fulfill({json:{messages:[],tasks:{},actions:[],state:'idle',worker_online:true,older_cursor:null}})}return route.continue()})
+  await authContext.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==base)return route.abort();if(url.pathname.endsWith('/production-plans'))return route.fulfill({json:{plans:[],channels:[],execution_enabled:false}});if(url.pathname.startsWith('/api/std/ai-chat')){fallbackAuthorization=route.request().headers().authorization;return route.fulfill({json:{messages:[],tasks:{},actions:[],state:'idle',worker_online:true,older_cursor:null}})}return route.continue()})
   await authPage.goto(base+'/privacy');const authOpening=authContext.waitForEvent('page');await authPage.getByRole('button',{name:'AI채팅',exact:true}).click();const authChat=await authOpening
   await authChat.waitForURL(base+'/std/ai-chat#**');await authChat.getByText('통합워커 연결됨',{exact:true}).waitFor();assert.equal(fallbackAuthorization,'Bearer fixture-gotrue-token');await authContext.close()
   console.log('PASS: all-page launcher, popup reuse across navigation, explicit script-settings start, script result, standalone image request and authenticated SHA-verified image display')

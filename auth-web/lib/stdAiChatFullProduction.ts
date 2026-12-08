@@ -1,0 +1,24 @@
+import {validatedScriptSettings} from './stdAiChatProduction'
+
+export const FULL_PRODUCTION_CONTRACT='ai_chat_full_production_settings/v1'
+export const productionStageLabels:Record<string,string>={script:'대본 생성',images:'전체 씬 이미지',voice:'음성 비교·제작',postproduction:'자막·연출·음향·썸네일',render:'최종 렌더링',youtube:'유튜브 업로드'}
+export type ProductionChannel={id:number;name:string;handle:string}
+export type FullProductionSettings={
+    script:Record<string,string|number>
+    voice:{strategy:'audition_select'|'confirm_cast';notes:string}
+    delivery:{target:'render'|'youtube';channel_id:number|null;visibility:'private'|'public'}
+    allowed_stages:string[]
+}
+export type ProductionPlan={id:string;message:string;locale:string;status:'setup_confirmed';settings:FullProductionSettings;confirmed_at:string}
+export function validatedFullProductionSettings(value:any):FullProductionSettings {
+    if(!value||typeof value!=='object')throw Error('전체 제작 설정을 확인해 주세요.')
+    const script=validatedScriptSettings(value.script)
+    if(!['audition_select','confirm_cast'].includes(value.voice?.strategy)||typeof value.voice?.notes!=='string'||value.voice.notes.length>2000)throw Error('음성 선택 방식을 확인해 주세요.')
+    const delivery=value.delivery
+    if(!delivery||!['render','youtube'].includes(delivery.target)||!['private','public'].includes(delivery.visibility))throw Error('완료 범위와 공개 설정을 확인해 주세요.')
+    if(delivery.target==='youtube'&&(!Number.isSafeInteger(delivery.channel_id)||delivery.channel_id<1))throw Error('업로드할 유튜브 채널을 선택해 주세요.')
+    if(delivery.target==='render'&&(delivery.channel_id!==null||delivery.visibility!=='private'))throw Error('영상 저장 범위의 업로드 설정을 확인해 주세요.')
+    const stages=['script','images','voice','postproduction','render',...(delivery.target==='youtube'?['youtube']:[])]
+    if(!Array.isArray(value.allowed_stages)||JSON.stringify(value.allowed_stages)!==JSON.stringify(stages))throw Error('허용할 제작 단계를 확인해 주세요.')
+    return {script,voice:{strategy:value.voice.strategy,notes:value.voice.notes.trim()},delivery:{target:delivery.target,channel_id:delivery.channel_id,visibility:delivery.visibility},allowed_stages:stages}
+}
