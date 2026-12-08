@@ -9,7 +9,7 @@ export type FullProductionSettings={
     delivery:{target:'render'|'youtube';channel_id:number|null;visibility:'private'|'public'}
     allowed_stages:string[]
 }
-export type ProductionPlan={id:string;message:string;locale:string;status:'setup_confirmed';settings:FullProductionSettings;confirmed_at:string}
+export type ProductionPlan={id:string;message:string;locale:string;status:'setup_confirmed';settings:FullProductionSettings;confirmed_at:string;settings_sha256:string}
 export function validatedFullProductionSettings(value:any):FullProductionSettings {
     if(!value||typeof value!=='object')throw Error('전체 제작 설정을 확인해 주세요.')
     const script=validatedScriptSettings(value.script)

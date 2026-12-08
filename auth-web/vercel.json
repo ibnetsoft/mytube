@@ -1,4 +1,4 @@
 {
   "framework": "nextjs",
-  "crons": [{ "path": "/api/cron/tts", "schedule": "* * * * *" }]
+  "crons": [{ "path": "/api/cron/tts", "schedule": "* * * * *" }, { "path": "/api/cron/ai-chat-production", "schedule": "* * * * *" }]
 }

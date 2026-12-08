@@ -18,14 +18,14 @@ let browser,client,owner='chat-setup-'+suffix+'@example.invalid'
  }else token=rt.load('desktopSession').signDesktopSessionToken(owner)
  const call=async(body,auth=token)=>{const response=await fetch(base+'/api/std/ai-chat/production-plans',{headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()}}
  assert.equal((await call(null,'invalid')).status,401)
- const initial=await call();assert.equal(initial.status,200);assert.equal(initial.data.execution_enabled,false)
+ const initial=await call();assert.equal(initial.status,200);assert.equal(initial.data.execution_enabled,true)
  assert(initial.data.channels.every(c=>Object.keys(c).sort().join(',')==='handle,id,name'))
  const settings={script:{...rt.load('stdAiChatProduction').scriptDefaults(),title,category:'Test category'},voice:{strategy:'audition_select',notes:'Preserve selected voices'},delivery:{target:'render',channel_id:null,visibility:'private'},allowed_stages:['script','images','voice','postproduction','render']}
  const body={id:crypto.randomUUID(),contract:'ai_chat_full_production_settings/v1',message:title,locale:'ko',settings,confirmed:true}
  assert.equal((await call({...body,confirmed:false})).status,400)
  assert.equal((await call({...body,settings:{...settings,allowed_stages:['script']}})).status,400)
  assert.equal((await call({...body,settings:{...settings,delivery:{target:'youtube',channel_id:2147483647,visibility:'private'},allowed_stages:[...settings.allowed_stages,'youtube']}})).status,400)
- const saved=await call(body);assert.equal(saved.status,200);ids.push(body.id);assert.equal(saved.data.plan.status,'setup_confirmed');assert.equal(saved.data.execution_enabled,false)
+ const saved=await call(body);assert.equal(saved.status,200);ids.push(body.id);assert.equal(saved.data.plan.status,'setup_confirmed');assert.equal(saved.data.execution_enabled,true);assert.equal(saved.data.started,false)
  const duplicates=await Promise.all([call(body),call(body)]);assert(duplicates.every(r=>r.status===200&&r.data.plan.id===body.id))
  assert.equal((await call({...body,message:title+' changed'})).status,409)
  if(!remote){
@@ -67,7 +67,7 @@ let browser,client,owner='chat-setup-'+suffix+'@example.invalid'
  await page.locator('[data-production-plans]').waitFor()
  await page.locator('[data-production-plans] > summary').click()
  await page.locator('[data-production-plan="'+posts[0].id+'"] > summary').click()
- await page.locator('[data-production-plan="'+posts[0].id+'"]').getByText('설정이 저장되었습니다. 전체 제작 자동 실행은 연결 준비 중입니다.',{exact:true}).waitFor()
+ await page.locator('[data-production-plan="'+posts[0].id+'"]').getByText('설정이 저장되었습니다. 제작 시작을 눌러 실행할 수 있습니다.',{exact:true}).waitFor()
  await page.screenshot({path:path.join(output,remote?'production-setup-live.png':'production-setup-local.png')})
  await page.evaluate(()=>localStorage.setItem('air-ai-chat-locale','th'))
  const thaiHydrated=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/std/ai-chat'&&response.status()===200)
@@ -84,6 +84,7 @@ let browser,client,owner='chat-setup-'+suffix+'@example.invalid'
  assert.deepEqual(errors,[])
  // Settings must not be represented as worker requests, much less finished media.
  const jobs=await db.from('std_ai_chat_requests').select('id').in('id',ids);if(jobs.error)throw jobs.error;assert.deepEqual(jobs.data,[])
+ const runs=await db.from('std_ai_chat_production_runs').select('id').in('plan_id',ids);if(runs.error)throw runs.error;assert.deepEqual(runs.data,[])
  const proof={base,ids,authenticated_save_and_db_readback:true,idempotent:true,ownership_isolation:!remote,public_consent_enforced:true,anonymous_denied:true,browser_confirmation_and_reload:true,thai_dialog:true,no_production_enqueued:true,at:new Date().toISOString()}
  fs.writeFileSync(path.join(output,remote?'production-setup-live.json':'production-setup-local.json'),JSON.stringify(proof,null,2));console.log(JSON.stringify(proof))
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{

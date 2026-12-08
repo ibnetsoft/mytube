@@ -1,0 +1,129 @@
+import {supabaseAdmin as db} from './supabaseAdmin'
+import {registerChatProject,registerChatImage,ChatDeliveryError} from './stdAiChatDelivery'
+import {ProductionPlanError} from './stdAiChatProductionPlans'
+
+const columns='id,plan_id,state,stage,revision,project_id,script_request_id,current_request_id,scene_cursor,scene_count,detail,started_at,updated_at'
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+const errors:Record<string,string>={missing:'전체 제작 작업을 찾지 못했습니다.',stale:'작업 상태가 바뀌었습니다. 새로 확인해 주세요.',busy:'진행 중인 전체 제작 작업을 먼저 확인해 주세요.',worker:'대본·이미지 워커 연결 설정이 필요합니다.',state:'현재 상태에서는 이 동작을 실행할 수 없습니다.',invalid:'전체 제작 요청을 확인해 주세요.'}
+async function read(query:any){const result=await query;if(result.error)throw new ProductionPlanError('전체 제작 저장소에 연결하지 못했습니다.',503);return result.data}
+async function rpc(name:string,args:any){const result=await read(db.rpc(name,args));if(result?.error)throw new ProductionPlanError(errors[result.error]||errors.invalid,409);return result}
+
+export async function productionRuns(owner:string) {
+    const runs=await read(db.from('std_ai_chat_production_runs').select(columns).eq('owner_email',owner).order('started_at',{ascending:false}).limit(10))
+    const ids=runs.map((run:any)=>run.current_request_id).filter(Boolean)
+    const children=ids.length?await read(db.from('std_ai_chat_requests').select('id,state,attempt,detail:progress->>detail,progress_attempt:progress->>attempt').eq('owner_email',owner).in('id',ids)):[]
+    return {runs:runs.map((run:any)=>{const child=children.find((child:any)=>child.id===run.current_request_id);return {...run,child:child?{id:child.id,state:child.state,attempt:child.attempt,detail:Number(child.progress_attempt)===child.attempt?child.detail:null}:null}}),execution_enabled:true,automatic_stages:['script','registration','images']}
+}
+export async function startProductionRun(owner:string,body:any) {
+    if(body?.confirmed!==true||!uuid.test(body.plan_id)||!/^[a-f0-9]{64}$/.test(body.expected_hash))throw new ProductionPlanError('저장된 설정을 확인하고 제작 시작을 눌러 주세요.')
+    return rpc('std_ai_chat_production_start',{p_owner:owner,p_plan:body.plan_id,p_hash:body.expected_hash})
+}
+export async function controlProductionRun(owner:string,id:string,body:any) {
+    if(!uuid.test(id)||!Number.isSafeInteger(body?.expected_revision)||!['cancel','retry'].includes(body.action))throw new ProductionPlanError('전체 제작 작업과 실행 상태를 확인해 주세요.')
+    return rpc('std_ai_chat_production_control',{p_owner:owner,p_id:id,p_revision:body.expected_revision,p_action:body.action})
+}
+
+export type ProductionRunPorts={
+    child:(id:string)=>Promise<any>
+    dispatch:(message:string,context:any,receipt:any)=>Promise<any>
+    checkpoint:(patch:any)=>Promise<any>
+    registerProject:(id:string,attempt:number)=>Promise<any>
+    projectScenes:(id:string)=>Promise<any[]>
+    scene:(projectId:string,number:number)=>Promise<any>
+    step:(id:string)=>Promise<any>
+    registerImage:(id:string,attempt:number,revision:string)=>Promise<any>
+}
+// Each invocation advances one durable boundary. Generation always stays in the
+// paired local worker. Tests can exercise failures without generating any media.
+export async function advanceProductionRun(run:any,ports:ProductionRunPorts) {
+    const checkpoint=ports.checkpoint
+    const child=run.current_request_id?await ports.child(run.current_request_id):null
+    if(run.current_request_id&&!child)throw new Error('연결된 제작 요청을 찾지 못했습니다.')
+    if(run.cancel_requested){
+        if(child&&!['completed','failed','result_failed','cancelled'].includes(child.state))return checkpoint({detail:'전체 제작 취소 확인 중'})
+        return checkpoint({state:'cancelled',detail:'전체 제작이 취소되었습니다. 완료된 결과는 보존했습니다.'})
+    }
+    if(child&&['failed','interrupted','result_failed','cancelled','cancel_pending'].includes(child.state))return checkpoint({state:'failed',detail:'현재 단계의 작업 상태를 확인하고 같은 요청으로 다시 시도해 주세요.'})
+    if(child&&child.state!=='completed')return checkpoint({detail:run.stage==='script'?'대본워커에서 대본 생성 중':'대본워커에서 씬 이미지 생성 중'})
+    if(run.stage==='script'){
+        if(!child){
+            const result=await ports.dispatch(run.plan.message,null,{contract:'ai_chat_script_settings/v1',confirmed:true,settings:run.plan.settings.script})
+            return checkpoint({detail:result?.error==='busy'?'다른 채팅 작업 완료 대기':'대본워커 수신 대기'})
+        }
+        if(!/^[a-f0-9]{64}$/.test(child.progress?.result?.sha256||''))throw new Error('검증된 대본 결과가 필요합니다.')
+        return checkpoint({stage:'registration',detail:'생성된 대본을 웹 프로젝트에 등록 중'})
+    }
+    if(run.stage==='registration'){
+        if(child?.id!==run.script_request_id||child?.mode!=='script_generate')throw new Error('원본 대본 요청 연결이 다릅니다.')
+        const delivery=await ports.registerProject(child.id,child.attempt)
+        const scenes=await ports.projectScenes(delivery.project_id)
+        if(!scenes.length||scenes.length>1000||scenes.some((scene,i)=>scene.scene_number!==i+1))throw new Error('웹 프로젝트의 씬 순서를 확인해 주세요.')
+        return checkpoint({stage:'images',project_id:delivery.project_id,scene_count:scenes.length,scene_cursor:1,current_request_id:null,detail:'웹 프로젝트 등록 완료 · 전체 씬 이미지 준비'})
+    }
+    if(run.stage==='images'){
+        if(run.scene_cursor>run.scene_count)return checkpoint({stage:'voice',state:'waiting_input',current_request_id:null,detail:'대본과 전체 씬 이미지가 등록되었습니다. 다음은 음성 비교·제작 연결입니다.'})
+        if(!child){
+            const source=await ports.child(run.script_request_id)
+            if(source?.state!=='completed'||source.mode!=='script_generate')throw new Error('원본 대본 상태가 바뀌었습니다.')
+            const scene=await ports.scene(run.project_id,run.scene_cursor)
+            if(!scene)throw new Error('이미지를 제작할 웹 씬을 찾지 못했습니다.')
+            const context={project_id:run.project_id,scene_number:run.scene_cursor,source_scene_revision:scene.updated_at,scene_text:String(scene.scene_text||'').slice(0,2000),can_edit:true,view:'full_production'}
+            const receipt={contract:'ai_chat_image_source/v1',source_script_request_id:source.id,source_scene_number:run.scene_cursor,source_script_sha256:source.progress.result.sha256}
+            const result=await ports.dispatch(run.plan.message,context,receipt)
+            return checkpoint({detail:result?.error==='busy'?'다른 채팅 작업 완료 대기':'대본워커 수신 대기'})
+        }
+        if(child.mode!=='image_generate'||child.receipt?.source_script_request_id!==run.script_request_id||child.receipt?.source_scene_number!==run.scene_cursor)throw new Error('씬 이미지 요청의 원본 연결이 다릅니다.')
+        const step=await ports.step(child.id),revision=step?.input?.context?.source_scene_revision
+        if(!revision)throw new Error('이미지 제작 전의 씬 버전이 없습니다.')
+        const delivered=await ports.registerImage(child.id,child.attempt,revision)
+        if(!delivered.registered||!delivered.selected)return checkpoint({state:'waiting_input',detail:'웹의 현재 씬과 생성 결과를 확인한 뒤 이어서 진행해 주세요.'})
+        return checkpoint({scene_cursor:run.scene_cursor+1,current_request_id:null,detail:'씬 이미지 등록 완료 · 다음 씬 준비'})
+    }
+    return checkpoint({state:'waiting_input',detail:'다음 제작 단계의 연결과 설정을 확인해 주세요.'})
+}
+
+export async function processProductionRuns(id?:string) {
+    const run=await read(db.rpc('std_ai_chat_production_claim',{p_id:id||null}))
+    if(!run)return {idle:true}
+    const checkpoint=(patch:any)=>rpc('std_ai_chat_production_checkpoint',{p_id:run.id,p_lease:run.lease_token,p_patch:patch})
+    const child=async(childId:string)=>{
+        const row=await read(db.from('std_ai_chat_requests').select('id,mode,state,attempt,receipt,sha:progress->result->>sha256').eq('id',childId).eq('owner_email',run.owner_email).maybeSingle())
+        return row?{...row,progress:{result:{sha256:row.sha}}}:null
+    }
+    try{
+        await advanceProductionRun(run,{
+            child,checkpoint,
+            dispatch:async(message,context,receipt)=>{
+                const result=await read(db.rpc('std_ai_chat_production_dispatch',{p_id:run.id,p_lease:run.lease_token,p_message:message,p_context:context,p_receipt:receipt}))
+                if(result?.error&&!['busy','stale'].includes(result.error))throw new Error(errors[result.error]||errors.invalid)
+                return result
+            },
+            registerProject:(childId,attempt)=>registerChatProject(run.owner_email,childId,attempt),
+            projectScenes:async(projectId)=>{
+                const project=await read(db.from('std_projects').select('id').eq('id',projectId).eq('employee_email',run.owner_email).maybeSingle())
+                if(!project)throw new Error('등록된 내 프로젝트를 찾지 못했습니다.')
+                return read(db.from('std_project_scenes').select('scene_number').eq('project_id',projectId).order('scene_number').limit(1000))
+            },
+            scene:async(projectId,number)=>{
+                const project=await read(db.from('std_projects').select('id,status,submitted_at').eq('id',projectId).eq('employee_email',run.owner_email).maybeSingle())
+                if(!project||project.submitted_at||!['claimed','in_progress'].includes(project.status))throw new Error('현재 편집 가능한 내 프로젝트가 아닙니다.')
+                return read(db.from('std_project_scenes').select('scene_number,scene_text,updated_at').eq('project_id',projectId).eq('scene_number',number).maybeSingle())
+            },
+            step:(childId)=>read(db.from('std_ai_chat_production_steps').select('input').eq('run_id',run.id).eq('request_id',childId).maybeSingle()),
+            registerImage:(childId,attempt,revision)=>registerChatImage(run.owner_email,childId,attempt,revision,false),
+        })
+    }catch(error){
+        await checkpoint({state:error instanceof ChatDeliveryError&&error.status===409?'waiting_input':'failed',detail:error instanceof Error?error.message:'전체 제작 단계 처리에 실패했습니다.'})
+    }
+    return {processed:run.id}
+}
+
+export async function processProductionRunBatch(id?:string) {
+    const processed:string[]=[],deadline=Date.now()+40000
+    for(let i=0;i<8&&Date.now()<deadline;i++){
+        const result=await processProductionRuns(id)
+        if(result.idle)break
+        if(result.processed)processed.push(result.processed)
+    }
+    return {processed}
+}

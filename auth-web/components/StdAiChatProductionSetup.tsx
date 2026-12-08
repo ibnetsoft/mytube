@@ -2,12 +2,17 @@
 
 import {useEffect,useRef,useState} from 'react'
 import {useChatUi} from './StdAiChatLocale'
+import {StdAiChatProductionRuns} from './StdAiChatProductionRuns'
 import {scriptDefaults,scriptFields,scriptOptionLabels} from '@/lib/stdAiChatProduction'
 import {FULL_PRODUCTION_CONTRACT,productionStageLabels,validatedFullProductionSettings,type FullProductionSettings,type ProductionChannel,type ProductionPlan} from '@/lib/stdAiChatFullProduction'
 
 export function StdAiChatProductionPlans({message,open,onClose,api}:{message:string;open:boolean;onClose:()=>void;api:(path:string,body?:any)=>Promise<any>}) {
     const {ui}=useChatUi()
     const [plans,setPlans]=useState<ProductionPlan[]>([]),[channels,setChannels]=useState<ProductionChannel[]>([]),[error,setError]=useState(''),[copy,setCopy]=useState<ProductionPlan|null>(null),[refresh,setRefresh]=useState(0)
+    const [startPlan,setStartPlan]=useState<ProductionPlan|null>(null),[starting,setStarting]=useState(false)
+    const startFlight=useRef(false)
+    const startDialog=useRef<HTMLDivElement>(null),startTitle=useRef<HTMLHeadingElement>(null)
+    useEffect(()=>{if(!startPlan)return;const previous=document.activeElement as HTMLElement|null;startTitle.current?.focus();return()=>previous?.focus()},[startPlan])
     useEffect(()=>{
         let stopped=false
         const load=()=>void api('/production-plans').then(data=>{if(!Array.isArray(data.plans)||!Array.isArray(data.channels))throw Error('전체 제작 설정을 불러오지 못했습니다.');if(!stopped){setPlans(data.plans);setChannels(data.channels);setError('')}}).catch(e=>{if(!stopped)setError(e instanceof Error?e.message:'전체 제작 설정을 불러오지 못했습니다.')})
@@ -15,17 +20,38 @@ export function StdAiChatProductionPlans({message,open,onClose,api}:{message:str
         return()=>{stopped=true;window.removeEventListener('focus',load)}
     },[api,refresh])
     const saved=(plan:ProductionPlan)=>{setPlans(old=>[plan,...old.filter(row=>row.id!==plan.id)].slice(0,10));setCopy(null);onClose();setError('')}
+    const start=async()=>{
+        if(!startPlan||startFlight.current)return
+        startFlight.current=true;setStarting(true);setError('')
+        try{await api('/production-runs',{plan_id:startPlan.id,expected_hash:startPlan.settings_sha256,confirmed:true});setStartPlan(null);setRefresh(n=>n+1)}
+        catch(e){setError(e instanceof Error?e.message:'전체 제작 요청을 확인해 주세요.')}
+        finally{startFlight.current=false;setStarting(false)}
+    }
     return <>
         {(open||copy)&&<StdAiChatProductionSetup message={copy?.message||message} initial={copy?.settings} api={api} onSaved={saved} onClose={()=>{setCopy(null);onClose()}}/>}
+        {startPlan&&<div ref={startDialog} role="dialog" aria-modal="true" aria-labelledby="production-start-title" className="fixed inset-0 z-50 flex flex-col bg-slate-950 p-4" onKeyDown={event=>{
+            if(event.key==='Escape'&&!starting){event.preventDefault();setStartPlan(null);setError('')}
+            if(event.key==='Tab'){
+                const nodes=Array.from(startDialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled)')||[]),first=nodes[0],last=nodes[nodes.length-1]
+                if(event.shiftKey&&(document.activeElement===first||document.activeElement===startTitle.current)){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
+            }
+        }}>
+            <header className="flex shrink-0 justify-between"><h2 ref={startTitle} tabIndex={-1} id="production-start-title" className="outline-none">{ui('전체 제작 시작 확인')}</h2><button type="button" disabled={starting} onClick={()=>{setStartPlan(null);setError('')}} aria-label={ui('설정 닫기')}>✕</button></header>
+            <div className="mt-3 min-h-0 flex-1 overflow-auto"><p className="mb-3 whitespace-pre-wrap break-words text-xs">{startPlan.message}</p><ProductionPlanSummary settings={startPlan.settings}/><p className="mt-3 rounded border border-blue-300/20 p-2 text-xs text-blue-200">{ui('대본 생성·웹 등록·전체 씬 이미지를 자동으로 제작합니다. 음성·최종 렌더·업로드는 다음 연결 단계로 표시합니다.')}</p>{startPlan.settings.delivery.channel_id&&<p className="mt-2 text-xs">{ui('유튜브 채널')}: {channels.find(channel=>channel.id===startPlan.settings.delivery.channel_id)?.name||startPlan.settings.delivery.channel_id}</p>}</div>
+            {error&&<p role="alert" className="mt-2 text-xs text-amber-200">{ui(error)}</p>}
+            <button type="button" disabled={starting} onClick={()=>void start()} className="mt-3 shrink-0 rounded bg-blue-600 p-3 text-sm disabled:opacity-40">{ui(starting?'저장 중…':'이 설정으로 제작 시작')}</button>
+        </div>}
+        <StdAiChatProductionRuns api={api} refresh={refresh} plans={plans}/>
         {error&&<p role="alert" className="text-xs text-amber-200">{ui(error)} <button type="button" onClick={()=>setRefresh(n=>n+1)} className="underline">{ui('다시 불러오기')}</button></p>}
         {plans.length>0&&<details className="rounded-xl border border-blue-400/30 bg-slate-900 p-3 text-xs" data-production-plans>
-            <summary>{ui('전체 제작 설정')} · {ui('설정 확정 · 실행 연결 대기')}</summary>
+            <summary>{ui('전체 제작 설정')} · {ui('설정 저장됨')}</summary>
             <div className="mt-3 max-h-[50dvh] space-y-4 overflow-y-auto">{plans.map(plan=><details key={plan.id} className="border-t border-white/15 pt-2" data-production-plan={plan.id}>
                 <summary className="break-words">{String(plan.settings.script.title)}</summary>
                 <p className="my-2 whitespace-pre-wrap break-words text-slate-300">{plan.message}</p>
                 <ProductionPlanSummary settings={plan.settings}/>
                 {plan.settings.delivery.channel_id&&<p className="mt-2">{ui('유튜브 채널')}: {channels.find(channel=>channel.id===plan.settings.delivery.channel_id)?.name||plan.settings.delivery.channel_id}</p>}
-                <p className="mt-2 text-amber-200">{ui('설정이 저장되었습니다. 전체 제작 자동 실행은 연결 준비 중입니다.')}</p>
+                <p className="mt-2 text-blue-200">{ui('설정이 저장되었습니다. 제작 시작을 눌러 실행할 수 있습니다.')}</p>
+                <button type="button" onClick={()=>{setError('');setStartPlan(plan)}} className="mr-2 mt-2 rounded bg-blue-600 px-2 py-1">{ui('제작 시작')}</button>
                 <button type="button" onClick={()=>setCopy(plan)} className="mt-2 rounded border border-blue-400/40 px-2 py-1">{ui('설정 복사·수정')}</button>
             </details>)}</div>
         </details>}
@@ -100,7 +126,7 @@ export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose}:{
                         <div className="text-xs"><p className="text-slate-400">{ui('허용할 제작 단계')}</p><p className="mt-1 leading-6">{settings.allowed_stages.map(stage=>ui(productionStageLabels[stage])).join(' → ')}</p></div>
                     </fieldset>
                 </>}
-                <p className="rounded border border-amber-300/20 p-2 text-xs text-amber-200">{ui('지금은 설정을 확정·저장합니다. 전체 제작 자동 실행은 연결 준비 중이며, 저장만으로 제작이나 업로드를 시작하지 않습니다.')}</p>
+                <p className="rounded border border-amber-300/20 p-2 text-xs text-amber-200">{ui('설정 저장 후 제작 시작을 눌러야 실행됩니다. 저장만으로 제작이나 업로드를 시작하지 않습니다.')}</p>
             </div>
             {error&&<p role="alert" className="shrink-0 py-2 text-xs text-amber-200">{ui(error)}</p>}
             <footer className="mt-3 flex shrink-0 gap-2">{review&&<button type="button" disabled={saving} onClick={edit} className="rounded border border-white/25 px-3 py-2 text-sm">{ui('설정 수정')}</button>}<button type="submit" disabled={saving||review&&(!confirmed||delivery.visibility==='public'&&!publicConfirmed)} className="min-w-0 flex-1 rounded bg-blue-600 p-3 text-sm disabled:opacity-40">{ui(saving?'저장 중…':review?'설정 확정·저장':'전체 설정 검토')}</button></footer>

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {FULL_PRODUCTION_CONTRACT,validatedFullProductionSettings,type ProductionChannel} from './stdAiChatFullProduction'
 
-const columns='id,message,locale,status,settings,confirmed_at'
+const columns='id,message,locale,status,settings,confirmed_at,settings_sha256'
 export class ProductionPlanError extends Error {constructor(message:string,public status=400){super(message)}}
 export async function productionChannels():Promise<ProductionChannel[]> {
     // Public channel labels only. Saving a target is not an upload entitlement.
@@ -13,7 +13,7 @@ export async function productionChannels():Promise<ProductionChannel[]> {
 export async function productionPlans(owner:string) {
     const {data,error}=await db.from('std_ai_chat_production_plans').select(columns).eq('owner_email',owner).order('confirmed_at',{ascending:false}).limit(10).abortSignal(AbortSignal.timeout(15000))
     if(error)throw new ProductionPlanError('전체 제작 설정을 불러오지 못했습니다.',503)
-    return {plans:data||[],execution_enabled:false}
+    return {plans:data||[],execution_enabled:true}
 }
 export async function saveProductionPlan(owner:string,body:any) {
     if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body?.id)||body.contract!==FULL_PRODUCTION_CONTRACT||body.confirmed!==true)throw new ProductionPlanError('설정을 검토하고 확정·저장을 눌러 주세요.')
@@ -30,9 +30,8 @@ export async function saveProductionPlan(owner:string,body:any) {
         const prior=await db.from('std_ai_chat_production_plans').select('id,message,locale,status,settings,confirmed_at,settings_sha256').eq('id',body.id).eq('owner_email',owner).abortSignal(AbortSignal.timeout(15000)).maybeSingle()
         if(prior.error)throw new ProductionPlanError('전체 제작 설정 저장을 확인하지 못했습니다.',503)
         if(!prior.data||prior.data.settings_sha256!==hash)throw new ProductionPlanError('같은 설정 ID의 내용이 변경되었습니다.',409)
-        const {settings_sha256,...plan}=prior.data
-        return {plan,execution_enabled:false}
+        return {plan:prior.data,execution_enabled:true,started:false}
     }
     if(inserted.error)throw new ProductionPlanError('전체 제작 설정을 저장하지 못했습니다.',503)
-    return {plan:inserted.data,execution_enabled:false}
+    return {plan:inserted.data,execution_enabled:true,started:false}
 }
