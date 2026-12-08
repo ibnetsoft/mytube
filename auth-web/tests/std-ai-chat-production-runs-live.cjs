@@ -29,6 +29,9 @@ async function checked(query){const r=await query;if(r.error)throw r.error;retur
  const other=rt.load('desktopSession').signDesktopSessionToken('other-'+suffix+'@example.invalid')
  assert.equal((await call('production-runs',null,other)).data.runs.length,0)
  assert.equal((await call('production-runs/'+runId+'/advance',{},other)).status,404)
+ assert.equal((await call('production-runs/'+runId+'/voice',null,other)).status,404)
+ assert.equal((await call('production-runs/'+runId+'/media?asset='+crypto.randomUUID(),null,other)).status,404)
+ assert.equal((await call('production-runs/'+runId+'/voice',{action:'review',expected_revision:starts[0].data.runs[0].revision,reviewed:true})).status,409)
  // A fixture failure verifies recovery through the existing queue control RPC.
  await checked(db.from('std_ai_chat_requests').update({state:'failed',progress:{attempt:1,detail:'Fixture failure'}}).eq('id',child.id))
  await checked(db.from('std_ai_chat_production_runs').update({next_tick_at:new Date(0).toISOString()}).eq('id',runId))

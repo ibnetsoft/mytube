@@ -22,6 +22,7 @@ from motion_media_storage import media_directory
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'worker'))
+from worker.chat_render_cancel import RenderStopUnconfirmed
 CHECKS=('source_identity','framing','motion','lighting','continuity','artifacts','narration_integrity','ai_segment')
 
 
@@ -846,6 +847,8 @@ def process_one(engine='ae', job_id=None):
     require_engine(engine, (frozen.get('final_renderer') or {}).get('engine','python'))
     from wuxia_worker_contract import claim_acknowledgement
     acknowledgement=claim_acknowledgement(frozen,meta,token)
+    if meta.get('chat_execution_contract')=='chat_voice_final/v1':
+        acknowledgement['chat_execution_ack']={'contract':'chat_voice_final/v1','lease_token':token}
     rows=ae._request('PATCH',url,{**headers,'Prefer':'return=representation'},params={'id':'eq.'+job['id'],'updated_at':'eq.'+job['updated_at']},json={'metadata':{**meta,'state':'processing','worker_token':token,'heartbeat_at':ae._now(),**acknowledgement},'updated_at':ae._now()}).json()
     if not rows:return False
     meta=rows[0]['metadata'];stopped=threading.Event();lost=threading.Event();lock=threading.Lock()
@@ -858,8 +861,11 @@ def process_one(engine='ae', job_id=None):
             if not isinstance(result,dict):lost.set();raise LeaseLost('Worker lease lost')
             meta.update(result)
             return copy.deepcopy(meta)
-    def fresh():
+    def check_active():
         if lost.is_set():raise LeaseLost('Worker lease lost')
+        if meta.get('cancel_requested'):raise ProjectClosed('Production run cancellation requested')
+    def fresh():
+        check_active()
         project=ae._request('GET',base+'/rest/v1/std_projects',headers,params={'id':'eq.'+job['project_id'],'select':'status,submitted_at'}).json()
         from worker.workflow_roles import assert_project
         if project:assert_project(project[0],POSTPRODUCTION)
@@ -899,7 +905,10 @@ def process_one(engine='ae', job_id=None):
             for missing in (authored_scene.get('saved_direction_binding') or {}).get('pending_requirements',[]):
                 quality_note(snapshot,authored_scene,'saved_direction_materials',json.dumps(missing,ensure_ascii=False))
         save(review_policy=ADVISORY_POLICY,review_policy_authorization=AUTHORIZATION)
-        runner=CodexStagedContentRunner()
+        def new_runner():
+            prepared=CodexStagedContentRunner();prepared.cancel_check=check_active
+            return prepared
+        runner=new_runner()
         save(total_scenes=len(snapshot['scenes']),phase='source_preparation' if playbook else 'direction',
              progress='저장된 씬 지시와 확정 음성 연결' if playbook else '원본과 최종 음성 확인',current_activity=None,error=None)
         def download(asset,name):
@@ -942,7 +951,7 @@ def process_one(engine='ae', job_id=None):
                     if playbook:
                         save(current_scene=number,phase='source_preparation',progress=f'{number}씬 · 새 원화 첫 확인',
                              current_activity=motion_progress(scene,'새 원화 첫 확인'))
-                    anatomy_runner=MotionAttachmentRunner(CodexStagedContentRunner(),anatomy_root,directory)
+                    anatomy_runner=MotionAttachmentRunner(new_runner(),anatomy_root,directory)
                     state={'asset_id':str(scene['source'].get('id') or anatomy['cut_id']),'sha256':anatomy['source_sha256']}
                     def copy_anatomy_source(_state,target):shutil.copyfile(sources[number],target)
                     review=review_state(state,{'scene_id':anatomy['cut_id']},str(job['id']),copy_anatomy_source,fresh,anatomy_runner)
@@ -1404,12 +1413,16 @@ def process_one(engine='ae', job_id=None):
         stopped.set();thread.join(timeout=2)
         ae._request('POST',base+'/rest/v1/rpc/complete_std_motion_job',headers,json={'p_job_id':job['id'],'p_token':token,'p_asset_id':asset_id,
             'p_review':review,'p_final':{'gcs_bucket':bucket,'gcs_path':key,'sha256':output_hash,'review_bucket':review_bucket,'review_path':review_key}})
+    except RenderStopUnconfirmed:
+        meta['cancel_unconfirmed']=True
+        try:save(state='processing',phase='cancel_pending',cancel_unconfirmed=True,progress='작업 프로세스 종료 확인이 필요합니다.')
+        except Exception:pass
     except ProjectClosed:
         try:save(state='cancelled',phase='cancelled',progress='종료된 프로젝트 · 작업 중단')
         except Exception:pass
     except LeaseLost:pass
     except Exception as error:
-        if not lost.is_set():
+        if not lost.is_set() and not meta.get('cancel_unconfirmed'):
             try:
                 from datetime import datetime,timezone,timedelta
                 attempts=int(meta.get('technical_attempts') or 0)+1
@@ -1418,6 +1431,9 @@ def process_one(engine='ae', job_id=None):
             except Exception:pass
     finally:
         stopped.set();thread.join(timeout=2);input_pins.close()
+        if meta.get('cancel_requested') and not meta.get('cancel_unconfirmed') and not lost.is_set():
+            try:save(state='cancelled',phase='cancelled',execution_stopped=True,progress='전체 제작 취소 · 실제 렌더 실행 종료 확인')
+            except Exception:pass
     return True
 
 

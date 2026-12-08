@@ -15,10 +15,8 @@ export function validatedFullProductionSettings(value:any):FullProductionSetting
     const script=validatedScriptSettings(value.script)
     if(!['audition_select','confirm_cast'].includes(value.voice?.strategy)||typeof value.voice?.notes!=='string'||value.voice.notes.length>2000)throw Error('음성 선택 방식을 확인해 주세요.')
     const delivery=value.delivery
-    if(!delivery||!['render','youtube'].includes(delivery.target)||!['private','public'].includes(delivery.visibility))throw Error('완료 범위와 공개 설정을 확인해 주세요.')
-    if(delivery.target==='youtube'&&(!Number.isSafeInteger(delivery.channel_id)||delivery.channel_id<1))throw Error('업로드할 유튜브 채널을 선택해 주세요.')
-    if(delivery.target==='render'&&(delivery.channel_id!==null||delivery.visibility!=='private'))throw Error('영상 저장 범위의 업로드 설정을 확인해 주세요.')
-    const stages=['script','images','voice','postproduction','render',...(delivery.target==='youtube'?['youtube']:[])]
+    if(!delivery||delivery.target!=='render'||delivery.channel_id!==null||delivery.visibility!=='private')throw Error('전체 제작은 최종 영상 저장까지만 실행합니다.')
+    const stages=['script','images','voice','postproduction','render']
     if(!Array.isArray(value.allowed_stages)||JSON.stringify(value.allowed_stages)!==JSON.stringify(stages))throw Error('허용할 제작 단계를 확인해 주세요.')
     return {script,voice:{strategy:value.voice.strategy,notes:value.voice.notes.trim()},delivery:{target:delivery.target,channel_id:delivery.channel_id,visibility:delivery.visibility},allowed_stages:stages}
 }

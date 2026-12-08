@@ -24,7 +24,8 @@ const base=()=>({id:'run',stage:'script',scene_cursor:1,scene_count:0,plan:{mess
   run={...run,current_request_id:child.id}
   await advanceProductionRun(run,ports);assert.equal(run.scene_cursor,number+1)
  }
- await advanceProductionRun(run,ports);assert.equal(run.stage,'voice');assert.equal(run.state,'waiting_input');assert.equal(images,2);assert.equal(dispatched,3)
+ await advanceProductionRun(run,ports);assert.equal(run.stage,'voice');assert.equal(images,2);assert.equal(dispatched,3)
+ await advanceProductionRun(run,ports);assert.equal(run.state,'waiting_input')
  assert(!Object.hasOwn(run,'completed'))
  run={...base(),cancel_requested:true,current_request_id:'image-2'};child.state='working'
  await advanceProductionRun(run,ports);assert(!last.state);assert.equal(dispatched,3)

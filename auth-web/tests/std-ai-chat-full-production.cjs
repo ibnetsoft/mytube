@@ -36,7 +36,7 @@ let browser,client,owner='chat-setup-'+suffix+'@example.invalid'
  if(initial.data.channels.length){
   const youtube={...body,id:crypto.randomUUID(),settings:{...settings,delivery:{target:'youtube',channel_id:initial.data.channels[0].id,visibility:'public'},allowed_stages:[...settings.allowed_stages,'youtube']}}
   assert.equal((await call(youtube)).status,400)
-  const permitted=await call({...youtube,public_confirmed:true});assert.equal(permitted.status,200);ids.push(youtube.id)
+  const permitted=await call({...youtube,public_confirmed:true});assert.equal(permitted.status,400)
  }
  const row=await db.from('std_ai_chat_production_plans').select('id,owner_email,settings,status,settings_sha256').eq('id',body.id).single();if(row.error)throw row.error
  assert.equal(row.data.owner_email,owner);assert.deepEqual(row.data.settings,settings);assert.match(row.data.settings_sha256,/^[a-f0-9]{64}$/)
@@ -85,7 +85,7 @@ let browser,client,owner='chat-setup-'+suffix+'@example.invalid'
  // Settings must not be represented as worker requests, much less finished media.
  const jobs=await db.from('std_ai_chat_requests').select('id').in('id',ids);if(jobs.error)throw jobs.error;assert.deepEqual(jobs.data,[])
  const runs=await db.from('std_ai_chat_production_runs').select('id').in('plan_id',ids);if(runs.error)throw runs.error;assert.deepEqual(runs.data,[])
- const proof={base,ids,authenticated_save_and_db_readback:true,idempotent:true,ownership_isolation:!remote,public_consent_enforced:true,anonymous_denied:true,browser_confirmation_and_reload:true,thai_dialog:true,no_production_enqueued:true,at:new Date().toISOString()}
+ const proof={base,ids,authenticated_save_and_db_readback:true,idempotent:true,ownership_isolation:!remote,upload_target_rejected:true,anonymous_denied:true,browser_confirmation_and_reload:true,thai_dialog:true,no_production_enqueued:true,at:new Date().toISOString()}
  fs.writeFileSync(path.join(output,remote?'production-setup-live.json':'production-setup-local.json'),JSON.stringify(proof,null,2));console.log(JSON.stringify(proof))
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  if(browser)await browser.close();if(client)await client.auth.signOut({scope:'local'})

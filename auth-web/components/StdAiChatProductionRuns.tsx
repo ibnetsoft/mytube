@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {useChatUi} from './StdAiChatLocale'
 import {productionStageLabels,type ProductionPlan} from '@/lib/stdAiChatFullProduction'
+import {StdAiChatVoiceFinish} from './StdAiChatVoiceFinish'
 
 export function StdAiChatProductionRuns({api,refresh,plans}:{api:(path:string,body?:any)=>Promise<any>;refresh:number;plans:ProductionPlan[]}) {
     const {ui}=useChatUi()
@@ -36,11 +37,14 @@ export function StdAiChatProductionRuns({api,refresh,plans}:{api:(path:string,bo
             <p className="mt-2 font-semibold">{ui(run.stage==='registration'?'웹 프로젝트 등록':productionStageLabels[run.stage]||run.stage)}{run.stage==='images'&&run.scene_count>0?' · '+Math.min(run.scene_cursor-1,run.scene_count)+' / '+run.scene_count:''}</p>
             <p className="mt-2 whitespace-pre-wrap text-slate-300">{ui(run.detail)}</p>
             {run.child&&<p className="mt-1 text-slate-400">{ui(run.child.detail||statuses[run.state]||run.state)}</p>}
+            {run.voice_job&&run.stage==='voice'&&<p className="mt-2 text-blue-200">{ui('음성 준비 구간')} {run.voice_job.ready} / {run.voice_job.total} · {ui('저장 음성 재사용')} {run.voice_job.reused}</p>}
+            {run.render_job&&run.stage==='render'&&<p className="mt-2 text-blue-200">{run.render_job.cancel_unconfirmed==='true'?ui('실행 종료 확인 필요'):ui('렌더 씬')+' '+(run.render_job.current_scene||0)+' / '+(run.render_job.total_scenes||run.scene_count)}</p>}
             <div className="mt-2 flex flex-wrap gap-2">
                 {['queued','running','waiting_input','failed','cancelling'].includes(run.state)&&<button type="button" disabled={Boolean(pending)||run.state==='cancelling'} onClick={()=>void action(run,'cancel')} className="rounded border border-amber-300/30 px-2 py-1 disabled:opacity-40">{ui(run.state==='cancelling'?'취소 확인 중':'전체 작업 취소')}</button>}
-                {(['failed','cancelled'].includes(run.state)||run.state==='waiting_input'&&run.stage!=='voice')&&<button type="button" disabled={Boolean(pending)} onClick={()=>void action(run,'retry')} className="rounded border border-blue-400/30 px-2 py-1 disabled:opacity-40">{ui('저장된 단계부터 재개')}</button>}
+                {(['failed','cancelled'].includes(run.state)||run.state==='waiting_input'&&!(run.stage==='voice'&&['choose','review'].includes(run.voice_phase)))&&<button type="button" disabled={Boolean(pending)} onClick={()=>void action(run,'retry')} className="rounded border border-blue-400/30 px-2 py-1 disabled:opacity-40">{ui('저장된 단계부터 재개')}</button>}
                 {run.project_id&&<a className="rounded border border-blue-400/30 px-2 py-1" href={'/std?'+new URLSearchParams({tab:'subtitle_vrew',projectId:run.project_id,scene:String(Math.min(run.scene_cursor,run.scene_count)||1)})} target="_blank" rel="noopener noreferrer">{ui('씬 편집기 열기')}</a>}
             </div>
+            {['voice','postproduction','render','done'].includes(run.stage)&&<StdAiChatVoiceFinish run={run} api={api} onChanged={next=>{epoch.current++;setRuns(next.runs)}}/>}
         </article>)}
         {error&&<p role="alert" className="text-xs text-amber-200">{ui(error)}</p>}
     </section>

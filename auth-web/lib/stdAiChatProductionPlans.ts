@@ -20,10 +20,6 @@ export async function saveProductionPlan(owner:string,body:any) {
     if(typeof body.message!=='string'||!body.message.trim()||body.message.length>12000||!['ko','en','vi','th'].includes(body.locale))throw new ProductionPlanError('제작 요청과 언어를 확인해 주세요.')
     let settings
     try{settings=validatedFullProductionSettings(body.settings)}catch(e){throw new ProductionPlanError(e instanceof Error?e.message:'전체 제작 설정을 확인해 주세요.')}
-    if(settings.delivery.target==='youtube') {
-        if(!(await productionChannels()).some(channel=>channel.id===settings.delivery.channel_id))throw new ProductionPlanError('현재 선택 가능한 유튜브 채널을 확인해 주세요.')
-        if(settings.delivery.visibility==='public'&&body.public_confirmed!==true)throw new ProductionPlanError('유튜브 공개 게시 허용을 확인해 주세요.')
-    }
     const message=body.message.trim(),hash=createHash('sha256').update(JSON.stringify({message,locale:body.locale,settings})).digest('hex')
     const inserted=await db.from('std_ai_chat_production_plans').insert({id:body.id,owner_email:owner,contract:FULL_PRODUCTION_CONTRACT,message,locale:body.locale,settings,settings_sha256:hash,status:'setup_confirmed'}).select(columns).abortSignal(AbortSignal.timeout(15000)).single()
     if(inserted.error?.code==='23505') {

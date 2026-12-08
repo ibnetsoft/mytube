@@ -4,6 +4,7 @@ import { supabaseAdmin as db } from './supabaseAdmin'
 import { requireStdUser } from './stdWeb'
 import {ProductionPlanError,productionPlans,productionChannels,saveProductionPlan} from './stdAiChatProductionPlans'
 import {productionRuns,startProductionRun,controlProductionRun,processProductionRunBatch} from './stdAiChatProductionRuns'
+import {finishVoiceState,finishVoiceAction,finishMedia} from './stdAiChatVoiceFinish'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const terminal = ['completed','failed','interrupted','result_failed','cancelled']
@@ -140,21 +141,26 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
         const owner=auth.requester.email.toLowerCase()
         if(parts[0]==='production-runs'){
+            if(parts.length===3&&parts[2]==='voice'){
+                if(req.method==='GET')return Response.json(await finishVoiceState(owner,parts[1]),{headers})
+                if(req.method==='POST'){await finishVoiceAction(owner,parts[1],await req.json());return Response.json(await productionRuns(owner),{headers})}
+            }
+            if(parts.length===3&&parts[2]==='media'&&req.method==='GET')return Response.json(await finishMedia(owner,parts[1],new URL(req.url).searchParams.get('asset')||''),{headers})
             if(parts.length===1&&req.method==='GET')return Response.json(await productionRuns(owner),{headers})
             if(parts.length===1&&req.method==='POST'){
                 const run=await startProductionRun(owner,await req.json())
-                await processProductionRunBatch(run.id)
+                await processProductionRunBatch(run.id,true)
                 return Response.json(await productionRuns(owner),{headers})
             }
             if(parts.length===2&&req.method==='POST'){
                 await controlProductionRun(owner,parts[1],await req.json())
-                await processProductionRunBatch(parts[1])
+                await processProductionRunBatch(parts[1],true)
                 return Response.json(await productionRuns(owner),{headers})
             }
             if(parts.length===3&&parts[2]==='advance'&&req.method==='POST'){
                 const owned=await productionRuns(owner)
                 if(!owned.runs.some((run:any)=>run.id===parts[1]))throw new ProductionPlanError('전체 제작 작업을 찾지 못했습니다.',404)
-                await processProductionRunBatch(parts[1])
+                await processProductionRunBatch(parts[1],true)
                 return Response.json(await productionRuns(owner),{headers})
             }
         }

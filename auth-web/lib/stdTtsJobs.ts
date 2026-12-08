@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { supabaseAdmin } from './supabaseAdmin'
 import { loadStdProject, runTts } from './stdTtsGenerate'
 import { BACKGROUND_NARRATION_BATCH_SIZE } from './stdNarrationBatch'
+import {assertChatTtsActive} from './stdAiChatTtsGuard'
 
 export const ttsJobFingerprint = (body: any) => createHash('sha256').update(JSON.stringify(body)).digest('hex')
 export const ttsSourceHash = (project: any) => ttsJobFingerprint([
@@ -30,6 +31,7 @@ export async function processTtsJobs() {
         if (result.error) throw result.error
     }
     try {
+        await assertChatTtsActive(job.request,job.owner_email,job.project_id)
         const projectResult = await loadStdProject(job.project_id, job.owner_email)
         if (projectResult.error) throw projectResult.error
         const project = projectResult.data
@@ -42,6 +44,7 @@ export async function processTtsJobs() {
         if (String(project.project_payload?.script || '') !== job.script) throw new Error('대본이 변경되었습니다. 자막을 저장하고 TTS를 다시 요청해 주세요.')
         const auth = { requester: { email: job.owner_email, user: { id: job.user_id } } }
         const call = async (body: any) => {
+            await assertChatTtsActive(body,job.owner_email,job.project_id)
             const response = await runTts(body, auth, project, true, job.id)
             const payload = await response.json()
             if (!response.ok || payload.success === false) throw new Error(payload.error || '음성 처리 실패')
@@ -68,6 +71,10 @@ export async function processTtsJobs() {
             await update({ status: 'queued', lease_until: null, lease_token: null })
         }
     } catch (error: any) {
+        if(job.production_run_id){
+            const run=await supabaseAdmin.from('std_ai_chat_production_runs').select('cancel_requested').eq('id',job.production_run_id).eq('owner_email',job.owner_email).maybeSingle()
+            if(!run.error&&run.data?.cancel_requested){await update({status:'cancelled',result:{cancel_ack:true},lease_until:null,lease_token:null,error:null});return {cancelled:job.id}}
+        }
         const attempts = Number(job.attempts || 0) + 1
         await update({ status: attempts >= 3 ? 'failed' : 'queued', attempts,
             error: String(error?.message || error).slice(0, 500),

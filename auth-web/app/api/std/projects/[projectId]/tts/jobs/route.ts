@@ -30,6 +30,7 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     const auth = await owner(req, params.projectId, true)
     if (auth.response) return auth.response
     const body = await req.json()
+    delete body.production_run_id
     delete body.mode
     delete body.segment_preview
     delete body.cache_only

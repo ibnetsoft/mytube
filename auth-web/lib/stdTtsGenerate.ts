@@ -1,4 +1,5 @@
 import { changeMp3Tempo } from '@/lib/stdNarrationMp3'
+import {assertChatTtsActive} from './stdAiChatTtsGuard'
 import { preserveAudioAnchors } from '@/lib/stdAudioAnchors'
 import { normalizeVoicePerformance, performanceTextForChunk, elevenLabsVoiceSettings, VoicePerformance } from '@/lib/stdVoicePerformance'
 import { ensureSyncedMouthPreview } from '@/lib/stdSubmissionPipeline'
@@ -664,6 +665,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
     if (!auth.ok) return auth.response
 
     const body = await req.json().catch(() => ({}))
+    // Run linkage is reserved for the coordinator's internal calls.
+    delete body.production_run_id
 
     const projectResult = await loadStdProject(params.projectId, auth.requester.email)
     const { data: project, error: projectError } = projectResult
@@ -703,6 +706,7 @@ async function releaseOwnedTtsClaim(claim: OwnedTtsClaim | null) {
 }
 
 export async function runTts(body: any, auth: any, project: any, finalizeSubtitles = false, backgroundJobId?: string, revisionAlreadyRecorded = false) {
+    await assertChatTtsActive(body,auth.requester.email,project.id)
     // Nested segment lookups use the same immutable project snapshot. Its
     // revision has already been secured by the outer request; repeating the
     // full snapshot hash and database check for every subtitle adds heavy load.
@@ -927,6 +931,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
             }
             const narrationIo: Parameters<typeof assembleStoredNarration>[1] = {
                 resolve: async (segment, index, cacheOnly) => {
+                    await assertChatTtsActive(body,auth.requester.email,project.id)
                     if (assembleOnly || prepareOnly) {
                         const asset = preparedAssets.get(segmentKey(segment))
                         if (asset) return { asset, cached: true }
@@ -987,7 +992,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
                     segment_reuse: { reused: prepared.reused, generated: prepared.generated } })
             }
             const assembled = await assembleStoredNarration(voiceSegments, narrationIo, { allowGenerate: !assembleOnly,
-                ...(shortsSelectedVideoScenes(project) !== null ? {spokenGapSeconds:.17} : {}) })
+                ...(body.spoken_gap_seconds===.17||shortsSelectedVideoScenes(project) !== null ? {spokenGapSeconds:.17} : {}) })
             audioBuffer = assembled.audioBuffer
             subtitleTimeline = assembled.timeline
             segmentReuse = { reused: assembled.reused, generated: assembled.generated }
@@ -1078,6 +1083,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
             : `std_tts_${safeProjectKey}_${Date.now()}.mp3`
         if (segmentPreview) {
             stage = 'persist_segment_audio'
+            await assertChatTtsActive(body,auth.requester.email,project.id)
             const asset = await persistSegmentAudio(supabaseAdmin, {
                 projectId: project.id, project, cacheKey: segmentCacheKey, identity: segmentIdentity,
                 audioBuffer, fileName, segmentIndex, generatedBy: auth.requester.email,
@@ -1124,7 +1130,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
         const audioUrl = `/api/std/projects/${encodeURIComponent(project.id)}/assets/file?assetId=${encodeURIComponent(asset.id)}`
         project.project_payload = preserveAudioAnchors(project.project_payload, project.project_payload)
         const syncedSubtitles = applyRecordedSubtitleTiming(project.project_payload?.subtitles || [], subtitleTimeline || [])
-        const { error: stateError } = await supabaseAdmin.from('std_projects').update({
+        const nextState = {
             progress_payload: {
                 ...completedScriptTtsProgress(project.progress_payload || {}, text, buildTtsText(project, scenes)),
                 has_tts_audio: true, tts_generated_at: now, tts_asset_id: asset.id,
@@ -1138,7 +1144,11 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
                 voice_id: voiceId, tts_model_id: modelId, tts_speed: projectTtsSpeed, multi_voice: multiVoice,
                 voice_map: voiceMap, voice_segments: voiceSegments }),
             updated_at: now,
-        }).eq('id', project.id).eq('updated_at', project.updated_at).select('id').single()
+        }
+        await assertChatTtsActive(body,auth.requester.email,project.id)
+        const { error: stateError } = body.production_run_id
+            ? await supabaseAdmin.rpc('std_ai_chat_commit_narration',{p_run:body.production_run_id,p_revision:project.updated_at,p_asset:asset.id,p_payload:nextState.project_payload,p_progress:nextState.progress_payload})
+            : await supabaseAdmin.from('std_projects').update(nextState).eq('id',project.id).eq('updated_at',project.updated_at).select('id').single()
         if (stateError) throw stateError
         // AE work is queued after voice finalization; no render/model call delays this response.
         try {

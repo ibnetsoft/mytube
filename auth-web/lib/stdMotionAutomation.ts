@@ -43,15 +43,15 @@ function requiresRecordedDirectionRender(project:any) {
 }
 
 export function motionAutomationEnabled(project:any,scenes:any[]=[]) { const m=motionForProject(project);return Boolean(m?.enabled && m.automation)||scenes.some(s=>s.metadata?.scene_panel_composition)||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||requiresRecordedDirectionRender(project) }
-export function registerMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission=false) {
-    return buildMotionAutomation(project,scenes,assets,userId,resubmission)
+export function registerMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission=false,chatRun?:{id:string;lease:string}) {
+    return buildMotionAutomation(project,scenes,assets,userId,resubmission,undefined,undefined,undefined,chatRun)
 }
 
 export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScope: ReadonlySet<number>, recording?: SceneRecording, nativePsd?: ReadonlyMap<number,{id:string;sha256:string}>) {
     return buildMotionAutomation(project,scenes,assets,'',false,sceneScope,recording,nativePsd)
 }
 
-async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording,nativePsd?:ReadonlyMap<number,{id:string;sha256:string}>) {
+async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording,nativePsd?:ReadonlyMap<number,{id:string;sha256:string}>,chatRun?:{id:string;lease:string}) {
     const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
     if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
@@ -292,8 +292,9 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         required_worker_contract:'ae_scene_panels/v1',
     })
     if(horizontal&&resubmission)throw Error('가로 웹툰 컷 모드의 재제출은 프로젝트를 다시 열고 준비한 뒤 제출해 주세요.')
-    const result=await db.rpc(horizontal?'register_std_horizontal_webtoon_pipeline':resubmission?'register_std_motion_resubmission':filmcraft?'register_std_filmcraft_pipeline':effectcraft?'register_std_effectcraft_pipeline':'register_std_motion_pipeline',{p_project_id:project.id,p_user_id:userId,p_updated_at:project.updated_at,
-        p_run_id:randomUUID(),p_job_id:randomUUID(),p_manifest:manifest,p_hash:fingerprint,...(resubmission?{p_engine:filmcraft?'filmcraft':effectcraft?'effectcraft':'ae'}:{})})
+    if(chatRun&&(horizontal||resubmission||filmcraft||effectcraft))throw Error('채팅 자동 렌더는 기본 AE 제작 방식을 사용해 주세요.')
+    const result=await db.rpc(chatRun?'register_std_chat_motion_pipeline':horizontal?'register_std_horizontal_webtoon_pipeline':resubmission?'register_std_motion_resubmission':filmcraft?'register_std_filmcraft_pipeline':effectcraft?'register_std_effectcraft_pipeline':'register_std_motion_pipeline',{p_project_id:project.id,p_user_id:userId,p_updated_at:project.updated_at,
+        p_run_id:randomUUID(),p_job_id:randomUUID(),p_manifest:manifest,p_hash:fingerprint,...(chatRun?{p_chat_run:chatRun.id,p_chat_lease:chatRun.lease}:{}),...(resubmission?{p_engine:filmcraft?'filmcraft':effectcraft?'effectcraft':'ae'}:{})})
     if(result.error)throw result.error
     return result.data
 }

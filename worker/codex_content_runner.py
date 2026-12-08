@@ -2702,7 +2702,11 @@ class CodexStagedContentRunner:
             stdout_path = response_path.with_suffix('.stdout.log')
             stderr_path = response_path.with_suffix('.stderr.log')
             with prompt_path.open('rb') as prompt_input, stdout_path.open('w', encoding='utf-8') as stdout, stderr_path.open('w', encoding='utf-8') as stderr:
-                completed = subprocess.run(command, cwd=str(PROJECT_ROOT), stdin=prompt_input,
+                execute = subprocess.run
+                if getattr(self, 'cancel_check', None):
+                    from worker.chat_render_cancel import run_owned
+                    execute = lambda command, **kwargs: run_owned(command, self.cancel_check, **kwargs)
+                completed = execute(command, cwd=str(PROJECT_ROOT), stdin=prompt_input,
                     stdout=stdout, stderr=stderr, timeout=self.config.timeout_seconds, check=False,
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
             if completed.returncode == 0 and response_path.exists():

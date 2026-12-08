@@ -1,8 +1,9 @@
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {registerChatProject,registerChatImage,ChatDeliveryError} from './stdAiChatDelivery'
 import {ProductionPlanError} from './stdAiChatProductionPlans'
+import {advanceVoiceAndRender,cancelFinishPending} from './stdAiChatVoiceFinish'
 
-const columns='id,plan_id,state,stage,revision,project_id,script_request_id,current_request_id,scene_cursor,scene_count,detail,started_at,updated_at'
+const columns='id,plan_id,state,stage,revision,project_id,script_request_id,current_request_id,scene_cursor,scene_count,detail,started_at,updated_at,voice_phase,voice_job_id,voice_asset_id,voice_sha256,render_job_id,final_asset_id,final_sha256,execution_limit'
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const errors:Record<string,string>={missing:'전체 제작 작업을 찾지 못했습니다.',stale:'작업 상태가 바뀌었습니다. 새로 확인해 주세요.',busy:'진행 중인 전체 제작 작업을 먼저 확인해 주세요.',worker:'대본·이미지 워커 연결 설정이 필요합니다.',state:'현재 상태에서는 이 동작을 실행할 수 없습니다.',invalid:'전체 제작 요청을 확인해 주세요.'}
 async function read(query:any){const result=await query;if(result.error)throw new ProductionPlanError('전체 제작 저장소에 연결하지 못했습니다.',503);return result.data}
@@ -12,7 +13,12 @@ export async function productionRuns(owner:string) {
     const runs=await read(db.from('std_ai_chat_production_runs').select(columns).eq('owner_email',owner).order('started_at',{ascending:false}).limit(10))
     const ids=runs.map((run:any)=>run.current_request_id).filter(Boolean)
     const children=ids.length?await read(db.from('std_ai_chat_requests').select('id,state,attempt,detail:progress->>detail,progress_attempt:progress->>attempt').eq('owner_email',owner).in('id',ids)):[]
-    return {runs:runs.map((run:any)=>{const child=children.find((child:any)=>child.id===run.current_request_id);return {...run,child:child?{id:child.id,state:child.state,attempt:child.attempt,detail:Number(child.progress_attempt)===child.attempt?child.detail:null}:null}}),execution_enabled:true,automatic_stages:['script','registration','images']}
+    const voiceIds=runs.map((r:any)=>r.voice_job_id).filter(Boolean),renderIds=runs.map((r:any)=>r.render_job_id).filter(Boolean)
+    const [voices,renders]=await Promise.all([
+        voiceIds.length?read(db.from('std_tts_jobs').select('id,status,ready,total,reused,generated').eq('owner_email',owner).in('id',voiceIds)):[],
+        renderIds.length?read(db.from('std_project_assets').select('id,state:metadata->>state,phase:metadata->>phase,current_scene:metadata->>current_scene,total_scenes:metadata->>total_scenes,cancel_unconfirmed:metadata->>cancel_unconfirmed').in('id',renderIds).in('project_id',runs.map((r:any)=>r.project_id).filter(Boolean))):[],
+    ])
+    return {runs:runs.map((run:any)=>{const child=children.find((child:any)=>child.id===run.current_request_id);return {...run,voice_job:voices.find((v:any)=>v.id===run.voice_job_id)||null,render_job:renders.find((v:any)=>v.id===run.render_job_id)||null,child:child?{id:child.id,state:child.state,attempt:child.attempt,detail:Number(child.progress_attempt)===child.attempt?child.detail:null}:null}}),execution_enabled:true,automatic_stages:['script','registration','images','voice','postproduction','render'],execution_limit:'render'}
 }
 export async function startProductionRun(owner:string,body:any) {
     if(body?.confirmed!==true||!uuid.test(body.plan_id)||!/^[a-f0-9]{64}$/.test(body.expected_hash))throw new ProductionPlanError('저장된 설정을 확인하고 제작 시작을 눌러 주세요.')
@@ -32,14 +38,17 @@ export type ProductionRunPorts={
     scene:(projectId:string,number:number)=>Promise<any>
     step:(id:string)=>Promise<any>
     registerImage:(id:string,attempt:number,revision:string)=>Promise<any>
+    finish?:(run:any)=>Promise<any>
+    cancelFinishPending?:(run:any)=>Promise<boolean>
 }
-// Each invocation advances one durable boundary. Generation always stays in the
-// paired local worker. Tests can exercise failures without generating any media.
+// Each invocation advances one durable boundary. Script/images and final rendering
+// use local workers; voice uses the existing durable TTS queue. Tests use fixtures.
 export async function advanceProductionRun(run:any,ports:ProductionRunPorts) {
     const checkpoint=ports.checkpoint
     const child=run.current_request_id?await ports.child(run.current_request_id):null
     if(run.current_request_id&&!child)throw new Error('연결된 제작 요청을 찾지 못했습니다.')
     if(run.cancel_requested){
+        if(await ports.cancelFinishPending?.(run))return checkpoint({detail:'전체 제작 취소 확인 중'})
         if(child&&!['completed','failed','result_failed','cancelled'].includes(child.state))return checkpoint({detail:'전체 제작 취소 확인 중'})
         return checkpoint({state:'cancelled',detail:'전체 제작이 취소되었습니다. 완료된 결과는 보존했습니다.'})
     }
@@ -61,7 +70,7 @@ export async function advanceProductionRun(run:any,ports:ProductionRunPorts) {
         return checkpoint({stage:'images',project_id:delivery.project_id,scene_count:scenes.length,scene_cursor:1,current_request_id:null,detail:'웹 프로젝트 등록 완료 · 전체 씬 이미지 준비'})
     }
     if(run.stage==='images'){
-        if(run.scene_cursor>run.scene_count)return checkpoint({stage:'voice',state:'waiting_input',current_request_id:null,detail:'대본과 전체 씬 이미지가 등록되었습니다. 다음은 음성 비교·제작 연결입니다.'})
+        if(run.scene_cursor>run.scene_count)return checkpoint({stage:'voice',current_request_id:null,detail:'대본과 전체 씬 이미지가 등록되었습니다. 음성 제작을 준비합니다.'})
         if(!child){
             const source=await ports.child(run.script_request_id)
             if(source?.state!=='completed'||source.mode!=='script_generate')throw new Error('원본 대본 상태가 바뀌었습니다.')
@@ -79,10 +88,12 @@ export async function advanceProductionRun(run:any,ports:ProductionRunPorts) {
         if(!delivered.registered||!delivered.selected)return checkpoint({state:'waiting_input',detail:'웹의 현재 씬과 생성 결과를 확인한 뒤 이어서 진행해 주세요.'})
         return checkpoint({scene_cursor:run.scene_cursor+1,current_request_id:null,detail:'씬 이미지 등록 완료 · 다음 씬 준비'})
     }
+    if(ports.finish&&['voice','postproduction','render'].includes(run.stage))return ports.finish(run)
     return checkpoint({state:'waiting_input',detail:'다음 제작 단계의 연결과 설정을 확인해 주세요.'})
 }
 
-export async function processProductionRuns(id?:string) {
+export async function processProductionRuns(id?:string,interactive=false) {
+    if(id&&interactive){const row=await read(db.from('std_ai_chat_production_runs').select('stage,cancel_requested').eq('id',id).maybeSingle());if(row&&!row.cancel_requested&&['voice','postproduction','render'].includes(row.stage))return {idle:true}}
     const run=await read(db.rpc('std_ai_chat_production_claim',{p_id:id||null}))
     if(!run)return {idle:true}
     const checkpoint=(patch:any)=>rpc('std_ai_chat_production_checkpoint',{p_id:run.id,p_lease:run.lease_token,p_patch:patch})
@@ -93,6 +104,7 @@ export async function processProductionRuns(id?:string) {
     try{
         await advanceProductionRun(run,{
             child,checkpoint,
+            finish:r=>advanceVoiceAndRender(r,checkpoint),cancelFinishPending,
             dispatch:async(message,context,receipt)=>{
                 const result=await read(db.rpc('std_ai_chat_production_dispatch',{p_id:run.id,p_lease:run.lease_token,p_message:message,p_context:context,p_receipt:receipt}))
                 if(result?.error&&!['busy','stale'].includes(result.error))throw new Error(errors[result.error]||errors.invalid)
@@ -113,15 +125,15 @@ export async function processProductionRuns(id?:string) {
             registerImage:(childId,attempt,revision)=>registerChatImage(run.owner_email,childId,attempt,revision,false),
         })
     }catch(error){
-        await checkpoint({state:error instanceof ChatDeliveryError&&error.status===409?'waiting_input':'failed',detail:error instanceof Error?error.message:'전체 제작 단계 처리에 실패했습니다.'})
+        await checkpoint({state:(error instanceof ChatDeliveryError||error instanceof ProductionPlanError)&&error.status===409?'waiting_input':'failed',detail:error instanceof Error?error.message:'전체 제작 단계 처리에 실패했습니다.'})
     }
     return {processed:run.id}
 }
 
-export async function processProductionRunBatch(id?:string) {
-    const processed:string[]=[],deadline=Date.now()+40000
+export async function processProductionRunBatch(id?:string,interactive=false) {
+    const processed:string[]=[],deadline=Date.now()+(interactive?20000:180000)
     for(let i=0;i<8&&Date.now()<deadline;i++){
-        const result=await processProductionRuns(id)
+        const result=await processProductionRuns(id,interactive)
         if(result.idle)break
         if(result.processed)processed.push(result.processed)
     }
