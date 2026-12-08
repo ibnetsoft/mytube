@@ -99,9 +99,10 @@ def package(workflow, request, applied=None):
     if len(workflow['stages']) > 4 and workflow['stages'][4].get('output'):
         structure['sfx_generation_plan'] = {**copy.deepcopy(workflow['stages'][4]['output']), 'contract':'elevenlabs_sfx_plan/v1', 'status':workflow['stages'][4]['status']}
     from worker.shorts_production import attach
-    return attach({'script':render_script(first),'structure':structure,'manual_workflow':workflow,
+    from worker.shopping_product_analysis import attach as attach_shopping
+    return attach_shopping(attach({'script':render_script(first),'structure':structure,'manual_workflow':workflow,
             'applied_guidelines':applied or [],'remaining':[],
-            'completion_scope':'manual_script_and_direction_plans_only'}, request)
+            'completion_scope':'manual_script_and_direction_plans_only'}, request), workflow.get('shopping_product_analysis'))
 
 TASKS = [
  '''Write the requested script only. Return {scenes:[{scene_id,title,visual_action,spoken_blocks:[{kind:narration|dialogue,speaker,text}]}],quality_notes:[]}. Use stable ASCII scene IDs in story order. Optional sfx:[string] and screen_text:[string] are nonspoken. visual_action is a concrete, unspoken account of what the audience sees. Spoken blocks contain only words to be voiced; dialogue needs a named speaker. Silent scenes use an empty spoken_blocks list. Follow confirmed language, genre, era and continuity. Improve story causality, character choices and episode payoff; avoid repetitive injuries, waiting and visible-action narration. Do not generate image prompts, video prompts, AE directions, music, publishing metadata or footage. Do not claim assets exist. There is no downstream automatic step.''',
@@ -125,12 +126,29 @@ def generate(index, request, workflow, identity, notify, runner=None):
     if runner is None:
         from worker.codex_content_runner import CodexStagedContentRunner
         runner=CodexStagedContentRunner()
+    from worker.shopping_product_analysis import applies as shopping, analyze_product, input_fingerprint, DIRECTIVE, CONTRACT
+    if shopping(request):
+        from worker.public_product_source import public_url, ProductSourceError
+        from worker.web_topic_submissions import BriefPreparationError
+        try:
+            url = public_url(request['web_brief'].get('product_url', ''))
+            details = request['web_brief'].get('transcript', '') if not request['web_brief'].get('youtube_url') else ''
+            saved = workflow.get('shopping_product_analysis') or {}
+            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != input_fingerprint(url, details):
+                if index != 0:
+                    raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')
+                workflow['shopping_product_analysis'] = analyze_product(url, runner, identity, notify,
+                    provided_details=details)
+        except ProductSourceError as exc:
+            raise BriefPreparationError(str(exc)) from exc
     from worker.script_worker_guidance import load_production_guidance
     from worker.wuxia_generation_gate import policy
     policy_snapshot=policy()
     context={'execution_policy':policy_snapshot,'confirmed_settings':request,'production_guidance':load_production_guidance(),'wuxia_audiovisual_style':WUXIA_STYLE_DIRECTIVE,
              'approved_previous_steps':[s['output'] for s in workflow['stages'][:index]],
              'approved_guidance':workflow.get('approved_guidance',''),'current_revision':workflow['revision'],'user_notes':workflow.get('feedback',''),'scene_image_prompt_drafts':workflow.get('scene_image_prompts',{}),'recorded_quality_findings':workflow.get('quality_control',{})}
+    if shopping(request):
+        context['shopping_product_analysis'] = copy.deepcopy(workflow['shopping_product_analysis'])
     if index == 0:
         context['allowed_audio_tags'] = list(TAGS)
     from worker.shorts_production import planning, stage_task, validate_script, validate_image_handoff
@@ -145,7 +163,7 @@ def generate(index, request, workflow, identity, notify, runner=None):
             validate_manual_tags(value['scenes'], required=True)
             if shorts_plan: validate_script(value, request)
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
-        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request),validate_generated)
+        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request) + ('\n' + DIRECTIVE if shopping(request) else ''),validate_generated)
     if index == 0:
         value['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
     notify(f'{index+1}/5 {LABELS[index]} 결과 검토 중')

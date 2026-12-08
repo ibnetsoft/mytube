@@ -21,7 +21,7 @@ const imageStyles = [
     { key: 'wimpy', name: '윔피' },
 ]
 
-type Item = { id: string; title: string; status: string; review_note: string; created_at: string; job_status: string | null; ae_scene_delivery: 'gcs'; content_type?: 'shopping_shorts'; product_url?: string }
+type Item = { id: string; title: string; status: string; review_note: string; created_at: string; job_status: string | null; ae_scene_delivery: 'gcs'; content_type?: 'shopping_shorts'; product_url?: string; job_stage?: string | null; job_error?: string | null }
 const statuses: Record<string, string> = { pending: '승인 대기', approved: '승인됨', rejected: '반려', queued: '실행 대기', running: '대본 작성 중', failed: '작성 실패', interrupted: '작업 중단', awaiting_approval: '대본 검토 대기', approved_pending_repair: '대본 승인됨', completed: '대본 작업 완료' }
 export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { headers: Record<string, string>; locale?: string }) {
     const ui = (text: string) => topicUiText(locale, text)
@@ -103,7 +103,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
         }}>
             <fieldset disabled={busy} className="space-y-5">
                 <label className="block">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option></select></label>
-                {shopping && <label className="block">{ui('쇼핑몰 상품 페이지 URL *')}<input aria-label={ui('쇼핑몰 상품 페이지 URL')} name="product_url" type="url" required maxLength={2048} className={input} placeholder="https://shop.example.com/products/..." /></label>}
+                {shopping && <label className="block">{ui('쇼핑몰 상품 페이지 URL *')}<input aria-label={ui('쇼핑몰 상품 페이지 URL')} name="product_url" type="url" required maxLength={2048} className={input} placeholder="https://shop.example.com/products/..." /><span className="mt-2 block text-xs text-gray-400">{ui('승인 후 상품 상세를 분석해 대본의 근거 자료로 사용합니다. 접근이 제한되거나 상세 정보가 없으면 추가 자료가 필요합니다.')}</span></label>}
                 {shorts && <div className="grid gap-4 rounded-lg border border-cyan-500/30 p-4 sm:grid-cols-2">
                     <label>{ui('목표 길이 (초)')}<input aria-label="쇼츠 목표 길이" name="target_seconds" type="number" min={10} max={180} step={1} defaultValue={60} required className={input}/></label>
                     <label>{ui('대본 구성')}<select name="shorts_structure" className={input}>{Object.entries(SHORTS_STRUCTURES).map(([key,label])=><option key={key} value={key}>{ui(label)}</option>)}</select></label>
@@ -196,13 +196,13 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                     <label className="block">{ui('사료·참고 출처 (선택)')}<textarea name="historical_source_notes" maxLength={12000} rows={5} className={input} placeholder={ui('박물관·문서관·학술 자료 URL, 자료명, 원문 발췌와 확인할 쟁점을 적어주세요. 입력하지 않으면 워커가 자료를 조사합니다.')} /></label>
                 </div>}
                 <label className="block">{ui('필수·금지 사항')}<textarea name="requirements" maxLength={1000} rows={3} className={input} placeholder={ui('꼭 넣을 장면, 타깃 시청자, 원하는 분위기, 피할 표현')} /></label>
-                <details><summary className="cursor-pointer text-gray-300">{ui('참고 자막·영상 요약 직접 입력 (선택)')}</summary><textarea name="transcript" maxLength={40000} rows={6} className={input} placeholder={ui('유튜브 자막을 가져오지 못하는 경우 사용할 자료를 입력하세요.')} /><p className="mt-2 text-gray-400">{ui('URL을 입력하면 승인 후 자막을 수집합니다. 직접 입력한 자료가 있으면 이를 우선 사용합니다.')}</p></details>
+                <details><summary className="cursor-pointer text-gray-300">{ui(shopping ? '상품 상세 설명·참고 자료 직접 입력 (선택)' : '참고 자막·영상 요약 직접 입력 (선택)')}</summary><textarea name="transcript" maxLength={40000} rows={6} className={input} placeholder={ui(shopping ? '상품 페이지에서 확인한 설명과 사양을 입력하세요. YouTube URL도 입력했다면 이 칸은 해당 영상의 자막·요약으로 사용합니다.' : '유튜브 자막을 가져오지 못하는 경우 사용할 자료를 입력하세요.')} /><p className="mt-2 text-gray-400">{ui(shopping ? '직접 입력한 상품 자료는 페이지에서 추출한 정보와 구분해 보관합니다.' : 'URL을 입력하면 승인 후 자막을 수집합니다. 직접 입력한 자료가 있으면 이를 우선 사용합니다.')}</p></details>
                 <button disabled={busy || reading} className="rounded-lg bg-indigo-500 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? ui('등록 중…') : reading ? ui('이미지 읽는 중…') : ui('토픽 등록 · 승인 요청')}</button>
             </fieldset>
         </form>
         <div className="rounded-xl border border-white/10 p-5"><div className="flex justify-between items-center"><h2 className="text-lg font-semibold">{ui('내 등록 토픽')}</h2><button type="button" onClick={() => void load()} className="text-indigo-300">{ui('새로고침')}</button></div>
             {!items.length && <p className="py-6 text-gray-400">{loading ? ui('불러오는 중…') : ui('등록한 토픽이 없습니다.')}</p>}
-            {items.map(item => <article key={item.id} className="border-t border-white/10 py-4 mt-3"><div className="flex justify-between gap-3"><strong>{item.title}</strong><span className="text-indigo-300">{ui(statuses[item.job_status || item.status] || item.status)}</span></div><p className="mt-1 text-gray-500">{new Date(item.created_at).toLocaleString(locale)} · {ui('AE 씬 전달 방식')}: {ui('GCS 업로드')}</p>{item.content_type === 'shopping_shorts' && <p className="mt-2 break-all text-xs text-cyan-200">{ui('쇼핑 쇼츠')} · {item.product_url}</p>}{item.review_note && <p className="mt-2 whitespace-pre-wrap">{ui('검토 의견')}: {item.review_note}</p>}</article>)}
+            {items.map(item => <article key={item.id} className="border-t border-white/10 py-4 mt-3"><div className="flex justify-between gap-3"><strong>{item.title}</strong><span className="text-indigo-300">{ui(statuses[item.job_status || item.status] || item.status)}</span></div><p className="mt-1 text-gray-500">{new Date(item.created_at).toLocaleString(locale)} · {ui('AE 씬 전달 방식')}: {ui('GCS 업로드')}</p>{item.content_type === 'shopping_shorts' && <><p className="mt-2 break-all text-xs text-cyan-200">{ui('쇼핑 쇼츠')} · {item.product_url}</p>{item.job_stage && <p className="mt-1 text-xs text-gray-400">{item.job_stage}</p>}{item.job_error && ['failed','interrupted'].includes(item.job_status || '') && <p className="mt-2 whitespace-pre-wrap text-sm text-red-300">{item.job_error}</p>}</>}{item.review_note && <p className="mt-2 whitespace-pre-wrap">{ui('검토 의견')}: {item.review_note}</p>}</article>)}
         </div>
     </section>
 }

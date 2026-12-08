@@ -1,6 +1,10 @@
 // Translate UI labels only; never translate user input, API identifiers or source data.
 import { STD_WORKSPACE_COPY } from './stdWorkspaceLocale'
 const thai: Record<string, string> = {
+    '상품 상세 설명·참고 자료 직접 입력 (선택)': 'กรอกรายละเอียดสินค้าและข้อมูลอ้างอิง (ไม่บังคับ)',
+    '상품 페이지에서 확인한 설명과 사양을 입력하세요. YouTube URL도 입력했다면 이 칸은 해당 영상의 자막·요약으로 사용합니다.': 'กรอกคำอธิบายและสเปกที่ตรวจสอบจากหน้าสินค้า หากใส่ URL YouTube ด้วย ช่องนี้จะใช้เป็นคำบรรยายหรือสรุปวิดีโอ',
+    '직접 입력한 상품 자료는 페이지에서 추출한 정보와 구분해 보관합니다.': 'ข้อมูลสินค้าที่กรอกเองจะจัดเก็บแยกจากข้อมูลที่ดึงจากหน้าเว็บ',
+    '승인 후 상품 상세를 분석해 대본의 근거 자료로 사용합니다. 접근이 제한되거나 상세 정보가 없으면 추가 자료가 필요합니다.': 'หลังอนุมัติ ระบบจะวิเคราะห์รายละเอียดสินค้าเพื่อใช้เป็นข้อมูลอ้างอิงของบท หากเข้าถึงไม่ได้หรือไม่มีรายละเอียด จะต้องเพิ่มข้อมูล',
     '쇼핑 쇼츠': 'ช้อปปิ้ง Shorts',
     '쇼핑몰 상품 페이지 URL *': 'URL หน้าสินค้าในร้านค้า *',
     '쇼핑몰 상품 페이지 URL': 'URL หน้าสินค้าในร้านค้า',
@@ -181,6 +185,10 @@ const thai: Record<string, string> = {
     "{count}개 씬": "{count} ฉาก"
 }
 const vietnamese: Record<string, string> = {
+    '상품 상세 설명·참고 자료 직접 입력 (선택)': 'Nhập mô tả sản phẩm và tài liệu tham khảo (không bắt buộc)',
+    '상품 페이지에서 확인한 설명과 사양을 입력하세요. YouTube URL도 입력했다면 이 칸은 해당 영상의 자막·요약으로 사용합니다.': 'Nhập mô tả và thông số đã kiểm tra trên trang sản phẩm. Nếu có URL YouTube, ô này được dùng làm phụ đề hoặc tóm tắt video đó.',
+    '직접 입력한 상품 자료는 페이지에서 추출한 정보와 구분해 보관합니다.': 'Tài liệu sản phẩm nhập thủ công được lưu riêng với thông tin trích xuất từ trang.',
+    '승인 후 상품 상세를 분석해 대본의 근거 자료로 사용합니다. 접근이 제한되거나 상세 정보가 없으면 추가 자료가 필요합니다.': 'Sau khi được duyệt, chi tiết sản phẩm sẽ được phân tích làm căn cứ cho kịch bản. Cần bổ sung tài liệu nếu bị chặn truy cập hoặc thiếu thông tin.',
     '쇼핑 쇼츠': 'Shorts mua sắm',
     '쇼핑몰 상품 페이지 URL *': 'URL trang sản phẩm của cửa hàng *',
     '쇼핑몰 상품 페이지 URL': 'URL trang sản phẩm của cửa hàng',
@@ -353,6 +361,10 @@ const vietnamese: Record<string, string> = {
 }
 
 const english: Record<string, string> = {
+    '상품 상세 설명·참고 자료 직접 입력 (선택)': 'Enter product details and reference material (optional)',
+    '상품 페이지에서 확인한 설명과 사양을 입력하세요. YouTube URL도 입력했다면 이 칸은 해당 영상의 자막·요약으로 사용합니다.': 'Enter descriptions and specifications checked on the product page. If a YouTube URL is also entered, this field is used as that video’s transcript or summary.',
+    '직접 입력한 상품 자료는 페이지에서 추출한 정보와 구분해 보관합니다.': 'Manually supplied product material is stored separately from information extracted from the page.',
+    '승인 후 상품 상세를 분석해 대본의 근거 자료로 사용합니다. 접근이 제한되거나 상세 정보가 없으면 추가 자료가 필요합니다.': 'After approval, product details are analyzed as source material for the script. Additional material is needed if access is restricted or details are unavailable.',
     '쇼핑 쇼츠': 'Shopping Shorts',
     '쇼핑몰 상품 페이지 URL *': 'Store product page URL *',
     '쇼핑몰 상품 페이지 URL': 'Store product page URL',

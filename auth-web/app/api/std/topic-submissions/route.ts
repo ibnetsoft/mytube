@@ -18,8 +18,10 @@ export async function GET(req: Request) {
     const categories = await supabaseAdmin.from('categories').select('id,name').order('name', { ascending: true })
     if (categories.error) return NextResponse.json({ error: '카테고리 목록을 불러오지 못했습니다.' }, { status: 502 })
     const ids = (data || []).map(row => row.job_id).filter(Boolean)
-    const jobs = ids.length ? await supabaseAdmin.from('script_worker_jobs').select('id,status').in('id', ids) : { data: [], error: null }
-    return NextResponse.json({ categories: categories.data || [], items: (data || []).map(row => ({
+    const jobs = ids.length ? await supabaseAdmin.from('script_worker_jobs').select('id,status,stage:job_record->>stage,error:job_record->>error').in('id', ids) : { data: [], error: null }
+    return NextResponse.json({ categories: categories.data || [], items: (data || []).map(row => {
+        const job = jobs.data?.find(job => job.id === row.job_id)
+        return {
         id: row.id,
         title: row.title,
         status: row.status,
@@ -30,9 +32,11 @@ export async function GET(req: Request) {
         ae_scene_delivery: 'gcs',
         ...(row.request_data?.content_type === 'shopping_shorts' ? {
             content_type: 'shopping_shorts', product_url: row.request_data.product_url,
+            job_stage: typeof job?.stage === 'string' ? job.stage.slice(0, 500) : null,
+            job_error: typeof job?.error === 'string' ? job.error.slice(0, 500) : null,
         } : {}),
-        job_status: jobs.data?.find(job => job.id === row.job_id)?.status || null,
-    })) })
+        job_status: job?.status || null,
+    } }) })
 }
 
 export async function POST(req: Request) {

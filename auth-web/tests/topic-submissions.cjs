@@ -36,7 +36,7 @@ for (const change of [{ title: ' ' }, { duration_minutes: 0 }, { language: 'xx' 
     assert.throws(() => lib.validateTopicSubmission({ ...valid, ...change }))
 }
 assert.equal(lib.validateTopicSubmission({ ...valid, youtube_url: 'https://youtu.be/abcdefghijk' }).youtube_url, 'https://youtu.be/abcdefghijk')
-let authorized = true, inserted = 0, filters = [], insertedRows = [], getRows = []
+let authorized = true, inserted = 0, filters = [], insertedRows = [], getRows = [], jobRows = []
 const route = {}
 new Function('exports', 'require', compile(path.join(__dirname, '../app/api/std/topic-submissions/route.ts')))(route, id => {
     if (id === 'next/server') return { NextResponse: { json: (body, opts = {}) => ({ body, status: opts.status || 200 }) } }
@@ -45,7 +45,7 @@ new Function('exports', 'require', compile(path.join(__dirname, '../app/api/std/
     if (id.endsWith('topicSubmission')) return lib
     if (id.endsWith('stdWeb')) return { requireStdUser: async () => authorized ? { ok: true, requester: { email: 'Owner@Test.invalid' } } : { ok: false, response: { status: 401 } } }
     if (id.endsWith('supabaseAdmin')) return { supabaseAdmin: { from: table => ({
-        select() { return this }, in() { return Promise.resolve({data:[]}) }, eq(k, v) { filters.push([k, v]); return this }, order() { return table === 'categories' ? Promise.resolve({ data: [{ id: 2, name: '옛날이야기' }, { id: 13, name: '日本昔話' }] }) : this },
+        select() { return this }, in() { return Promise.resolve({data:table === 'script_worker_jobs' ? jobRows : []}) }, eq(k, v) { filters.push([k, v]); return this }, order() { return table === 'categories' ? Promise.resolve({ data: [{ id: 2, name: '옛날이야기' }, { id: 13, name: '日本昔話' }] }) : this },
         async limit() { return { data: getRows } }, async insert(row) { inserted++; insertedRows.push(row); assert.equal(row.owner_email, 'owner@test.invalid'); assert(!row.status); return {} },
     }) } }
     throw Error(id)
@@ -74,10 +74,13 @@ const call = body => route.POST(new Request('https://test.invalid', { method: 'P
     assert.equal('request_data' in listed.body.items[0], false)
     assert.equal(JSON.stringify(listed.body).includes('private-base64'), false)
     assert(filters.some(([key, value]) => key === 'owner_email' && value === 'owner@test.invalid'))
-    getRows = [{ ...getRows[0], request_data: { ...shopping, character_images: [{ data: 'private-base64' }] } }]
+    getRows = [{ ...getRows[0], job_id: 'job-one', request_data: { ...shopping, character_images: [{ data: 'private-base64' }] } }]
+    jobRows = [{id:'job-one',status:'failed',stage:'상품 상세 페이지 수집',error:'상품 상세 설명이 부족합니다.'}]
     const shoppingList = await route.GET(new Request('https://test.invalid'))
     assert.equal(shoppingList.body.items[0].product_url, shopping.product_url)
     assert.equal(shoppingList.body.items[0].content_type, 'shopping_shorts')
+    assert.equal(shoppingList.body.items[0].job_error, '상품 상세 설명이 부족합니다.')
+    assert.equal(shoppingList.body.items[0].job_stage, '상품 상세 페이지 수집')
     assert.equal(JSON.stringify(shoppingList.body).includes('private-base64'), false)
     console.log('PASS: topic validation, authentication, ownership filtering, and pending-only insertion')
 })().catch(error => { console.error(error); process.exitCode = 1 })

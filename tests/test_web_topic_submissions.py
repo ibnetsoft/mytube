@@ -43,7 +43,7 @@ def test_web_request_preserves_brief():
     assert request.ae_scene_delivery == 'gcs'
 
 
-def test_shopping_shorts_product_url_reaches_request_and_prepared_brief(tmp_path):
+def test_shopping_shorts_product_url_reaches_request_and_prepared_brief(tmp_path, monkeypatch):
     row = QueueStore().row
     product_url = 'https://shop.example.com/products/123?option=blue&ref=test'
     row['request_data'].update(content_type='shopping_shorts', product_url=product_url,
@@ -53,6 +53,11 @@ def test_shopping_shorts_product_url_reaches_request_and_prepared_brief(tmp_path
     request = console.StartRequest.model_validate(generation_request(row)).model_dump()
     assert request['web_brief']['product_url'] == product_url
     assert request['duration_seconds'] == 35
+    def analyze(url, runner, identity, notify, **kwargs):
+        assert url == product_url
+        return {'contract': 'shopping_product_analysis/v1', 'status': 'partial', 'source': {'requested_url': url},
+            'product': {'name': 'source-bound fixture'}, 'selling_points': []}
+    monkeypatch.setattr('worker.shopping_product_analysis.analyze_product', analyze)
     notes = prepare_brief(request, tmp_path, None, lambda message: None)
     assert product_url in notes
     assert '쇼핑 쇼츠 상품 참고 페이지 URL' in notes

@@ -153,6 +153,9 @@ def _produce(identity, request, snapshot, output, notify, sources=None):
         package = runner.generate('local-' + identity, payload, script_only=True)
         package['script_style'] = MODE
         if source.get('fingerprint'): package['source_fingerprint'] = source['fingerprint']
+        if request.get('shopping_product_analysis'):
+            from worker.shopping_product_analysis import attach as attach_shopping
+            package = attach_shopping(package, request['shopping_product_analysis'])
         return package
     moving = request.get('production_mode') == 'moving_comic'
     if moving:
@@ -163,7 +166,11 @@ def _produce(identity, request, snapshot, output, notify, sources=None):
             package = plan_comic(runner, identity, package, notify)
         from worker.japanese_historical_documentary import enforce_package, finalize_evidence
         package = finalize_evidence(runner, 'local-' + identity, package, request)
-        return enforce_package(finalize_sfx(runner, identity, package, notify, source), request)
+        package = enforce_package(finalize_sfx(runner, identity, package, notify, source), request)
+        if request.get('shopping_product_analysis'):
+            from worker.shopping_product_analysis import attach as attach_shopping
+            package = attach_shopping(package, request['shopping_product_analysis'])
+        return package
     if request['mode'] == 'topics':
         from worker.source_topics import produce_topics
         return produce_topics(identity, request, sources or [], runner, notify)
