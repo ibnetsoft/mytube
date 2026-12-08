@@ -21,7 +21,7 @@ const imageStyles = [
     { key: 'wimpy', name: '윔피' },
 ]
 
-type Item = { id: string; title: string; status: string; review_note: string; created_at: string; job_status: string | null; ae_scene_delivery: 'gcs' }
+type Item = { id: string; title: string; status: string; review_note: string; created_at: string; job_status: string | null; ae_scene_delivery: 'gcs'; content_type?: 'shopping_shorts'; product_url?: string }
 const statuses: Record<string, string> = { pending: '승인 대기', approved: '승인됨', rejected: '반려', queued: '실행 대기', running: '대본 작성 중', failed: '작성 실패', interrupted: '작업 중단', awaiting_approval: '대본 검토 대기', approved_pending_repair: '대본 승인됨', completed: '대본 작업 완료' }
 export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { headers: Record<string, string>; locale?: string }) {
     const ui = (text: string) => topicUiText(locale, text)
@@ -30,7 +30,9 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const [images, setImages] = useState<{ name: string; data: string }[]>([])
     const [nonverbal, setNonverbal] = useState(false)
     const [documentary, setDocumentary] = useState(false)
-    const [shorts, setShorts] = useState(false)
+    const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'shopping_shorts'>('longform')
+    const shorts = videoMode !== 'longform'
+    const shopping = videoMode === 'shopping_shorts'
     const [busy, setBusy] = useState(false)
     const [reading, setReading] = useState(false)
     const [error, setError] = useState('')
@@ -87,19 +89,21 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             const body = JSON.stringify({ ...data, language: documentary ? 'ja' : data.language,
                 production_mode: documentary ? 'standard' : data.production_mode,
                 ae_scene_delivery: 'gcs', input_language: locale, duration_minutes: Number(data.duration_minutes), character_images: images,
-                ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:data.shorts_structure} } : {}) })
+                ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:data.shorts_structure} } : {}),
+                ...(shopping ? { content_type: 'shopping_shorts' } : {}) })
             if (submission.current.body !== body) submission.current = { key: crypto.randomUUID(), body }
             inFlight.current = true; setBusy(true); setError(''); setNotice('')
             try {
                 const res = await fetch('/api/std/topic-submissions', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': submission.current.key }, body })
                 const result = await res.json(); if (!res.ok) throw new Error(result.error)
-                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setShorts(false); submission.current = { key: '', body: '' }
+                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setVideoMode('longform'); submission.current = { key: '', body: '' }
                 setNotice(ui('토픽을 등록했습니다. 승인 대기 중입니다.')); await load()
             } catch (e) { setError(e instanceof Error ? e.message : '등록 실패') }
             finally { inFlight.current = false; setBusy(false) }
         }}>
             <fieldset disabled={busy} className="space-y-5">
-                <label className="block">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={shorts ? 'shorts' : 'longform'} onChange={e=>setShorts(e.target.value==='shorts')} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option></select></label>
+                <label className="block">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option></select></label>
+                {shopping && <label className="block">{ui('쇼핑몰 상품 페이지 URL *')}<input aria-label={ui('쇼핑몰 상품 페이지 URL')} name="product_url" type="url" required maxLength={2048} className={input} placeholder="https://shop.example.com/products/..." /></label>}
                 {shorts && <div className="grid gap-4 rounded-lg border border-cyan-500/30 p-4 sm:grid-cols-2">
                     <label>{ui('목표 길이 (초)')}<input aria-label="쇼츠 목표 길이" name="target_seconds" type="number" min={10} max={180} step={1} defaultValue={60} required className={input}/></label>
                     <label>{ui('대본 구성')}<select name="shorts_structure" className={input}>{Object.entries(SHORTS_STRUCTURES).map(([key,label])=><option key={key} value={key}>{ui(label)}</option>)}</select></label>
@@ -146,7 +150,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                         if (enabled && topicForm.current) {
                             const form=topicForm.current
                             const duration=form.elements.namedItem('duration_minutes') as HTMLInputElement
-                            if (Number(duration.value)>10) duration.value='3'
+                            if (duration && Number(duration.value)>10) duration.value='3'
                             const anime=form.querySelector<HTMLInputElement>('input[name="image_style"][value="anime"]')
                             if(anime)anime.checked=true
                         }
@@ -198,7 +202,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
         </form>
         <div className="rounded-xl border border-white/10 p-5"><div className="flex justify-between items-center"><h2 className="text-lg font-semibold">{ui('내 등록 토픽')}</h2><button type="button" onClick={() => void load()} className="text-indigo-300">{ui('새로고침')}</button></div>
             {!items.length && <p className="py-6 text-gray-400">{loading ? ui('불러오는 중…') : ui('등록한 토픽이 없습니다.')}</p>}
-            {items.map(item => <article key={item.id} className="border-t border-white/10 py-4 mt-3"><div className="flex justify-between gap-3"><strong>{item.title}</strong><span className="text-indigo-300">{ui(statuses[item.job_status || item.status] || item.status)}</span></div><p className="mt-1 text-gray-500">{new Date(item.created_at).toLocaleString(locale)} · {ui('AE 씬 전달 방식')}: {ui('GCS 업로드')}</p>{item.review_note && <p className="mt-2 whitespace-pre-wrap">{ui('검토 의견')}: {item.review_note}</p>}</article>)}
+            {items.map(item => <article key={item.id} className="border-t border-white/10 py-4 mt-3"><div className="flex justify-between gap-3"><strong>{item.title}</strong><span className="text-indigo-300">{ui(statuses[item.job_status || item.status] || item.status)}</span></div><p className="mt-1 text-gray-500">{new Date(item.created_at).toLocaleString(locale)} · {ui('AE 씬 전달 방식')}: {ui('GCS 업로드')}</p>{item.content_type === 'shopping_shorts' && <p className="mt-2 break-all text-xs text-cyan-200">{ui('쇼핑 쇼츠')} · {item.product_url}</p>}{item.review_note && <p className="mt-2 whitespace-pre-wrap">{ui('검토 의견')}: {item.review_note}</p>}</article>)}
         </div>
     </section>
 }

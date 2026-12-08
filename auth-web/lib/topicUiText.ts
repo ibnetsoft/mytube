@@ -1,6 +1,9 @@
 // Translate UI labels only; never translate user input, API identifiers or source data.
 import { STD_WORKSPACE_COPY } from './stdWorkspaceLocale'
 const thai: Record<string, string> = {
+    '쇼핑 쇼츠': 'ช้อปปิ้ง Shorts',
+    '쇼핑몰 상품 페이지 URL *': 'URL หน้าสินค้าในร้านค้า *',
+    '쇼핑몰 상품 페이지 URL': 'URL หน้าสินค้าในร้านค้า',
     "무협 웹툰": "เว็บตูนกำลังภายใน",
     "무협웹툰": "เว็บตูนกำลังภายใน",
     "일본판타지": "แฟนตาซีญี่ปุ่น",
@@ -178,6 +181,9 @@ const thai: Record<string, string> = {
     "{count}개 씬": "{count} ฉาก"
 }
 const vietnamese: Record<string, string> = {
+    '쇼핑 쇼츠': 'Shorts mua sắm',
+    '쇼핑몰 상품 페이지 URL *': 'URL trang sản phẩm của cửa hàng *',
+    '쇼핑몰 상품 페이지 URL': 'URL trang sản phẩm của cửa hàng',
     "무협 웹툰": "Webtoon võ hiệp",
     "무협웹툰": "Webtoon võ hiệp",
     "일본판타지": "Giả tưởng Nhật Bản",
@@ -347,6 +353,9 @@ const vietnamese: Record<string, string> = {
 }
 
 const english: Record<string, string> = {
+    '쇼핑 쇼츠': 'Shopping Shorts',
+    '쇼핑몰 상품 페이지 URL *': 'Store product page URL *',
+    '쇼핑몰 상품 페이지 URL': 'Store product page URL',
     "대본 작업 완료": "Script work complete",
     "AE 씬 전달 방식": "AE scene delivery method",
     "무협 웹툰": "Wuxia Webtoon",

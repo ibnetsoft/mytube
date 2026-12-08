@@ -11,6 +11,7 @@ export type TopicSubmission = {
     script_style: string; production_mode: string; ae_scene_delivery: 'gcs'; transcript: string; historical_source_notes: string;
     character_images: { name: string; data: string }[];
     output_format?: OutputFormat; shorts_production?: ShortsProduction; duration_seconds?: number;
+    content_type?: 'shopping_shorts'; product_url?: string;
 }
 
 export function validateTopicSubmission(input: any): TopicSubmission {
@@ -36,6 +37,18 @@ export function validateTopicSubmission(input: any): TopicSubmission {
     }
     const output = shortsSubmissionSettings(input)
     const shorts = output.output_format?.mode === 'shorts'
+    const content_type = text('content_type', 40)
+    if (content_type && content_type !== 'shopping_shorts') throw new Error('콘텐츠 유형을 확인하세요.')
+    const shopping = content_type === 'shopping_shorts'
+    if (shopping && !shorts) throw new Error('쇼핑 쇼츠는 쇼츠 · 세로 9:16으로 등록하세요.')
+    const product_url = text('product_url', 2048, shopping)
+    if (product_url) {
+        if (!shopping) throw new Error('상품 페이지 URL은 쇼핑 쇼츠에서 입력하세요.')
+        try {
+            const url = new URL(product_url)
+            if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error()
+        } catch { throw new Error('올바른 쇼핑몰 상품 페이지 URL을 입력하세요.') }
+    }
     const duration_minutes = shorts ? Math.ceil(output.duration_seconds! / 60) : Number(input.duration_minutes)
     if (!Number.isInteger(duration_minutes) || duration_minutes < 1 || duration_minutes > 60) throw new Error('분량은 1~60분입니다.')
     const input_language = input.input_language == null ? 'ko' : text('input_language', 2, true)
@@ -72,5 +85,6 @@ export function validateTopicSubmission(input: any): TopicSubmission {
         script_style: nonverbal ? NONVERBAL_MODE : domestic ? domesticStyle.key : documentary ? documentaryStyle.key : 'story',
         setting_country: domestic || documentary || folktale ? '일본' : text('setting_country', 80, true), era_region: domestic ? '현대 일본 · 도쿄 근교 주거지역' : documentary && ['', '현대', '현대 지방 소도시'].includes(text('era_region', 120)) ? '주제 인물의 실제 생존 시대·지역' : text('era_region', 120, true),
         historical_source_notes: documentary ? text('historical_source_notes', 12000) : '',
-        image_style, transcript: text('transcript', 40000), character_images, ...output }
+        image_style, transcript: text('transcript', 40000), character_images, ...output,
+        ...(shopping ? { content_type: 'shopping_shorts' as const, product_url } : {}) }
 }

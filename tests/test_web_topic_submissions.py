@@ -43,6 +43,22 @@ def test_web_request_preserves_brief():
     assert request.ae_scene_delivery == 'gcs'
 
 
+def test_shopping_shorts_product_url_reaches_request_and_prepared_brief(tmp_path):
+    row = QueueStore().row
+    product_url = 'https://shop.example.com/products/123?option=blue&ref=test'
+    row['request_data'].update(content_type='shopping_shorts', product_url=product_url,
+        output_format={'version': 1, 'mode': 'shorts', 'aspect_ratio': '9:16'},
+        shorts_production={'version': 1, 'target_seconds': 35, 'structure': 'problem_solution'})
+    original = copy.deepcopy(row)
+    request = console.StartRequest.model_validate(generation_request(row)).model_dump()
+    assert request['web_brief']['product_url'] == product_url
+    assert request['duration_seconds'] == 35
+    notes = prepare_brief(request, tmp_path, None, lambda message: None)
+    assert product_url in notes
+    assert '쇼핑 쇼츠 상품 참고 페이지 URL' in notes
+    assert row == original
+
+
 @pytest.mark.parametrize('language,name', [('ko', 'Korean'), ('ja', 'Japanese'), ('en', 'English')])
 @pytest.mark.parametrize('input_language,story', [('th', 'หญิงสาวพบจดหมายเก่า'), ('vi', 'Cô gái tìm thấy một bức thư cũ')])
 def test_multilingual_brief_keeps_selected_output_language(tmp_path, language, name, input_language, story):

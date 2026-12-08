@@ -8,6 +8,20 @@ new Function('exports', compile(path.join(__dirname, '../lib/stdNonverbal.ts')))
 const lib = {}
 new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : name === './stdShortsProduction' ? require('./load-ts-module.cjs')(path.join(__dirname,'../lib/stdShortsProduction.ts')) : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
 const valid = { title: '토픽', story: '줄거리', category: '이야기', duration_minutes: 15, language: 'ko', production_mode: 'standard', setting_country: '한국', era_region: '현대', image_style: '실사' }
+const shopping = { ...valid, content_type: 'shopping_shorts', product_url: 'https://shop.example.com/products/123?option=blue&ref=test',
+    output_format: { version: 1, mode: 'shorts', aspect_ratio: '9:16' }, shorts_production: { version: 1, target_seconds: 35, structure: 'problem_solution' } }
+const validatedShopping = lib.validateTopicSubmission({ ...shopping, product_url: '  ' + shopping.product_url + '  ' })
+assert.equal(validatedShopping.product_url, shopping.product_url)
+assert.equal(validatedShopping.content_type, 'shopping_shorts')
+assert.equal(validatedShopping.duration_seconds, 35)
+assert.deepEqual(validatedShopping.output_format, shopping.output_format)
+assert.equal('product_url' in lib.validateTopicSubmission(valid), false)
+assert.equal('content_type' in lib.validateTopicSubmission({ ...shopping, content_type: '', product_url: '' }), false)
+for (const product_url of ['', 'not-a-url', 'javascript:alert(1)', 'file:///tmp/product', 'https://user:pass@shop.example.com/p', 'https://shop.example.com/' + 'a'.repeat(2048)]) {
+    assert.throws(() => lib.validateTopicSubmission({ ...shopping, product_url }))
+}
+assert.throws(() => lib.validateTopicSubmission({ ...shopping, output_format: { version: 1, mode: 'longform', aspect_ratio: '16:9' } }))
+assert.throws(() => lib.validateTopicSubmission({ ...valid, product_url: shopping.product_url }))
 assert.equal(lib.validateTopicSubmission(valid).title, '토픽')
 assert.equal(lib.validateTopicSubmission(valid).ae_scene_delivery, 'gcs')
 for (const language of ['ko', 'ja', 'en']) {
@@ -47,6 +61,12 @@ const call = body => route.POST(new Request('https://test.invalid', { method: 'P
     assert.equal((await call({...valid,image_style:'jp_domestic_watercolor',youtube_url:'https://youtu.be/abcdefghijk',duration_minutes:22,duration_seconds:1})).status,201)
     assert.equal(insertedRows.at(-1).request_data.duration_seconds,1007)
     assert.equal(insertedRows.at(-1).request_data.duration_mode,'source_video')
+    const beforeInvalidShopping = inserted
+    assert.equal((await call({ ...shopping, product_url: '' })).status, 400)
+    assert.equal(inserted, beforeInvalidShopping)
+    assert.equal((await call(shopping)).status, 201)
+    assert.equal(insertedRows.at(-1).request_data.product_url, shopping.product_url)
+    assert.equal(insertedRows.at(-1).request_data.content_type, 'shopping_shorts')
     getRows = [{ id: 'one', title: '토픽', status: 'pending', job_id: null, review_note: '', created_at: '2026-09-26', request_data: { ae_scene_delivery: 'gcs', character_images: [{ data: 'private-base64' }] } }]
     const listed = await route.GET(new Request('https://test.invalid'))
     assert.equal(listed.body.items[0].ae_scene_delivery, 'gcs')
@@ -54,6 +74,11 @@ const call = body => route.POST(new Request('https://test.invalid', { method: 'P
     assert.equal('request_data' in listed.body.items[0], false)
     assert.equal(JSON.stringify(listed.body).includes('private-base64'), false)
     assert(filters.some(([key, value]) => key === 'owner_email' && value === 'owner@test.invalid'))
+    getRows = [{ ...getRows[0], request_data: { ...shopping, character_images: [{ data: 'private-base64' }] } }]
+    const shoppingList = await route.GET(new Request('https://test.invalid'))
+    assert.equal(shoppingList.body.items[0].product_url, shopping.product_url)
+    assert.equal(shoppingList.body.items[0].content_type, 'shopping_shorts')
+    assert.equal(JSON.stringify(shoppingList.body).includes('private-base64'), false)
     console.log('PASS: topic validation, authentication, ownership filtering, and pending-only insertion')
 })().catch(error => { console.error(error); process.exitCode = 1 })
 

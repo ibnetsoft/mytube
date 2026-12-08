@@ -28,6 +28,9 @@ export async function GET(req: Request) {
         created_at: row.created_at,
         reviewed_at: row.reviewed_at,
         ae_scene_delivery: 'gcs',
+        ...(row.request_data?.content_type === 'shopping_shorts' ? {
+            content_type: 'shopping_shorts', product_url: row.request_data.product_url,
+        } : {}),
         job_status: jobs.data?.find(job => job.id === row.job_id)?.status || null,
     })) })
 }
