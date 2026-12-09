@@ -72,10 +72,13 @@ export async function enqueueChat(owner:string,body:any) {
     const locale=body?.locale??'ko'
     if(!['ko','en','vi','th'].includes(locale))throw new ChatError('채팅 언어를 확인해 주세요.',400)
     if(!uuid.test(body?.request_id)||typeof body.message!=='string'||!body.message.trim()||body.message.length>12000||!['chat','scene_edit','script_generate','image_generate'].includes(body.mode)) throw new ChatError('올바르지 않은 채팅 요청입니다.',400)
-    const previous=await db.from('std_ai_chat_requests').select('id,message,mode,context,receipt,state,reply_locale').eq('id',body.request_id).eq('owner_email',owner).maybeSingle()
+    const previous=await db.from('std_ai_chat_requests').select('id,message,mode,context,receipt,state,reply_locale,action').eq('id',body.request_id).eq('owner_email',owner).maybeSingle()
     if(previous.error)throw new ChatError('기존 채팅 요청을 확인하지 못했습니다.',503)
     if(previous.data){
-        const row=previous.data
+        const stored=previous.data
+        // A lost HTTP response may be retried after the worker has already bound
+        // a chat command. Compare with the submitted identity, not its target.
+        const row=stored.action?.contract==='ai_chat_dispatch/v1'?{...stored,mode:stored.action.submitted_mode,context:stored.action.submitted_context,receipt:stored.action.submitted_receipt}:stored
         if(row.reply_locale!==locale||row.message!==body.message.trim()||row.mode!==body.mode||row.context?.project_id!==(body.context?.project_id)||row.context?.scene_number!==(body.context?.scene_number)
             ||JSON.stringify(row.receipt?.settings)!==JSON.stringify(body.receipt?.settings)||row.receipt?.source_script_request_id!==body.receipt?.source_script_request_id||row.receipt?.source_scene_number!==body.receipt?.source_scene_number||row.receipt?.draft_revision!==body.receipt?.draft_revision||row.receipt?.direction!==body.receipt?.direction)throw new ChatError('같은 요청 ID의 내용이 변경되었습니다.')
         return {id:row.id,state:row.state}

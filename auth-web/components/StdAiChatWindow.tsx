@@ -222,18 +222,21 @@ export function StdAiChatWindow(){
     }
     const send=async(mode:'chat'|'scene_edit'|'script_generate'|'image_generate',settings?:any)=>{
         if(sending||busy||commandFlight.current||!text.trim())return
-        const command=mode==='chat'?parseSceneCommand(text):null
-        if(command){const submitted=text;if(await runCommand(command.action,command.scene)){setText(current=>current===submitted?'':current);if(localStorage.getItem('std-ai-chat-draft')===submitted)localStorage.removeItem('std-ai-chat-draft')}return}
+        // Both send and the optional shortcut enter the same natural-language
+        // dispatcher. The worker binds the message's target, not editor selection.
+        if(mode==='scene_edit')mode='chat'
         follow.current=true;scrollIntentUntil.current=0;setSending(true);setError('');mutation.current++
         const key=JSON.stringify([text,mode,context?.project_id,context?.scene_number,settings,mode==='image_generate'?imageScript:null,sourceScene,locale])
         if(operation.current?.key!==key)operation.current={key,id:crypto.randomUUID(),prepared:null}
         const op=operation.current
         try{
             if(!op.prepared){
-                if(connected&&source.current&&!source.current.closed){
-                    const prepared=await new Promise((resolve,reject)=>{pending.current.set(op.id,{resolve,reject,timer:setTimeout(()=>{pending.current.delete(op.id);reject(Error('씬 저장 결과를 확인하지 못했습니다. 웹 창을 확인해 주세요.'))},40000)});source.current!.postMessage({type:'air:chat:prepare',bridge:bridge.current,id:op.id,mode:mode==='scene_edit'?'scene_edit':'chat',message:text.trim(),target:[context?.project_id??null,context?.scene_number??null]},location.origin)})
+                if(mode==='chat'){
+                    op.prepared={context,receipt:null}
+                }else if(connected&&source.current&&!source.current.closed){
+                    const prepared=await new Promise((resolve,reject)=>{pending.current.set(op.id,{resolve,reject,timer:setTimeout(()=>{pending.current.delete(op.id);reject(Error('씬 저장 결과를 확인하지 못했습니다. 웹 창을 확인해 주세요.'))},40000)});source.current!.postMessage({type:'air:chat:prepare',bridge:bridge.current,id:op.id,mode:'chat',message:text.trim(),target:[context?.project_id??null,context?.scene_number??null]},location.origin)})
                     op.prepared=prepared
-                }else{if(mode==='scene_edit')throw Error('웹 편집기에서 씬을 선택하고 AI채팅을 열어 주세요.');op.prepared={context:null,receipt:null}}
+                }else{op.prepared={context:null,receipt:null}}
             }
             if(mode==='script_generate')op.prepared={...op.prepared,receipt:{contract:'ai_chat_script_settings/v1',confirmed:true,settings}}
             if(mode==='image_generate'&&imageScript)op.prepared={...op.prepared,receipt:{source_script_request_id:imageScript,source_scene_number:sourceScene}}

@@ -1,5 +1,10 @@
 # Project guidance
 
+## Natural-language web chat commands (2026-12-09)
+
+- User instruction: execute commands written in the web chat without requiring a separate scene-edit button or editor selection. The project/scene explicitly named in the message takes precedence over the open editor. Use editor context only for omitted targets. Ask for genuinely missing or ambiguous target information in the chat, never ask the user to select a scene and resend. Preserve new-script settings confirmation, ownership, cancellation, version checks and verified delivery.
+- General chat scene commands use the same request's source-bound dispatch, atomic direction save and existing production/result verification path. An execution handoff or saved direction is not completed media. Report actual tool/connectivity failures, not a blanket question-mode execution ban.
+
 ## Chat direction and user-web synchronization (2026-12-05)
 
 - User instruction: chat-directed scene revisions must be visible in the user-web AE direction editor, and completed replacement scene clips must be selected there. Follow `docs/CHAT_DIRECTION_WEB_SYNC.md`: persist the actual instruction through the existing version-checked scene draft path when taking the task; register verified completed media and update that same scene's media pointers after rendering. Preserve web edits, previous versions, approved audio and clock. A local file or chat acknowledgment alone is not synchronized delivery. Verify DB readback and actual authenticated scene playback.

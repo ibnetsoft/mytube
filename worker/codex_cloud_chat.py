@@ -105,22 +105,25 @@ class CloudExecutor(LocalChat):
 
     def verify_owner(self):
         context=self.record.get('context')
-        if context:
+        if context and self.record['mode']!='chat':
             rows,_=self.store.request('GET','std_projects',params={'select':'id,status','id':'eq.'+context['project_id'],
                 'employee_email':'eq.'+self.record['owner_email'],'limit':'1'})
             if not rows or rows[0]['status'] in ('canceled','cancelled'):raise ValueError('프로젝트 소유권 또는 실행 상태가 바뀌었습니다.')
 
     def question(self):
+        from worker.codex_chat_dispatch import plan_path, dispatch_prompt, bind_scene_command
         identity=self.record['id'];attempt=self.record['attempt'];key=(identity,attempt)
         self._active_key=key;self._running.add(key);self._execution.key=key;self._execution.event=self._controls.setdefault(key,threading.Event())
         self.task.update(attempt=attempt,_attempt_id=self.record['attempt_id'],_artifact_attempt=attempt)
         try:
             self.check_cancel();self.phase(identity,'working','통합워커에서 Codex가 답변하고 있습니다.')
             executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
-            command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json']
+            dispatch=plan_path(self);dispatch.parent.mkdir(parents=True,exist_ok=True)
+            # The directory belongs to this request/attempt, including on an output junction.
+            command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(dispatch.parent),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json']
             if self.data.get('thread_id'):command+=['resume',self.data['thread_id']]
             command+=['-'];output=[];failed=False
-            prompt=self.request_prompt(self.record['message'],self.record.get('context'),'chat')
+            prompt=self.request_prompt(self.record['message'],self.record.get('context'),'chat')+dispatch_prompt(self,dispatch)
             for event in self.stream(command,prompt):
                 self.check_cancel()
                 if event.get('type')=='thread.started':self.data['thread_id']=event.get('thread_id');self.save()
@@ -128,6 +131,15 @@ class CloudExecutor(LocalChat):
                 item=event.get('item') or {}
                 if event.get('type')=='item.completed' and item.get('type')=='agent_message':output.append(str(item.get('text') or ''))
             if failed or not output:raise ValueError('Codex 답변 실행에 실패했습니다.')
+            if dispatch.is_file():
+                owner=self._owners.get(key)
+                if owner and not owner.stop():raise ValueError(owner.blocked_reason or '작업 인계 전 실행 종료를 확인하지 못했습니다.')
+                self._owners.pop(key,None)
+                self.check_cancel()
+                if bind_scene_command(self,dispatch):
+                    self.task['_dispatch_reply']='\n\n'.join(output)
+                    self.phase(identity,'checking',str(self.record['context']['scene_number'])+'씬 지시 저장·대상 확인 완료 · 실행 준비')
+                    return
             self.phase(identity,'completed','Codex 답변 완료',reply='\n\n'.join(output),finished_at=time.time(),_execution_stopped=True,_reply_attempt=attempt)
         finally:
             self._running.discard(key);self._execution.key=None
@@ -255,7 +267,15 @@ class CloudExecutor(LocalChat):
                     for field in ('_execution_stopped','_job_name','_reply_attempt','reply'):self.task.pop(field,None)
                 if self.record['mode'] in ('script_generate','image_generate'):self.production()
                 elif self.record['mode']=='version':self.version()
-                else:self.question()
+                else:
+                    self.question()
+                    if self.record['mode']=='scene_edit':
+                        # Intent resolution changes neither the request ID nor its lease.
+                        # run() performs the usual source, rendering and result checks.
+                        for field in ('_execution_stopped','_job_name'):self.task.pop(field,None)
+                        self.run(self.record['message'],self.record['context'],'scene_edit',self.record['receipt'],identity,attempt)
+                        while self.task['state'] not in TERMINAL:
+                            self.check_cancel();self.refresh_results();time.sleep(.3)
         except ChatCancelled:
             self.finish_cancel(identity,attempt)
             if self.service_stop.is_set() and not self.record.get('cancel_requested') and not self.lost_lease:

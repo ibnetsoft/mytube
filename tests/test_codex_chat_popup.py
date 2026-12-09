@@ -65,7 +65,8 @@ def test_context_is_frozen_per_request_and_retries_are_idempotent(tmp_path):
     with pytest.raises(ValueError):
         chat.send('이 씬을 설명해 줘', context={**context, 'scene_number': 3}, request_id='request-1')
     prompt = chat.request_prompt('설명', context)
-    assert '질문 모드' in prompt and '저장·렌더·파일 변경을 실행하지 마라' in prompt
+    assert '실행 지시는 허용된 작업 경로로 수행' in prompt
+    assert '버튼 재클릭을 요구하지 마라' in prompt
     prompt = chat.request_prompt('수정', context, 'scene_edit', {'draft_revision': 'fixture'})
     assert 'CHAT_DIRECTION_WEB_SYNC.md' in prompt and '렌더 완료 증거가 아니다' in prompt
 
