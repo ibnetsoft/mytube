@@ -4,8 +4,12 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'worker'))
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--role',choices=['script','local','coordinates','motion'],required=True);parser.add_argument('--env-file');parser.add_argument('--check',action='store_true')
+    parser=argparse.ArgumentParser();parser.add_argument('--role',choices=['server','script','local','coordinates','motion'],required=True);parser.add_argument('--env-file');parser.add_argument('--check',action='store_true')
     args,extra=parser.parse_known_args()
+    if args.role=='server':
+        from worker.unified_server.__main__ import main as server_main
+        if args.env_file:extra+=['--env-file',args.env_file]
+        return server_main(extra)
     if args.env_file:
         from dotenv import load_dotenv
         target=Path(args.env_file).expanduser().resolve()

@@ -38,7 +38,7 @@ class CloudExecutor(LocalChat):
         self.root.mkdir(parents=True,exist_ok=True)
         identity=record['id'];old=self.data.get('tasks',{}).get(identity)
         task=old or {'id':identity,'created_at':datetime.fromisoformat(record['created_at'].replace('Z','+00:00')).timestamp(),'timeline':[]}
-        task.update(context=record.get('context'),receipt=record.get('receipt'),message=record['message'],mode=record['mode'])
+        task.update(context=record.get('context'),receipt=record.get('receipt'),message=record['message'],mode=record['mode'],worker_id=worker_id)
         if not old:
             task.update(state='queued',attempt=record['attempt'],_attempt_id=record['attempt_id'],_artifact_attempt=record['attempt'],updated_at=time.time())
         self.data.update(thread_id=record.get('cli_thread_id'),tasks={identity:task},messages=[],state='idle',error='',_console_root=str(self.root),_worker_id=worker_id)
@@ -328,4 +328,11 @@ class CloudChatService:
     def stop(self):self.stop_event.set();self.thread.join(timeout=15)
 
 
-def start(workspace,role='integrated',jobs=None):return CloudChatService(workspace,role=role,jobs=jobs).start()
+def start(workspace,role='integrated',jobs=None):
+    if os.getenv('AIR_UNIFIED_NO_CHAT')=='1':
+        # The unified parent already consumes all chat modes; an AE legacy lane
+        # must never start a competing integrated-only consumer.
+        class Disabled:
+            def stop(self):pass
+        return Disabled()
+    return CloudChatService(workspace,role=role,jobs=jobs).start()

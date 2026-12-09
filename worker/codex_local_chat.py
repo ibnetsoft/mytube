@@ -96,6 +96,61 @@ class LocalChat:
             if changed: task.setdefault('timeline',[]).append({'state':state,'detail':detail,'at':now})
             self.save()
 
+    def prepare_shell(self,command):
+        key=self._execution.key
+        probe=[command[0],'sandbox','-P','air-chat','-c','permissions.air-chat.extends=":workspace"',
+               '-c','permissions.air-chat.network.enabled=true','-C',str(self.workspace)]
+        roots=[]
+        for index,value in enumerate(command[:-1]):
+            if value=='--add-dir':
+                path=Path(command[index+1]).resolve().as_posix()
+                roots.append(json.dumps(path)+'=true')
+        if roots:
+            probe+=['-c','permissions.air-chat.workspace_roots={'+','.join(roots)+'}']
+        probe += [str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'),
+                  '-NoProfile','-Command','Get-Date -Format o']
+        self.phase(key[0],'working','로컬 명령 실행 환경을 준비하고 있습니다.')
+        owner=OwnedExecution()
+        with self.lock:
+            self._owners[key]=owner
+            self.data['tasks'][key[0]]['_job_name']=owner.name
+            self.save()
+        started=time.monotonic()
+        timeout=max(15,min(180,int(os.getenv('AIR_CHAT_SHELL_TIMEOUT','180'))))
+        try:
+            self.check_cancel()
+            process=owner.start(probe,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                cwd=str(self.workspace),env=standalone_environment())
+            while process.poll() is None:
+                self.check_cancel()
+                if time.monotonic()-started>timeout:
+                    raise ValueError(f'Windows 실행 환경 준비가 {timeout}초 안에 끝나지 않았습니다. 생성은 시작하지 않았으며 같은 요청으로 복구할 수 있습니다.')
+                time.sleep(.2)
+            if process.returncode:
+                raise ValueError('Windows 실행 환경 준비에 실패했습니다. 생성은 시작하지 않았습니다.')
+            self.check_cancel()
+            self.phase(key[0],'working','로컬 명령 실행 환경 준비 완료',_shell_ready_at=time.time())
+        finally:
+            stopped=owner.stop()
+            with self.lock:
+                if stopped and self._owners.get(key) is owner:
+                    self._owners.pop(key,None)
+                    self.data['tasks'][key[0]].pop('_job_name',None)
+                    self.save()
+            if not stopped:
+                raise ValueError('실행 환경 준비 프로세스의 종료를 확인하지 못했습니다.')
+
+    def report_progress(self,identity,event,attempt=None):
+        from worker.codex_chat_progress import event_progress
+        with self.lock:
+            task=self.data['tasks'].get(identity)
+            if not task or task.get('state') in ('completed','failed','cancelled','cancelling','cancel_pending'):return
+            if attempt is not None and task.get('attempt',1)!=attempt:return
+            update=event_progress(task,event)
+            if update:
+                detail=update.pop('detail',task.get('detail','작업 중'))
+                self.phase(identity,'working',detail,**update)
+
     def run(self,message,context=None,mode='chat',receipt=None,request_id=None,attempt=1):
         identity=request_id if mode=='scene_edit' else None
         key=(request_id,attempt)
@@ -125,9 +180,12 @@ class LocalChat:
                 result_path=manifest_path(self.root,identity);result_path.parent.mkdir(parents=True,exist_ok=True)
                 execution_root=self.root/'chat'/'execution'/identity/str(attempt)
                 execution_root.mkdir(parents=True,exist_ok=True)
+                prepare=getattr(self,'prepare_scene_context',None)
+                if prepare:prepare(execution_root)
                 # output/ can be a junction to another volume. Grant only the
                 # result receipt directory and this request's working files.
-                for directory in (result_path.parent,execution_root): command+=['--add-dir',str(directory.resolve())]
+                source_cache=self.root/'chat'/'source-cache';source_cache.mkdir(parents=True,exist_ok=True)
+                for directory in (result_path.parent,execution_root,source_cache): command+=['--add-dir',str(directory.resolve())]
             if thread_id:
                 if not re.fullmatch(r'[a-fA-F0-9-]{36}',thread_id): raise ValueError('저장된 대화 ID가 올바르지 않습니다.')
                 command+=['resume',thread_id]
@@ -146,6 +204,7 @@ class LocalChat:
                 prompt+='ai_chat_attempt_id='+str(self.data['tasks'][identity].get('_attempt_id'))+' 도 자산 metadata에 저장하라. 기존 정상 소스·녹음·파일을 보존하고 실패한 단계부터 복구하라. '
                 prompt+='파일이 없거나 지시만 저장했다면 완료 영수증을 만들지 말고 실제 상태와 다음 단계를 답하라. 영수증 형식: '+json.dumps(contract,ensure_ascii=False)
                 prompt+='\n새 작업 파일을 저장할 전용 경로: '+str(execution_root.resolve())+' . 출력 폴더가 다른 드라이브로 연결되어 있어도 이 전용 경로와 영수증 폴더는 현재 실행에 허용되어 있다. 다른 요청의 파일은 변경하지 마라.'
+                prompt+='\n국소 수정은 docs/SCENE_REPAIR_FAST_PATH.md와 scene-repair-context.json을 먼저 확인하라. 준비 자료와 동일 원본 SHA 캐시를 재사용하고 매번 패키지/합성/등록 코드를 다시 만들지 마라. context.runtime_ready=true인 python_executable을 사용하라. 입 수정은 대표 발음/전환을 먼저 보고 한 윤곽 보간으로 출력하라. AE 전용 기능이면 기존 경로를 유지하되 파일 생성 실패를 반복하지 마라. 실제 확인한 국소 출력은 scene-local-finish-plan.json으로, 실제 Flow 다운로드는 docs/FLOW_SCENE_FINISH.md의 flow-finish-plan.json으로 인계한다. 직접 등록 코드를 다시 만들지 마라. 다른 유저의 파일이나 프로젝트를 읽거나 수정하지 마라.'
             output=[];failed=False;tool_failed=False
             for event in self.stream(command,prompt):
                 self.check_cancel()
@@ -156,10 +215,13 @@ class LocalChat:
                 if item.get('type')=='mcp_tool_call' and item.get('status')=='failed': tool_failed=True
                 if item.get('type')=='command_execution' and item.get('status')=='failed': tool_failed=True
                 if event.get('type')=='item.completed' and item.get('type')=='agent_message': output.append(str(item.get('text') or ''))
-                detail={'command_execution':'작업 명령 실행 중','file_change':'편집 파일 변경 중','mcp_tool_call':'제작 도구 호출 중','web_search':'참고 자료 확인 중'}.get(item.get('type'))
-                if identity:
-                    self.phase(identity,'working',detail or self.data['tasks'][identity].get('detail','Codex 수정 작업 중'))
+                if identity:self.report_progress(identity,event,attempt)
             self.check_cancel()
+            if identity and not result_path.is_file():
+                for name in ('finish_local_patch','finish_flow_download'):
+                    finisher=getattr(self,name,None)
+                    if finisher and finisher(execution_root):
+                        output.append('검증된 수정 파일을 해당 유저의 웹 씬에 등록·선택했습니다. 인증 재생 확인은 별도입니다.');break
             if failed or not output: raise RuntimeError('Codex response failed')
             with self.lock:
                 self.check_cancel()
@@ -197,7 +259,10 @@ class LocalChat:
         event=getattr(self._execution,'event',None)
         if event is not None and event.is_set(): raise ChatCancelled()
 
-    def stream(self,command,prompt):
+    def stream(self,command,prompt,*,cwd=None):
+        key=getattr(self._execution,'key',None)
+        task=self.data['tasks'].get(key[0],{}) if key else {}
+        if os.name=='nt' and task.get('mode','scene_edit')=='scene_edit' and '--sandbox' in command:self.prepare_shell(command)
         events=queue.Queue(maxsize=128);reader_stop=threading.Event()
         owner=OwnedExecution();key=getattr(self._execution,'key',None)
         if key:
@@ -206,7 +271,7 @@ class LocalChat:
                 if key[0] in self.data['tasks']: self.data['tasks'][key[0]]['_job_name']=owner.name;self.save()
         self.check_cancel()
         process=owner.start(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
-                            encoding='utf-8',errors='replace',cwd=str(self.workspace),env=standalone_environment())
+                            encoding='utf-8',errors='replace',cwd=str(cwd or self.workspace),env=standalone_environment())
         def put(value):
             while not reader_stop.is_set():
                 try: events.put(value,timeout=.2);return

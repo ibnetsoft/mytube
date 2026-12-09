@@ -5,6 +5,7 @@ import { requireStdUser } from './stdWeb'
 import {ProductionPlanError,productionPlans,productionChannels,saveProductionPlan} from './stdAiChatProductionPlans'
 import {productionRuns,startProductionRun,controlProductionRun,processProductionRunBatch} from './stdAiChatProductionRuns'
 import {finishVoiceState,finishVoiceAction,finishMedia} from './stdAiChatVoiceFinish'
+import {pairExecutionServer,executionConnection} from './stdExecutionServer'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const terminal = ['completed','failed','interrupted','result_failed','cancelled']
@@ -38,6 +39,7 @@ function task(row:any) {
         detail:labels[row.state]||row.progress?.detail||'통합워커 작업 중'}
 }
 export async function chatState(owner:string,before?:string|null,includeIds:string[]=[]) {
+    try{await pairExecutionServer(db,owner)}catch{throw new ChatError('작업 서버 연결 상태를 확인하지 못했습니다.',503)}
     let query=db.from('std_ai_chat_messages').select('seq,role,text,request_id,attempt,created_at').eq('owner_email',owner).order('seq',{ascending:false}).limit(60)
     if(before&&/^\d+$/.test(before)) query=query.lt('seq',before)
     const {data:messages,error}=await query
@@ -65,7 +67,7 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     return {messages:[...(messages||[])].reverse().map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
         tasks:Object.fromEntries([...rows.values()].filter(r=>r.mode!=='version').map(r=>[r.id,{...task(r),delivery:delivery(r)}])),
         actions:(actions.data||[]).map(r=>({...task(r),parent_request_id:r.parent_request_id})),
-        state:active.data?.length?'running':'idle',error:'',worker_online:Boolean(workers.data?.some((w:any)=>w.id.startsWith('integrated-'))),script_worker_online:Boolean(workers.data?.some((w:any)=>w.id.startsWith('script-'))),worker_paired:workerIds.length>0,
+        state:active.data?.length?'running':'idle',error:'',...executionConnection(workerIds,workers.data||[]),worker_paired:workerIds.length>0,
         older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null}
 }
 export async function enqueueChat(owner:string,body:any) {
@@ -110,6 +112,7 @@ export async function enqueueChat(owner:string,body:any) {
         if(!Number.isSafeInteger(scene)||scene<1||scene>999)throw new ChatError('대본의 이미지 대상 씬을 선택해 주세요.')
         receipt={contract:'ai_chat_image_source/v1',source_script_request_id:source.id,source_scene_number:scene,source_script_sha256:source.progress.result.sha256}
     }
+    try{await pairExecutionServer(db,owner)}catch{throw new ChatError('작업 서버 연결 상태를 확인하지 못했습니다.',503)}
     return rpc('std_ai_chat_enqueue_localized',{p_owner:owner,p_id:body.request_id,p_message:body.message.trim(),p_mode:body.mode,p_context:context,p_receipt:receipt,p_locale:locale})
 }
 export async function imageArtifact(owner:string,id:string) {

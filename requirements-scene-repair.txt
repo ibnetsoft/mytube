@@ -1,0 +1,8 @@
+# Pinned to versions exercised on this production computer, provisioned once.
+opencv-python==4.13.0.92
+numpy==2.2.1
+Pillow==12.3.0
+imageio-ffmpeg==0.6.0
+requests==2.32.5
+google-auth==2.41.1
+cryptography==46.0.7

@@ -109,3 +109,5 @@ rebuild_*_log.txt
 
 # Local wallet secret; never store in Git or release artifacts.
 /.wallet_key
+/.qa-runtime/
+/artifacts/unified-server/

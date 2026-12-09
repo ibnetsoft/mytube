@@ -50,7 +50,8 @@ def test_failed_production_tool_without_result_can_retry_same_request(tmp_path,m
     def stream(command,prompt):
         assert 'workspace-write' in command and 'sandbox_workspace_write.network_access=true' in command
         granted=[command[i+1] for i,value in enumerate(command) if value=='--add-dir']
-        assert len(granted)==2 and str((tmp_path/'chat'/'results').resolve()) in granted
+        assert len(granted)==3 and str((tmp_path/'chat'/'results').resolve()) in granted
+        assert str((tmp_path/'chat'/'source-cache').resolve()) in granted
         assert str((tmp_path/'chat').resolve()) not in granted
         yield {'type':'item.completed','item':{'type':'mcp_tool_call','status':'failed'}}
         yield {'type':'item.completed','item':{'type':'agent_message','text':'도구 실행 실패로 실제 파일을 만들지 못했습니다.'}}
