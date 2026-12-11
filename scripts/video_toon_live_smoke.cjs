@@ -57,7 +57,7 @@ async function verify(){
 async function enqueue(){
  const f=JSON.parse(fs.readFileSync(privateFile,'utf8')),ctx=await rt.load('stdVideoToonServer').toonContext(f.projectId,f.project.employee_email)
  if(ctx.project.title!=='[기술 검증 전용] 영상툰 연기·메신저')throw Error('Not the scoped technical fixture')
- const rerender=process.argv.includes('--rerender'),prior=ctx.assets.find(a=>a.metadata?.kind==='motion_automation'&&a.metadata?.required_worker_contract==='video_toon/v1'&&(!rerender||['queued','processing'].includes(a.metadata.state)))
+ const rerender=process.argv.includes('--rerender'),prior=ctx.assets.find(a=>a.metadata?.kind==='motion_automation'&&['video_toon/v1','video_toon/v2'].includes(a.metadata?.required_worker_contract)&&(!rerender||['queued','processing'].includes(a.metadata.state)))
  if(prior){console.log(JSON.stringify({test_only:true,job_id:prior.id,state:prior.metadata.state,reused:true}));return}
  const result=await rt.load('stdMotionAutomation').registerMotionAutomation(ctx.project,ctx.scenes,ctx.assets,f.userId,rerender)
  fs.writeFileSync(privateFile,JSON.stringify({...f,queue:result},null,2));console.log(JSON.stringify({test_only:true,queue:result}))
