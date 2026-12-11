@@ -127,6 +127,8 @@ def validate_plan(plan: dict, width=None, height=None) -> dict:
         orders.add(z_index)
         _number(layer.get('parallax', 0), 0, 1, 'parallax')
         _point(layer.get('anchor', [.5, .5]), 'anchor')
+        if layer.get('opacity_interpolation', 'linear') not in ('linear', 'hold'):
+            raise ValueError('Unsupported layer opacity interpolation')
         if layer.get('puppet') is not None:
             raise ValueError('Automatic Puppet meshes are not supported; author a reviewed bend rig')
         if layer.get('motion') is not None:
@@ -190,6 +192,8 @@ def resolved_layers(plan: dict) -> list[dict]:
         keys = []
         for t in times:
             item = _interpolate(motion, t, ('x', 'y', 'scale', 'rotation', 'opacity'))
+            if layer.get('opacity_interpolation') == 'hold':
+                item['opacity'] = next(key['opacity'] for key in reversed(motion) if key['t'] <= t)
             camera = _interpolate(plan['camera'], t, ('x', 'y'))
             parallax = layer.get('parallax', 0)
             # Foreground follows opposite camera motion slightly more than background.
@@ -317,6 +321,10 @@ SCENE_JSX = r'''
       }
       linear(transform.property("ADBE Position")); linear(transform.property("ADBE Scale"));
       linear(transform.property("ADBE Rotate Z")); linear(transform.property("ADBE Opacity"));
+      if(L.opacity_interpolation==="hold") {
+        var opacity=transform.property("ADBE Opacity");
+        for(var q=1;q<=opacity.numKeys;q++) opacity.setInterpolationTypeAtKey(q,KeyframeInterpolationType.HOLD,KeyframeInterpolationType.HOLD);
+      }
       if(L.bend) {
         var effects=layer.property("ADBE Effect Parade");
         if(!effects.canAddProperty("CC Bend It")) throw new Error("CC Bend It is required for "+L.id);
