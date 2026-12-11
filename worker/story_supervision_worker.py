@@ -118,7 +118,7 @@ def validate_local(value,job,directory,thread):
         identity=str(uuid.UUID(a['id']));path=Path(a['path']).resolve()
         if identity in seen or not path.is_relative_to(directory.resolve()) or not path.is_file() or not 0<path.stat().st_size<=4*1024*1024:raise ValueError('원화 파일·ID·범위가 잘못됐습니다.')
         seen.add(identity);by_id[identity]=a
-        if a.get('role') not in ('background','pose','mouth_closed','mouth_half','mouth_open','blink','part') or not 1<=len(str(a.get('review_notes','')).strip())<=2000:raise ValueError('원화 역할과 2000자 이내 실제 검토 근거가 필요합니다.')
+        if a.get('role') not in ('background','pose','mouth_closed','mouth_half','mouth_open','blink','part') or not isinstance(a.get('review_notes'),str) or not 1<=len(a['review_notes'].strip())<=2000:raise ValueError('원화 역할과 2000자 이내 실제 검토 근거가 필요합니다.')
         native=verify_native_generation(a.get('native_thread_id') or thread,sha(path))
         with Image.open(path) as im:
             im.load();alpha=im.getchannel('A') if 'A' in im.getbands() else None
