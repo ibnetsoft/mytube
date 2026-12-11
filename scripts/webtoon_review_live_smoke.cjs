@@ -2,7 +2,8 @@
 // No publishing; private fixture credentials are written only under .codex-temp.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),http=require('node:http'),{spawnSync}=require('node:child_process');
 const rt=require('./std_web_runtime.cjs'),db=rt.load('supabaseAdmin').supabaseAdmin;
-const out=path.join(rt.root,'output/codex-local-console/webtoon-review-live'),privateFile=path.join(rt.root,'.codex-temp/webtoon-review-live.json'),base='http://127.0.0.1:3188';
+const out=path.join(rt.root,'output/codex-local-console/webtoon-review-live'),privateFile=path.join(rt.root,'.codex-temp/webtoon-review-live.json'),base=process.env.STD_WEBTOON_REVIEW_SMOKE_ORIGIN||'http://127.0.0.1:3188';
+if(!['http://127.0.0.1:3188','https://studio.airing.work'].includes(base))throw Error('Unknown smoke-test origin');
 const check=async q=>{const r=await q;if(r.error)throw Error(r.error.message);return r.data};
 async function setup(){
  const python=`from pathlib import Path
@@ -15,7 +16,8 @@ for i in range(2):
   r=f.getframerate();a=np.frombuffer(f.readframes(f.getnframes()),dtype=np.int16).reshape(-1,f.getnchannels()).mean(axis=1).astype(np.int16)
   rate=r if rate is None else rate;assert rate==r
   active=np.flatnonzero(np.abs(a.astype(np.int32))>200);a=a[max(0,active[0]-int(.015*r)):min(len(a),active[-1]+int(.03*r))]
-  if i:parts.append(np.zeros(round(.17*r),dtype=np.int16));cursor+=round(.17*r)/r
+  # Keep .17 seconds from actual spoken end to onset, including retained .030/.015 margins.
+  if i:parts.append(np.zeros(round((.17-.030-.015)*r),dtype=np.int16));cursor+=round((.17-.030-.015)*r)/r
   start=cursor;parts.append(a);cursor+=len(a)/r;rows.append({'text':texts[i],'start':start,'end':cursor,'scene_number':1,'voice_id':'diagnostic-heami'})
 audio=np.concatenate(parts)
 with wave.open(str(d/'voice.wav'),'wb') as f:f.setnchannels(1);f.setsampwidth(2);f.setframerate(rate);f.writeframes(audio.tobytes())
@@ -35,7 +37,10 @@ with wave.open(str(d/'voice.wav'),'wb') as f:f.setnchannels(1);f.setsampwidth(2)
  const bytes=fs.readFileSync(path.join(out,'voice.wav')),sha=crypto.createHash('sha256').update(bytes).digest('hex');
  const stored=await rt.load('gcsStorage').uploadGcsBuffer({objectPath:`std-projects/${projectId}/qa/voice.wav`,buffer:bytes,contentType:'audio/wav'});
  await check(db.from('std_project_assets').insert({id:voiceId,project_id:projectId,asset_type:'audio',status:'uploaded',file_name:'diagnostic-heami.wav',mime_type:'audio/wav',file_size:bytes.length,metadata:{audio_role:'narration',storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path,sha256:sha,tts_speed:1,duration_seconds:clock.duration,subtitle_timeline:subtitles,content_identity:rt.load('stdContentIdentity').assetContentIdentity(project,{type:'audio',timeline:subtitles}),test_only:true}}));
- const token=rt.load('desktopSession').signDesktopSessionToken(email),headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+ // Exercise the same verified GoTrue session accepted by the production web, without sending email.
+ const link=await db.auth.admin.generateLink({type:'magiclink',email});if(link.error)throw link.error;
+ const verified=await db.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'magiclink'});if(verified.error)throw verified.error;
+ const token=verified.data.session.access_token,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  const request=async(route,body)=>{const response=await fetch(base+route,{headers,...(body?{method:'POST',body:JSON.stringify(body)}:{})});const result=await response.json();if(!response.ok)throw Error(`${response.status}: ${result.error}`);return result};
  const bad=await fetch(base+`/api/std/projects/${projectId}/webtoon-review`,{headers:{Authorization:'Bearer invalid'}});if(bad.status!==401)throw Error('Unauthorized review request was not rejected');
  const ids=[];

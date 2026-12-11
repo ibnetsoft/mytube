@@ -16,7 +16,8 @@ def process_one(ae, base, headers):
     try:
         import requests
         origin=(os.getenv('AIR_USER_WEB_ORIGIN') or 'https://studio.airing.work').rstrip('/')
-        response=requests.post(origin+'/api/worker/webtoon-review',headers={'Authorization':'Bearer '+os.environ['SUPABASE_SERVICE_ROLE_KEY']},json={'run_id':row['id']},timeout=125)
+        token=(os.getenv('WEBTOON_REVIEW_WORKER_TOKEN') or os.environ['SUPABASE_SERVICE_ROLE_KEY']).strip()
+        response=requests.post(origin+'/api/worker/webtoon-review',headers={'Authorization':'Bearer '+token},json={'run_id':row['id']},timeout=125)
         if not response.ok: raise ValueError(str(response.json().get('error') or response.status_code))
         state=response.json()['state']
         return state not in ('planning','submitting')

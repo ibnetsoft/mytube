@@ -1,5 +1,19 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),crypto=require('node:crypto');
 const clone=v=>structuredClone(v);
+test('worker continuation requires its configured scoped token and retains legacy-only compatibility',async()=>{
+ const saved=[process.env.WEBTOON_REVIEW_WORKER_TOKEN,process.env.SUPABASE_SERVICE_ROLE_KEY];
+ const lib={},code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../app/api/worker/webtoon-review/route.ts'),'utf8'),{compilerOptions:{module:1,target:9}}).outputText;
+ new Function('exports','require',code)(lib,id=>id==='next/server'?{NextResponse:{json:(data,options)=>Response.json(data,options)}}:id==='@/lib/stdWebtoonReview'?{advanceReview:async()=>{throw Error('Invalid input reached DB')}}:require(id));
+ try{
+  process.env.WEBTOON_REVIEW_WORKER_TOKEN='scoped-secret';process.env.SUPABASE_SERVICE_ROLE_KEY='different-db-secret';
+  const send=token=>lib.POST(new Request('http://localhost/api/worker/webtoon-review',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{"run_id":"invalid"}'}));
+  assert.equal((await send('different-db-secret')).status,401);
+  assert.equal((await send('invalid')).status,401);
+  assert.equal((await send('scoped-secret')).status,400);
+  delete process.env.WEBTOON_REVIEW_WORKER_TOKEN;
+  assert.equal((await send('different-db-secret')).status,400);
+ }finally{for(const [i,key]of ['WEBTOON_REVIEW_WORKER_TOKEN','SUPABASE_SERVICE_ROLE_KEY'].entries())if(saved[i]===undefined)delete process.env[key];else process.env[key]=saved[i]}
+});
 function harness(){
  let stamp=0,calls=0;const tables={std_projects:[{id:'project',employee_email:'owner@example.test',updated_at:'version-1',status:'draft',submitted_at:null,project_payload:{subtitles:[{scene_number:1,text:'original'}],render_settings:{}}}],std_project_scenes:[{project_id:'project',scene_number:1,scene_text:'original'}],std_project_assets:[{id:'art',project_id:'project',scene_number:1,status:'uploaded',asset_type:'image',metadata:{sha256:'a'.repeat(64)}}]};
  const value=(row,key)=>key.split('->>').reduce((v,k)=>k.split('->').reduce((a,p)=>a?.[p],v),row);

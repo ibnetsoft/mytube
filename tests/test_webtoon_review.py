@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 from worker.horizontal_webtoon import validate_plan
-from worker.webtoon_review import validate_review,write_review_jsx,prepare_review,validate_frozen_scene
+from worker.webtoon_review import validate_review,write_review_jsx,prepare_review,validate_frozen_scene,run_isolated_script,white_text_region
 
 FIXTURE=Path(__file__).parent/'fixtures/webtoon-review-plan.json'
 def plan(): return json.loads(FIXTURE.read_text(encoding='utf-8'))
@@ -72,3 +72,43 @@ def test_preparation_attaches_every_actual_original_and_overrides_untrusted_sha(
     assert output.is_file() and sha==hashlib.sha256(paths['art-a'].read_bytes()).hexdigest()
     saved=json.loads((output.parent/'direction.json').read_text(encoding='utf-8'))['webtoon']
     assert saved['review']['sources'][1]['sha256']==hashlib.sha256(paths['art-b'].read_bytes()).hexdigest()
+
+def test_owned_ae_adapter_closes_its_project_without_using_the_shared_helper(tmp_path,monkeypatch):
+    import worker.webtoon_review as review
+    jsx=tmp_path/'webtoon.jsx';jsx.write_text('// fixture');project=tmp_path/'webtoon.aep';calls=[]
+    class Process:
+        pid=12345
+        def wait(self,timeout):calls.append(('wait',timeout));return 0
+        def poll(self):return 0
+    def launch(command,**options):
+        calls.append(command);project.write_bytes(b'diagnostic-project');jsx.with_suffix('.status.txt').write_text('success|'+str(project))
+        return Process()
+    monkeypatch.setattr(review.subprocess,'Popen',launch)
+    run_isolated_script(Path('AfterFX.exe'),jsx,project)
+    assert '-m' in calls[0] and '-r' in calls[0] and ('wait',30) in calls
+    wrapper=(tmp_path/'review-owned-instance.jsx').read_text()
+    assert 'app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)' in wrapper and 'app.quit()' in wrapper
+
+def test_a_text_box_must_have_observed_white_margin(tmp_path):
+    paths=originals(tmp_path);image=Image.open(paths['art-a'])
+    assert white_text_region(image,[.66,.12,.23,.18])
+    assert not white_text_region(image,[.1,.3,.2,.2])
+
+def test_background_continuation_uses_its_scoped_token(monkeypatch):
+    import worker.webtoon_review_continue as continuation
+    import requests
+    calls=[]
+    class Response:
+        ok=True
+        def json(self):return {'state':'queued'}
+    class Rows:
+        def json(self):return [{'id':'review-run','updated_at':'revision','metadata':{}}]
+    class AE:
+        def _request(self,*args,**kwargs):return Rows()
+    def post(url,**kwargs):calls.append(kwargs);return Response()
+    monkeypatch.setattr(continuation,'_next_check',0)
+    monkeypatch.setenv('WEBTOON_REVIEW_WORKER_TOKEN','scoped-secret')
+    monkeypatch.setenv('SUPABASE_SERVICE_ROLE_KEY','different-db-secret')
+    monkeypatch.setattr(requests,'post',post)
+    assert continuation.process_one(AE(),'https://database',{})
+    assert calls[0]['headers']['Authorization']=='Bearer scoped-secret'
