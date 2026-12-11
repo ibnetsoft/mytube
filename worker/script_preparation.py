@@ -3,11 +3,13 @@ import threading
 from worker.workflow_roles import PREPARATION, asset_query, belongs
 
 def process_one():
+    import ae_highlight_worker as ae
+    base, headers = ae._supabase()
+    from worker.webtoon_review_continue import process_one as continue_review
+    if continue_review(ae,base,headers): return True
     from worker.wuxia_mouth_worker import process_one as mouths
     if mouths():
         return True
-    import ae_highlight_worker as ae
-    base, headers = ae._supabase()
     rows = ae._request('GET',base+'/rest/v1/std_project_assets',headers,params=asset_query(PREPARATION,{
         'select':'*','metadata->>kind':'in.(ae_scene_preparation,ae_speaker_coordinates,region_layer_package,motion_preview)',
         'metadata->>state':'in.(queued,processing)','order':'created_at.asc','limit':'100'})).json()

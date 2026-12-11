@@ -18,6 +18,9 @@ def render_preview(snapshot,directory,download):
         from ae_media_utils import ref
         from horizontal_webtoon import prepare
         from codex_content_runner import CodexStagedContentRunner
+        if snapshot.get('review',{}).get('contract')=='webtoon_review/v1':
+            from worker.webtoon_review import prepare_review
+            return prepare_review(snapshot,directory,download,CodexStagedContentRunner())
         asset=snapshot['asset'];bucket,key=ref(asset)
         suffix=Path(asset.get('file_name') or key).suffix.lower()
         if suffix not in ('.png','.jpg','.jpeg','.webp','.psd','.mp4','.mov','.webm','.mkv','.avi','.m4v'):raise ValueError('원본 이미지·PSD 또는 영상이 필요합니다.')

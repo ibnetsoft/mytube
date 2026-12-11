@@ -1,7 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),path=require('node:path');
 const ex={};new Function('exports','require',ts.transpileModule(fs.readFileSync(path.join(__dirname,'../lib/stdHorizontalWebtoon.ts'),'utf8'),{compilerOptions:{module:1,target:9}}).outputText)(ex,id=>({
  './stdMotionStudio':{motionForProject:p=>p.project_payload.render_settings.motion,motionProductionMethod:()=> 'ae'},
- './stdContentIdentity':{selectNarrationAsset:(_,assets)=>assets.find(a=>a.asset_type==='audio')},
+ './stdContentIdentity':{selectNarrationAsset:(_,assets)=>assets.find(a=>a.asset_type==='audio'),assetMatchesContentRevision:()=>true},
+ './stdAudioMix':{audioAssetRole:a=>a.metadata?.audio_role||a.asset_type},
+ './stdWebtoonReviewPlan':require('./load-ts-module.cjs')(path.resolve(__dirname,'../lib/stdWebtoonReviewPlan.ts')),
  './stdLipSync':{lipSyncPlan:()=>{},lipSyncSceneStarts:()=>[0]},
  './stdSceneMedia':{storageSourceForAsset:a=>a.metadata?.gcs_path},
  './stdMotionSourceReuse':{recordedMotionSourceReuse:()=>false},

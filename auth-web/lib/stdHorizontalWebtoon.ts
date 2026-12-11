@@ -4,6 +4,19 @@ import { selectNarrationAsset } from './stdContentIdentity'
 import { lipSyncPlan, lipSyncSceneStarts } from './stdLipSync'
 import { storageSourceForAsset } from './stdSceneMedia'
 import { recordedMotionSourceReuse } from './stdMotionSourceReuse'
+import { assetMatchesContentRevision } from './stdContentIdentity'
+import { audioAssetRole } from './stdAudioMix'
+import { WEBTOON_REVIEW, reviewEnabled, validateReviewPlan } from './stdWebtoonReviewPlan'
+
+export function reviewSourceAssets(project:any, assets:any[]) {
+    const passed=assets.flatMap(a=>Object.values(a.metadata?.anatomy_reviews||{}) as any[]).filter(r=>r?.passed===true&&r?.decision==='passed').map(r=>r.source_sha256)
+    return assets.filter(a=>['uploaded','assigned'].includes(a.status) && ['image','original'].includes(a.asset_type)
+        && /\.(png|jpe?g|webp|psd)$/i.test(a.file_name||a.metadata?.gcs_path||'') && storageSourceForAsset(a)
+        && assetMatchesContentRevision(project,a) && !a.metadata?.source_repair && !a.metadata?.webtoon_review_output
+        && !a.metadata?.anatomy_hold && !a.metadata?.wuxia_anatomy_check?.excluded
+        && (!a.metadata?.wuxia_anatomy_check || passed.includes(a.metadata?.sha256)))
+        .map(a=>a.metadata?.wuxia_anatomy_check?{...a,metadata:{...a.metadata,webtoon_review_anatomy_approval:{source_sha256:a.metadata.sha256,passed:true}}}:a)
+}
 
 export const horizontalWebtoon = (project:any) => motionForProject(project)?.edit_mode === 'horizontal_webtoon'
 export function validateWebtoonPlan(plan:any) {
@@ -45,13 +58,25 @@ export function webtoonInputs(project:any,scenes:any[],assets:any[]) {
         const choices=assets.filter(a=>Number(a.scene_number)===number&&['uploaded','assigned'].includes(a.status)&&storageSourceForAsset(a)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
         const video=choices.find(a=>a.asset_type==='video'&&!a.metadata?.lipsync_fingerprint&&(!a.metadata?.ae_mouth_fingerprint||recordedMotionSourceReuse(project,a,assets,audio))&&!['repaired_source_clip','motion_source_repair'].includes(a.metadata?.kind)&&!a.metadata?.source_repair&&!/(hold|freeze|loop)/i.test(String(a.metadata?.video_tail_policy||a.metadata?.tail_policy||'')))
         const asset=video||choices.find(a=>a.asset_type==='original'&&/\.psd$/i.test(a.file_name||''))||choices.find(a=>a.asset_type==='image')
-        if(!asset)throw Error(`${number}번 씬에 원본 영상·이미지 또는 PSD를 등록해 주세요.`)
+        if(!asset&&!reviewEnabled(project))throw Error(`${number}번 씬에 원본 영상·이미지 또는 PSD를 등록해 주세요.`)
         const start=i===0?0:starts[i],end=starts[i+1]??total
         if(!Number.isFinite(start+end)||end<=start)throw Error(`${number}번 씬의 확정 음성 구간을 확인해 주세요.`)
         const subtitles=timeline.flatMap((t:any,index:number)=>Number(project.project_payload.subtitles[index]?.scene_number)===number?[{text:t.text,start:Math.max(0,t.start-start),end:Math.min(end-start,t.end-start)}]:[])
-        const input={version:1,motion_capability_version:2,task:'direction',horizontal_webtoon:true,aspect:'16:9',fps:motion!.fps,asset,scene:{number},duration:end-start,subtitles,audio_identity:{id:audio.id,fingerprint:createHash('sha256').update(JSON.stringify(audio.metadata)).digest('hex')},start,end}
+        let review:any
+        if(reviewEnabled(project)) {
+            const config=project.project_payload.render_settings.webtoon_review
+            const ids=config.sources?.[String(number)]
+            const available=reviewSourceAssets(project,assets)
+            if(!Array.isArray(ids)||!ids.length||ids.length>8||new Set(ids).size!==ids.length)throw Error(`${number}번 씬의 리뷰 원본을 1~8개 선택하세요.`)
+            const sources=ids.map((id:string)=>available.find(a=>a.id===id))
+            if(sources.some((a:any)=>!a))throw Error(`${number}번 씬의 리뷰 원본이 변경되었거나 삭제되었습니다.`)
+            const sounds=assets.filter(a=>['uploaded','assigned'].includes(a.status)&&audioAssetRole(a)==='sfx'&&storageSourceForAsset(a)).sort((a,b)=>String(a.id).localeCompare(String(b.id))).slice(0,40)
+            review={contract:WEBTOON_REVIEW,sources,sounds,context:{previous:scenes[i-1]?.scene_text||'',current:scene.scene_text||'',next:scenes[i+1]?.scene_text||''}}
+        }
+        const primary=review?.sources[0]||asset
+        const input={version:1,motion_capability_version:2,task:'direction',horizontal_webtoon:true,aspect:'16:9',fps:motion!.fps,asset:primary,scene:{number},duration:end-start,subtitles,...(review?{review}:{}),audio_identity:{id:audio.id,fingerprint:createHash('sha256').update(JSON.stringify(audio.metadata)).digest('hex')},start,end}
         const fingerprint=createHash('sha256').update(JSON.stringify(input)).digest('hex')
-        return {number,input,fingerprint,asset,start,end}
+        return {number,input,fingerprint,asset:primary,start,end}
     })
 }
 export function readyWebtoonPlan(item:ReturnType<typeof webtoonInputs>[number],assets:any[]) {
@@ -59,6 +84,11 @@ export function readyWebtoonPlan(item:ReturnType<typeof webtoonInputs>[number],a
     const suggestion=job?.metadata?.suggestion
     if(!suggestion?.webtoon||!job.metadata.source_sha256)throw Error(`${item.number}번 가로 웹툰 컷 연출을 대본워커에서 준비해 주세요.`)
     validateWebtoonPlan(suggestion.webtoon)
+    const review=item.input.review
+    if(review){
+        validateReviewPlan(suggestion.webtoon,item.end-item.start,item.input.subtitles,review.sources.map((a:any)=>a.id),review.sounds.map((a:any)=>a.id))
+        if(suggestion.webtoon.review.sources.find((s:any)=>s.id===item.asset.id)?.sha256!==job.metadata.source_sha256)throw Error('리뷰 기준 원본의 검수 해시가 다릅니다.')
+    }
     if(suggestion.webtoon.shots.some((s:any)=>(s.end-s.start)*(item.end-item.start)<.25))throw Error(`${item.number}번 컷이 너무 짧습니다. 연출을 다시 준비해 주세요.`)
-    return {plan:suggestion.webtoon,source_sha256:job.metadata.source_sha256,job_id:job.id}
+    return {plan:suggestion.webtoon,source_sha256:job.metadata.source_sha256,job_id:job.id,...(review?{sources:review.sources.map((a:any)=>({...a,metadata:{...a.metadata,sha256:suggestion.webtoon.review.sources.find((s:any)=>s.id===a.id).sha256}})),sounds:review.sounds}: {})}
 }

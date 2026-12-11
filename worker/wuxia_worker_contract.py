@@ -4,6 +4,11 @@ SUPPORTED = {'wuxia_state_clip/v1', 'wuxia_cinematic/v1', 'wuxia_native_timeline
 def claim_acknowledgement(snapshot, metadata, token):
     required = metadata.get('required_worker_contract') or (metadata.get('input') or {}).get('required_worker_contract')
     timelines = [s['wuxia_timeline'] for s in snapshot.get('scenes', []) if s.get('wuxia_timeline')]
+    if required == 'webtoon_review/v1':
+        from worker.webtoon_review import validate_frozen_scene
+        if snapshot.get('motion',{}).get('edit_mode')!='horizontal_webtoon' or not snapshot.get('scenes'): raise ValueError('Review worker requires its frozen source/voice plan')
+        for scene in snapshot['scenes']: validate_frozen_scene(snapshot,scene)
+        return {'worker_contract_ack': {'contract': required, 'lease_token': token}}
     if required == 'ae_scene_panels/v1':
         from scene_panel_composition import validate
         scenes = snapshot.get('scenes', [])

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "evidence": ["Two independent original panels; each has a visible face on the left and a white speech balloon on the upper right."],
+  "shots": [
+    {"start":0,"end":0.4,"reason":"Establish the invitation and relationship before the discovery.","panels":[{"source_id":"art-a","crop":[0,0,1,1],"frame":[0,0,1,1],"reveal":0,"zoom_from":1,"zoom_to":1.05}]},
+    {"start":0.4,"end":1,"reason":"The new information motivates the listener reaction.","panels":[{"source_id":"art-b","crop":[0,0,1,1],"frame":[0,0,1,1],"reveal":0,"zoom_from":1,"zoom_to":1.08}]}
+  ],
+  "review": {
+    "contract":"webtoon_review/v1",
+    "sources":[
+      {"id":"art-a","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protected_regions":[[0.1,0.25,0.3,0.5]]},
+      {"id":"art-b","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","protected_regions":[[0.1,0.25,0.3,0.5]]}
+    ],
+    "subtitles":[{"text":"같이 갈래?","start":0,"end":2},{"text":"잠깐, 이건 뭐야?","start":2.17,"end":4.7}],
+    "sound_ids":["pop"],
+    "captions":[
+      {"subtitle_index":0,"text":"같이 갈래?","start":0,"end":1.4,"position":"bottom","color":"yellow","reason":"Emphasize the invitation."},
+      {"subtitle_index":1,"text":"이건 뭐야?","start":2.17,"end":4.6,"position":"bottom","color":"red","reason":"Emphasize the discovered information."}
+    ],
+    "bubbles":[
+      {"shot_index":0,"panel_index":0,"subtitle_index":0,"text":"같이 갈래?","box":[0.66,0.12,0.23,0.18],"start":0.5,"end":1.9,"reason":"Reveal only the inspected existing balloon text."},
+      {"shot_index":1,"panel_index":0,"subtitle_index":1,"text":"이건 뭐야?","box":[0.66,0.12,0.23,0.18],"start":2.5,"end":4.8,"reason":"Reveal the actual reaction balloon after its spoken onset."}
+    ],
+    "sounds":[{"asset_id":"pop","event":"caption","start":0,"end":0.25,"reason":"A brief editorial accent follows the invitation caption."}],
+    "quality_notes":["Technical fixture; no claim of production artwork or listening approval."]
+  }
+}

@@ -38,6 +38,10 @@ def validate_plan(plan, duration=None):
                 if min(x+w,u+s)-max(x,u)>1e-6 and min(y+h,v+t)-max(y,v)>1e-6:raise ValueError('Webtoon screen panels overlap')
         cursor=shot['end']
     if cursor!=1:raise ValueError('Webtoon shots do not cover final narration')
+    if plan.get('review') is not None:
+        from worker.webtoon_review import validate_review
+        if duration is None:raise ValueError('Review editing requires the final voice duration')
+        validate_review(plan,duration)
     return plan
 
 def source_image(path):
@@ -159,6 +163,9 @@ finally {app.endSuppressDialogs(false);}
 '''
 
 def render(source,bound,directory,duration,fps,fresh):
+    if bound.get('plan',{}).get('review',{}).get('contract')=='webtoon_review/v1':
+        from worker.webtoon_review import render_review
+        return render_review(source,bound,directory,duration,fps,fresh)
     import ae_highlight_worker as ae
     from adobe_tools import find_afterfx,find_aerender
     from ae_media_utils import run,ffmpeg

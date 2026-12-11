@@ -34,6 +34,7 @@ import { selectedVideoModel } from './stdVideoModelStore'
 import { assertPreparationFinished } from './stdWorkflowBoundary'
 import { bindSceneDirection, directedScene, firstPendingRecordedSceneDirection } from './stdSceneExecution'
 import { horizontalWebtoon, webtoonInputs, readyWebtoonPlan } from './stdHorizontalWebtoon'
+import { reviewEnabled, reviewSoundCues } from './stdWebtoonReviewPlan'
 import type { SceneRecording } from './stdSceneRecording'
 
 export function nativeVideoEligible(asset:any) { const m=asset?.metadata||{};return !['repaired_source_clip','motion_source_repair'].includes(m.kind)&&!m.source_repair&&(['original_speed_no_freeze_no_loop_v1','original_speed_no_freeze_no_loop/v1'].includes(String(m.video_tail_policy||m.tail_policy))||!/(hold|freeze|loop)/i.test(String(m.video_tail_policy||m.tail_policy||''))) }
@@ -54,18 +55,18 @@ export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScop
 async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording,nativePsd?:ReadonlyMap<number,{id:string;sha256:string}>,chatRun?:{id:string;lease:string}) {
     const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
-    if(!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
+    if(!reviewEnabled(project)&&!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
     // A scene-only request uses the AE editor independently of the full project's renderer.
     const ordinarySceneEdit=Boolean(sceneScope) && !isWuxiaMovingtoon(project) && sceneAeEditingEnabled(project)
     const engineError=!ordinarySceneEdit && productionEngineError(project)
     if(engineError)throw new Error(engineError)
-    const allParallax=!ordinarySceneEdit && hasAllSceneParallax(project)
-    const videoPostwork=!ordinarySceneEdit && hasSubmittedVideoPostwork(project,scenes,assets)
+    const allParallax=!reviewEnabled(project) && !ordinarySceneEdit && hasAllSceneParallax(project)
+    const videoPostwork=!reviewEnabled(project) && !ordinarySceneEdit && hasSubmittedVideoPostwork(project,scenes,assets)
     const postworkNumbers=new Set(videoPostwork?assets.filter(a=>originalPostworkVideo(a)&&Number(a.scene_number)>=1&&Number(a.scene_number)<=18).map(a=>Number(a.scene_number)):[])
     if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))&&!panelNumbers.has(Number(a.scene_number))))
     const savedMotion=motionForProject(project)
     const needsAutomaticDraft=(requiresRecordedDirectionRender(project)||panelNumbers.size>0)&&!(savedMotion?.enabled&&savedMotion.automation)
-    const motion=ordinarySceneEdit||videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
+    const motion=reviewEnabled(project)?savedMotion!:ordinarySceneEdit||videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
     if(allParallax)motion.edit_mode=undefined
     const horizontal=!ordinarySceneEdit&&!allParallax&&horizontalWebtoon(project)
     const horizontalInputs=horizontal?webtoonInputs(project,scenes,assets):[]
@@ -129,6 +130,11 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const clock=recording?.clocks[n]
         const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
         if(!Number.isSafeInteger(n)||n<1||scenes.slice(0,index).some(s=>Number(s.scene_number)===n)||!Number.isFinite(start)||!Number.isFinite(end)||end-start<1/motion.fps)throw new Error(`${n}번 씬의 최종 음성 구간이 유효하지 않습니다.`)
+        if(reviewEnabled(project)&&!sceneScope){
+            if(!webtoon)throw Error(`${n}번 씬의 리뷰 연출을 준비하세요.`)
+            return {number:n,title:scene.scene_title||'',text:scene.scene_text||'',start,end,source,source_kind:source.asset_type==='original'?'psd':'image',webtoon,
+                creative_reference:null,preparation:null,prepared_direction:{source:source.asset_type==='original'?'psd':'image',fit:'contain',direction:'원본과 확정 음성에 고정된 웹툰 리뷰 편집',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],effects:[],transition:'cut'}}
+        }
         // Only the isolated native caller supplies source-bound PSD handoffs. AE callers keep their preparation gate.
         const nativeLayers=nativePsd?.get(n)
         if(nativeLayers&&(nativeLayers.id!==source.id||nativeLayers.sha256!==source.metadata?.sha256))throw new Error(`${n}번 씬의 native PSD 준비 원화가 다릅니다.`)
@@ -257,14 +263,16 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const settings=await persistTemplateOverlay(project.id,{
         ...project.project_payload?.settings,
         ...project.project_payload?.render_settings,
-        subtitles_enabled:usesStandardSubtitles(project),
+        subtitles_enabled:reviewEnabled(project)?false:usesStandardSubtitles(project),
     })
     await templateOverlayPng(settings)
     const subtitles=project.project_payload.subtitles.map((row:any,index:number)=>({...row,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}))
     const bgmId=settings.bgm_asset_id||project.project_payload.bgm_asset_id
     if(bgmId)settings.bgm_asset_id=bgmId
     if(bgmId&&!backgroundWindow(settings,subtitles,total).valid)throw new Error('배경음 구간을 확인해 주세요.')
-    const cues=(settings.sfx_cues||project.project_payload.sfx_cues||[]).filter((c:any)=>c.enabled!==false)
+    const manualCues=(settings.sfx_cues||project.project_payload.sfx_cues||[]).filter((c:any)=>c.enabled!==false)
+    const reviewCues=reviewEnabled(project)?reviewSoundCues(ordered).filter(c=>!resolveSfxCues(manualCues,subtitles).some(m=>Math.abs(Number(m.start)-c.start)<.15)):[]
+    const cues=[...manualCues,...reviewCues]
     if(cues.some((c:any)=>sfxNeedsReview(c,subtitles)))throw new Error('효과음 구간을 확인해 주세요.')
     const soundIds=new Set([bgmId,...cues.map((c:any)=>c.asset_id)])
     const sounds=active.filter(a=>soundIds.has(a.id))
@@ -285,8 +293,10 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     if(Buffer.byteLength(snapshot_json)>4_000_000)throw new Error('제출 데이터가 너무 큽니다.')
     const fingerprint=createHash('sha256').update(snapshot_json).digest('hex')
     const manifest={version:1,project:{id:project.id},automation:{snapshot_json,fingerprint,
+        ...(reviewEnabled(project)?{webtoon_review_run_id:project.project_payload.render_settings.webtoon_review.run_id,required_worker_contract:'webtoon_review/v1'}:{}),
         ...(ordered.some(s=>s.source?.metadata?.wuxia_anatomy_check)?{required_worker_contract:'wuxia_source_anatomy/v1'}:ordered.some(s=>s.wuxia_timeline)?{required_worker_contract:ordered.some(s=>s.wuxia_timeline?.state_clip_contract)?'wuxia_state_clip/v1':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v6')?'wuxia_cinematic/v1':ordered.some(s=>s.wuxia_timeline?.states?.some((state:any)=>state.ambient_loops?.some((loop:any)=>loop.sword_aura)))?'wuxia_sword_aura/v1':ordered.some(s=>s.wuxia_timeline?.auto_motion_policy?.actual_output_review_required===true)?'wuxia_motion_auto/v1':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v5')?'wuxia_native_timeline/v5':ordered.some(s=>s.wuxia_timeline?.contract==='wuxia_native_timeline/v4')?'wuxia_native_timeline/v4':'wuxia_native_timeline/v3'}:{})}}
     if(useAePlaybook)Object.assign(manifest.automation,{required_worker_contract:'wuxia_ae_playbook/v1'})
+    if(reviewEnabled(project))Object.assign(manifest.automation,{required_worker_contract:'webtoon_review/v1'})
     if(panelNumbers.size)Object.assign(manifest.automation,{
         ...(manifest.automation.required_worker_contract?{panel_companion_contract:manifest.automation.required_worker_contract}:{}),
         required_worker_contract:'ae_scene_panels/v1',

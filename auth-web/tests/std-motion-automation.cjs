@@ -6,6 +6,7 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  new Function('exports','require',ts.transpileModule(fs.readFileSync('lib/stdMotionAutomation.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(exports,name=>{
   if(['./stdSceneEffectChoice','./stdWorkerTransitions','./stdSceneMotion','./stdSceneAeEditing','./stdScenePanelSource'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
  if(name.includes('stdGeneratedSfx'))return {freezeGeneratedSfx:()=>[]}
+ if(name.includes('stdWebtoonReviewPlan'))return require('./load-ts-module.cjs')('lib/stdWebtoonReviewPlan.ts')
  if(name.includes('stdAmbientLoop'))return require('./load-ts-module.cjs')('lib/stdAmbientLoop.ts');
  if(name.includes('stdWuxiaClips'))return require('./load-ts-module.cjs')('lib/stdWuxiaClips.ts');
  if(name.includes('stdWuxiaPresentation'))return require('./load-ts-module.cjs')('lib/stdWuxiaPresentation.ts');
@@ -36,6 +37,12 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  return {calls,project,audio,image,assets,freeze:(scene)=>exports.freezeMotionCuts(project,[scene],assets,new Set([1])),
      run:(overrides={})=>exports.registerMotionAutomation(project,[{scene_number:1,scene_text:'Source scene',...overrides}],assets,'owner-id')}
 }
+test('review mode freezes the inspected source plan and voice without adding unrelated acting or duplicate subtitles',async()=>{
+ const f=fixture();Object.assign(f.project.project_payload.render_settings,{webtoon_review:{contract:'webtoon_review/v1',run_id:'review-run',sources:{'1':['image']}},motion:{...f.project.project_payload.render_settings.motion,aspect:'16:9',edit_mode:'horizontal_webtoon'}});
+ await f.run();const manifest=f.calls.rpc[0].args.p_manifest,snapshot=JSON.parse(manifest.automation.snapshot_json);
+ assert.equal(f.calls.rpc[0].name,'register_std_horizontal_webtoon_pipeline');assert.equal(manifest.automation.required_worker_contract,'webtoon_review/v1');assert.equal(manifest.automation.webtoon_review_run_id,'review-run');
+ assert.equal(snapshot.scenes[0].source.id,'image');assert.equal(snapshot.scenes[0].creative_reference,null);assert.equal(snapshot.settings.subtitles_enabled,false);assert.equal(snapshot.audio.id,'voice');assert.equal(snapshot.scenes[0].webtoon.plan.version,1);
+});
 test('scene and project AE freeze an explicitly panelled still ahead of an uploaded video and reject a replaced source', async()=>{
  const f=fixture(),{scenePanelSource}=require('./load-ts-module.cjs')('lib/stdScenePanelSource.ts')
  f.project.scene_ae_editing=true

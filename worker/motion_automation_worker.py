@@ -83,6 +83,9 @@ def unseal(envelope):
             if value['motion']['aspect']!='16:9' or value['motion']['automation']['mode']!='ae_only' or not scene.get('webtoon'):
                 raise NeedsReview('Horizontal webtoon frozen execution plan is missing or incompatible')
             validate_plan(scene['webtoon']['plan'],scene['end']-scene['start'])
+            if scene['webtoon']['plan'].get('review'):
+                from worker.webtoon_review import validate_frozen_scene
+                validate_frozen_scene(value,scene)
         seen.add(scene['number'])
         previous=scene['end']
     return value
@@ -407,6 +410,9 @@ def render_base(snapshot,scene,plan,source,preview,runner,directory,fresh,*,face
         if snapshot['motion'].get('edit_mode')!='horizontal_webtoon' or snapshot['motion']['aspect']!='16:9' or snapshot.get('renderer',{}).get('engine')!='ae_horizontal_webtoon':
             raise NeedsReview('Horizontal webtoon requires native AE and landscape output')
         from horizontal_webtoon import render
+        if scene['webtoon']['plan'].get('review'):
+            from advisory_review import note
+            for detail in scene['webtoon']['plan']['review']['quality_notes']:note(snapshot,scene,'webtoon_review_direction',detail)
         return render(source,scene['webtoon'],directory,scene['end']-scene['start'],snapshot['motion']['fps'],fresh)
     if not has_panels and snapshot.get('renderer',{}).get('engine')=='filmcraft':
         from filmcraft_render import render_scene
@@ -1042,7 +1048,10 @@ def process_one(engine='ae', job_id=None):
                 if repair_receipt:plan.update(purpose_repair=repair_receipt,purpose_repair_applied=repair_receipt['attempt'])
             if not plan:
                 try:
-                    if playbook or scene.get('scene_panel_composition') is not None:
+                    if scene.get('webtoon',{}).get('plan',{}).get('review'):
+                        plan={'number':number,'scene':scene['prepared_direction'],'ai':None,'evidence':scene['webtoon']['plan']['evidence'],
+                              'continuity':{k:'Source-bound review edit and immutable voice clock' for k in ('entry','exit','screen_direction','lighting')}}
+                    elif playbook or scene.get('scene_panel_composition') is not None:
                         plan=recorded_scene_plan(scene)
                     else:
                         audio_info,waveform=voice_evidence(voice,scene,work)
