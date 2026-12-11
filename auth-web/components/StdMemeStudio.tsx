@@ -192,7 +192,7 @@ export default function StdMemeStudio() {
                 </fieldset>
                 <fieldset disabled={locked} className="space-y-4 rounded-2xl border border-white/10 bg-[#181f2b] p-5"><legend className="px-1 font-semibold">선택한 컷</legend>
                     <label className="block text-sm">컷 이름<input className={control} value={current.label} maxLength={80} onChange={e => patchScene({ label: e.target.value })} /></label>
-                    <label className="block text-sm">화면 자막<textarea className={control} rows={3} value={current.caption} maxLength={100} onChange={e => patchScene({ caption: e.target.value })} /></label>
+                    <label className="block text-sm">화면 자막<textarea aria-label="화면 자막" className={control} rows={3} value={current.caption} maxLength={100} onChange={e => patchScene({ caption: e.target.value })} /></label>
                     <div className="grid grid-cols-2 gap-3">
                         <label className="text-sm">길이 (박)<input className={control} type="number" min={1} max={16} value={current.beats} onChange={e => patchScene({ beats: Number(e.target.value) })} /></label>
                         <label className="text-sm">의상·배경 색<input type="color" className={`${control} h-11 p-1`} value={current.color} onChange={e => patchScene({ color: e.target.value })} /></label>
