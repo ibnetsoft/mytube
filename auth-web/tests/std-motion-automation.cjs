@@ -1,9 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),crypto=require('crypto')
+function toonAsset(id,role){return {id,project_id:'qa-project',asset_type:'other',status:'uploaded',metadata:{kind:'video_toon_library',role,character:'서연',width:640,height:720,has_transparency:role!=='background',sha256:'a'.repeat(64),gcs_bucket:'private',gcs_path:id+'.png',review:{sha256:'a'.repeat(64),passed:true,observations:'Technical fixture alpha and geometry inspected'}}}}
 function fixture(mode='ae_only', alternativesEnabled=false) {
  const calls={models:0,voice:0,rpc:[],psds:new Map(),prepared:new Map()},exports={}
  const project={id:'qa-project',updated_at:'now',employee_email:'owner@test',project_payload:{render_settings:{motion:{version:1,enabled:true,aspect:'9:16',fps:24,scenes:{},automation:{mode,max_ai_clips:1,max_ai_seconds:5}}},subtitles:[{text:'Final voice',scene_number:1,start:0,end:20}]}}
  const audio={id:'voice',asset_type:'audio',status:'uploaded',metadata:{gcs_path:'voice.wav',subtitle_timeline:[{start:0,end:20}]}},image={id:'image',asset_type:'image',scene_number:1,status:'uploaded',created_at:'now',metadata:{gcs_path:'source.png'}}
  new Function('exports','require',ts.transpileModule(fs.readFileSync('lib/stdMotionAutomation.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(exports,name=>{
+ if(name==='./stdVideoToon')return require('./load-ts-module.cjs')('lib/stdVideoToon.ts')
+ if(name==='./stdVideoToonCards')return {materializeToonCards:async f=>({...f,cards:[{at:0,sha256:'c'.repeat(64),gcs_bucket:'test',gcs_path:'card.png'}]})}
   if(['./stdSceneEffectChoice','./stdWorkerTransitions','./stdSceneMotion','./stdSceneAeEditing','./stdScenePanelSource'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')
  if(name.includes('stdGeneratedSfx'))return {freezeGeneratedSfx:()=>[]}
  if(name.includes('stdWebtoonReviewPlan'))return require('./load-ts-module.cjs')('lib/stdWebtoonReviewPlan.ts')
@@ -91,6 +94,16 @@ test('AE-only submission freezes voice and original without reading a provider k
  const args=f.calls.rpc[0].args,raw=args.p_manifest.automation.snapshot_json,s=JSON.parse(raw)
  assert.equal(s.scenes[0].start,0);assert.equal(s.audio.id,'voice');assert.equal(s.scenes[0].source.id,'image');assert.equal(s.model_ref,null)
  assert.equal(crypto.createHash('sha256').update(raw).digest('hex'),args.p_hash)
+})
+test('video-toon stage selects its registered background and freezes acting, voice and updated-worker requirement',async()=>{
+ const f=fixture(),p=f.project.project_payload;p.subtitles[0].dialogue_speaker='서연';p.render_settings.video_toon={contract:'video_toon/v1',enabled:true,scenes:{1:{kind:'stage',title:'검증',background_asset_id:'toon-bg',actors:[{id:'actor',speaker:'서연',pose_asset_id:'toon-pose',rect:[.1,.1,.4,.7],cues:[]}],messages:[]}}};f.assets.push(toonAsset('toon-bg','background'),toonAsset('toon-pose','pose'))
+ await f.run();const manifest=f.calls.rpc[0].args.p_manifest,s=JSON.parse(manifest.automation.snapshot_json)
+ assert.equal(s.scenes[0].source.id,'toon-bg');assert.equal(s.scenes[0].video_toon.contract,'video_toon/v1');assert.equal(s.scenes[0].video_toon.lines[0].speaker,'서연');assert.equal(s.audio.id,'voice');assert.equal(manifest.automation.required_worker_contract,'video_toon/v1');assert.equal(f.calls.models,0)
+})
+test('messenger-only scene can freeze generated cards without inventing a scene image or changing dialogue',async()=>{
+ const f=fixture(),p=f.project.project_payload;p.subtitles[0].dialogue_speaker='서연';p.render_settings.video_toon={contract:'video_toon/v1',enabled:true,scenes:{1:{kind:'messenger',title:'검증',actors:[],messages:[{subtitle_index:0,speaker:'서연',text:'Final voice',side:'left'}]}}};f.assets.splice(f.assets.indexOf(f.image),1)
+ await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json)
+ assert.equal(s.scenes[0].source.id,'video-toon-card-'+'c'.repeat(64));assert.equal(s.scenes[0].video_toon.cards[0].gcs_path,'card.png');assert.equal(s.subtitles[0].text,'Final voice');assert.deepEqual(s.subtitles.map(r=>[r.start,r.end]),[[0,20]])
 })
 test('freezing explicit shake seconds checks the original anchor against the recorded cut clock',async()=>{
  const f=fixture()

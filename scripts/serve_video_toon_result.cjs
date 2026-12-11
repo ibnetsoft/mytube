@@ -1,0 +1,9 @@
+// Local-only authenticated playback check for the synthetic integration project.
+const fs=require('node:fs'),http=require('node:http'),path=require('node:path')
+const file=path.join(__dirname,'../.codex-temp/video-toon-live.json'),config=JSON.parse(fs.readFileSync(file,'utf8')),base=process.env.STD_VIDEO_TOON_SMOKE_ORIGIN||'http://127.0.0.1:3221'
+if(!config.final_asset_id||!['http://127.0.0.1:3221','https://studio.airing.work'].includes(base))throw Error('Completed private test fixture required')
+http.createServer((req,res)=>{
+ res.setHeader('Cache-Control','no-store')
+ if(req.url.startsWith('/api/')){const transport=base.startsWith('https:')?require('node:https'):http,p=transport.request(base+req.url,{method:req.method,headers:{...req.headers,host:new URL(base).host}},up=>{res.writeHead(up.statusCode,up.headers);up.pipe(res)});p.on('error',()=>{res.writeHead(502);res.end('Playback API unavailable')});req.pipe(p);return}
+ res.setHeader('Content-Type','text/html;charset=utf-8');res.end(`<!doctype html><html lang="ko"><meta charset="utf-8"><title>영상툰 최종 출력 검증</title><style>body{background:#101722;color:white;font:16px sans-serif;margin:30px}video{width:min(100%,1100px)}</style><h1>인증된 최종 영상 재생 검증</h1><p>합성 도형·신호를 사용한 기술 테스트입니다. 작품 원화나 성우 연기 승인이 아닙니다.</p><p id="status">최종 파일 불러오는 중…</p><video controls aria-label="영상툰 최종 출력"></video><script>fetch(${JSON.stringify('/api/std/projects/'+config.projectId+'/assets/file?assetId='+config.final_asset_id)},{headers:{Authorization:${JSON.stringify('Bearer '+config.token)}}}).then(async r=>{if(!r.ok)throw Error('최종 파일 요청 실패');const b=await r.blob(),v=document.querySelector('video');v.src=URL.createObjectURL(b);document.getElementById('status').textContent='인증된 최종 파일 로드 완료';}).catch(e=>document.getElementById('status').textContent=e.message)</script></html>`)
+}).listen(3223,'127.0.0.1',()=>console.log('Private final-output check: http://127.0.0.1:3223'))

@@ -19,7 +19,7 @@ function fixture(){
         '@/lib/stdContentIdentity':{bindProjectContent:(_p,next)=>next,speechText:()=>'',projectContentIdentity:()=>({script_sha256:'a'.repeat(64)}),contentHash:()=> 'b'.repeat(64)},
         '@/lib/stdUserWebPayload':{stripPostworkDirection:v=>v},
     }
-    const pure=new Set(['stdProjectEditPolicy','stdSubtitleSaveContext','stdSubtitleDeletion','stdSubtitleSceneIntegrity','stdSubtitleFragments','stdSubtitleVoiceMerge','stdSubtitleSpeakerProgress','stdDialogueSceneIndex','stdMotionStudio','stdComic'])
+    const pure=new Set(['stdProjectEditPolicy','stdSubtitleSaveContext','stdSubtitleDeletion','stdSubtitleSceneIntegrity','stdSubtitleFragments','stdSubtitleVoiceMerge','stdSubtitleSpeakerProgress','stdDialogueSceneIndex','stdMotionStudio','stdComic','stdVideoToon'])
     const ex={}
     new Function('exports','require',ts.transpileModule(fs.readFileSync('app/api/std/projects/[projectId]/route.ts','utf8'),{compilerOptions:{module:1,target:9}}).outputText)(ex,key=>stubs[key]||(pure.has(key.split('/').at(-1))?load(key.replace('@/','')+'.ts'):{}))
     return {rows,settings,writes,put:incoming=>ex.PATCH(new Request('https://fixture.invalid/api/std/projects/p',{method:'PATCH',body:JSON.stringify({render_settings_scope:'subtitle',project_payload:{subtitles:rows,render_settings:incoming},progress_payload:{subtitles_saved:true}})}),{params:{projectId:'p'}})}

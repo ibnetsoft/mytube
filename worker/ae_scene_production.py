@@ -200,7 +200,7 @@ def _render_native(prepared, directory, duration, *, only_frame=None):
         render_duration = len(prepared['plan']['wuxia_runtime']['samples']) / prepared.get('fps', 24)
     writer(prepared['plan'], prepared['layers'], project, native, jsx, render_duration, prepared.get('fps', 24))
     editor_overlay = any(prepared['plan'].get(k) for k in ('scene_panel_composition','editor_whip_pan','editor_typography','editor_impact_shake','face_expression','face_expressions',
-                                                         'editor_timed_effects','editor_timed_cameras','editor_face_motion')) or any(
+                                                         'editor_timed_effects','editor_timed_cameras','editor_face_motion','video_toon_runtime')) or any(
         cue.get('geometry') for cue in (prepared['plan'].get('speech_bubbles') or {}).get('bubbles', [])) or any(
         s.get('face_expression') or s.get('face_expressions') or s.get('editor_face_motion')
         for s in (prepared['plan'].get('wuxia_runtime') or {}).get('states', []))

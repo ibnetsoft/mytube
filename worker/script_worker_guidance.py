@@ -34,4 +34,6 @@ def load_production_guidance():
         raise ValueError('무협 자동 모션·실제 AE 검수 지침이 비어 있습니다.')
     from worker.wuxia_generation_gate import instruction
     execution_rules = instruction()
-    return f'{text}\n\n{web_delivery}\n\n{japanese_guide}\n\n{delivery}\n\n{wuxia}\n\n{props}\n\n{plan}' + '\n\n' + motion + '\n\n' + execution_rules
+    video_toon=GUIDE_PATH.with_name('VIDEO_TOON_PRODUCTION.md').read_text(encoding='utf-8').strip()
+    if not video_toon:raise ValueError('영상툰 제작 기준 문서가 비어 있습니다.')
+    return f'{text}\n\n{web_delivery}\n\n{japanese_guide}\n\n{delivery}\n\n{wuxia}\n\n{props}\n\n{plan}' + '\n\n' + motion + '\n\n' + execution_rules + '\n\n' + video_toon

@@ -18,6 +18,7 @@ import { normalizeMotionDraft } from '@/lib/stdMotionStudio'
 import { canEditStdProject } from '@/lib/stdProjectEditPolicy'
 import { editableThumbnailError } from '@/lib/stdThumbnailRender'
 import { NextResponse } from 'next/server'
+import { preserveVideoToonSettings } from '@/lib/stdVideoToon'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireStdUser } from '@/lib/stdWeb'
 import { isStdVideoPromptScene } from '@/lib/stdPolicy'
@@ -848,6 +849,7 @@ export async function PATCH(req: Request, { params }: { params: { projectId: str
         }
         updatePayload.project_payload.dialogue_scene_index = dialogueSceneIndex(updatePayload.project_payload.subtitles || [])
         if (updatePayload.project_payload.render_settings) {
+            updatePayload.project_payload.render_settings=preserveVideoToonSettings(project.project_payload?.render_settings,updatePayload.project_payload.render_settings)
             try {
                 updatePayload.project_payload.render_settings = await persistTemplateOverlay(project.id, updatePayload.project_payload.render_settings)
             } catch (error: any) {

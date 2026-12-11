@@ -36,6 +36,8 @@ import { bindSceneDirection, directedScene, firstPendingRecordedSceneDirection }
 import { horizontalWebtoon, webtoonInputs, readyWebtoonPlan } from './stdHorizontalWebtoon'
 import { reviewEnabled, reviewSoundCues } from './stdWebtoonReviewPlan'
 import type { SceneRecording } from './stdSceneRecording'
+import {toonEnabled,freezeToonScene,requireToonAsset,VIDEO_TOON_REVIEW} from './stdVideoToon'
+import {materializeToonCards} from './stdVideoToonCards'
 
 export function nativeVideoEligible(asset:any) { const m=asset?.metadata||{};return !['repaired_source_clip','motion_source_repair'].includes(m.kind)&&!m.source_repair&&(['original_speed_no_freeze_no_loop_v1','original_speed_no_freeze_no_loop/v1'].includes(String(m.video_tail_policy||m.tail_policy))||!/(hold|freeze|loop)/i.test(String(m.video_tail_policy||m.tail_policy||''))) }
 
@@ -53,6 +55,7 @@ export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScop
 }
 
 async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording,nativePsd?:ReadonlyMap<number,{id:string;sha256:string}>,chatRun?:{id:string;lease:string}) {
+    const toonNumbers=new Set<number>(toonEnabled(project)?Object.keys(project.project_payload.render_settings.video_toon.scenes).map(Number):[])
     const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
     if(!reviewEnabled(project)&&!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
@@ -63,7 +66,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const allParallax=!reviewEnabled(project) && !ordinarySceneEdit && hasAllSceneParallax(project)
     const videoPostwork=!reviewEnabled(project) && !ordinarySceneEdit && hasSubmittedVideoPostwork(project,scenes,assets)
     const postworkNumbers=new Set(videoPostwork?assets.filter(a=>originalPostworkVideo(a)&&Number(a.scene_number)>=1&&Number(a.scene_number)<=18).map(a=>Number(a.scene_number)):[])
-    if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))&&!panelNumbers.has(Number(a.scene_number))))
+    if(!sceneScope)assertPreparationFinished(assets.filter(a=>!postworkNumbers.has(Number(a.scene_number))&&!panelNumbers.has(Number(a.scene_number))&&!toonNumbers.has(Number(a.scene_number))))
     const savedMotion=motionForProject(project)
     const needsAutomaticDraft=(requiresRecordedDirectionRender(project)||panelNumbers.size>0)&&!(savedMotion?.enabled&&savedMotion.automation)
     const motion=reviewEnabled(project)?savedMotion!:ordinarySceneEdit||videoPostwork||allParallax||hasScriptSpeechBubbles(project)||hasSavedSceneExecution(project)||isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project)||needsAutomaticDraft?postworkMotion(project):savedMotion!
@@ -72,6 +75,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const horizontalInputs=horizontal?webtoonInputs(project,scenes,assets):[]
     const effectcraft=!ordinarySceneEdit&&motionProductionMethod(project)==='effectcraft'
     const filmcraft=!ordinarySceneEdit&&motionProductionMethod(project)==='filmcraft'
+    if(toonNumbers.size&&(horizontal||effectcraft||filmcraft||motion.automation?.mode!=='ae_only'))throw Error('영상툰 구성은 After Effects와 기본 최종 조립으로 제작합니다. 영상툰 설정을 다시 저장하세요.')
     const useAePlaybook=isWuxiaMovingtoon(project)&&!effectcraft&&!filmcraft&&!horizontal
     const attachedClipScenes=new Set<number>(useAePlaybook?wuxiaClipStates(project)
         .filter(s=>project.project_payload?.wuxia_state_clips?.[s.asset_id]).map(s=>s.scene_number):[])
@@ -91,12 +95,21 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes
     if(sceneScope&&!ordinarySceneEdit&&!useAePlaybook)throw Error('씬별 AE 편집을 켜고 After Effects 제작 방식을 확인해 주세요.')
-    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,new Set([...postworkNumbers,...panelNumbers,...(nativePsd?.keys()||[])]))
-    const lipScope=!recording&&panelNumbers.size ? new Set(scopedScenes.map(s=>Number(s.scene_number)).filter(n=>!panelNumbers.has(n))) : sceneScope
+    const prepared=horizontal?new Map<number,any>():preparedAeScenes(project,scopedScenes,assets,new Set([...postworkNumbers,...panelNumbers,...toonNumbers,...(nativePsd?.keys()||[])]))
+    const lipScope=!recording&&(panelNumbers.size||toonNumbers.size) ? new Set(scopedScenes.map(s=>Number(s.scene_number)).filter(n=>!panelNumbers.has(n)&&!toonNumbers.has(n))) : sceneScope
     const lipSync=horizontal?new Map<number,any>():reviewedLipSyncAssets(project,scenes,assets,lipScope,recording,motion.fps)
     const verticalOriginal=(project.project_payload?.render_settings?.comic||project.project_payload?.structure?.comic_plan?.render_settings)?.mode==='webtoon_video'
     const ordered=scenes.map((scene,index)=>({scene,index})).filter(({scene})=>!sceneScope||sceneScope.has(Number(scene.scene_number))).map(({scene,index})=>{
         const n=Number(scene.scene_number)
+        if(toonNumbers.has(n)){
+            if(panelNumbers.has(n))throw Error(n+'번 씬의 기존 패널 편집과 영상툰 구성이 겹칩니다.')
+            const clock=recording?.clocks[n],start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
+            const rows=project.project_payload.subtitles.map((r:any,i:number)=>({...r,start:timeline[i].start,end:timeline[i].end}))
+            const video_toon=freezeToonScene(project,n,assets,rows,start,end)!
+            const source:any=video_toon.scene.kind==='stage'?{...requireToonAsset(assets,video_toon.scene.background_asset_id!,project.id,'background'),asset_type:'image'}:null
+            return {number:n,title:scene.scene_title||'',text:scene.scene_text||'',start,end,source,source_kind:'image',preparation:null,creative_reference:null,video_toon,
+                prepared_direction:{source:'image',fit:'contain',direction:'검토된 캐릭터 자산과 확정 대사에 고정된 영상툰',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],effects:[],transition:'cut'}}
+        }
         if(panelNumbers.has(n)){
             const clock=recording?.clocks[n]
             const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
@@ -267,6 +280,14 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     })
     await templateOverlayPng(settings)
     const subtitles=project.project_payload.subtitles.map((row:any,index:number)=>({...row,start:timeline[index].start,end:timeline[index].end,voice_id:timeline[index].voice_id||row.voice_id||''}))
+    for(const scene of ordered)if('video_toon' in scene&&scene.video_toon){
+        const frozen=await materializeToonCards(scene.video_toon,project.id,motion.aspect,true)
+        Object.assign(scene,{video_toon:frozen})
+        if(frozen.scene.kind==='messenger'){
+            const card=(frozen as any).cards[0]
+            Object.assign(scene,{source:{id:'video-toon-card-'+card.sha256,project_id:project.id,asset_type:'image',status:'assigned',file_name:'messenger.png',metadata:{gcs_bucket:card.gcs_bucket,gcs_path:card.gcs_path,sha256:card.sha256}}})
+        }
+    }
     const bgmId=settings.bgm_asset_id||project.project_payload.bgm_asset_id
     if(bgmId)settings.bgm_asset_id=bgmId
     if(bgmId&&!backgroundWindow(settings,subtitles,total).valid)throw new Error('배경음 구간을 확인해 주세요.')
@@ -289,6 +310,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     }
     Object.assign(snapshot,{execution_policy:{...snapshot.execution_policy,review_policy:'skip_scene_final_ai/v1',authorization:'user_requested_2026-11-12'}})
     if(effectcraft)Object.assign(snapshot,{supplemental_assets:ecSupplementalAssetsContract})
+    if(ordered.some(s=>'video_toon' in s&&s.video_toon))Object.assign(snapshot,{video_toon_review_contract:VIDEO_TOON_REVIEW})
     const snapshot_json=JSON.stringify(snapshot)
     if(Buffer.byteLength(snapshot_json)>4_000_000)throw new Error('제출 데이터가 너무 큽니다.')
     const fingerprint=createHash('sha256').update(snapshot_json).digest('hex')
@@ -302,6 +324,9 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         required_worker_contract:'ae_scene_panels/v1',
     })
     if(horizontal&&resubmission)throw Error('가로 웹툰 컷 모드의 재제출은 프로젝트를 다시 열고 준비한 뒤 제출해 주세요.')
+    if(ordered.some(s=>'video_toon' in s&&s.video_toon))Object.assign(manifest.automation,{
+        ...(manifest.automation.required_worker_contract?{video_toon_companion_contract:manifest.automation.required_worker_contract}:{}),required_worker_contract:'video_toon/v1',
+    })
     if(chatRun&&(horizontal||resubmission||filmcraft||effectcraft))throw Error('채팅 자동 렌더는 기본 AE 제작 방식을 사용해 주세요.')
     const result=await db.rpc(chatRun?'register_std_chat_motion_pipeline':horizontal?'register_std_horizontal_webtoon_pipeline':resubmission?'register_std_motion_resubmission':filmcraft?'register_std_filmcraft_pipeline':effectcraft?'register_std_effectcraft_pipeline':'register_std_motion_pipeline',{p_project_id:project.id,p_user_id:userId,p_updated_at:project.updated_at,
         p_run_id:randomUUID(),p_job_id:randomUUID(),p_manifest:manifest,p_hash:fingerprint,...(chatRun?{p_chat_run:chatRun.id,p_chat_lease:chatRun.lease}:{}),...(resubmission?{p_engine:filmcraft?'filmcraft':effectcraft?'effectcraft':'ae'}:{})})

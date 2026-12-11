@@ -1,0 +1,222 @@
+"""Versioned video-toon assets -> fixed-camera native AE composition.
+
+The final voice is read for an approximate amplitude-driven mouth, never modified.
+No foreground extraction, character travel, generated frames or guessed clean plates.
+"""
+from __future__ import annotations
+import copy
+import hashlib
+import math
+import re
+from pathlib import Path
+
+CONTRACT = 'video_toon/v1'
+VERSION = 'video_toon_ae/v1'
+REVIEW_CONTRACT = 'video_toon_actual_sources/v2'
+REVIEW_TASK = '''For a video-toon composition the primary source reference is ONLY the background, not the finished character drawing. Compare each actual output with the separately attached ACTUAL registered PNG assets and frozen video_toon scene/lines. Those PNGs intentionally supply characters, expression swaps, mouths, blinks and isolated parts. Verify their identity, clean alpha/underlay, fixed actor rectangle, static background and actual timed state changes; do not label planned character compositing as invented because the background lacks it. For messenger scenes compare output with the exact attached server-rasterized cards and recorded message start times. Review metadata is a binding record, not visual proof: inspect actual pixels. Synthetic technical fixtures establish geometry/timing only, never production anatomy, acting or listening approval. A caption reaching the file's exact end cannot have an after_end image; inspect its last decodable frame and measured file end instead of inventing a frame beyond the file. A one-scene sequence has no outside neighbor boundary; assess its start/end and actual internal changes. Do not claim unseen continuity or phoneme-level accuracy. '''
+
+
+def attach_review_sources(context,scene,directory,fresh):
+    """Supply actual source pixels, also when a prior rendered cut was recovered."""
+    f=scene.get('video_toon')
+    if not f:return
+    directory=Path(directory)/'video-toon-review-sources';directory.mkdir(parents=True,exist_ok=True)
+    cached=scene.setdefault('_video_toon_reference_files',{})
+    from ae_scene_production import _download
+    for a in [*f['assets'],*f.get('cards',[])]:
+        fresh();sha=a['sha256'];path=Path(cached.get(sha,directory/(sha+'.png')))
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=sha:
+            _download(a['gcs_bucket'],a['gcs_path'],path)
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=sha:raise ValueError('Video-toon review source changed')
+        cached[sha]=str(path)
+        context['_local_image_paths'].append(str(path.resolve()))
+        context.setdefault('image_labels',[]).append('ACTUAL video-toon '+str(a.get('role','messenger_card'))+' '+str(a.get('id',sha))+' pose '+str(a.get('pose_asset_id',''))+' SHA '+sha)
+    context['video_toon']={k:v for k,v in f.items() if k!='assets'}
+    context['video_toon']['source_metadata']=f['assets']
+    context['video_toon_review_contract']=REVIEW_CONTRACT
+    context['required_checks']=list(context.get('required_checks',[]))+['video_toon_source_identity','video_toon_acting_clock','video_toon_isolation']
+
+
+def review_times(scene,fps):
+    f=scene.get('video_toon')
+    if not f:return set()
+    times=set();lines={l['index']:l for l in f['lines']};speakers={a['speaker'] for a in f['scene']['actors']}
+    for line in f['lines']:
+        if f['scene']['kind']=='messenger' or line['speaker'] in speakers:
+            times.update((line['start']-1/fps,line['start']+1/fps,(line['start']+line['end'])/2,line['end']+1/fps))
+    for actor in f['scene']['actors']:
+        for cue in actor['cues']:
+            at=lines[cue['subtitle_index']]['start'];times.update((at-1/fps,at+1/fps))
+            if cue.get('gesture_asset_id'):times.update((at+.12,at+.24,at+.48))
+    if any(a['role']=='blink' for a in f['assets']) and f['duration']>3.86:times.update((3.7,3.79,3.88))
+    return {max(0,min(f['duration']-1/fps,t)) for t in times}
+
+
+def validate(scene, snapshot):
+    f = scene.get('video_toon')
+    if not isinstance(f, dict) or f.get('contract') != CONTRACT:
+        raise ValueError('Missing video-toon execution contract')
+    duration = scene['end'] - scene['start']
+    if not math.isfinite(duration) or abs(f.get('duration', -1)-duration) > .001:
+        raise ValueError('Video-toon final voice interval changed')
+    if snapshot['motion'].get('production_method', 'ae') != 'ae' or snapshot['motion']['automation']['mode'] != 'ae_only':
+        raise ValueError('Video-toon requires native Adobe AE with immutable voice')
+    s = f.get('scene', {})
+    if s.get('kind') not in ('stage','messenger') or not isinstance(f.get('assets'),list) or len(f['assets'])>2000:
+        raise ValueError('Invalid video-toon scene/assets')
+    assets = {a.get('id'):a for a in f['assets']}
+    if len(assets)!=len(f['assets']):raise ValueError('Duplicate video-toon asset identity')
+    def asset(id,role=None):
+        a=assets.get(id)
+        if not a or (role and a.get('role')!=role) or not re.fullmatch('[a-f0-9]{64}',a.get('sha256','')) or not a.get('gcs_bucket') or not a.get('gcs_path') or a.get('review',{}).get('sha256')!=a['sha256'] or a['review'].get('passed') is not True or not str(a['review'].get('observations','')).strip():
+            raise ValueError('Missing reviewed source-bound video-toon asset: '+str(id))
+        return a
+    rows=snapshot.get('subtitles',[])
+    expected=[]
+    for i,r in enumerate(rows):
+        if int(r.get('scene_number') or 0)==scene['number']:
+            manual=r.get('editor_speaker') or {};speaker=r.get('speaker')
+            name=(manual.get('name') if manual.get('text')==r.get('text') else None) or r.get('dialogue_speaker') or (speaker.get('name') if isinstance(speaker,dict) else None) or r.get('speaker_name') or (speaker if isinstance(speaker,str) else None) or r.get('character_name') or ''
+            expected.append(dict(index=i,start=max(0,float(r['start'])-scene['start']),end=min(duration,float(r['end'])-scene['start']),speaker=str(name).strip(),text=str(r.get('text') or ''),kind=str(r.get('dialogue_kind') or 'dialogue')))
+    if f.get('lines')!=expected:raise ValueError('Video-toon speech, attribution or timing changed')
+    lines={l['index']:l for l in f['lines']}
+    actors=s.get('actors',[])
+    if not isinstance(actors,list) or len(actors)>8:raise ValueError('Invalid actor list')
+    if s['kind']=='stage':
+        asset(s.get('background_asset_id'),'background')
+        if not actors or s.get('messages'):raise ValueError('Stage needs actual character artwork')
+    for actor in actors:
+        p=asset(actor.get('pose_asset_id'),'pose');r=actor.get('rect')
+        if p.get('character')!=actor.get('speaker') or not isinstance(r,list) or len(r)!=4 or any(type(n) not in (int,float) or not math.isfinite(n) for n in r) or r[0]<0 or r[1]<0 or min(r[2:])<=.01 or r[0]+r[2]>1.000001 or r[1]+r[3]>1.000001:raise ValueError('Invalid actor identity/framing')
+        seen=set()
+        for cue in actor.get('cues',[]):
+            index=cue.get('subtitle_index');pose=asset(cue.get('pose_asset_id'),'pose')
+            if index not in lines or index in seen or pose.get('character')!=actor['speaker']:raise ValueError('Invalid source-bound acting cue')
+            seen.add(index)
+            if cue.get('gesture_asset_id'):
+                part=asset(cue['gesture_asset_id'],'part');pivot=part.get('pivot')
+                if part.get('pose_asset_id')!=pose['id'] or part.get('clean_underlay') is not True or not isinstance(pivot,list) or len(pivot)!=2 or any(type(v) not in (int,float) or not 0<=v<=1 for v in pivot):raise ValueError('Small gesture requires a genuinely isolated part and clean underlying pose')
+    for a in assets.values():
+        asset(a['id'])
+        if a['role']!='background' and a.get('has_transparency') is not True:raise ValueError('Moving foreground must be transparent')
+        if a['role'] in ('mouth_closed','mouth_half','mouth_open','blink','part'):
+            p=asset(a.get('pose_asset_id'),'pose')
+            if (a.get('width'),a.get('height'))!=(p.get('width'),p.get('height')):raise ValueError('Patch/pose canvas mismatch')
+            if a['role']=='part' and a.get('clean_underlay') is not True:raise ValueError('Part has no clean underlay')
+    if s['kind']=='messenger':
+        if actors or not s.get('messages') or len(s['messages'])>100:raise ValueError('Invalid messenger composition')
+        for m in s['messages']:
+            line=lines.get(m.get('subtitle_index'))
+            if not line or m.get('text')!=line['text'] or m.get('speaker')!=line['speaker'] or m.get('side') not in ('left','right'):raise ValueError('Messenger differs from actual dialogue')
+        cards=f.get('cards')
+        if not isinstance(cards,list) or not cards or cards[0].get('at')!=0 or len(cards)>101:raise ValueError('Missing rendered messenger cards')
+        previous=-1
+        for c in cards:
+            if type(c.get('at')) not in (int,float) or not previous<c['at']<duration or not re.fullmatch('[a-f0-9]{64}',c.get('sha256','')) or not c.get('gcs_bucket') or not c.get('gcs_path'):raise ValueError('Invalid messenger card clock/hash')
+            previous=c['at']
+    return f
+
+
+def mouth_level(pcm, rate, seconds):
+    start=max(0,math.floor((seconds-.02)*rate));end=min(len(pcm),math.ceil((seconds+.02)*rate))
+    rms=math.sqrt(sum(float(v)*float(v) for v in pcm[start:end])/max(1,end-start))
+    return 2 if rms>.06 else 1 if rms>.012 else 0
+
+
+def prepare(scene,snapshot,directory,fresh,download,voice):
+    from PIL import Image
+    from ae_media_utils import ffmpeg
+    import numpy as np
+    import subprocess
+    f=copy.deepcopy(validate(scene,snapshot));directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
+    for a in [*f['assets'],*f.get('cards',[])]:
+        fresh();path=directory/(a['sha256']+'.png')
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=a['sha256']:
+            download(a,path)
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=a['sha256']:raise ValueError('Video-toon pixels changed after submission')
+        with Image.open(path) as im:
+            im.load()
+            if 'width' in a and im.size!=(a['width'],a['height']):raise ValueError('Video-toon canvas changed')
+            if a.get('role')=='background' and im.convert('RGBA').getchannel('A').getextrema()[0]!=255:raise ValueError('Background has holes')
+            if a.get('role') not in (None,'background'):
+                lo,hi=im.convert('RGBA').getchannel('A').getextrema()
+                if lo!=0 or hi==0:raise ValueError('Foreground alpha is not isolated')
+        a['file']=str(path.resolve())
+    fps=snapshot['motion']['fps'];duration=f['duration'];frames=math.ceil(scene['end']*fps-1e-7)-math.ceil(scene['start']*fps-1e-7)
+    raw=subprocess.run([ffmpeg(),'-v','error','-ss',str(scene['start']),'-i',str(voice),'-t',str(duration),'-ac','1','-ar','16000','-f','f32le','pipe:1'],capture_output=True,check=True).stdout
+    pcm=np.frombuffer(raw,dtype='<f4')
+    if abs(len(pcm)/16000-duration)>.12:raise ValueError('Final voice does not cover video-toon scene')
+    f['samples']=[dict(at=i/fps,level=mouth_level(pcm,16000,i/fps)) for i in range(frames)]
+    f['renderer']=VERSION
+    fresh();return f
+
+
+def bind_prepared(prepared,runtime):
+    plan=prepared['plan'];out=plan['output'];plan['width']=out['width'];plan['height']=out['height'];plan['video_toon_runtime']=runtime
+    return prepared
+
+
+JSX = r'''
+    // All runtime artwork was decoded and SHA-checked on this worker.
+    (function(){
+      var F=P.video_toon_runtime,A={},D=S.duration;
+      for(var ai=0;ai<F.assets.length;ai++)A[F.assets[ai].id]=F.assets[ai];
+      for(var oi=source.numLayers;oi>=1;oi--)source.layer(oi).enabled=false;
+      source.bgColor=[16/255,23/255,34/255];
+      source.layers.addSolid([16/255,23/255,34/255],'toon_backdrop',W,H,1,D);
+      function add(target,a,rect,begin,end){
+        var ft=app.project.importFile(new ImportOptions(new File(a.file))),l=target.layers.add(ft),tr=l.property('ADBE Transform Group');
+        l.inPoint=begin;l.outPoint=end;
+        var k=Math.min(rect[2]*target.width/ft.width,rect[3]*target.height/ft.height);
+        tr.property('ADBE Position').setValue([(rect[0]+rect[2]/2)*target.width,(rect[1]+rect[3]/2)*target.height]);
+        tr.property('ADBE Scale').setValue([k*100,k*100]);return l;
+      }
+      function hold(prop,t,v){prop.setValueAtTime(t,v);var i=prop.nearestKeyIndex(t);prop.setInterpolationTypeAtKey(i,KeyframeInterpolationType.HOLD,KeyframeInterpolationType.HOLD);}
+      function related(p,role){for(var n=0;n<F.assets.length;n++)if(F.assets[n].pose_asset_id===p&&F.assets[n].role===role)return F.assets[n];return null;}
+      function line(index){for(var n=0;n<F.lines.length;n++)if(F.lines[n].index===index)return F.lines[n];throw Error('Missing actual dialogue');}
+      if(F.scene.kind==='messenger'){
+        for(var ci=0;ci<F.cards.length;ci++)add(source,F.cards[ci],[0,0,1,1],F.cards[ci].at,ci+1<F.cards.length?F.cards[ci+1].at:D);
+      }else{
+        add(source,A[F.scene.background_asset_id],[0,0,1,1],0,D);
+        for(var ac=0;ac<F.scene.actors.length;ac++){
+          var actor=F.scene.actors[ac],cues=actor.cues.slice();cues.sort(function(a,b){return line(a.subtitle_index).start-line(b.subtitle_index).start;});
+          var states=[{at:0,pose_asset_id:actor.pose_asset_id}];
+          for(var cq=0;cq<cues.length;cq++){var c=cues[cq],at=line(c.subtitle_index).start;if(at===0)states[0]={at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id};else states.push({at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id});}
+          // One actor subcomposition preserves actor stacking across every expression.
+          var actorComp=app.project.items.addComp('toon_actor_'+actor.id,W,H,1,D,S.fps);
+          for(var si=0;si<states.length;si++){
+            var state=states[si],begin=state.at,end=si+1<states.length?states[si+1].at:D,pose=state.pose_asset_id;
+            if(end<=begin)continue;
+            add(actorComp,A[pose],actor.rect,begin,end);
+            var mouths=[related(pose,'mouth_closed'),related(pose,'mouth_half'),related(pose,'mouth_open')];
+            for(var mo=0;mo<3;mo++)if(mouths[0]&&mouths[1]&&mouths[2]){
+              var ml=add(actorComp,mouths[mo],actor.rect,begin,end),op=ml.property('ADBE Transform Group').property('ADBE Opacity'),last=-1;
+              for(var sm=0;sm<F.samples.length;sm++){var t=F.samples[sm].at;if(t<begin||t>=end)continue;var speaking=false;
+                for(var li=0;li<F.lines.length;li++){var ln=F.lines[li];if(ln.speaker===actor.speaker&&ln.kind!=='thought'&&ln.kind!=='screen_only'&&ln.kind!=='narration'&&t>=ln.start&&t<ln.end)speaking=true;}
+                var val=(speaking?F.samples[sm].level:0)===mo?100:0;if(val!==last){hold(op,t,val);last=val;}
+              }
+            }
+            var blink=related(pose,'blink');if(blink){var bl=add(actorComp,blink,actor.rect,begin,end),bo=bl.property('ADBE Transform Group').property('ADBE Opacity'),lastBlink=-1;
+              for(var bi=0;bi<F.samples.length;bi++){var bt=F.samples[bi].at;if(bt<begin||bt>=end)continue;var bv=bt%4>=3.72&&bt%4<3.86?100:0;if(bv!==lastBlink){hold(bo,bt,bv);lastBlink=bv;}}
+            }
+            var part=state.gesture_asset_id?A[state.gesture_asset_id]:related(pose,'part');
+            if(part){var pl=add(actorComp,part,actor.rect,begin,end),tr=pl.property('ADBE Transform Group'),ft=pl.source,sc=Math.min(actor.rect[2]*W/ft.width,actor.rect[3]*H/ft.height),x=actor.rect[0]*W+(actor.rect[2]*W-ft.width*sc)/2,y=actor.rect[1]*H+(actor.rect[3]*H-ft.height*sc)/2;
+              tr.property('ADBE Anchor Point').setValue([part.pivot[0]*ft.width,part.pivot[1]*ft.height]);tr.property('ADBE Position').setValue([x+part.pivot[0]*ft.width*sc,y+part.pivot[1]*ft.height*sc]);
+              var rot=tr.property('ADBE Rotate Z');rot.setValueAtTime(begin,0);
+              if(state.gesture_asset_id)for(var gi=1;gi<=Math.ceil(.48*S.fps);gi++){var elapsed=Math.min(.48,gi/S.fps);if(begin+elapsed>=end)break;rot.setValueAtTime(begin+elapsed,4*Math.sin(elapsed/.48*Math.PI));}
+            }
+          }
+          source.layers.add(actorComp);
+        }
+      }
+    })();
+'''
+
+
+def with_jsx(script,plan):
+    if not plan.get('video_toon_runtime'):return script
+    script=script.replace('if(footage.width!==W || footage.height!==H) throw new Error("Layer canvas mismatch "+L.id);','')
+    script=script.replace('    ownsProject=true;','    ownsProject=true; app.project.workingSpace=""; app.project.linearBlending=false; app.project.linearizeWorkingSpace=false; app.project.bitsPerChannel=8;')
+    anchor='    applySceneEffects(source,semanticLayers);'
+    if anchor not in script:raise ValueError('AE video-toon insertion point changed')
+    return script.replace(anchor,JSX+'\n'+anchor)

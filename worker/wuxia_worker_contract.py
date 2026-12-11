@@ -4,6 +4,15 @@ SUPPORTED = {'wuxia_state_clip/v1', 'wuxia_cinematic/v1', 'wuxia_native_timeline
 def claim_acknowledgement(snapshot, metadata, token):
     required = metadata.get('required_worker_contract') or (metadata.get('input') or {}).get('required_worker_contract')
     timelines = [s['wuxia_timeline'] for s in snapshot.get('scenes', []) if s.get('wuxia_timeline')]
+    if required == 'video_toon/v1':
+        from video_toon import validate
+        scenes=[s for s in snapshot.get('scenes',[]) if s.get('video_toon')]
+        if not scenes:raise ValueError('Video-toon worker contract lacks its source-bound composition')
+        for scene in scenes:validate(scene,snapshot)
+        companion=metadata.get('video_toon_companion_contract') or (metadata.get('input') or {}).get('video_toon_companion_contract')
+        if companion==required:raise ValueError('Recursive video-toon companion contract')
+        if companion:claim_acknowledgement(snapshot,{'required_worker_contract':companion},token)
+        return {'worker_contract_ack': {'contract': required, 'lease_token': token}}
     if required == 'webtoon_review/v1':
         from worker.webtoon_review import validate_frozen_scene
         if snapshot.get('motion',{}).get('edit_mode')!='horizontal_webtoon' or not snapshot.get('scenes'): raise ValueError('Review worker requires its frozen source/voice plan')

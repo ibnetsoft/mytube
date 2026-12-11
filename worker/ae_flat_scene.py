@@ -135,6 +135,8 @@ def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
         script=with_panels(script)
         script=script.replace('    ownsProject=true;', '    ownsProject=true; app.project.workingSpace=""; app.project.linearBlending=false; app.project.linearizeWorkingSpace=false; app.project.bitsPerChannel=8;')
     from editor_impact_shake import with_editor_shake_jsx
+    from video_toon import with_jsx as with_video_toon_jsx
+    script=with_video_toon_jsx(script,plan)
     script = with_editor_shake_jsx(script, plan)
     from editor_timed_specials import with_timed_camera_jsx
     script = with_timed_camera_jsx(script, plan)
