@@ -81,7 +81,23 @@ export function aeSceneRenderReviewMatches(scene: any, audio: any, review: any, 
             }
             observed.push(...batch.seconds)
         }
-        return aeSceneReviewSampleTimes(plan, duration).every(t => observed.some(actual => close(t, actual, 1e-5)))
+        const expectedTimes = aeSceneReviewSampleTimes(plan, duration)
+        const acting = plan.dialogue_acting_plan
+        if (acting?.tracks?.length) {
+            const executed = review.dialogue_acting
+            if (executed?.timing_status !== 'bound_to_recorded_subtitles' || aeSceneHash(executed.tracks) !== aeSceneHash(acting.tracks)) return false
+            const expectedCues = acting.tracks.flatMap((track: any) => track.variants.slice(1).map((state: any) => [track.actor, state.quote, state.phase]))
+            const cues = executed.bound_cues
+            if (!Array.isArray(cues) || JSON.stringify(cues.map((c: any) => [c.actor, c.quote, c.phase])) !== JSON.stringify(expectedCues)) return false
+            for (const cue of cues) {
+                const a = cue.subtitle_start, b = cue.subtitle_end, frame = cue.frame
+                if (![a, b, frame].every(number) || a < scene.start || a >= b || b > scene.end + 1e-6) return false
+                const at = cue.phase === 'start' ? a : b
+                if (frame !== Math.round((at-scene.start)*24) || frame <= 0 || frame >= video.frames) return false
+                for (const d of [-1, 0, 1]) expectedTimes.push(Math.max(0, Math.min(video.frames-1, frame+d))/24)
+            }
+        }
+        return expectedTimes.every(t => observed.some(actual => close(t, actual, 1e-5)))
     } catch { return false }
 }
 

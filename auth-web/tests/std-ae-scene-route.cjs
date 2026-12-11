@@ -86,3 +86,16 @@ test('effect selection survives queued requests and retries without duplicate jo
         assert.equal((await f.submit({ requested_effects })).status, 400)
     assert.equal(f.state.assets.length, 2)
 })
+
+test('dialogue acting is opt-in, persisted immutably, and rejected for unknown contracts', async () => {
+    const f = fixture()
+    const setting = { contract: 'dialogue_acting/v1', enabled: true }
+    assert.equal((await f.submit({ dialogue_acting: setting })).status, 202)
+    assert.deepEqual(f.state.assets[1].metadata.input.dialogue_acting, setting)
+    assert.equal((await f.submit({ dialogue_acting: setting })).status, 200)
+    assert.equal(f.state.assets.length, 2)
+    assert.equal((await f.submit({ dialogue_acting: { contract: 'unknown', enabled: true } })).status, 400)
+    assert.equal(f.state.assets.length, 2)
+    assert.equal((await f.submit({ dialogue_acting: { ...setting, enabled: false } })).status, 202)
+    assert.equal(f.state.assets[2].metadata.input.dialogue_acting, undefined)
+})

@@ -4,6 +4,7 @@ import { aeSceneEffectSelection, aeSceneEffectsMatch } from './stdAeSceneEffects
 import { motionForProject } from './stdMotionStudio'
 import { outputFormatForProject, outputDimensions } from './stdOutputFormat'
 import { directedScene } from './stdSceneExecution'
+import { dialogueActingRequest } from './stdDialogueActing'
 
 const active = (asset: any) => ['uploaded', 'assigned'].includes(asset?.status)
 const numberOf = (scene: any) => Number(scene?.scene_number ?? scene?.scene_order ?? scene?.number)
@@ -58,7 +59,7 @@ function reference(asset: any) {
         .filter(key => m[key] !== undefined).map(key => [key, m[key]]))
     return { id: asset.id, asset_type: asset.asset_type, file_name: asset.file_name, mime_type: asset.mime_type, metadata }
 }
-export function aeScenePreparationInput(project: any, scenes: any[], assets: any[], number: number, direction: string, effects?: unknown) {
+export function aeScenePreparationInput(project: any, scenes: any[], assets: any[], number: number, direction: string, effects?: unknown, acting?: unknown) {
     const source = aeSceneSources(assets).get(number)
     if (!source) throw new Error(`${number}번 씬의 원본 PSD를 올려 주세요.`)
     const contexts = aeSceneContexts(project, scenes), index = contexts.findIndex(s => s.scene_number === number)
@@ -74,8 +75,15 @@ export function aeScenePreparationInput(project: any, scenes: any[], assets: any
         : effects
     const plannedDepth=(contexts[index].creative_reference?.depth_effects||[]).map((e:any)=>e.type)
     const requested=selectedEffects===undefined&&plannedDepth.length?plannedDepth:selectedEffects
+    const dialogueActing = dialogueActingRequest(acting)
+    const authored = savedScene(project, number) || {}
+    const currentScene = scenes.find(s => numberOf(s) === number) || {}
     return {
         number, source_psd: reference(source), direction_text: direction.trim(),
+        ...(dialogueActing ? { dialogue_acting: dialogueActing, dialogue_context: {
+            spoken_blocks: currentScene.spoken_blocks || authored.spoken_blocks || [],
+            scene_cast: currentScene.scene_cast || authored.scene_cast || [],
+        } } : {}),
         ...(motion?.enabled || output.aspect_ratio === '9:16' || project.project_payload?.render_settings?.output_format
             ? {motion_output:outputDimensions(output.aspect_ratio),motion_scene:motion?.enabled ? motion.scenes[String(number)] || null : null} : {}),
         ...(requested === undefined ? {} : { requested_effects: aeSceneEffectSelection(requested) }),
@@ -98,10 +106,12 @@ export function preparedAeScenes(project: any, scenes: any[], assets: any[], ign
         if (ignored.has(number) || !numbers.has(number) || meta.enabled === false) continue
         const fail = (reason: string): never => { throw new Error(`${number}번 씬 AE 연출: ${reason}`) }
         if (meta.state !== 'prepared') fail(meta.state === 'failed' ? '준비 작업을 수정한 뒤 다시 요청해 주세요.' : 'PSD와 연출 준비가 끝난 뒤 제출해 주세요.')
-        const expected = aeScenePreparationInput(project, scenes, assets, number, String(meta.input?.direction_text || ''), meta.input?.requested_effects)
+        const expected = aeScenePreparationInput(project, scenes, assets, number, String(meta.input?.direction_text || ''), meta.input?.requested_effects, meta.input?.dialogue_acting)
         // A newly uploaded video can be a planned reference replacement. It must be reviewed again.
         if (meta.fingerprint !== aeSceneHash(expected) || aeSceneHash(meta.input) !== meta.fingerprint) fail('원본·대본·참고 영상이 바뀌었습니다. 연출을 다시 준비해 주세요.')
         const r = meta.result
+        if (meta.input?.dialogue_acting?.enabled && (r?.plan?.dialogue_acting_plan?.contract !== 'dialogue_acting/v1'
+            || r?.review?.dialogue_acting_reviewed !== true)) fail('인물별 새 자세와 표정의 실제 원화 검수가 필요합니다.')
         if (!aeSceneEffectsMatch(meta.input?.requested_effects, r?.plan)) fail('선택한 효과가 연출 계획과 다릅니다. 다시 준비해 주세요.')
         if (!r || r.plan?.contract !== 'ae_scene/v1' || r.source_asset_id !== expected.source_psd?.id
             || !sha(r.source_sha256) || !sha(r.plan_sha256) || r.plan_sha256 !== aeSceneHash(r.plan)

@@ -43,7 +43,9 @@ async function main() {
         for (const pkg of ['react', 'react-dom']) await page.addScriptTag({ path: path.join(path.dirname(require.resolve(pkg + '/package.json')), 'umd/' + pkg + '.development.js') })
         const effectModule = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../lib/stdAeSceneEffects.ts'), 'utf8'), { compilerOptions: { module: 1, target: 9 } }).outputText
         await page.addScriptTag({content: `var effectExports={};(function(exports){${effectModule}})(effectExports);`})
-        const compiled = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../components/StdAeScenePreparation.tsx'), 'utf8'), { compilerOptions: { module: 1, target: 9, jsx: 4 } }).outputText
+        const panelSource = fs.readFileSync(path.join(__dirname, '../components/StdAeScenePreparation.tsx'), 'utf8')
+            .replace("import { DIALOGUE_ACTING_CONTRACT } from '../lib/stdDialogueActing'", "const DIALOGUE_ACTING_CONTRACT = 'dialogue_acting/v1'")
+        const compiled = ts.transpileModule(panelSource, { compilerOptions: { module: 1, target: 9, jsx: 4 } }).outputText
         await page.addScriptTag({ content: `var exports={};function require(n){if(n==='../lib/stdAeSceneEffects')return effectExports;if(n==='react')return React;if(n==='react/jsx-runtime')return {jsx:(t,p,k)=>React.createElement(t,{...p,key:k}),jsxs:(t,p,k)=>React.createElement(t,{...p,key:k}),Fragment:React.Fragment};throw Error(n)};${compiled};ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(exports.default,{projectId:'fixture',headers:{Authorization:'Bearer fixture'}}));` })
         const cssDir = path.join(__dirname, '../.next/static/css')
         if (fs.existsSync(cssDir)) for (const name of fs.readdirSync(cssDir).filter(name => name.endsWith('.css')))

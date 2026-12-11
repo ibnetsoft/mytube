@@ -96,3 +96,20 @@ test('script depth finishing defaults are frozen while an explicit empty selecti
  assert.deepEqual(input.requested_effects,['depth_background_blur']);
  assert.deepEqual(aeScenePreparationInput(f.project,f.scenes,f.assets,1,'Depth',[]).requested_effects,[]);
 });
+
+test('acting binds canonical cast to source fingerprint and requires actual new-art review', () => {
+    const f = fixture(), meta = f.assets[2].metadata
+    f.project.project_payload.structure.scenes = [{scene_number:1, spoken_blocks:[{speaker:'지우',text:'정말?'}]}]
+    const old = aeScenePreparationInput(f.project,f.scenes,f.assets,1,'반응')
+    const input = aeScenePreparationInput(f.project,f.scenes,f.assets,1,'반응',undefined,{contract:'dialogue_acting/v1',enabled:true})
+    assert.notEqual(aeSceneHash(old), aeSceneHash(input))
+    meta.input = input; meta.fingerprint = aeSceneHash(input)
+    meta.result.review.input_fingerprint = meta.fingerprint
+    assert.throws(()=>preparedAeScenes(f.project,f.scenes,f.assets), /원화 검수/)
+    meta.result.plan.dialogue_acting_plan = {contract:'dialogue_acting/v1',tracks:[]}
+    meta.result.review.dialogue_acting_reviewed = true
+    meta.result.plan_sha256 = meta.result.review.plan_sha256 = aeSceneHash(meta.result.plan)
+    assert.equal(preparedAeScenes(f.project,f.scenes,f.assets).size, 1)
+    f.project.project_payload.structure.scenes[0].spoken_blocks[0].speaker = '민준'
+    assert.throws(()=>preparedAeScenes(f.project,f.scenes,f.assets), /바뀌었습니다/)
+})

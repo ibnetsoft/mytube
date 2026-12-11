@@ -51,6 +51,9 @@ def sample_times(plan, duration, fps=24):
     for timeline in timelines:
         keys.update(row['t'] for row in timeline)
         keys.update((left['t'] + right['t']) / 2 for left, right in zip(timeline, timeline[1:]))
+    for cue in (plan.get('dialogue_acting_plan') or {}).get('bound_cues', []):
+        at = cue['frame'] / fps / duration
+        keys.update((max(0, at-1/fps/duration), at, min(1, at+1/fps/duration)))
     for effect in plan.get('effects', []):
         span = effect['end'] - effect['start']
         keys.update((effect['start'], effect['start'] + span * .15,
@@ -122,8 +125,26 @@ def render_review_matches(scene, audio, review, render_sha256):
                         not _close(frame.get('seconds'), timestamp) or not _hash(frame.get('sha256'))):
                     return False
             observed.extend(times)
-        return all(any(_close(expected, actual, 1e-5) for actual in observed)
-                   for expected in sample_times(plan, duration))
+        expected_times = sample_times(plan, duration)
+        acting = plan.get('dialogue_acting_plan') or {}
+        if acting.get('tracks'):
+            executed = review.get('dialogue_acting') or {}
+            if executed.get('tracks') != acting['tracks'] or executed.get('timing_status') != 'bound_to_recorded_subtitles':
+                return False
+            expected_cues = [(track['actor'], state['quote'], state['phase'])
+                             for track in acting['tracks'] for state in track['variants'][1:]]
+            cues = executed.get('bound_cues') or []
+            if [(c.get('actor'), c.get('quote'), c.get('phase')) for c in cues] != expected_cues:
+                return False
+            for cue in cues:
+                a, b, frame = cue.get('subtitle_start'), cue.get('subtitle_end'), cue.get('frame')
+                if not all(_number(v) for v in (a, b, frame)) or not scene['start'] <= a < b <= scene['end'] + 1e-6:
+                    return False
+                at = a if cue['phase'] == 'start' else b
+                if frame != math.floor((at-scene['start'])*24+.5) or not 0 < frame < video['frames']:
+                    return False
+                expected_times.extend(max(0, min(video['frames']-1, frame+d))/24 for d in (-1, 0, 1))
+        return all(any(_close(expected, actual, 1e-5) for actual in observed) for expected in expected_times)
     except (KeyError, AttributeError, TypeError, ValueError, OverflowError, ZeroDivisionError):
         return False
 
