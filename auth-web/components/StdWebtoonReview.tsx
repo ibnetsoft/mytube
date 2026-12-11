@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import { REVIEW_SOURCE_SIZE_MESSAGE, validReviewSourceUpload } from '@/lib/stdWebtoonReviewUpload'
 
 type Status = {
     updated_at: string; enabled: boolean
@@ -50,8 +51,7 @@ export default function StdWebtoonReview({ projectId, headers, disabled, onSaved
         setUploading(number);setBusy(true);setError('')
         try {
             for(const file of Array.from(files)){
-                const psd=/\.psd$/i.test(file.name)
-                if(!/\.(png|jpe?g|webp|psd)$/i.test(file.name)||file.size>(psd?150:30)*1024*1024)throw Error('이미지는 30MB, PSD는 150MB 이하로 등록하세요.')
+                if(!validReviewSourceUpload(file.name,file.size))throw Error(REVIEW_SOURCE_SIZE_MESSAGE)
                 const base=`/api/std/projects/${encodeURIComponent(projectId)}/webtoon-review/sources`,payload={scene_number:number,file_name:file.name,file_size:file.size}
                 const initResponse=await fetch(base,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({action:'init',...payload})}),init=await initResponse.json()
                 if(!initResponse.ok)throw Error(init.error)

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireStdUser } from '@/lib/stdWeb'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
 import { assetContentIdentity, projectContentIdentity } from '@/lib/stdContentIdentity'
+import { REVIEW_SOURCE_SIZE_MESSAGE, validReviewSourceUpload } from '@/lib/stdWebtoonReviewUpload'
 import { buildStdGcsObjectPath, createGcsSignedUploadUrl, getGcsObjectMetadata, sanitizeGcsObjectName } from '@/lib/gcsStorage'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -21,8 +22,8 @@ export async function POST(req: Request, { params }: { params: { projectId: stri
         if (body.action === 'init') {
             const number=Number(body.scene_number), name=sanitizeGcsObjectName(String(body.file_name||''),'original'), extension=name.split('.').at(-1)?.toLowerCase()
             const mime:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',psd:'image/vnd.adobe.photoshop'}
-            const size=Number(body.file_size), limit=extension==='psd'?150:30
-            if (!Number.isSafeInteger(number)||number<1||!extension||!mime[extension]||!Number.isSafeInteger(size)||size<1||size>limit*1024*1024) throw Error('이미지는 30MB, PSD는 150MB 이하로 등록하세요.')
+            const size=Number(body.file_size)
+            if (!Number.isSafeInteger(number)||number<1||!extension||!mime[extension]||!validReviewSourceUpload(name,size)) throw Error(REVIEW_SOURCE_SIZE_MESSAGE)
             const scene=await db.from('std_project_scenes').select('*').eq('project_id',p.id).eq('scene_number',number).maybeSingle()
             if (scene.error) throw scene.error
             if (!scene.data) throw Error('프로젝트의 씬을 확인하세요.')
