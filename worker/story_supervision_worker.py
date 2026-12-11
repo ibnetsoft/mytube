@@ -1,6 +1,6 @@
 """Durable Codex supervision for confirmed full-production plans, never a user-click stand-in."""
 from pathlib import Path
-import argparse,hashlib,json,logging,os,shutil,socket,subprocess,sys,threading,time,uuid,wave
+import argparse,hashlib,json,logging,math,os,shutil,socket,subprocess,sys,threading,time,uuid,wave
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'worker'))
 import worker_config
@@ -90,7 +90,26 @@ Do not fabricate actual generation/listening or edit project/DB/media pointers.'
 def validate_local(value,job,directory,thread):
     """Validate files/provenance before uploads; a model-written approval cannot replace bytes."""
     if not isinstance(value,dict) or not isinstance(value.get('quality_notes'),list):raise ValueError('감독 결과·품질 메모 형식이 잘못됐습니다.')
-    if job['kind']!='artwork':return value
+    if job['kind']!='artwork':
+        rows=job['input'].get('subtitles',[])
+        if job['kind']=='cast':
+            choices=value.get('choices');comparisons=value.get('comparisons')
+            if not isinstance(choices,dict) or not isinstance(comparisons,list):raise ValueError('실제 후보 선택·비교 근거가 없습니다.')
+            for role in job['input']['cast']:
+                if role.get('selected_voice_id'):continue
+                candidates=[a for a in job['input']['auditions'] if a['role']==role['role']]
+                evidence=next((c for c in comparisons if c.get('role')==role['role']),{})
+                if choices.get(role['role']) not in [a['id'] for a in candidates] or not isinstance(evidence.get('reason'),str) or len(evidence['reason'].strip())<30 or not isinstance(evidence.get('audio_sha256'),list) or any(a['sha256'] not in evidence['audio_sha256'] for a in candidates):raise ValueError('화자별 실제 후보 비교·선택 연결이 다릅니다.')
+        if job['kind']=='voice':
+            repairs=value.get('repairs',[]);seen=set()
+            if not isinstance(repairs,list) or len(repairs)>8:raise ValueError('문제 발화 8개 이하로 교정하세요.')
+            tags={'angry','sad','happy','whispers','shouts','curious','excited','crying','sighs','laughs','sarcastic','soft voice','calm voice'}
+            for r in repairs:
+                i=r.get('subtitle_index')
+                if type(i) is not int or i in seen or not 0<=i<len(rows) or not isinstance(r.get('direction'),str) or not 1<=len(r['direction'].strip())<=500 or len(str(r.get('reason','')).strip())<15 or r.get('audio_tag') is not None and r['audio_tag'] not in tags:raise ValueError('교정할 실제 발화·지시·근거가 잘못됐습니다.')
+                seen.add(i)
+            if value.get('preferred_voice_sha256') and value['preferred_voice_sha256'] not in [a['metadata']['sha256'] for a in job['input']['recordings']]:raise ValueError('보존된 실제 후보 녹음에서 선택하세요.')
+        return value
     from PIL import Image
     from worker.codex_chat_images import verify_native_generation
     assets=value.get('assets');seen=set();by_id={}
@@ -99,7 +118,7 @@ def validate_local(value,job,directory,thread):
         identity=str(uuid.UUID(a['id']));path=Path(a['path']).resolve()
         if identity in seen or not path.is_relative_to(directory.resolve()) or not path.is_file() or not 0<path.stat().st_size<=4*1024*1024:raise ValueError('원화 파일·ID·범위가 잘못됐습니다.')
         seen.add(identity);by_id[identity]=a
-        if a.get('role') not in ('background','pose','mouth_closed','mouth_half','mouth_open','blink','part') or not str(a.get('review_notes','')).strip():raise ValueError('원화 역할과 실제 검토 근거가 필요합니다.')
+        if a.get('role') not in ('background','pose','mouth_closed','mouth_half','mouth_open','blink','part') or not 1<=len(str(a.get('review_notes','')).strip())<=2000:raise ValueError('원화 역할과 2000자 이내 실제 검토 근거가 필요합니다.')
         native=verify_native_generation(a.get('native_thread_id') or thread,sha(path))
         with Image.open(path) as im:
             im.load();alpha=im.getchannel('A') if 'A' in im.getbands() else None
@@ -112,20 +131,41 @@ def validate_local(value,job,directory,thread):
             p=by_id.get(a.get('pose_asset_id'))
             if not p or p['role']!='pose' or (p['width'],p['height'])!=(a['width'],a['height']):raise ValueError('입·눈·동작 패치의 실제 포즈 캔버스가 다릅니다.')
             if a['role']=='part' and (a.get('clean_underlay') is not True or not isinstance(a.get('pivot'),list) or len(a['pivot'])!=2 or any(type(v) not in (int,float) or not 0<=v<=1 for v in a['pivot'])):raise ValueError('동작 부품의 복원판·관절 위치가 없습니다.')
-    scenes=value.get('draft',{}).get('scenes',{})
+    draft=value.get('draft',{});scenes=draft.get('scenes',{})
+    if draft.get('contract')!='video_toon/v1' or draft.get('enabled') is not True or not isinstance(scenes,dict):raise ValueError('영상툰 구성 계약이 다릅니다.')
     expected={str(s['scene_number']) for s in job['input']['scenes']}
     if set(scenes)!=expected:raise ValueError('모든 실제 씬의 구성이 필요합니다.')
     backgrounds=[a for a in assets if a['role']=='background']
     if len(backgrounds)!=len(expected) or {str(a.get('scene_number')) for a in backgrounds}!=expected:raise ValueError('씬별 배경 연결이 필요합니다.')
     for number,scene in scenes.items():
-        if by_id.get(scene.get('background_asset_id'),{}).get('scene_number')!=int(number):raise ValueError('배경과 씬 연결이 다릅니다.')
+        if scene.get('kind')!='stage' or scene.get('messages')!=[] or not isinstance(scene.get('title'),str) or len(scene['title'])>80 or not isinstance(scene.get('actors'),list) or not 1<=len(scene['actors'])<=8:raise ValueError('장면 종류·제목·등장인물 구성이 잘못됐습니다.')
+        background=by_id.get(scene.get('background_asset_id'),{})
+        if background.get('role')!='background' or type(background.get('scene_number')) is not int or background['scene_number']!=int(number):raise ValueError('배경과 씬 연결이 다릅니다.')
+        actor_ids=set()
         for actor in scene.get('actors',[]):
+            if not isinstance(actor.get('id'),str) or not 1<=len(actor['id'].strip())<=100 or actor['id'] in actor_ids or not isinstance(actor.get('speaker'),str) or not 1<=len(actor['speaker'].strip())<=100:raise ValueError('등장인물 ID·고유 이름이 잘못됐습니다.')
+            actor_ids.add(actor['id']);actor['speaker']=actor['speaker'].strip()
+            p=by_id.get(actor.get('pose_asset_id'),{});rect=actor.get('rect');cues=actor.get('cues')
+            if p.get('role')!='pose' or p.get('character')!=actor['speaker'] or not isinstance(rect,list) or len(rect)!=4 or any(type(v) not in (int,float) or not math.isfinite(v) for v in rect) or min(rect[:2])<0 or min(rect[2:])<=.01 or rect[0]+rect[2]>1.000001 or rect[1]+rect[3]>1.000001 or not isinstance(cues,list) or len(cues)>300:raise ValueError('실제 포즈·인물·배치 범위를 확인하세요.')
+            cue_ids=set()
+            for cue in cues:
+                i=cue.get('subtitle_index');p=by_id.get(cue.get('pose_asset_id'),{});phase=cue.get('phase','start');offset=cue.get('offset_seconds',0)
+                if type(i) is not int or not 0<=i<len(job['input']['subtitles']) or job['input']['subtitles'][i].get('scene_number')!=int(number) or phase not in ('start','end') or type(offset) not in (int,float) or not math.isfinite(offset) or abs(offset)>10 or (i,phase,offset) in cue_ids or p.get('role')!='pose' or p.get('character')!=actor['speaker']:raise ValueError('실제 대사·포즈·연기 시계 연결이 다릅니다.')
+                cue_ids.add((i,phase,offset))
+                if cue.get('reason') is not None and (not isinstance(cue['reason'],str) or not 1<=len(cue['reason'].strip())<=1000):raise ValueError('연기 지시 근거를 확인하세요.')
+                if cue.get('gesture_asset_id'):
+                    part=by_id.get(cue['gesture_asset_id'],{})
+                    if part.get('role')!='part' or part.get('pose_asset_id')!=p.get('id'):raise ValueError('고립 동작 부품이 현재 포즈와 다릅니다.')
             speaking=[(i,r) for i,r in enumerate(job['input']['subtitles']) if r.get('scene_number')==int(number) and r.get('dialogue_speaker')==actor.get('speaker') and r.get('dialogue_kind') not in ('narration','thought','screen_only')]
             poses={actor.get('pose_asset_id'),*(c.get('pose_asset_id') for c in actor.get('cues',[]))}
             if speaking:
                 for pose in poses:
                     roles={a['role'] for a in assets if a.get('pose_asset_id')==pose}
                     if not {'mouth_closed','mouth_open'}<=roles:raise ValueError('발화 포즈의 실제 입 패치가 없습니다.')
+            actor['cues']=[{k:c[k] for k in ('subtitle_index','pose_asset_id','gesture_asset_id','phase','offset_seconds','reason') if k in c and (k!='gesture_asset_id' or c[k])} for c in cues]
+        scene['actors']=[{k:a[k] for k in ('id','speaker','pose_asset_id','rect','cues')} for a in scene['actors']]
+    # Match the web's normalized shape before completing the durable job.
+    value['draft']={'contract':'video_toon/v1','enabled':True,'scenes':{n:{k:s[k] for k in ('kind','background_asset_id','actors','messages','title')} for n,s in scenes.items()}}
     return value
 
 def recordings(job,directory,fresh):
@@ -237,12 +277,14 @@ def process_one():
             reuse=prior.get('source_hash')==job['source_hash'] and prior.get('result_sha256')==sha(file)
             native_thread=prior.get('native_thread_id')
         if not reuse:
-            prompt+='\nReuse existing valid generated files and native session records in this output directory before generating replacements. Preserve earlier candidates.'
+            prompt+='\nRead any failure.json and repair its concrete issue. Reuse existing valid generated files and native session records before generating replacements. Preserve earlier candidates.'
             native_thread=codex_execute(owner,command,prompt,directory,fresh)
         fresh()
         if not owner.stopped and not owner.stop():raise RuntimeError('감독 도구 프로세스의 실제 종료를 확인하지 못했습니다.')
         if not file.is_file() or file.stat().st_size>10_000_000:raise ValueError('실제 감독 결과 파일이 없습니다.')
-        value=validate_local(json.loads(file.read_text(encoding='utf-8')),job,directory,native_thread)
+        try:value=validate_local(json.loads(file.read_text(encoding='utf-8')),job,directory,native_thread)
+        except Exception:
+            receipt.unlink(missing_ok=True);raise
         save(directory/'local-result.json',value)
         save(receipt,{'source_hash':job['source_hash'],'result_sha256':sha(file),'native_thread_id':native_thread})
         if job['kind']=='artwork':result=artwork_result(value,job,fresh)
