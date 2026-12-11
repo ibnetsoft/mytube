@@ -2,6 +2,7 @@
 
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {StdAiChatDelivery} from '@/components/StdAiChatDelivery'
+import {StdSceneDirectorProgress} from '@/components/StdSceneDirectorProgress'
 import {StdAiChatProductionPlans} from '@/components/StdAiChatProductionSetup'
 import {chatDisplayText} from '@/lib/stdAiChatDisplay'
 import {ChatLocaleContext,useChatUi} from '@/components/StdAiChatLocale'
@@ -108,6 +109,7 @@ function TaskCard({task,actions,onChange,onSelected}:{task:Task;actions:Task[];o
             {task.context?.scene_number&&<a href={'/std?'+new URLSearchParams({tab:'subtitle_vrew',projectId:task.context.project_id,scene:String(task.context.scene_number)})} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">{ui("씬 편집기 열기")}</a>}
             {task.state==='completed'&&task.mode==='scene_edit'&&<button onClick={()=>{setCompare(!compare);if(!compare)void reload()}} className="rounded border border-blue-400/40 px-2 py-1">{compare?ui("비교 닫기"):ui("수정 전후 비교")}</button>}
         </div>
+        <StdSceneDirectorProgress value={task.scene_director}/>
         {task.state==='completed'&&task.mode==='scene_edit'&&!compare&&<VerifiedVideo id={task.id} version="after" label={ui("씬 ")+task.context.scene_number+ui(" 완료 영상")}/>}
         {compare&&<section ref={section} aria-label={ui("수정 전후 영상 비교")} className="mt-3 border-t border-white/15 pt-2" onTimeUpdate={event=>{
             const after=event.target as HTMLVideoElement,before=section.current?.querySelector<HTMLVideoElement>('video[data-version="before"]')

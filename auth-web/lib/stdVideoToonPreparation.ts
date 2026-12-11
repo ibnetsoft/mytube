@@ -32,17 +32,17 @@ export function toonPreparationInput(ctx:Awaited<ReturnType<typeof toonContext>>
         scene_context:context(ctx.scenes[index]),neighbors:ctx.scenes.slice(Math.max(0,index-1),index+2).map(context),
         rows,direction,assets:library.map(a=>({id:a.id,...a.metadata}))}
 }
-export async function queueToonPreparation(ctx:Awaited<ReturnType<typeof toonContext>>,number:number,direction:string,expected:string,userId:string) {
+export async function queueToonPreparation(ctx:Awaited<ReturnType<typeof toonContext>>,number:number,direction:string,expected:string,userId:string,sceneToolRequest?:{id:string;attempt:number;attempt_id:string;operation_id?:string}) {
     assertToonEditable(ctx.project,expected)
     if(typeof direction!=='string'||direction.length>4000)throw Error('자동 연기 요청은 4,000자 이하로 적어 주세요.')
-    const input=toonPreparationInput(ctx,number,direction),input_json=JSON.stringify(input),fingerprint=createHash('sha256').update(input_json).digest('hex')
+    const input={...toonPreparationInput(ctx,number,direction),...(sceneToolRequest?{scene_tool_request:sceneToolRequest}:{})},input_json=JSON.stringify(input),fingerprint=createHash('sha256').update(input_json).digest('hex')
     const running=preparationJobs(ctx.assets).find(a=>a.metadata.enabled&&['queued','processing','prepared'].includes(a.metadata.state))
     if(running){if(running.metadata.fingerprint===fingerprint)return {id:running.id,duplicate:true};throw Error('이 프로젝트의 연기 원화를 준비하고 있습니다. 현재 작업을 마치거나 취소한 뒤 요청하세요.')}
     if(Buffer.byteLength(input_json)>1500000)throw Error('준비할 연기 범위가 너무 큽니다.')
     const h=createHash('sha256').update(TOON_PREPARATION+ctx.project.id+fingerprint).digest('hex'),id=`${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`
     const prior=ctx.assets.find(a=>a.id===id)
     if(prior&&['failed','needs_repair','stale','canceled'].includes(prior.metadata.state))throw Error('이 입력의 준비 이력이 보존되어 있습니다. 실제 실패 사유를 반영해 원본이나 추가 연출 요청을 수정한 뒤 다시 준비하세요.')
-    const metadata={kind:'video_toon_preparation',contract:TOON_PREPARATION,enabled:true,state:'queued',owner_id:userId,owner_email:ctx.project.employee_email,fingerprint,input_json,progress:'연기 원화 자동 준비 대기',error:null}
+    const metadata={kind:'video_toon_preparation',contract:TOON_PREPARATION,enabled:true,state:'queued',owner_id:userId,owner_email:ctx.project.employee_email,fingerprint,input_json,progress:'연기 원화 자동 준비 대기',error:null,...(sceneToolRequest?{scene_tool_request:sceneToolRequest}:{})}
     const inserted=await db.from('std_project_assets').insert({id,project_id:ctx.project.id,scene_number:number,asset_type:'other',status:'uploaded',mime_type:'application/json',file_name:`video-toon-preparation-${number}.json`,metadata})
     if(inserted.error&&inserted.error.code!=='23505')throw inserted.error
     return {id,duplicate:Boolean(inserted.error)}
@@ -65,10 +65,14 @@ export async function applyPreparedToon(jobId:string,lease:string) {
     const job=found.data,m=job?.metadata
     if(!m||!m.enabled||m.state!=='prepared'||m.worker_token!==lease)throw Error('자동 준비 소유권 또는 취소 상태가 변경됐습니다.')
     const input=JSON.parse(m.input_json),ctx=await toonContext(job.project_id,m.owner_email)
+    if(m.scene_tool_request){
+        const b=m.scene_tool_request,r=await db.from('std_ai_chat_requests').select('attempt,attempt_id,cancel_requested,state,context').eq('id',b.id).eq('owner_email',m.owner_email).maybeSingle()
+        if(r.error||!r.data||r.data.attempt!==b.attempt||r.data.attempt_id!==b.attempt_id||r.data.cancel_requested||!['checking','working','reviewing','awaiting_result'].includes(r.data.state)||r.data.context?.project_id!==job.project_id||r.data.context?.scene_number!==job.scene_number)throw Error('원화 준비를 요청한 씬 작업이 취소되거나 변경됐습니다.')
+    }
     const marker=ctx.project.project_payload?.render_settings?.video_toon_last_preparation
     if(marker?.job_id===jobId&&marker.fingerprint===m.fingerprint&&JSON.stringify(ctx.project.project_payload?.render_settings?.video_toon?.scenes?.[String(input.number)])===JSON.stringify(m.result?.scene))return {updated_at:ctx.project.updated_at,draft:ctx.project.project_payload.render_settings.video_toon}
     assertToonEditable(ctx.project,input.expected_updated_at)
-    if(createHash('sha256').update(JSON.stringify(toonPreparationInput(ctx,input.number,input.direction,input.assets.map((a:any)=>a.id)))).digest('hex')!==m.fingerprint)throw Error('대본·원본·앞뒤 씬·구성이 바뀌어 자동 적용하지 않았습니다.')
+    if(createHash('sha256').update(JSON.stringify({...toonPreparationInput(ctx,input.number,input.direction,input.assets.map((a:any)=>a.id)),...(m.scene_tool_request?{scene_tool_request:m.scene_tool_request}:{})})).digest('hex')!==m.fingerprint)throw Error('대본·원본·앞뒤 씬·구성이 바뀌어 자동 적용하지 않았습니다.')
     const result=m.result
     if(result?.contract!==TOON_PREPARATION||!result.scene||!Array.isArray(result.asset_ids))throw Error('실제 원화 준비 결과가 없습니다.')
     for(const id of result.asset_ids){const a=requireToonAsset(ctx.assets,id,job.project_id);if(a.metadata.preparation?.job_id!==jobId)throw Error('다른 준비 요청의 원화입니다.')}

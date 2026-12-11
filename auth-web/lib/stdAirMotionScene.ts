@@ -78,7 +78,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
   return save(row,metadata)
  }
  function view(row:any){return row?{id:row.id,state:row.metadata.state,progress:row.metadata.progress||0,error:row.metadata.error||null,output:row.metadata.output_verified===true?row.metadata.video_asset_id||null:null}:null}
- async function handle({projectId,email,scene,action,assetId}: {projectId:string;email:string;scene?:number;action:string;assetId?:string}){
+ async function handle({projectId,email,scene,action,assetId,jobId}: {projectId:string;email:string;scene?:number;action:string;assetId?:string;jobId?:string}){
   const project=await owned(projectId,email)
   const pilot=local.mode==='central'?await requireMotionPilotOwner(db,projectId,email,undefined,['cancel','status'].includes(action)):null
   if(action==='options')return {enabled:true,renderer:'air_worker_canvas_ffmpeg',transport:local.mode||'isolated',capability:await local.capability()}
@@ -95,6 +95,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
     row=video&&assets.find((a:any)=>a.id===video.metadata.job_asset_id&&a.scene_number===n&&a.metadata?.kind===KIND)
     if(!row)throw new SceneMotionError('영상 자산을 찾을 수 없습니다.',404)
    }else row=await latest(projectId,n)
+   if(jobId&&row?.id!==jobId)throw new SceneMotionError('다른 Motion 작업이 선택됐습니다. 요청한 작업만 확인하거나 적용하세요.')
    if(!row){if(action==='result')throw new SceneMotionError('완료된 영상이 없습니다.',404);return {job:null}}
    row=await update(row) // Validate Worker ownership and input identity before even cancellation.
    if(action==='cancel'&&row.metadata.worker_job_id&&['queued','preparing','rendering','verifying'].includes(row.metadata.state)){await local.cancel(row.metadata.worker_job_id);row=await update(row)}

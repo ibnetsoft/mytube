@@ -182,6 +182,10 @@ class LocalChat:
                 execution_root.mkdir(parents=True,exist_ok=True)
                 prepare=getattr(self,'prepare_scene_context',None)
                 if prepare:prepare(execution_root)
+                if hasattr(self,'record') and self.record.get('mode')=='scene_edit':
+                    from worker.scene_tool_mcp import stage
+                    scene_arguments,scene_prompt=stage(self,execution_root)
+                    command+=scene_arguments
                 # output/ can be a junction to another volume. Grant only the
                 # result receipt directory and this request's working files.
                 source_cache=self.root/'chat'/'source-cache';source_cache.mkdir(parents=True,exist_ok=True)
@@ -192,6 +196,7 @@ class LocalChat:
             command+=['-']
             prompt=self.request_prompt(message,context,mode,receipt)
             if identity:
+                if 'scene_prompt' in locals():prompt+=scene_prompt
                 from worker.codex_chat_result import manifest_path
                 result_path=manifest_path(self.root,identity);result_path.parent.mkdir(parents=True,exist_ok=True)
                 contract={'contract':'ai_chat_scene_result/v1','request_id':identity,'project_id':context['project_id'],
@@ -199,8 +204,9 @@ class LocalChat:
                     'attempt':self.data['tasks'][identity].get('_artifact_attempt',attempt),'attempt_id':self.data['tasks'][identity].get('_attempt_id'),
                     'asset_id':'새로 등록한 영상 자산 UUID','sha256':'실제 파일 SHA256','local_path':'완료 MP4 절대 경로',
                     'reviewed_sha256':'실제로 검토한 같은 파일 SHA256','review_notes':'실제 출력 검토 결과와 남은 품질 메모'}
+                if 'scene_prompt' in locals():contract['direction_revision']='scene_context가 반환한 최신 direction_revision'
                 prompt+='\n[결과 연결 계약] 실제 새 영상을 검토하고 웹 씬에 선택·등록한 경우에만 '+str(result_path)+' 에 UTF-8 JSON 영수증을 기록하라. '
-                prompt+='새 영상 자산 metadata에는 ai_chat_request_id='+identity+' 와 source_draft_revision='+receipt['draft_revision']+' 를 함께 저장하라. '
+                prompt+='새 영상 자산 metadata에는 ai_chat_request_id='+identity+' 와 source_draft_revision='+('scene_context가 반환한 최신 direction_revision' if 'scene_prompt' in locals() else receipt['draft_revision'])+' 를 함께 저장하라. '
                 prompt+='ai_chat_attempt_id='+str(self.data['tasks'][identity].get('_attempt_id'))+' 도 자산 metadata에 저장하라. 기존 정상 소스·녹음·파일을 보존하고 실패한 단계부터 복구하라. '
                 prompt+='파일이 없거나 지시만 저장했다면 완료 영수증을 만들지 말고 실제 상태와 다음 단계를 답하라. 영수증 형식: '+json.dumps(contract,ensure_ascii=False)
                 prompt+='\n새 작업 파일을 저장할 전용 경로: '+str(execution_root.resolve())+' . 출력 폴더가 다른 드라이브로 연결되어 있어도 이 전용 경로와 영수증 폴더는 현재 실행에 허용되어 있다. 다른 요청의 파일은 변경하지 마라.'
@@ -215,7 +221,11 @@ class LocalChat:
                 if item.get('type')=='mcp_tool_call' and item.get('status')=='failed': tool_failed=True
                 if item.get('type')=='command_execution' and item.get('status')=='failed': tool_failed=True
                 if event.get('type')=='item.completed' and item.get('type')=='agent_message': output.append(str(item.get('text') or ''))
-                if identity:self.report_progress(identity,event,attempt)
+                if identity:
+                    self.report_progress(identity,event,attempt)
+                    if 'scene_prompt' in locals():
+                        from worker.scene_tool_mcp import sync
+                        sync(self,execution_root)
             self.check_cancel()
             if identity and not result_path.is_file():
                 for name in ('finish_local_patch','finish_flow_download'):
@@ -330,6 +340,9 @@ class LocalChat:
                 owner=self.owner_for(identity,attempt)
                 stopped=owner.stop() if owner else True
                 if owner and not stopped: detail=owner.blocked_reason or detail
+                if stopped and task.get('_scene_tool_plan_file') and hasattr(self,'record'):
+                    from worker.scene_tool_mcp import cancel_children
+                    cancel_children(self)
                 if stopped: task['_execution_stopped']=True
             except Exception:
                 stopped=False;detail='실행 종료를 확인하지 못했습니다. 작업자 상태를 확인한 뒤 취소를 다시 눌러 주세요.'

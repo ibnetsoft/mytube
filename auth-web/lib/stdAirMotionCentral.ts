@@ -48,7 +48,7 @@ export function recordingWavePcm(data:Buffer):Buffer|null {
 
 /** No queue, credentials or runtime of its own: adapt the existing render queue
  * and private asset storage to the existing scene service and AIR Worker. */
-export function createSceneMotionCentral(db:any,cleanupOnly=false):SceneMotionLocal {
+export function createSceneMotionCentral(db:any,cleanupOnly=false,sceneToolRequest?:{id:string;attempt:number;attempt_id:string;operation_id?:string}):SceneMotionLocal {
  assertMotionStagingEnvironment()
  const prepared=new Map<string,{plan:any;compile:any;project:any}>(), buffers=new Map<string,Buffer>()
  async function download(path:string,max=MAX_FILE){const q=await db.storage.from(bucket).download(path);if(q.error||!q.data)throw new SceneMotionError('준비 자산을 읽지 못했습니다.',409,[{asset:path,prepare:'기존 준비 파일을 프로젝트 전용 비공개 저장소에 연결해 주세요.'}]);if(q.data.size>max)throw new SceneMotionError('준비 자산이 너무 큽니다.');return Buffer.from(await q.data.arrayBuffer())}
@@ -117,7 +117,7 @@ export function createSceneMotionCentral(db:any,cleanupOnly=false):SceneMotionLo
   const updated_at=new Date(Math.max(Date.now(),Date.parse(scene.data.updated_at)+1)).toISOString()
   const reserved=await db.from('std_project_scenes').update({metadata:{...scene.data.metadata,air_motion_dispatch:{queue_id:jobId,plan_sha256:input.plan_sha256}},updated_at}).eq('id',scene.data.id).eq('project_id',input.project_id).eq('updated_at',scene.data.updated_at).select('id').maybeSingle()
   if(reserved.error||!reserved.data)throw new SceneMotionError('다른 제작 요청 또는 씬 변경이 먼저 저장되었습니다.')
-  const metadata={air_motion_pilot:pilot,std_web_project_id:p.project.id,scene_number:n,air_motion:input,air_motion_expected:{source_assets:p.plan.assets.map((a:any)=>({id:a.id,sha256:a.sha256})),cuts:p.plan.cuts.map((c:any)=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:p.plan.audio.pcm.sha256,frame_count:p.plan.ledger.frameCount}}
+  const metadata={air_motion_pilot:pilot,std_web_project_id:p.project.id,scene_number:n,air_motion:input,...(sceneToolRequest?{scene_tool_request:sceneToolRequest}:{}),air_motion_expected:{source_assets:p.plan.assets.map((a:any)=>({id:a.id,sha256:a.sha256})),cuts:p.plan.cuts.map((c:any)=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:p.plan.audio.pcm.sha256,frame_count:p.plan.ledger.frameCount}}
   const q=await db.from('remote_render_queue').insert({id:jobId,project_id:1900000000,project_name:p.project.title||'STD scene',email:p.project.employee_email,job_type:AIR_MOTION_JOB,worker_group:'air-worker',status:'pending',priority:-100,progress:0,asset_file_id:jobId,asset_file_name:'motion-input.zip',render_mode:'air_worker_canvas_ffmpeg',metadata})
   if(q.error){const again=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(again.error||canonical(again.data?.metadata?.air_motion)!==canonical(input)||again.data?.email!==p.project.employee_email)throw new SceneMotionError('중앙 작업 접수 결과를 확인하지 못했습니다. 같은 요청으로 복구해 주세요.',503)}
   return jobId

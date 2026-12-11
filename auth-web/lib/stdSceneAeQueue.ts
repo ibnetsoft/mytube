@@ -84,7 +84,7 @@ async function loadSceneAeProject(id: string, owner: string, numbers: number[]) 
     return project
 }
 
-function validatedEdits(edits: any[], render: boolean) {
+export function validatedEdits(edits: any[], render: boolean) {
     if (!Array.isArray(edits) || !edits.length || edits.length > 500) throw new SceneAeError('저장할 씬을 확인해 주세요.', 400)
     const revisions = new Map<number, Edit>()
     for (const edit of edits) {
@@ -109,7 +109,8 @@ export async function saveSceneAeDrafts(id: string, owner: string, edits: any[])
     return commit(id, owner, null, 'draft', batch)
 }
 
-async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<number, Edit>) {
+type SceneToolBinding={id:string;attempt:number;attempt_id:string;operation_id?:string}
+async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<number, Edit>, sceneToolRequest?:SceneToolBinding) {
     const id = sourceProject.id
     const [sceneRows, stored, history] = await Promise.all([
         db.from('std_project_scenes').select('*').eq('project_id', id).order('scene_number'),
@@ -259,6 +260,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
                     row_timeline:recording.timeline, scene_clocks:recording.clocks } : {}),
             } }, motion: frozen.motion, subtitles,
             editor_direction: renderDirection,
+            ...(sceneToolRequest ? { scene_tool_request: sceneToolRequest } : {}),
             ...(deliveredAudio.has(scene.number) ? { delivery_audio: deliveredAudio.get(scene.number) } : {}),
             ...(selected.length ? { editor_freeform_direction: direction || '' } : {}),
             ...(camera ? { editor_whip_pan: camera } : {}),
@@ -318,14 +320,14 @@ async function commit(id: string, owner: string, updatedAt: string | null, mode:
     return data
 }
 
-export async function submitSceneAe(id: string, owner: string, edits: any[]) {
+export async function submitSceneAe(id: string, owner: string, edits: any[], sceneToolRequest?:SceneToolBinding) {
     const revisions = validatedEdits(edits, true)
     for (let attempt = 0; ; attempt++) {
         const project = await loadSceneAeProject(id, owner, [...revisions.keys()])
         if (!sceneAeEditingEnabled(project)) {
             throw new SceneAeError('프로젝트에서 씬별 AE 편집을 켠 뒤 요청해 주세요.', 400)
         }
-        try { return await commitSceneAe(project, owner, revisions) }
+        try { return await commitSceneAe(project, owner, revisions, sceneToolRequest) }
         catch (e) {
             if (!(e instanceof SceneAeError && e.status === 409 && e.message.startsWith('작업 중') && attempt < 1)) throw e
         }

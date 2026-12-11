@@ -36,6 +36,10 @@ def process_one(job_id=None):
             meta.update(value)
     def current(allow_adoption=False):
         if lost.is_set():raise LeaseLost('자동 준비가 취소됐습니다.')
+        from worker.scene_tool_binding import current as request_current
+        if not request_current(meta.get('scene_tool_request'),job['project_id'],job['scene_number'],
+            lambda params:ae._request('GET',base+'/rest/v1/std_ai_chat_requests',headers,params=params).json()):
+            raise Stale('연기 원화를 요청한 씬 작업이 취소되거나 실행 회차가 변경됐습니다.')
         projects=ae._request('GET',base+'/rest/v1/std_projects',headers,params={'id':'eq.'+job['project_id'],'select':'id,status,submitted_at,updated_at'}).json()
         if not projects or projects[0]['submitted_at'] or projects[0]['status'] in ('approved','completed','paid','canceled','cancelled') or (not allow_adoption and projects[0]['updated_at']!=snapshot['expected_updated_at']):raise Stale('편집·제출 상태가 변경되어 새 원화를 자동 적용하지 않았습니다. 후보와 기존 자산은 보존됩니다.')
         active=ae._request('GET',url,headers,params={'id':'eq.'+job['id'],'select':'id','metadata->>worker_token':'eq.'+lease,'metadata->>enabled':'eq.true'}).json()

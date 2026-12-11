@@ -70,7 +70,7 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
         state:active.data?.length?'running':'idle',error:'',...executionConnection(workerIds,workers.data||[]),worker_paired:workerIds.length>0,
         older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null}
 }
-export async function enqueueChat(owner:string,body:any) {
+export async function enqueueChat(owner:string,body:any,motionGrant?:string) {
     const locale=body?.locale??'ko'
     if(!['ko','en','vi','th'].includes(locale))throw new ChatError('채팅 언어를 확인해 주세요.',400)
     if(!uuid.test(body?.request_id)||typeof body.message!=='string'||!body.message.trim()||body.message.length>12000||!['chat','scene_edit','script_generate','image_generate'].includes(body.mode)) throw new ChatError('올바르지 않은 채팅 요청입니다.',400)
@@ -113,6 +113,7 @@ export async function enqueueChat(owner:string,body:any) {
         receipt={contract:'ai_chat_image_source/v1',source_script_request_id:source.id,source_scene_number:scene,source_script_sha256:source.progress.result.sha256}
     }
     try{await pairExecutionServer(db,owner)}catch{throw new ChatError('작업 서버 연결 상태를 확인하지 못했습니다.',503)}
+    if(motionGrant)receipt={...receipt,motion_grant:motionGrant}
     return rpc('std_ai_chat_enqueue_localized',{p_owner:owner,p_id:body.request_id,p_message:body.message.trim(),p_mode:body.mode,p_context:context,p_receipt:receipt,p_locale:locale})
 }
 export async function imageArtifact(owner:string,id:string) {
@@ -179,7 +180,17 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
         }
         if(!parts.length){
             if(req.method==='GET'){const url=new URL(req.url);return Response.json(await chatState(owner,url.searchParams.get('before'),(url.searchParams.get('requests')||'').split(',')),{headers})}
-            if(req.method==='POST'){await enqueueChat(owner,await req.json());return Response.json(await chatState(owner),{headers})}
+            if(req.method==='POST'){
+                const body=await req.json();let motionGrant:string|undefined
+                // Impersonation and unverified email/profile matches never delegate Native.
+                const {isMotionPilotEmail}=await import('./airMotionPilot')
+                if(isMotionPilotEmail(owner)&&!req.headers.has('x-impersonate-email')){
+                    let subject
+                    try{subject=await (await import('./airMotionPilotSession')).requireMotionPilotSession(req,auth.requester)}catch{/* Other tools retain their normal authorization. */}
+                    if(subject&&typeof body.request_id==='string')motionGrant=(await import('./stdSceneToolGrant')).issueSceneMotionGrant(body.request_id,subject)
+                }
+                await enqueueChat(owner,body,motionGrant);return Response.json(await chatState(owner),{headers})
+            }
         }
         if(parts[0]==='requests'&&parts.length===3){
             const [,id,action]=parts

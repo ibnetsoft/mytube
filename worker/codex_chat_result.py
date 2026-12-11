@@ -35,6 +35,21 @@ def registered_file_hash(metadata, expected_size, check_cancel=lambda:None):
 def verify_result(task, manifest, workspace, store=None, probe=None, remote_hash=None, check_cancel=lambda:None, output_root=None):
     from worker.script_worker_store import ScriptStore
     check_cancel()
+    if task.get('_scene_tool_plan_file'):
+        from worker.scene_tool_orchestrator import CONTRACT,DONE
+        plan_file=Path(task['_scene_tool_plan_file']).resolve()
+        allowed=(Path(output_root)/'chat'/'execution'/task['id']/str(task.get('_artifact_attempt',task.get('attempt',1)))).resolve() if output_root else None
+        if not allowed or plan_file.parent!=allowed or not plan_file.is_file() or plan_file.stat().st_size>1000000:
+            raise ValueError('현재 실행의 씬 복합 연출 계획과 실행 기록을 확인하지 못했습니다.')
+        graph=json.loads(plan_file.read_text(encoding='utf-8'))
+        if graph.get('contract')!=CONTRACT or not graph.get('steps') or any(s.get('state') not in DONE for s in graph['steps'].values()):
+            raise ValueError('씬 복합 연출의 실제 도구 실행이 완료되지 않았습니다.')
+        reviews=[graph['steps'].get(s['id'],{}).get('result',{}) for s in graph.get('plan',{}).get('steps',[]) if s.get('tool')=='output_review']
+        if not any(r.get('actual_frames_reviewed') is True and r.get('actual_audio_reviewed') is True and any(f.get('sha256')==manifest.get('sha256') for f in r.get('files',[])) for r in reviews):
+            raise ValueError('현재 완료 영상 SHA의 실제 화면·청취 검토가 연결되지 않았습니다.')
+        final=(graph['steps'].get(graph.get('plan',{}).get('final_output')) or {}).get('result') or {}
+        shas=[final.get('sha256'),(final.get('result') or {}).get('sha256'),(final.get('rendered_output') or {}).get('sha256')]
+        if manifest.get('sha256') not in shas:raise ValueError('중간 출력이 최종 복합 렌더 대신 연결되었습니다.')
     context, receipt = task['context'], task['receipt']
     expected = {'contract': 'ai_chat_scene_result/v1', 'request_id': task['id'],
                 'project_id': context['project_id'], 'scene_number': context['scene_number'],

@@ -58,5 +58,10 @@ export async function requireMotionPilotQueue(db:any,row:any,workerId?:string,al
  assertMotionPilotFrames(row.metadata.air_motion_expected?.frame_count)
  if(workerId!==undefined&&!await motionPilotWorkerAllowed(db,workerId,allowDisabled))throw new MotionPilotError('Worker is outside the approved Motion pilot')
  const current=await requireMotionPilotOwner(db,project,row.email,scope.user_id,allowDisabled)
+ const b=row.metadata?.scene_tool_request
+ if(b&&!allowDisabled){
+  const r=await db.from('std_ai_chat_requests').select('mode,state,attempt,attempt_id,cancel_requested,context').eq('id',b.id).eq('owner_email',row.email).maybeSingle()
+  if(r.error||!r.data||r.data.mode!=='scene_edit'||r.data.attempt!==b.attempt||r.data.attempt_id!==b.attempt_id||r.data.cancel_requested||!['checking','working','reviewing','awaiting_result'].includes(r.data.state)||r.data.context?.project_id!==project||r.data.context?.scene_number!==row.metadata.scene_number)throw new MotionPilotError('Motion 제작을 요청한 씬 작업이 취소되거나 변경됐습니다.')
+ }
  return current
 }

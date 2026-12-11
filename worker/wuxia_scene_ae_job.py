@@ -485,6 +485,10 @@ def process_one(scoped_id=None):
     def fresh():
         if lost.is_set():
             raise JobStopped()
+        from worker.scene_tool_binding import current
+        if not current((meta.get('input') or {}).get('scene_tool_request'),job['project_id'],job['scene_number'],
+            lambda params:ae._request('GET',base+'/rest/v1/std_ai_chat_requests',headers,params=params).json()):
+            raise JobStopped()
         projects = ae._request('GET', base+'/rest/v1/std_projects', headers,
                                params={'id':'eq.'+job['project_id'],'select':'status'}).json()
         latest = ae._request('GET', url, headers, params={**scoped, 'select':'id', 'order':'created_at.desc,id.desc','limit':1}).json()
