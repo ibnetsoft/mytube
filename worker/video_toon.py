@@ -12,11 +12,11 @@ from pathlib import Path
 
 CONTRACT = 'video_toon/v1'
 VERSION = 'video_toon_ae/v1'
-REVIEW_CONTRACT = 'video_toon_actual_sources/v2'
+REVIEW_CONTRACT = 'video_toon_actual_sources/v3'
 REVIEW_TASK = '''For a video-toon composition the primary source reference is ONLY the background, not the finished character drawing. Compare each actual output with the separately attached ACTUAL registered PNG assets and frozen video_toon scene/lines. Those PNGs intentionally supply characters, expression swaps, mouths, blinks and isolated parts. Verify their identity, clean alpha/underlay, fixed actor rectangle, static background and actual timed state changes; do not label planned character compositing as invented because the background lacks it. For messenger scenes compare output with the exact attached server-rasterized cards and recorded message start times. Review metadata is a binding record, not visual proof: inspect actual pixels. Synthetic technical fixtures establish geometry/timing only, never production anatomy, acting or listening approval. A caption reaching the file's exact end cannot have an after_end image; inspect its last decodable frame and measured file end instead of inventing a frame beyond the file. A one-scene sequence has no outside neighbor boundary; assess its start/end and actual internal changes. Do not claim unseen continuity or phoneme-level accuracy. '''
 
 
-def attach_review_sources(context,scene,directory,fresh):
+def attach_review_sources(context,scene,directory,fresh,*,acting_clock=True):
     """Supply actual source pixels, also when a prior rendered cut was recovered."""
     f=scene.get('video_toon')
     if not f:return
@@ -34,7 +34,14 @@ def attach_review_sources(context,scene,directory,fresh):
     context['video_toon']={k:v for k,v in f.items() if k!='assets'}
     context['video_toon']['source_metadata']=f['assets']
     context['video_toon_review_contract']=REVIEW_CONTRACT
-    context['required_checks']=list(context.get('required_checks',[]))+['video_toon_source_identity','video_toon_acting_clock','video_toon_isolation']
+    context['required_checks']=list(context.get('required_checks',[]))+['video_toon_source_identity','video_toon_isolation']+(['video_toon_acting_clock'] if acting_clock else [])
+
+
+def review_scope(context,actual_times,requested_times):
+    """Each batch proves its own pixels; all requested times must still be reviewed."""
+    context['video_toon_sample_scope']={
+        'actual_times':list(actual_times),'all_requested_times':list(requested_times),
+        'policy':'Inspect only the explicitly supplied actual output timestamps in this batch. Other requested timestamps are reviewed in separate batches, never infer their state or fail this batch because they are absent. For each shown time compare the frozen active pose, speaker, mouth, blink and isolated part with its actual PNG. All batches must pass before the scene passes.'}
 
 
 def review_times(scene,fps):

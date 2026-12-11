@@ -723,9 +723,10 @@ def review_output(runner,output,reference,voice,scene,plan,directory,fresh,previ
     times.update(cadence['black_frames'])
     sample_limit=min(duration-1/cadence['fps'],(cadence['decoded_frames']-1)/cadence['fps']) if wuxia_evidence else duration-1/12
     times=sorted({max(0,min(sample_limit,t)) for t in times});batches=[];wuxia_reviewed_times=set()
-    for offset in range(0,len(times),4):
+    batch_size=24 if scene.get('video_toon') else 4
+    for offset in range(0,len(times),batch_size):
         fresh();frames=[];source_frames=[];paired_times=[];actual_times=[]
-        for timestamp in sorted(set(times[offset:offset+4]+[max(0,min(duration-1/12,duration*.5))])):
+        for timestamp in sorted(set(times[offset:offset+batch_size]+[max(0,min(duration-1/12,duration*.5))])):
             frame=directory/f'actual-{timestamp:.6f}.png'
             if wuxia_evidence:
                 decoded_index=max(0,min(cadence['decoded_frames']-1,round(timestamp*cadence['fps'])))
@@ -784,8 +785,11 @@ def review_output(runner,output,reference,voice,scene,plan,directory,fresh,previ
                 path=Path(state['file'])
                 if not path.is_file() or digest(path)!=state['sha256']:raise NeedsReview('Actual Wuxia source changed before output review')
                 context['_local_image_paths'].append(str(path.resolve()));context['image_labels'].append('actual Wuxia source '+state['asset_id']+' SHA '+state['sha256'])
-        from video_toon import attach_review_sources,REVIEW_TASK as TOON_REVIEW_TASK
+        from video_toon import attach_review_sources,review_scope,REVIEW_TASK as TOON_REVIEW_TASK
         attach_review_sources(context,scene,directory,fresh)
+        if scene.get('video_toon'):
+            context['image_labels'][1+int(previous is not None):1+int(previous is not None)+len(frames)]=[f'ACTUAL video-toon output at {t:.6f}s' for t in actual_times]
+            review_scope(context,actual_times,times)
         required_checks=tuple(context['required_checks'])
         result=runner._stage('motion-review-'+digest(output)[:20],'motion_actual_output_review',context,
             (TOON_REVIEW_TASK if scene.get('video_toon') else '')+(WUXIA_MOTION_REVIEW_TASK if wuxia_evidence else '')+
@@ -1398,8 +1402,8 @@ def process_one(engine='ae', job_id=None):
                 context['speech_bubble_plan']=scene['speech_bubble_plan']
             if scene.get('video_toon'):
                 from video_toon import attach_review_sources,REVIEW_TASK as TOON_REVIEW_TASK
-                attach_review_sources(context,scene,final_dir,fresh)
-                context['video_toon_review_scope']=TOON_REVIEW_TASK
+                attach_review_sources(context,scene,final_dir,fresh,acting_clock=False)
+                context['video_toon_review_scope']=TOON_REVIEW_TASK+' This is the assembled caption/boundary review. The attached source_review records the separate complete acting-clock review. Inspect actual supplied final samples for introduced corruption; do not claim new verification of unshown animation instants.'
                 context['video_toon']['sequence_scene_count']=len(snapshot['scenes'])
             try:
                 response=runner._stage('motion-final-'+digest(output)[:20],f'motion_final_review_{scene["number"]}',context,'Inspect actual final frames and captions, no metadata-only approval. Use caption_frame_evidence to inspect EVERY subtitle at its middle and its before/after boundary frames, with their measured global timestamps. Compare visible text and transitions with recorded start/end, allowing one video frame and ASS centisecond rounding. final_audio_evidence compares decoded source/final samples on the same clock without time warping; use this measured signal evidence for narration preservation, and do not claim listening or phoneme-level alignment. For bubble checks verify exact readable dialogue and prescribed shape, connected speaker tail and no face/essential-object/caption occlusion; reject any uncertainty. Return {passed,repair_scope:direction_only|source_material|uncertain,critical_issues:[],checks:[{id:each required_checks,passed,evidence:specific actual pixels}]}. Fail clipping, unreadable/incorrect captions, unexpected black frames, identity defects or missing output. A planned fade_black intentionally reaches black exactly at the recorded boundary; inspect its adjacent frames and do not mistake planned black for corruption. Verify no shift of narration, subtitles or clip clock. For purpose_fit and sequence_rhythm judge actual boundary frames against adjacent script purposes: quiet dialogue, justified escalation, gaze/screen direction, lighting and restrained rhythm. repair_scope=direction_only is allowed only for added camera/effect strength or a cut; wrong source artwork, missing layers and uncertain defects require source_material/uncertain. For depth_finishing inspect actual final pixels for the selected per-plane blur/haze, sharp faces/captions and correct occlusion; fail missing or over-applied depth effects.')

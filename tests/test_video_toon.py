@@ -106,3 +106,9 @@ def test_review_receives_actual_character_sources_and_frozen_cues_not_only_the_b
     assert 3.79 in times
     assert (.25+1.7)/2 in times
     assert all(0<=t<6 for t in times)
+    toon.review_scope(ctx,[.49,.975],sorted(times))
+    assert ctx['video_toon_sample_scope']['actual_times']==[.49,.975]
+    final=dict(_local_image_paths=[],required_checks=['captions'])
+    toon.attach_review_sources(final,scene,tmp_path/'final-review',lambda:None,acting_clock=False)
+    assert 'video_toon_acting_clock' not in final['required_checks']
+    assert 'video_toon_isolation' in final['required_checks']

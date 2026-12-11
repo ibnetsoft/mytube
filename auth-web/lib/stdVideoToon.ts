@@ -1,7 +1,7 @@
 import {subtitleDialogueSpeakerName} from './stdDialogueSceneIndex'
 /** Shared, fixed-clock video-toon model. Library files are immutable project assets. */
 export const VIDEO_TOON = 'video_toon/v1'
-export const VIDEO_TOON_REVIEW = 'video_toon_actual_sources/v2'
+export const VIDEO_TOON_REVIEW = 'video_toon_actual_sources/v3'
 export const TOON_ROLES = ['background','pose','mouth_closed','mouth_half','mouth_open','blink','part'] as const
 export type ToonRole = typeof TOON_ROLES[number]
 export type ToonRect = [number,number,number,number]
