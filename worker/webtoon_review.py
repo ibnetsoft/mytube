@@ -3,10 +3,37 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
+import subprocess
+import time
 from pathlib import Path
 
 CONTRACT = 'webtoon_review/v1'
+
+def run_isolated_script(afterfx,jsx,project,*,timeout=240,fresh=lambda:None):
+    """Use an owned AE instance even on hosts with an older shared-session helper."""
+    status=jsx.with_suffix('.status.txt');status.unlink(missing_ok=True)
+    wrapper=jsx.with_name('review-owned-instance.jsx')
+    wrapper.write_text('try{$.evalFile(File('+json.dumps(str(jsx.resolve()))+'));}catch(e){var f=File('+json.dumps(str(status.resolve()))+');f.open("w");f.write("error|"+e);f.close();}finally{if(app.project)app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);app.scheduleTask("app.quit()",1200,false);}',encoding='utf-8')
+    options={}
+    if os.name=='nt':
+        startup=subprocess.STARTUPINFO();startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW;startup.wShowWindow=0;options['startupinfo']=startup
+    with jsx.with_name('review-afterfx.log').open('wb') as log:
+        process=subprocess.Popen([str(afterfx),'-m','-r',str(wrapper.resolve())],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,**options)
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            fresh()
+            if status.is_file():
+                report=status.read_text(encoding='utf-8',errors='replace')
+                if report.startswith('error|'):raise ValueError('AE review composition failed: '+report[:800])
+                if report.startswith('success|') and project.is_file():
+                    try:process.wait(timeout=30)
+                    except subprocess.TimeoutExpired:raise ValueError(f'Owned AE review instance did not finish closing (PID {process.pid}); project preserved')
+                    return
+            if process.poll() is not None:raise ValueError('Owned AE review instance exited without a saved composition receipt')
+            time.sleep(.25)
+        raise ValueError(f'AE review composition timed out (PID {process.pid}); saved source files preserved')
 
 def validate_frozen_scene(snapshot,scene):
     bound=scene.get('webtoon') or {};plan=bound.get('plan') or {};duration=scene['end']-scene['start']
@@ -211,7 +238,7 @@ def render_review(source,bound,directory,duration,fps,fresh):
     afterfx,aerender=find_afterfx(),find_aerender()
     if not afterfx or not aerender: raise ValueError('웹툰 리뷰 제작에는 After Effects와 aerender가 필요합니다.')
     jsx,project,native=write_review_jsx(paths,bound['plan'],directory,duration,fps)
-    fresh();ae._run_afterfx_script(afterfx,jsx,project,timeout=240,isolated=True)
+    fresh();run_isolated_script(afterfx,jsx,project,timeout=240,fresh=fresh)
     fresh();ae._run_checked([str(aerender),'-project',str(project),'-comp','horizontal_webtoon','-output',str(native)],timeout=1200)
     files=[p for p in directory.glob('native.*') if p.suffix.lower() in ('.avi','.mov','.mp4','.mxf') and p.stat().st_size]
     if len(files)!=1: raise ValueError('AE must produce exactly one review scene render')

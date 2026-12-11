@@ -12,7 +12,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--directory',type=Path,default=ROOT/'output/webtoon-review-verification');parser.add_argument('--analyze',action='store_true');args=parser.parse_args()
     directory=args.directory.resolve();directory.mkdir(parents=True,exist_ok=True)
     from PIL import Image,ImageDraw,ImageFont
-    from worker.webtoon_review import write_review_jsx
+    from worker.webtoon_review import write_review_jsx,run_isolated_script
     from worker.adobe_tools import find_afterfx,find_aerender
     from worker.ae_media_utils import ffmpeg,run
     import ae_highlight_worker as ae
@@ -37,7 +37,7 @@ def main():
     jsx,project,native=write_review_jsx(paths,plan,directory,5,24)
     afterfx,aerender=find_afterfx(),find_aerender()
     if not afterfx or not aerender:raise RuntimeError('Native AE is required for this smoke test')
-    ae._run_afterfx_script(afterfx,jsx,project,timeout=240,isolated=True)
+    run_isolated_script(afterfx,jsx,project,timeout=240)
     ae._run_checked([str(aerender),'-project',str(project),'-comp','horizontal_webtoon','-output',str(native)],timeout=300)
     actual=[p for p in directory.glob('native.*') if p.suffix.lower() in ('.avi','.mov','.mp4','.mxf') and p.stat().st_size]
     if len(actual)!=1:raise RuntimeError('Expected one AE rendered file')
