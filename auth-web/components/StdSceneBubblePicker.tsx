@@ -1,6 +1,7 @@
 'use client'
 
 import StdSceneAeRevisionDots from './StdSceneAeRevisionDots'
+import StdWuxiaBubbleImage from './StdWuxiaBubbleImage'
 import { useStdSceneEditorPreview } from './StdSceneEditorPreview'
 
 import type { SupportedLocale } from '@/lib/i18n'
@@ -13,19 +14,18 @@ export type BubbleLine = { row: number; text: string; speaker: string }
 const xy = (points: number[][]) => points.map(point => point.join(',')).join(' ')
 const initialCenter = (style: string): [number, number] => style === 'thought_radial' ? [.33,.28] : [.50,.28]
 
-function ArtworkBubble({ style, text, center, tail, icon = false }: {
+export function ArtworkBubble({ style, text, center, tail, icon = false }: {
     style: string; text: string; center: [number, number]; tail?: [number, number]; icon?: boolean
 }) {
     const shape = bubbleGeometry(style, text, center, tail)
     const viewBox = icon ? '570 355 780 370' : '0 0 1920 1080'
+    if (!icon) return <svg viewBox={viewBox} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full">
+        <StdWuxiaBubbleImage graphic={{text, geometry:shape}} />
+    </svg>
     return <svg viewBox={viewBox} aria-hidden="true" className={icon ? 'pointer-events-none mx-auto h-9 w-full' : 'pointer-events-none absolute inset-0 h-full w-full'}>
         {shape.rays.length > 0 && <path fill="#0a0a0a" d={'M' + shape.rays.flat().map(point => point.join(' ')).join('L') + 'Z'} />}
         <polygon points={xy(shape.body)} fill="#fff" stroke="#0a0a0a" strokeWidth={shape.stroke}
             strokeLinejoin="round" strokeDasharray={shape.dash?.join(' ')} />
-        {!icon && <g fill="#0a0a0a" fontFamily="Malgun Gothic, Wuxia Noto Sans KR, sans-serif" fontSize={shape.font} fontWeight="700"
-            textAnchor="middle" dominantBaseline="central">
-            {shape.lines.map((line,index) => <text key={index} x={shape.x} y={shape.y + (index - (shape.lines.length - 1) / 2) * shape.font * 1.2}>{line}</text>)}
-        </g>}
     </svg>
 }
 

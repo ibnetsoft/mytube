@@ -32,7 +32,10 @@ def files(root=ROOT):
                  'docs/wuxia-webtoon-production-defaults.md', 'docs/WUXIA_TRANSITIONS.md', 'docs/WUXIA_SERIES_PLAN_03_50.md', 'docs/WUXIA_SERIES_DELIVERY.md', 'docs/wuxia-props/PROP_BIBLE.md',
                  'docs/WUXIA_AE_PRODUCTION_PLAYBOOK.md', 'docs/WUXIA_EP02_FINAL_RENDER_RECORD.md',
                  'docs/pawnshop-series/SERIES_BIBLE_AND_TOPICS_2026-11-01.md',
-                 'scripts/install_script_worker.ps1','scripts/start_flow_video_worker.ps1','docs/FLOW_SCENE_VIDEO_WORKFLOW.md',
+                 'auth-web/public/fonts/NotoSansKR-Bold.ttf', 'auth-web/public/fonts/DoHyeon-Regular.ttf',
+                 'auth-web/public/fonts/BlackHanSans-Regular.ttf', 'scripts/install_script_worker.ps1','scripts/start_flow_video_worker.ps1','docs/FLOW_SCENE_VIDEO_WORKFLOW.md',
+                 'auth-web/public/fonts/Noto-Sans-LICENSE.txt',
+                 'auth-web/public/fonts/licenses/dohyeon-OFL.txt', 'auth-web/public/fonts/licenses/blackhansans-OFL.txt',
                  'docs/DIRECTING_GUIDELINES.md','docs/DIRECTING_FEEDBACK.md','docs/SCENE_COMPLETION_DIRECTING_GUIDE.md','docs/SCENE_SOUND_DIRECTING_GUIDE.md','docs/VIDEO_TOON_PRODUCTION.md',
                  'auth-web/lib/japaneseDomesticDramaStyle.json',
                  'auth-web/lib/japaneseHistoricalDocumentaryStyle.json', 'auth-web/lib/japaneseFolktaleStyle.json', 'worker/codex_console/modern_japan_watercolor.json']:

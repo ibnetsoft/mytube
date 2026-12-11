@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { mergeWuxiaMouthRefresh, preparationEnabled } from '@/lib/stdWuxiaMouthRefresh'
 import { wuxiaSceneFrame } from '@/lib/stdWuxiaPresentation'
 import { projectForAttachedPlate } from '@/lib/stdWuxiaClips'
-import { wuxiaBubbleContour } from '@/lib/stdWuxiaBubble'
+import StdWuxiaBubbleImage from './StdWuxiaBubbleImage'
+import { bubbleImage } from '@/lib/stdWuxiaBubbleImage'
 
 import { wuxiaFontFamily, wuxiaTextLines, wuxiaGraphicPose } from '@/lib/stdWuxiaGraphic'
 
@@ -22,12 +23,10 @@ export function StdWuxiaGraphics({ graphics, animate = true, locale = 'ko' }: { 
    const size=Math.min(s.size||38,h*.76/(rows.length*1.16)),pose=wuxiaGraphicPose(g,animate?(g.progress??.5):.5)
    return <g key={`${g.block_id||g.kind}-${i}`} data-graphic-kind={g.kind} data-bubble-style={speech?(g.bubble_style||'dialogue'):undefined} opacity={pose.opacity}
     transform={`translate(${x} ${y}) rotate(${pose.rotation}) scale(${pose.scale}) translate(${-x} ${-y})`}>
-    {speech&&<path data-bubble-contour="unified" d={wuxiaBubbleContour([x,y],[w,h],l.offscreen_speaker?undefined:l.tail?.map((n:number,axis:number)=>n*(axis?1080:1920)),g.bubble_style).path}
-     fill="#fffef7" stroke="#151b22" strokeWidth="3" strokeLinejoin="round" strokeDasharray={g.bubble_style==='whisper'?'12 8':undefined}/>}
-    <text x={x} y={y-(rows.length-1)*size*.58} textAnchor="middle" dominantBaseline="central" fontFamily={wuxiaFontFamily(s.font)} fontSize={size} fontWeight="bold"
+    {speech?<StdWuxiaBubbleImage graphic={g}/>:<text x={x} y={y-(rows.length-1)*size*.58} textAnchor="middle" dominantBaseline="central" fontFamily={wuxiaFontFamily(s.font)} fontSize={size} fontWeight="bold"
      fill={color(s.fill,speech?'#151b22':'#fff2ca')} stroke={speech?undefined:color(s.stroke,'#15202a')} strokeWidth={speech?0:s.stroke_width||2} paintOrder="stroke">
      {rows.map((row,j)=><tspan x={x} dy={j?size*1.16:0} key={j}>{row}</tspan>)}
-    </text>
+    </text>}
    </g>
   })}
  </svg>
@@ -73,6 +72,8 @@ export default function StdWuxiaScenePreview({ project, sceneNumber, subtitles, 
     // leave the previous state visible over the next spoken segment.
     const nextScene=payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===previewScene+1)
     const visibleScene=sceneProject.project_payload?.structure?.wuxia_ae_package?.scenes?.find((s:any)=>Number(String(s.scene_id).match(/S(\d+)$/)?.[1])===previewScene)
+    const bubblePreloadKey=JSON.stringify([...(visibleScene?.graphics||[]),...(nextScene?.graphics||[])].filter(g=>g.kind==='speech_bubble'))
+    useEffect(()=>{ for(const graphic of JSON.parse(bubblePreloadKey)) void bubbleImage(graphic).catch(()=>{}) },[bubblePreloadKey])
     const preloadClipStates=[...(visibleScene?.states||[]),...(nextScene?.states||[])]
     const preloadClips=preloadClipStates.map((s:any)=>payload?.wuxia_state_clips?.[s.asset_id]).filter(Boolean)
     const sourcesKey = JSON.stringify([...new Set([...(frame?.sources||[]),...(nextScene?.states||[]).map((s:any)=>s.media_url||s.image_url).filter(Boolean)])])

@@ -77,9 +77,10 @@ def test_actual_frame_tracking_moves_entire_bubble_and_keeps_short_tail(tmp_path
  checked['bubbles'][0]['protected_boxes'].append([.65,.25,.75,.45])
  with pytest.raises(ValueError,match='protected'):track_layout(video,checked,tmp_path/'bad',24)
 
-def test_native_body_and_tail_have_one_union_before_stroke():
+def test_native_body_tail_and_text_use_one_png_with_shared_tracking():
  from speech_bubble_shapes import BUBBLE_JSX
- assert 'ADBE Vector Filter - Merge' in BUBBLE_JSX
- assert BUBBLE_JSX.index('ADBE Vector Filter - Merge')<BUBBLE_JSX.index('ADBE Vector Graphic - Stroke')
- assert "layer.property('Position').setValueAtTime" in BUBBLE_JSX
- assert "label.property('Position').setValueAtTime" in BUBBLE_JSX
+ assert 'bubble_png/v1' in BUBBLE_JSX
+ assert 'comp.layers.add(footage)' in BUBBLE_JSX
+ assert 'position.setValueAtTime' in BUBBLE_JSX
+ assert 'addText' not in BUBBLE_JSX
+ assert 'addShape' not in BUBBLE_JSX

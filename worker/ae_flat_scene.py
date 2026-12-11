@@ -60,6 +60,9 @@ def prepare(source, scene, motion, direction):
 def write_jsx(plan, layer_paths, project, native, jsx, duration, fps=24):
     from ae_scene_animation import SCENE_JSX
     from ae_scene_effects import EFFECTS_JSX
+    from speech_bubble_raster import prepare_plan
+    plan = copy.deepcopy(plan)
+    prepare_plan(plan, jsx.parent / (jsx.stem + '-bubble-images'))
     from editor_timed_effects import validate_timed_overlays
     validate_timed_overlays(plan, duration, fps)
     for effect in plan['effects']:

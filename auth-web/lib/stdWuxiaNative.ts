@@ -109,7 +109,7 @@ export function freezeWuxiaScene(project:any,number:number,rows:any[],start:numb
     const l=g.layout,s=g.style||{},speech=g.kind==='speech_bubble',w=l.size[0]*1920,h=l.size[1]*1080
     const lines=wuxiaTextLines(g.text,w*(speech?.72:.94),s.size||38),size=Math.min(s.size||38,h*.76/(lines.length*1.16))
     const points=speech?wuxiaBubbleContour([l.center[0]*1920,l.center[1]*1080],[w,h],l.offscreen_speaker?undefined:l.tail?.map((n:number,a:number)=>n*(a?1080:1920)),g.bubble_style).points:null
-    graphics[id]={...g,points,lines,font_size:size}
+    graphics[id]={...g,points,lines,font_size:size,...(speech?{render_mode:'bubble_png/v1'}:{})}
    }
    visible.push({id,...wuxiaGraphicPose(g,g.progress)})
   }
