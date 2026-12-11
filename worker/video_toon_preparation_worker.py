@@ -78,7 +78,7 @@ def process_one(job_id=None):
         origin=os.getenv('AIR_WEB_BASE_URL','https://studio.airing.work').rstrip('/');host=urlsplit(origin)
         if origin!='https://studio.airing.work' and not (host.scheme=='http' and host.hostname in ('127.0.0.1','localhost') and not host.username and not host.password and not host.path and not host.query and not host.fragment):raise NeedsRepair('허용된 AIR Studio 웹 주소를 확인하세요.')
         current(True)
-        adopted=requests.post(origin+'/api/worker/video-toon-preparation',headers={'Authorization':headers.get('Authorization') or headers.get('authorization','')},json={'job_id':job['id'],'worker_token':lease},timeout=120)
+        adopted=requests.post(origin+'/api/worker/video-toon-preparation',headers={'Authorization':'Bearer '+(os.getenv('WEBTOON_REVIEW_WORKER_TOKEN') or os.getenv('SUPABASE_SERVICE_ROLE_KEY','')).strip()},json={'job_id':job['id'],'worker_token':lease},timeout=120)
         response=adopted.json()
         if adopted.status_code==409:raise Stale(str(response.get('error','연기 원화 적용 버전이 변경됐습니다.')))
         adopted.raise_for_status()

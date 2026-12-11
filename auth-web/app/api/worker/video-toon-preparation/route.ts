@@ -4,8 +4,8 @@ import {applyPreparedToon} from '@/lib/stdVideoToonPreparation'
 export const dynamic='force-dynamic'
 export const maxDuration=120
 export async function POST(req:Request){
-    // Same existing credential as /api/worker/ae-mouth/continue; no new access grant.
-    const expected=process.env.SUPABASE_SERVICE_ROLE_KEY||'',token=(req.headers.get('authorization')||'').replace(/^Bearer /,'')
+    // Reuse the existing production review-worker credential and its established fallback.
+    const expected=(process.env.WEBTOON_REVIEW_WORKER_TOKEN||process.env.SUPABASE_SERVICE_ROLE_KEY||'').trim(),token=(req.headers.get('authorization')||'').replace(/^Bearer /,'').trim()
     if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(token)||!timingSafeEqual(Buffer.from(expected),Buffer.from(token)))return NextResponse.json({error:'Unauthorized'},{status:401})
     try{
         const {job_id,worker_token}=await req.json()

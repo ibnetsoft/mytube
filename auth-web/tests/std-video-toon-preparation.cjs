@@ -28,7 +28,7 @@ test('cancel invalidates project CAS before disabling the job; a concurrent appl
  const g=fixture(),q=await g.api.queueToonPreparation(g.ctx,1,'','v1','owner');g.state.writes=[];g.state.race=true;await assert.rejects(g.api.cancelToonPreparation(g.ctx,q.id),/최신 상태/);assert.equal(g.state.writes.length,1)
 })
 test('worker handoff authenticates existing credential and lease, never accepts public approval flags',async()=>{
- const previous=process.env.SUPABASE_SERVICE_ROLE_KEY;process.env.SUPABASE_SERVICE_ROLE_KEY='technical-worker-credential';let calls=0;const route={}
+ const previous=process.env.SUPABASE_SERVICE_ROLE_KEY,previousReview=process.env.WEBTOON_REVIEW_WORKER_TOKEN;delete process.env.WEBTOON_REVIEW_WORKER_TOKEN;process.env.SUPABASE_SERVICE_ROLE_KEY='technical-worker-credential';let calls=0;const route={}
  try{
   const code=ts.transpileModule(fs.readFileSync('app/api/worker/video-toon-preparation/route.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText
   new Function('exports','require',code)(route,id=>{if(id==='node:crypto'||id==='next/server')return require(id);if(id==='@/lib/stdVideoToonPreparation')return {applyPreparedToon:async(job,lease)=>{calls++;assert.equal(job,'12345678-1234-5234-a234-123456789abc');assert.equal(lease,'a'.repeat(32));return {updated_at:'v2'}}};throw Error(id)})
@@ -36,5 +36,6 @@ test('worker handoff authenticates existing credential and lease, never accepts 
   assert.equal((await route.POST(request('owner-session',{passed:true}))).status,401);assert.equal(calls,0)
   assert.equal((await route.POST(request('technical-worker-credential',{job_id:'foreign',worker_token:'x'}))).status,400);assert.equal(calls,0)
   const valid=await route.POST(request('technical-worker-credential',{job_id:'12345678-1234-5234-a234-123456789abc',worker_token:'a'.repeat(32),review:{passed:true}}));assert.equal(valid.status,200);assert.deepEqual(await valid.json(),{applied:true,updated_at:'v2'});assert.equal(calls,1)
- }finally{if(previous===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=previous}
+  process.env.WEBTOON_REVIEW_WORKER_TOKEN='existing-review-worker';assert.equal((await route.POST(request('technical-worker-credential',{}))).status,401);assert.equal((await route.POST(request('existing-review-worker',{job_id:'foreign',worker_token:'x'}))).status,400);assert.equal(calls,1)
+ }finally{if(previous===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=previous;if(previousReview===undefined)delete process.env.WEBTOON_REVIEW_WORKER_TOKEN;else process.env.WEBTOON_REVIEW_WORKER_TOKEN=previousReview}
 })
