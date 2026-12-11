@@ -60,6 +60,15 @@ def test_cancelled_claim_never_runs_cli(tmp_path,monkeypatch):
     assert store.publications[-1]['p_state']=='cancelled'
 
 
+def test_web_receives_final_answer_without_interim_lookup_promise(tmp_path,monkeypatch):
+    row=record();executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row))
+    def stream(*args,**kwargs):
+        yield {'type':'item.completed','item':{'type':'agent_message','text':'확인하겠습니다.','phase':'commentary'}}
+        yield {'type':'item.completed','item':{'type':'agent_message','text':'확인된 원문에 근거한 실제 답변입니다.','phase':'final_answer'}}
+    monkeypatch.setattr(executor,'stream',stream);executor.execute()
+    assert executor.store.publications[-1]['p_reply']=='확인된 원문에 근거한 실제 답변입니다.'
+
+
 def test_lost_lease_stops_execution_and_cannot_publish_completion(tmp_path):
     from worker.codex_chat_process import ChatCancelled
     import pytest

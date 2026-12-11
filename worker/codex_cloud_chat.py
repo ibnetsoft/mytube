@@ -51,6 +51,11 @@ class CloudExecutor(LocalChat):
 
     def request_prompt(self,message,context=None,mode='chat',receipt=None):
         prompt=super().request_prompt(message,context,mode,receipt)
+        if mode=='chat':
+            from worker.codex_chat_knowledge import collect_context,knowledge_prompt
+            if not hasattr(self,'_knowledge'):
+                self._knowledge=collect_context(self.store,self.record,self.workspace)
+            prompt+=knowledge_prompt(self._knowledge)
         language={'ko':'Korean','en':'English','vi':'Vietnamese','th':'Thai'}.get(self.record.get('reply_locale'),'Korean')
         prompt+='\n[Conversation response language]\nReply in '+language+'. This is the selected web chat language, regardless of the language of the user message or earlier conversation. Use it for explanations, progress summaries and final answers. Preserve proper names and quoted source text. Do not change the language or content of the actual script, subtitles, recordings or other production assets unless the user explicitly requests that change.'
         if language=='Thai':
@@ -140,7 +145,9 @@ class CloudExecutor(LocalChat):
                     self.task['_dispatch_reply']='\n\n'.join(output)
                     self.phase(identity,'checking',str(self.record['context']['scene_number'])+'씬 지시 저장·대상 확인 완료 · 실행 준비')
                     return
-            self.phase(identity,'completed','Codex 답변 완료',reply='\n\n'.join(output),finished_at=time.time(),_execution_stopped=True,_reply_attempt=attempt)
+            # CLI agent messages also include interim "I'll check" commentary.
+            # Deliver the actual final response, as the desktop conversation does.
+            self.phase(identity,'completed','Codex 답변 완료',reply=output[-1],finished_at=time.time(),_execution_stopped=True,_reply_attempt=attempt)
         finally:
             self._running.discard(key);self._execution.key=None
             owner=self._owners.get(key)
