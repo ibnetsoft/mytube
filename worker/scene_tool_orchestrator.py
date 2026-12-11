@@ -7,6 +7,8 @@ import copy
 import hashlib
 import json
 import re
+import time
+import uuid
 from pathlib import Path
 
 CONTRACT = 'scene_tool_orchestration/v1'
@@ -100,7 +102,15 @@ class SceneOrchestrator:
         self.check()
         data=json.dumps(state,ensure_ascii=False,indent=2,allow_nan=False)
         if len(data.encode())>1000000:raise ValueError('씬 연출 실행 기록이 너무 큽니다.')
-        temp=self.file.with_suffix('.tmp');temp.write_text(data,encoding='utf-8');temp.replace(self.file)
+        temp=self.file.with_suffix('.'+uuid.uuid4().hex+'.tmp');temp.write_text(data,encoding='utf-8')
+        # Windows scanners/readers can briefly hold an atomic rename target.
+        # Retry only this owned journal write, never the production operation.
+        for attempt in range(8):
+            self.check()
+            try:temp.replace(self.file);break
+            except PermissionError:
+                if attempt==7:raise
+                time.sleep(.025*(attempt+1))
 
     def context(self):
         self.check();return self.bridge('context',{})

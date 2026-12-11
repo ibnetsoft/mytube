@@ -146,3 +146,15 @@ def test_runtime_release_is_pinned_without_restoring_removed_user_workspace_web_
  assert '--code-root' in ' '.join(arguments) and (code/'worker/scene_tool_mcp.py').as_posix() in ' '.join(arguments)
  monkeypatch.setattr('subprocess.check_output',lambda *args,**kwargs:'changed-sha\n')
  with pytest.raises(ValueError,match='버전이 변경'):release_root(workspace)
+
+
+def test_windows_journal_contention_retries_the_atomic_write_without_repeating_a_tool(tmp_path,monkeypatch):
+ from pathlib import Path
+ original=Path.replace;attempts=[]
+ def replace(self,target):
+  attempts.append(1)
+  if len(attempts)<3:raise PermissionError('synthetic Windows sharing contention')
+  return original(self,target)
+ monkeypatch.setattr(Path,'replace',replace)
+ graph=SceneOrchestrator(tmp_path,Bridge());graph.plan(plan())
+ assert len(attempts)==3 and graph.read()['plan']['purpose']==plan()['purpose']
