@@ -5,6 +5,8 @@ from worker.workflow_roles import PREPARATION, asset_query, belongs
 def process_one():
     import ae_highlight_worker as ae
     base, headers = ae._supabase()
+    from worker.video_toon_preparation_worker import process_one as prepare_toon
+    if prepare_toon():return True
     from worker.webtoon_review_continue import process_one as continue_review
     if continue_review(ae,base,headers): return True
     from worker.wuxia_mouth_worker import process_one as mouths

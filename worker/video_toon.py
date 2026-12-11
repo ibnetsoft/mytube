@@ -11,8 +11,9 @@ import re
 from pathlib import Path
 
 CONTRACT = 'video_toon/v1'
-VERSION = 'video_toon_ae/v1'
-REVIEW_CONTRACT = 'video_toon_actual_sources/v3'
+ACTING_CONTRACT = 'video_toon/v2'
+VERSION = 'video_toon_ae/v2'
+REVIEW_CONTRACT = 'video_toon_actual_sources/v4'
 REVIEW_TASK = '''For a video-toon composition the primary source reference is ONLY the background, not the finished character drawing. Compare each actual output with the separately attached ACTUAL registered PNG assets and frozen video_toon scene/lines. Those PNGs intentionally supply characters, expression swaps, mouths, blinks and isolated parts. Verify their identity, clean alpha/underlay, fixed actor rectangle, static background and actual timed state changes; do not label planned character compositing as invented because the background lacks it. For messenger scenes compare output with the exact attached server-rasterized cards and recorded message start times. Review metadata is a binding record, not visual proof: inspect actual pixels. Synthetic technical fixtures establish geometry/timing only, never production anatomy, acting or listening approval. A caption reaching the file's exact end cannot have an after_end image; inspect its last decodable frame and measured file end instead of inventing a frame beyond the file. A one-scene sequence has no outside neighbor boundary; assess its start/end and actual internal changes. Do not claim unseen continuity or phoneme-level accuracy. '''
 
 
@@ -33,6 +34,12 @@ def attach_review_sources(context,scene,directory,fresh,*,acting_clock=True):
         context.setdefault('image_labels',[]).append('ACTUAL video-toon '+str(a.get('role','messenger_card'))+' '+str(a.get('id',sha))+' pose '+str(a.get('pose_asset_id',''))+' SHA '+sha)
     context['video_toon']={k:v for k,v in f.items() if k!='assets'}
     context['video_toon']['source_metadata']=f['assets']
+    fps=f.get('fps',scene.get('_video_toon_fps',24));lines={l['index']:l for l in f['lines']}
+    event_clock=f['contract']==ACTING_CONTRACT
+    def execution(c):
+        authored=cue_time(c,lines);frame=math.floor(authored*fps+.5) if event_clock else math.ceil(authored*fps-1e-7)
+        return {'pose_asset_id':c['pose_asset_id'],'subtitle_index':c['subtitle_index'],'phase':c.get('phase','start'),'offset_seconds':c.get('offset_seconds',0),'frame':frame,'at_seconds':frame/fps,'authored_seconds':authored}
+    context['video_toon']['execution_clock']={'fps':fps,'policy':'nearest_frame' if event_clock else 'legacy_authored_layer_boundary','cues':[{'actor':a['speaker'],**execution(c)} for a in f['scene']['actors'] for c in a['cues']]}
     context['video_toon_review_contract']=REVIEW_CONTRACT
     context['required_checks']=list(context.get('required_checks',[]))+['video_toon_source_identity','video_toon_isolation']+(['video_toon_acting_clock'] if acting_clock else [])
 
@@ -66,19 +73,40 @@ def review_times(scene,fps):
             times.update((line['start']-1/fps,line['start']+1/fps,(line['start']+line['end'])/2,line['end']+1/fps))
     for actor in f['scene']['actors']:
         for cue in actor['cues']:
-            at=lines[cue['subtitle_index']]['start'];times.update((at-1/fps,at+1/fps))
+            at=cue_time(cue,lines,fps if f['contract']==ACTING_CONTRACT else None);times.update((at-1/fps,at,at+1/fps))
             if cue.get('gesture_asset_id'):times.update((at+.12,at+.24,at+.48))
     if any(a['role']=='blink' for a in f['assets']) and f['duration']>3.86:times.update((3.7,3.79,3.88))
     return {max(0,min(f['duration']-1/fps,t)) for t in times}
 
 
+def cue_time(cue,lines,fps=None):
+    edge=cue.get('phase','start');offset=cue.get('offset_seconds',0)
+    if edge not in ('start','end') or type(offset) not in (int,float) or not math.isfinite(offset) or abs(offset)>10:raise ValueError('Invalid acting cue anchor')
+    at=lines[cue['subtitle_index']][edge]+offset
+    return math.floor(at*fps+.5)/fps if fps else at
+
+
+def capture_frame(video,seconds,path,fps,frames):
+    """Decode by frame index; record actual showinfo PTS rather than seek labels."""
+    import subprocess
+    from ae_media_utils import ffmpeg
+    index=max(0,min(frames-1,math.floor(seconds*fps+.5)));path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    completed=subprocess.run([ffmpeg(),'-v','info','-y','-i',str(video),'-vf',f'select=eq(n\\,{index}),showinfo','-fps_mode','vfr','-frames:v','1',str(path)],capture_output=True,text=True,encoding='utf-8',errors='replace',check=True)
+    values=re.findall(r'pts_time:([-+0-9.eE]+)',completed.stderr)
+    if not path.is_file() or not values:raise ValueError('Actual video-toon frame PTS was not decoded')
+    pts=float(values[0])
+    if not math.isfinite(pts) or abs(pts-index/fps)>1/fps+.0001:raise ValueError('Video-toon decoded presentation clock differs from its frame clock')
+    return {'file':str(path.resolve()),'frame_index':index,'pts_seconds':pts,'requested_seconds':seconds,'fps':fps}
+
+
 def validate(scene, snapshot):
     f = scene.get('video_toon')
-    if not isinstance(f, dict) or f.get('contract') != CONTRACT:
+    if not isinstance(f, dict) or f.get('contract') not in (CONTRACT,ACTING_CONTRACT):
         raise ValueError('Missing video-toon execution contract')
     duration = scene['end'] - scene['start']
     if not math.isfinite(duration) or abs(f.get('duration', -1)-duration) > .001:
         raise ValueError('Video-toon final voice interval changed')
+    if f['contract']==ACTING_CONTRACT and f.get('fps')!=snapshot['motion']['fps']:raise ValueError('Video-toon acting frame rate changed')
     if snapshot['motion'].get('production_method', 'ae') != 'ae' or snapshot['motion']['automation']['mode'] != 'ae_only':
         raise ValueError('Video-toon requires native Adobe AE with immutable voice')
     s = f.get('scene', {})
@@ -111,8 +139,12 @@ def validate(scene, snapshot):
         seen=set()
         for cue in actor.get('cues',[]):
             index=cue.get('subtitle_index');pose=asset(cue.get('pose_asset_id'),'pose')
-            if index not in lines or index in seen or pose.get('character')!=actor['speaker']:raise ValueError('Invalid source-bound acting cue')
-            seen.add(index)
+            if index not in lines or pose.get('character')!=actor['speaker']:raise ValueError('Invalid source-bound acting cue')
+            if f['contract']==CONTRACT and (cue.get('phase','start')!='start' or cue.get('offset_seconds',0)!=0):raise ValueError('Acting event clock requires video_toon/v2 worker acknowledgement')
+            at=cue_time(cue,lines,snapshot['motion']['fps'] if f['contract']==ACTING_CONTRACT else None)
+            frame=math.floor(at*snapshot['motion']['fps']+.5)
+            if at<0 or at>=duration or frame in seen:raise ValueError('Acting cues overlap or leave the recorded scene')
+            seen.add(frame)
             if cue.get('gesture_asset_id'):
                 part=asset(cue['gesture_asset_id'],'part');pivot=part.get('pivot')
                 if part.get('pose_asset_id')!=pose['id'] or part.get('clean_underlay') is not True or not isinstance(pivot,list) or len(pivot)!=2 or any(type(v) not in (int,float) or not 0<=v<=1 for v in pivot):raise ValueError('Small gesture requires a genuinely isolated part and clean underlying pose')
@@ -168,6 +200,10 @@ def prepare(scene,snapshot,directory,fresh,download,voice):
     if abs(len(pcm)/16000-duration)>.12:raise ValueError('Final voice does not cover video-toon scene')
     f['samples']=[dict(at=i/fps,level=mouth_level(pcm,16000,i/fps)) for i in range(frames)]
     f['renderer']=VERSION
+    if f['contract']==ACTING_CONTRACT:
+        lines={l['index']:l for l in f['lines']}
+        for actor in f['scene']['actors']:
+            for cue in actor['cues']:cue['at_seconds']=cue_time(cue,lines,fps)
     fresh();return f
 
 
@@ -199,9 +235,9 @@ JSX = r'''
       }else{
         add(source,A[F.scene.background_asset_id],[0,0,1,1],0,D);
         for(var ac=0;ac<F.scene.actors.length;ac++){
-          var actor=F.scene.actors[ac],cues=actor.cues.slice();cues.sort(function(a,b){return line(a.subtitle_index).start-line(b.subtitle_index).start;});
+          var actor=F.scene.actors[ac],cues=actor.cues.slice();function cueAt(c){return c.at_seconds!==undefined?c.at_seconds:line(c.subtitle_index).start;}cues.sort(function(a,b){return cueAt(a)-cueAt(b);});
           var states=[{at:0,pose_asset_id:actor.pose_asset_id}];
-          for(var cq=0;cq<cues.length;cq++){var c=cues[cq],at=line(c.subtitle_index).start;if(at===0)states[0]={at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id};else states.push({at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id});}
+          for(var cq=0;cq<cues.length;cq++){var c=cues[cq],at=cueAt(c);if(at===0)states[0]={at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id};else states.push({at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id});}
           // One actor subcomposition preserves actor stacking across every expression.
           var actorComp=app.project.items.addComp('toon_actor_'+actor.id,W,H,1,D,S.fps);
           for(var si=0;si<states.length;si++){

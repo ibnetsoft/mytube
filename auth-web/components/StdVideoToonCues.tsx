@@ -1,0 +1,19 @@
+'use client'
+import type {ToonActor,ToonCue} from '@/lib/stdVideoToon'
+import {toonSpeaker} from '@/lib/stdVideoToon'
+export default function StdVideoToonCues({actor,lines,assets,onChange}:{actor:ToonActor;lines:{r:any;i:number}[];assets:any[];onChange:(cues:ToonCue[])=>void}){
+    const input='rounded border border-white/15 bg-slate-900 p-1',patch=(i:number,value:Partial<ToonCue>)=>onChange(actor.cues.map((c,j)=>j===i?{...c,...value}:c))
+    return <details><summary className="cursor-pointer text-xs">연기 시각·표정·작은 동작 {actor.cues.length}개</summary><div className="mt-2 space-y-3">
+        {actor.cues.map((cue,i)=><div key={i} className="flex flex-wrap items-center gap-2 text-xs">
+            <select aria-label={`${actor.speaker} 연기 ${i+1} 기준 대사`} className={input} value={cue.subtitle_index} onChange={e=>patch(i,{subtitle_index:Number(e.target.value)})}>{lines.map(({r,i})=><option key={i} value={i}>{toonSpeaker(r)}: {r.text}</option>)}</select>
+            <select aria-label={`${actor.speaker} 연기 ${i+1} 시작 끝`} className={input} value={cue.phase||'start'} onChange={e=>patch(i,{phase:e.target.value as 'start'|'end'})}><option value="start">대사 시작</option><option value="end">대사 끝</option></select>
+            <label>시차(초) <input aria-label={`${actor.speaker} 연기 ${i+1} 시차`} className={`${input} w-20`} type="number" min={-10} max={10} step={.01} value={cue.offset_seconds??0} onChange={e=>patch(i,{offset_seconds:Number(e.target.value)})}/></label>
+            <select aria-label={`${actor.speaker} 연기 ${i+1} 자세`} className={input} value={cue.pose_asset_id} onChange={e=>patch(i,{pose_asset_id:e.target.value,gesture_asset_id:undefined})}>{assets.filter(a=>a.metadata.role==='pose'&&a.metadata.character===actor.speaker).map(a=><option key={a.id} value={a.id}>{a.metadata.expression} · {a.metadata.view} · {a.file_name}</option>)}</select>
+            <select aria-label={`${actor.speaker} 연기 ${i+1} 부품`} className={input} value={cue.gesture_asset_id||''} onChange={e=>patch(i,{gesture_asset_id:e.target.value||undefined})}><option value="">부품 회전 없음</option>{assets.filter(a=>a.metadata.role==='part'&&a.metadata.pose_asset_id===cue.pose_asset_id).map(a=><option key={a.id} value={a.id}>{a.file_name}</option>)}</select>
+            <button type="button" className="underline" onClick={()=>onChange(actor.cues.filter((_,j)=>i!==j))}>연기 연결 삭제</button>
+            {cue.reason&&<p className="w-full text-slate-400">{cue.reason}</p>}
+        </div>)}
+        <button type="button" className="rounded border border-white/20 p-2 text-xs" disabled={!lines.length} onClick={()=>onChange([...actor.cues,{subtitle_index:lines[0].i,pose_asset_id:actor.pose_asset_id,phase:'end',offset_seconds:0}])}>연기 시각 추가</button>
+        <p className="text-xs text-slate-400">확정 음성의 시작/끝과 시차를 공통 영상 프레임에 연결합니다. 같은 인물의 같은 프레임에 두 상태를 겹치지 마세요.</p>
+    </div></details>
+}

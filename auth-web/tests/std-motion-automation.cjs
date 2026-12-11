@@ -100,6 +100,13 @@ test('video-toon stage selects its registered background and freezes acting, voi
  await f.run();const manifest=f.calls.rpc[0].args.p_manifest,s=JSON.parse(manifest.automation.snapshot_json)
  assert.equal(s.scenes[0].source.id,'toon-bg');assert.equal(s.scenes[0].video_toon.contract,'video_toon/v1');assert.equal(s.scenes[0].video_toon.lines[0].speaker,'서연');assert.equal(s.audio.id,'voice');assert.equal(manifest.automation.required_worker_contract,'video_toon/v1');assert.equal(f.calls.models,0)
 })
+test('video-toon submission waits for preparation and freezes end/delay cues with v2 acknowledgement',async()=>{
+ const f=fixture(),p=f.project.project_payload;p.subtitles[0].dialogue_speaker='서연';p.render_settings.video_toon={contract:'video_toon/v1',enabled:true,scenes:{1:{kind:'stage',title:'검증',background_asset_id:'toon-bg',actors:[{id:'actor',speaker:'서연',pose_asset_id:'toon-pose',rect:[.1,.1,.4,.7],cues:[{subtitle_index:0,pose_asset_id:'toon-pose',phase:'end',offset_seconds:-.5}]}],messages:[]}}};f.assets.push(toonAsset('toon-bg','background'),toonAsset('toon-pose','pose'))
+ const job={scene_number:1,metadata:{kind:'video_toon_preparation',enabled:true,state:'processing'}};f.assets.push(job)
+ await assert.rejects(f.run(),/연기 원화를 준비/);assert.equal(f.calls.rpc.length,0)
+ job.metadata.state='applied';await f.run();const manifest=f.calls.rpc[0].args.p_manifest,s=JSON.parse(manifest.automation.snapshot_json)
+ assert.equal(manifest.automation.required_worker_contract,'video_toon/v2');assert.equal(s.scenes[0].video_toon.contract,'video_toon/v2');assert.equal(s.scenes[0].video_toon.scene.actors[0].cues[0].phase,'end');assert.equal(s.audio.id,'voice')
+})
 test('messenger-only scene can freeze generated cards without inventing a scene image or changing dialogue',async()=>{
  const f=fixture(),p=f.project.project_payload;p.subtitles[0].dialogue_speaker='서연';p.render_settings.video_toon={contract:'video_toon/v1',enabled:true,scenes:{1:{kind:'messenger',title:'검증',actors:[],messages:[{subtitle_index:0,speaker:'서연',text:'Final voice',side:'left'}]}}};f.assets.splice(f.assets.indexOf(f.image),1)
  await f.run();const s=JSON.parse(f.calls.rpc[0].args.p_manifest.automation.snapshot_json)

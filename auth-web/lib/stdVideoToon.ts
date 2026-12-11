@@ -1,11 +1,12 @@
 import {subtitleDialogueSpeakerName} from './stdDialogueSceneIndex'
 /** Shared, fixed-clock video-toon model. Library files are immutable project assets. */
 export const VIDEO_TOON = 'video_toon/v1'
-export const VIDEO_TOON_REVIEW = 'video_toon_actual_sources/v3'
+export const VIDEO_TOON_REVIEW = 'video_toon_actual_sources/v4'
+export const VIDEO_TOON_ACTING = 'video_toon/v2'
 export const TOON_ROLES = ['background','pose','mouth_closed','mouth_half','mouth_open','blink','part'] as const
 export type ToonRole = typeof TOON_ROLES[number]
 export type ToonRect = [number,number,number,number]
-export type ToonCue = { subtitle_index:number; pose_asset_id:string; gesture_asset_id?:string }
+export type ToonCue = { subtitle_index:number; pose_asset_id:string; gesture_asset_id?:string; phase?:'start'|'end'; offset_seconds?:number; reason?:string }
 export type ToonActor = { id:string; speaker:string; pose_asset_id:string; rect:ToonRect; cues:ToonCue[] }
 export type ToonMessage = { subtitle_index:number; side:'left'|'right'; speaker:string; text:string }
 export type ToonScene = { kind:'stage'|'messenger'; background_asset_id?:string; actors:ToonActor[]; messages:ToonMessage[]; title:string }
@@ -15,7 +16,7 @@ export const toonEnabled = (p:any) => p?.project_payload?.render_settings?.video
 /** Subtitle/BGM forms may carry stale settings; only the scoped route edits this plan. */
 export function preserveVideoToonSettings(stored:any,patch:any){
     const next={...patch}
-    for(const key of ['video_toon','video_toon_previous_motion']){
+    for(const key of ['video_toon','video_toon_previous_motion','video_toon_last_preparation']){
         if(Object.prototype.hasOwnProperty.call(stored||{},key))next[key]=stored[key]
         else delete next[key]
     }
@@ -36,8 +37,12 @@ export function normalizeVideoToon(raw:any):VideoToonDraft {
         const ids=new Set<string>()
         const actors:ToonActor[]=s.actors.map((a:any)=>{
             if(!text(a.id)||ids.has(a.id)||!text(a.speaker)||!text(a.pose_asset_id)||!toonRect(a.rect)||!list(a.cues,300))fail('등장인물·배치·연기를 확인하세요.')
-            ids.add(a.id);const indexes=new Set<number>()
-            const cues=a.cues.map((c:any)=>{if(!Number.isInteger(c.subtitle_index)||c.subtitle_index<0||indexes.has(c.subtitle_index)||!text(c.pose_asset_id)||(c.gesture_asset_id!==undefined&&!text(c.gesture_asset_id)))fail('대사별 표정 연결을 확인하세요.');indexes.add(c.subtitle_index);return {subtitle_index:c.subtitle_index,pose_asset_id:c.pose_asset_id,...(c.gesture_asset_id?{gesture_asset_id:c.gesture_asset_id}:{})}})
+            ids.add(a.id);const indexes=new Set<string>()
+            const cues=a.cues.map((c:any)=>{
+                const phase=c.phase??'start',offset=c.offset_seconds??0,key=`${c.subtitle_index}:${phase}:${offset}`
+                if(!Number.isInteger(c.subtitle_index)||c.subtitle_index<0||indexes.has(key)||!text(c.pose_asset_id)||(c.gesture_asset_id!==undefined&&!text(c.gesture_asset_id))||!['start','end'].includes(phase)||typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>10||(c.reason!==undefined&&!text(c.reason,1000)))fail('연기 기준 대사·시작/끝·지연 시간을 확인하세요.')
+                indexes.add(key);return {subtitle_index:c.subtitle_index,pose_asset_id:c.pose_asset_id,...(c.gesture_asset_id?{gesture_asset_id:c.gesture_asset_id}:{}),...(c.phase!==undefined?{phase}:{}),...(c.offset_seconds!==undefined?{offset_seconds:offset}:{}),...(c.reason?{reason:c.reason}:{})}
+            })
             return {id:a.id,speaker:a.speaker.trim(),pose_asset_id:a.pose_asset_id,rect:[...a.rect] as ToonRect,cues}
         })
         const messages:ToonMessage[]=s.messages.map((m:any)=>{if(!Number.isInteger(m.subtitle_index)||m.subtitle_index<0||!['left','right'].includes(m.side)||!text(m.speaker)||!text(m.text,500))fail('메신저 문구·화자를 확인하세요.');return {subtitle_index:m.subtitle_index,side:m.side,speaker:m.speaker.trim(),text:m.text}})
@@ -79,12 +84,20 @@ export function autoToonCues(scene:ToonScene,number:number,subtitles:any[],asset
     return {...scene,actors:scene.actors.map(actor=>{
         const base=assets.find(a=>a.id===actor.pose_asset_id),view=base?.metadata?.view
         const poses=assets.filter(a=>a.metadata?.kind==='video_toon_library'&&a.metadata.role==='pose'&&a.metadata.character===actor.speaker&&a.metadata.view===view&&a.metadata.review?.passed===true)
-        const cues=lines.flatMap(({r,i})=>{const wanted=toonSpeaker(r)===actor.speaker?emotion(String(r.direction||'')):'listening',p=poses.find(p=>p.metadata.expression===wanted)||poses.find(p=>p.metadata.expression==='neutral')||base;return p?[{subtitle_index:i,pose_asset_id:p.id}]:[]})
+        const preserved=actor.cues.filter(c=>c.reason||c.phase==='end'||Boolean(c.offset_seconds))
+        const cues:ToonCue[]=lines.flatMap(({r,i})=>{const wanted=toonSpeaker(r)===actor.speaker?emotion(String(r.direction||'')):'listening',p=poses.find(p=>p.metadata.expression===wanted)||poses.find(p=>p.metadata.expression==='neutral')||base;return p?[{subtitle_index:i,pose_asset_id:p.id}]:[]}).filter(c=>!preserved.some(p=>p.subtitle_index===c.subtitle_index&&(p.phase||'start')==='start'&&!(p.offset_seconds||0)))
+        cues.push(...preserved)
         return {...actor,cues}
     })}
 }
 
-export type FrozenToon = {contract:typeof VIDEO_TOON; scene:ToonScene; assets:any[]; lines:{index:number;start:number;end:number;speaker:string;text:string;kind:string}[]; duration:number}
+export type FrozenToon = {contract:typeof VIDEO_TOON|typeof VIDEO_TOON_ACTING; fps?:number; scene:ToonScene; assets:any[]; lines:{index:number;start:number;end:number;speaker:string;text:string;kind:string}[]; duration:number}
+export function toonCueTime(c:ToonCue,lines:FrozenToon['lines'],fps?:number) {
+    const line=lines.find(l=>l.index===c.subtitle_index)
+    if(!line)fail('연기 기준 대사가 바뀌었습니다.')
+    const at=line![c.phase==='end'?'end':'start']+(c.offset_seconds??0)
+    return fps?Math.round(at*fps)/fps:at
+}
 export function freezeToonScene(project:any,number:number,assets:any[],rows:any[],start:number,end:number):FrozenToon|null {
     if(!toonEnabled(project))return null
     const draft=normalizeVideoToon(project.project_payload.render_settings.video_toon),s=draft.scenes[String(number)]
@@ -106,15 +119,17 @@ export function freezeToonScene(project:any,number:number,assets:any[],rows:any[
     const frozenAssets=[...used].map(id=>{const a=requireToonAsset(assets,id,project.id);return {id:a.id,...a.metadata}})
     const lines=rows.flatMap((r,index)=>Number(r.scene_number)===number?[{index,start:Math.max(0,r.start-start),end:Math.min(end-start,r.end-start),speaker:toonSpeaker(r),text:String(r.text||''),kind:String(r.dialogue_kind||'dialogue')}]:[])
     if(lines.some(r=>!Number.isFinite(r.start+r.end)||r.end<=r.start))fail('확정 대사 시간표를 확인하세요.')
-    return {contract:VIDEO_TOON,scene:s,assets:frozenAssets,lines,duration:end-start}
+    const contract=s.actors.some(a=>a.cues.some(c=>c.phase==='end'||Boolean(c.offset_seconds)))?VIDEO_TOON_ACTING:VIDEO_TOON,fps=Number(project.project_payload?.render_settings?.motion?.fps)||24
+    for(const a of s.actors){const frames=new Set<number>();for(const c of a.cues){const t=toonCueTime(c,lines,contract===VIDEO_TOON_ACTING?fps:undefined),frame=Math.round(t*fps);if(t<0||t>=end-start||frames.has(frame))fail('연기 시각이 씬 밖이거나 같은 프레임에 겹칩니다. 기준 대사와 지연을 확인하세요.');frames.add(frame)}}
+    return {contract,...(contract===VIDEO_TOON_ACTING?{fps}:{}),scene:s,assets:frozenAssets,lines,duration:end-start}
 }
 
 export function toonActorAt(actor:ToonActor,f:FrozenToon,t:number) {
-    const cues=actor.cues.map(c=>({...c,line:f.lines.find(l=>l.index===c.subtitle_index)!})).sort((a,b)=>a.line.start-b.line.start)
-    const cue=cues.filter(c=>c.line.start<=t).at(-1),poseId=cue?.pose_asset_id||actor.pose_asset_id
+    const cues=actor.cues.map(c=>({...c,line:f.lines.find(l=>l.index===c.subtitle_index)!,at:toonCueTime(c,f.lines,f.contract===VIDEO_TOON_ACTING?f.fps||24:undefined)})).sort((a,b)=>a.at-b.at)
+    const cue=cues.filter(c=>c.at<=t).at(-1),poseId=cue?.pose_asset_id||actor.pose_asset_id
     const related=(role:string)=>f.assets.find(a=>a.role===role&&a.pose_asset_id===poseId)
     const speaking=f.lines.some(l=>l.speaker===actor.speaker&&!['thought','screen_only','narration'].includes(l.kind)&&t>=l.start&&t<l.end)
-    const elapsed=cue?t-cue.line.start:Infinity,angle=cue?.gesture_asset_id&&elapsed>=0&&elapsed<.48?4*Math.sin(elapsed/.48*Math.PI):0
+    const elapsed=cue?t-cue.at:Infinity,angle=cue?.gesture_asset_id&&elapsed>=0&&elapsed<.48?4*Math.sin(elapsed/.48*Math.PI):0
     return {poseId,cue,speaking,angle,closed:related('mouth_closed'),half:related('mouth_half'),open:related('mouth_open'),blink:related('blink'),blinking:t%4>=3.72&&t%4<3.86}
 }
 /** Amplitude timing is approximate articulation; it never alters the approved audio. */

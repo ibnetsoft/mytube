@@ -130,3 +130,27 @@ def test_positive_review_with_extra_ids_is_actually_reinspected_not_silently_fil
     response['passed']=False
     assert toon.retry_review_shape(runner,'job','final',ctx,response) is response
     assert len(runner.calls)==1
+
+
+def test_end_and_delayed_reactions_require_updated_worker_and_actual_before_after_frames(tmp_path):
+    snap,scene,paths,voice=fixture(tmp_path/'in');f=scene['video_toon'];f['contract']=toon.ACTING_CONTRACT;f['fps']=24
+    f['scene']['actors'][0]['cues']=[dict(subtitle_index=0,pose_asset_id='happy',phase='end',offset_seconds=.17),dict(subtitle_index=2,pose_asset_id='base',phase='start')]
+    from wuxia_worker_contract import claim_acknowledgement
+    with pytest.raises(ValueError,match='updated'):claim_acknowledgement(snap,dict(required_worker_contract=toon.CONTRACT),'lease')
+    assert claim_acknowledgement(snap,dict(required_worker_contract=toon.ACTING_CONTRACT),'lease')['worker_contract_ack']['contract']==toon.ACTING_CONTRACT
+    runtime=toon.prepare(scene,snap,tmp_path/'runtime',lambda:None,lambda a,p:p.write_bytes(paths[a['id']].read_bytes()),voice)
+    cue=runtime['scene']['actors'][0]['cues'][0]
+    assert cue['at_seconds']==45/24
+    times=toon.review_times(scene,24);assert 45/24 in times and 44/24 in times and 46/24 in times
+    assert voice.read_bytes()==paths['bg'].with_name('voice.wav').read_bytes()
+
+
+def test_review_extracts_actual_frame_index_and_pts_instead_of_ceil_seek_labels(tmp_path):
+    import subprocess
+    from ae_media_utils import ffmpeg
+    video=tmp_path/'clock.mp4'
+    subprocess.run([ffmpeg(),'-v','error','-y','-f','lavfi','-i','testsrc=size=64x64:rate=24:duration=0.25','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,capture_output=True)
+    proof=toon.capture_frame(video,.09,tmp_path/'before.png',24,6)
+    assert proof['frame_index']==2 and abs(proof['pts_seconds']-2/24)<.000001
+    last=toon.capture_frame(video,99,tmp_path/'last.png',24,6)
+    assert last['frame_index']==5 and abs(last['pts_seconds']-5/24)<.000001

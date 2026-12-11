@@ -11,3 +11,20 @@ test('moving part must belong to the current pose with a reviewed clean underlay
 test('messenger preserves exact words, speaker and .17 second gap without voice changes',()=>{const f=fixture();let s=lib.autoToonCues({kind:'messenger',title:'친구',actors:[],messages:[]},1,f.rows,f.assets);lib.validateToonScene(s,'p',1,f.assets,f.rows);f.project.project_payload.render_settings.video_toon.scenes[1]=s;const frozen=lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3),cards=graphics.toonMessageGraphics(frozen);assert.deepEqual(cards.map(c=>c.at),[0,1.17]);assert.ok(cards[0].svg.includes('반가워.'));assert.ok(!cards[0].svg.includes('무슨 일이야?'));assert.ok(cards[1].svg.includes('무슨 일이야?'));s.messages[0].text='바뀐 대사';assert.throws(()=>lib.validateToonScene(s,'p',1,f.assets,f.rows),/원본과 다릅니다/)})
 test('messenger rendering escapes embedded markup instead of interpreting source text',()=>{const f=fixture();f.rows[0].text='<script>&';const s=lib.autoToonCues({kind:'messenger',title:'대화',actors:[],messages:[]},1,f.rows,f.assets);f.project.project_payload.render_settings.video_toon.scenes[1]=s;const fz=lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3);assert.ok(graphics.toonMessageGraphics(fz)[0].svg.includes('&lt;script&gt;&amp;'));assert.ok(!graphics.toonMessageGraphics(fz)[0].svg.includes('<script>'))})
 module.exports={fixture,asset}
+test('reaction after another speaker ends binds to the same 30fps clock and requires updated worker',()=>{
+ const f=fixture();f.project.project_payload.render_settings.motion={fps:30};f.scene.actors[0].cues=[{subtitle_index:0,pose_asset_id:'happy',phase:'end',offset_seconds:.17,reason:'상대 말 뒤 반응'},{subtitle_index:1,pose_asset_id:'base',phase:'start',offset_seconds:.5}]
+ const frozen=lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3);assert.equal(frozen.contract,'video_toon/v2');assert.equal(frozen.fps,30)
+ assert.equal(lib.toonActorAt(f.scene.actors[0],frozen,1.16).poseId,'base');assert.equal(lib.toonActorAt(f.scene.actors[0],frozen,1.2).poseId,'happy');assert.equal(lib.toonActorAt(f.scene.actors[0],frozen,1.7).poseId,'base')
+ const bad=structuredClone(f.project.project_payload.render_settings.video_toon);bad.scenes[1].actors[0].cues[0].offset_seconds=Infinity;assert.throws(()=>lib.normalizeVideoToon(bad))
+})
+test('multiple changes in one dialogue are preserved, out-of-range and same-frame cues are rejected',()=>{
+ const f=fixture();f.scene.actors[0].cues=[{subtitle_index:0,pose_asset_id:'happy',phase:'start'},{subtitle_index:0,pose_asset_id:'base',phase:'end',offset_seconds:.17}]
+ assert.equal(lib.normalizeVideoToon(f.project.project_payload.render_settings.video_toon).scenes[1].actors[0].cues.length,2)
+ f.scene.actors[0].cues.push({subtitle_index:1,pose_asset_id:'base',phase:'start'});assert.throws(()=>lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3),/같은 프레임/)
+ f.scene.actors[0].cues=[{subtitle_index:1,pose_asset_id:'base',phase:'end',offset_seconds:.1}];assert.throws(()=>lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3),/씬 밖/)
+})
+test('dialogue relinking retains prepared states and delayed reactions instead of erasing their event clock',()=>{
+ const f=fixture(),prepared={subtitle_index:0,pose_asset_id:'listener',phase:'end',offset_seconds:.17,reason:'Prepared listening reaction'},returned={subtitle_index:1,pose_asset_id:'happy',phase:'start',offset_seconds:0,reason:'Prepared return'};f.scene.actors[0].cues=[prepared,returned]
+ const linked=lib.autoToonCues(f.scene,1,f.rows,f.assets).actors[0].cues
+ assert.ok(linked.includes(prepared));assert.ok(linked.includes(returned));assert.equal(linked.filter(c=>c.subtitle_index===1).length,1)
+})

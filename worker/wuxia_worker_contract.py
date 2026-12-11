@@ -4,10 +4,11 @@ SUPPORTED = {'wuxia_state_clip/v1', 'wuxia_cinematic/v1', 'wuxia_native_timeline
 def claim_acknowledgement(snapshot, metadata, token):
     required = metadata.get('required_worker_contract') or (metadata.get('input') or {}).get('required_worker_contract')
     timelines = [s['wuxia_timeline'] for s in snapshot.get('scenes', []) if s.get('wuxia_timeline')]
-    if required == 'video_toon/v1':
+    if required in ('video_toon/v1','video_toon/v2'):
         from video_toon import validate
         scenes=[s for s in snapshot.get('scenes',[]) if s.get('video_toon')]
         if not scenes:raise ValueError('Video-toon worker contract lacks its source-bound composition')
+        if required=='video_toon/v1' and any(s['video_toon']['contract']=='video_toon/v2' for s in scenes):raise ValueError('Event clock requires the updated video-toon worker')
         for scene in scenes:validate(scene,snapshot)
         companion=metadata.get('video_toon_companion_contract') or (metadata.get('input') or {}).get('video_toon_companion_contract')
         if companion==required:raise ValueError('Recursive video-toon companion contract')

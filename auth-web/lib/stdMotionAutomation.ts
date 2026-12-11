@@ -56,6 +56,8 @@ export function freezeMotionCuts(project:any,scenes:any[],assets:any[],sceneScop
 
 async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userId:string,resubmission:boolean,sceneScope?: ReadonlySet<number>,recording?:SceneRecording,nativePsd?:ReadonlyMap<number,{id:string;sha256:string}>,chatRun?:{id:string;lease:string}) {
     const toonNumbers=new Set<number>(toonEnabled(project)?Object.keys(project.project_payload.render_settings.video_toon.scenes).map(Number):[])
+    const preparingToon=assets.find(a=>a.metadata?.kind==='video_toon_preparation'&&a.metadata.enabled&&['queued','processing','prepared'].includes(a.metadata.state)&&toonNumbers.has(Number(a.scene_number))&&(!sceneScope||sceneScope.has(Number(a.scene_number))))
+    if(preparingToon)throw Error(`${preparingToon.scene_number}씬 연기 원화를 준비하고 있습니다. 검수한 원화가 구성에 연결되면 제출할 수 있습니다.`)
     const panelNumbers = new Set<number>(scenes.filter(s=>s.metadata?.scene_panel_composition).map(s=>Number(s.scene_number)))
     project=withWuxiaStateClips(project,assets)
     if(!reviewEnabled(project)&&!sceneScope&&project.project_payload?.wuxia_state_clip_issues?.length)throw new Error(project.project_payload.wuxia_state_clip_issues.join(' '))
@@ -325,7 +327,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     })
     if(horizontal&&resubmission)throw Error('가로 웹툰 컷 모드의 재제출은 프로젝트를 다시 열고 준비한 뒤 제출해 주세요.')
     if(ordered.some(s=>'video_toon' in s&&s.video_toon))Object.assign(manifest.automation,{
-        ...(manifest.automation.required_worker_contract?{video_toon_companion_contract:manifest.automation.required_worker_contract}:{}),required_worker_contract:'video_toon/v1',
+        ...(manifest.automation.required_worker_contract?{video_toon_companion_contract:manifest.automation.required_worker_contract}:{}),required_worker_contract:ordered.some(s=>'video_toon' in s&&s.video_toon?.contract==='video_toon/v2')?'video_toon/v2':'video_toon/v1',
     })
     if(chatRun&&(horizontal||resubmission||filmcraft||effectcraft))throw Error('채팅 자동 렌더는 기본 AE 제작 방식을 사용해 주세요.')
     const result=await db.rpc(chatRun?'register_std_chat_motion_pipeline':horizontal?'register_std_horizontal_webtoon_pipeline':resubmission?'register_std_motion_resubmission':filmcraft?'register_std_filmcraft_pipeline':effectcraft?'register_std_effectcraft_pipeline':'register_std_motion_pipeline',{p_project_id:project.id,p_user_id:userId,p_updated_at:project.updated_at,

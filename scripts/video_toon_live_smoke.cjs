@@ -15,7 +15,10 @@ async function setup(){
  const bytes=fs.readFileSync(path.join(directory,'input/voice.wav')),sha256=crypto.createHash('sha256').update(bytes).digest('hex'),stored=await rt.load('gcsStorage').uploadGcsBuffer({objectPath:`std-projects/${projectId}/qa/voice.wav`,data:bytes,contentType:'audio/wav'})
  await check(db.from('std_project_assets').insert({id:audioId,project_id:projectId,asset_type:'audio',status:'uploaded',file_name:'technical-signal.wav',mime_type:'audio/wav',file_size:bytes.length,metadata:{test_only:true,audio_role:'narration',storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path,sha256,tts_speed:1,duration_seconds:6,subtitle_timeline:rows,content_identity:rt.load('stdContentIdentity').assetContentIdentity(project,{type:'audio',timeline:rows})}}))
  const link=await db.auth.admin.generateLink({type:'magiclink',email});if(link.error)throw link.error
- const verified=await db.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'magiclink'});if(verified.error)throw verified.error
+ // Keep the privileged fixture client separate from the owner's browser session.
+ const {createClient}=require(path.join(rt.web,'node_modules/@supabase/supabase-js'))
+ const sessionClient=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}})
+ const verified=await sessionClient.auth.verifyOtp({token_hash:link.data.properties.hashed_token,type:'magiclink'});if(verified.error)throw verified.error
  const token=verified.data.session.access_token,headers={Authorization:'Bearer '+token},api=`/api/std/projects/${projectId}/video-toon`
  const request=async(body)=>{const r=await fetch(base+api+'?scene=1',{headers:{...headers,'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(`${r.status}: ${d.error}`);return d}
  fs.mkdirSync(path.dirname(privateFile),{recursive:true});fs.writeFileSync(privateFile,JSON.stringify({projectId,userId:user.id,token,project},null,2))

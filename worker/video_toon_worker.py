@@ -1,4 +1,4 @@
-"""Optional scoped consumer: handles only video_toon/v1 jobs, preserving other queues."""
+"""Scoped video-toon preparation and v1/v2 AE consumer; preserves other queues."""
 import argparse
 import json
 import sys
@@ -13,7 +13,7 @@ def pending():
     from ae_scene_preparation import claimable_filter
     from worker.workflow_roles import POSTPRODUCTION,asset_query
     base,headers=ae._supabase()
-    params=asset_query(POSTPRODUCTION,{'select':'id','metadata->>kind':'eq.motion_automation','metadata->>required_worker_contract':'eq.video_toon/v1','metadata->>enabled':'eq.true','or':claimable_filter(),'order':'created_at.asc','limit':1,'and':'(or(metadata->>retry_after.is.null,metadata->>retry_after.lte.'+ae._now()+'))'})
+    params=asset_query(POSTPRODUCTION,{'select':'id','metadata->>kind':'eq.motion_automation','metadata->>required_worker_contract':'in.(video_toon/v1,video_toon/v2)','metadata->>enabled':'eq.true','or':claimable_filter(),'order':'created_at.asc','limit':1,'and':'(or(metadata->>retry_after.is.null,metadata->>retry_after.lte.'+ae._now()+'))'})
     return ae._request('GET',base+'/rest/v1/std_project_assets',headers,params=params).json()
 
 def main():
@@ -21,6 +21,11 @@ def main():
     stop=ROOT/'.codex-temp/video-toon-worker.stop';failures=0
     while not stop.exists():
         try:
+            from video_toon_preparation_worker import process_one as prepare_one
+            if prepare_one():
+                failures=0
+                if not args.loop:return
+                continue
             jobs=pending()
             if not isinstance(jobs,list):raise ValueError('Unexpected scoped queue response')
             if jobs:

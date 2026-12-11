@@ -12,7 +12,7 @@ export function assertToonEditable(project:any,expected:string) {
     if(!expected||project.updated_at!==expected)throw Error('다른 편집이 저장됐습니다. 최신 내용을 불러온 뒤 다시 저장하세요.')
     if(project.submitted_at||['approved','completed','paid','review_requested','canceled','cancelled'].includes(project.status))throw Error('제출·확정·취소된 프로젝트는 보존됩니다. 편집 가능한 프로젝트에서 작업하세요.')
 }
-export async function saveVideoToon(ctx:Awaited<ReturnType<typeof toonContext>>,raw:unknown,expected:string) {
+export async function saveVideoToon(ctx:Awaited<ReturnType<typeof toonContext>>,raw:unknown,expected:string,adoption?:{job_id:string;fingerprint:string}) {
     assertToonEditable(ctx.project,expected)
     const draft=normalizeVideoToon(raw),p=ctx.project.project_payload||{},settings=p.render_settings||{}
     for(const [number,scene] of Object.entries(draft.scenes)){
@@ -29,7 +29,7 @@ export async function saveVideoToon(ctx:Awaited<ReturnType<typeof toonContext>>,
     if(previous){const archived=await db.from('std_project_assets').insert({id:randomUUID(),project_id:ctx.project.id,asset_type:'other',status:'uploaded',file_name:'video-toon-version.json',mime_type:'application/json',metadata:{kind:'video_toon_revision',contract:VIDEO_TOON,project_updated_at:expected,draft:previous}});if(archived.error)throw archived.error}
     const motion=defaultMotionDraft(settings.motion)
     const previousMotion=Object.prototype.hasOwnProperty.call(settings,'video_toon_previous_motion')?settings.video_toon_previous_motion:settings.motion??null
-    const nextSettings={...settings,video_toon:draft,
+    const nextSettings={...settings,video_toon:draft,...(adoption?{video_toon_last_preparation:adoption}:{}),
         ...(draft.enabled?{video_toon_previous_motion:previousMotion,motion:{...motion,enabled:true,production_method:'ae',final_renderer:'python',edit_mode:undefined,web:undefined,automation:{mode:'ae_only',max_ai_clips:1,max_ai_seconds:5}}}
             :previous?.enabled?{motion:previousMotion??undefined,video_toon_previous_motion:undefined}:{}),
     }

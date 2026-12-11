@@ -739,14 +739,17 @@ def review_output(runner,output,reference,voice,scene,plan,directory,fresh,previ
             for panel in shot['panels']:times.add(min(duration-1/30,a+(b-a)*panel['reveal']+1/30))
     times.update(p['time'] for p in cadence['abrupt_changes'])
     times.update(cadence['black_frames'])
-    sample_limit=min(duration-1/cadence['fps'],(cadence['decoded_frames']-1)/cadence['fps']) if wuxia_evidence else duration-1/12
+    sample_limit=min(duration-1/cadence['fps'],(cadence['decoded_frames']-1)/cadence['fps']) if wuxia_evidence or scene.get('video_toon') else duration-1/12
     times=sorted({max(0,min(sample_limit,t)) for t in times});batches=[];wuxia_reviewed_times=set()
     batch_size=24 if scene.get('video_toon') else 4
     for offset in range(0,len(times),batch_size):
-        fresh();frames=[];source_frames=[];paired_times=[];actual_times=[]
+        fresh();frames=[];source_frames=[];paired_times=[];actual_times=[];toon_frame_evidence=[]
         for timestamp in sorted(set(times[offset:offset+batch_size]+[max(0,min(duration-1/12,duration*.5))])):
             frame=directory/f'actual-{timestamp:.6f}.png'
-            if wuxia_evidence:
+            if scene.get('video_toon'):
+                from video_toon import capture_frame
+                proof=capture_frame(output,timestamp,frame,cadence['fps'],cadence['decoded_frames']);toon_frame_evidence.append(proof);timestamp=proof['pts_seconds']
+            elif wuxia_evidence:
                 decoded_index=max(0,min(cadence['decoded_frames']-1,round(timestamp*cadence['fps'])))
                 run([ffmpeg(),'-v','error','-y','-i',str(output),'-vf','select=eq(n\\,'+str(decoded_index)+')','-fps_mode','vfr','-frames:v','1',str(frame)])
                 timestamp=decoded_index/cadence['fps']
@@ -804,8 +807,10 @@ def review_output(runner,output,reference,voice,scene,plan,directory,fresh,previ
                 if not path.is_file() or digest(path)!=state['sha256']:raise NeedsReview('Actual Wuxia source changed before output review')
                 context['_local_image_paths'].append(str(path.resolve()));context['image_labels'].append('actual Wuxia source '+state['asset_id']+' SHA '+state['sha256'])
         from video_toon import attach_review_sources,review_scope,REVIEW_TASK as TOON_REVIEW_TASK
+        if scene.get('video_toon'):scene['_video_toon_fps']=cadence['fps']
         attach_review_sources(context,scene,directory,fresh)
         if scene.get('video_toon'):
+            context['actual_video_toon_frames']=toon_frame_evidence
             context['image_labels'][1+int(previous is not None):1+int(previous is not None)+len(frames)]=[f'ACTUAL video-toon output at {t:.6f}s' for t in actual_times]
             review_scope(context,actual_times,times)
         required_checks=tuple(context['required_checks'])
@@ -1363,6 +1368,12 @@ def process_one(engine='ae', job_id=None):
         screen_subtitles=screen_subtitle_rows(snapshot['subtitles'],settings)
         compact_review=(os.getenv('AIR_WUXIA_RELEASE_NATIVE_TEMP')=='1' and any(s.get('wuxia_timeline') for s in snapshot['scenes']))
         from wuxia_render_cache import capture_review_frame,release_review_evidence
+        toon_master_clock=None
+        if any(s.get('video_toon') for s in snapshot['scenes']):
+            from ae_scene_production import _video_info
+            toon_master_clock=_video_info(output)
+            expected_frames=math.ceil(snapshot['scenes'][-1]['end']*snapshot['motion']['fps']-1e-7)
+            if abs(toon_master_clock['fps']-snapshot['motion']['fps'])>1e-6 or abs(toon_master_clock['frames']-expected_frames)>1:raise NeedsReview('Video-toon master frame clock changed')
         for index,scene in enumerate(snapshot['scenes']):
             if playbook or video_postwork_review_bypass(meta,snapshot):continue
             prior_review=ordered[index].get('review') or {}
@@ -1378,8 +1389,18 @@ def process_one(engine='ae', job_id=None):
             run([ffmpeg(),'-v','error','-y','-ss',str(scene['start']),'-i',str(output),'-t',str(scene['end']-scene['start']),'-c:v','libx264','-c:a','aac',str(segment)])
             # Final soundtrack may intentionally contain BGM/SFX; identity of voice is already checked per scene.
             context={'_local_image_paths':[], 'scene':scene['number'],'subtitles':[s for s in screen_subtitles if int(s.get('scene_number',0))==scene['number']],'source_review':ordered[index]['review'],'final_audio_correlation':correlation}
+            def final_frame(video,at,target):
+                if not scene.get('video_toon'):return capture_review_frame(video,at,target,compact=compact_review)
+                from video_toon import capture_frame
+                global_at=scene['start']+at if video==segment else at
+                proof=capture_frame(output,global_at,target,toon_master_clock['fps'],toon_master_clock['frames'])
+                context.setdefault('actual_final_frames',[]).append(proof)
+                return Path(proof['file'])
             from ae_scene_review_contract import valid_review
             final_fractions={.01,.1,.5,.9,.99}
+            if scene.get('video_toon'):
+                from video_toon import review_times
+                final_fractions.update({0.,1.,*(at/(scene['end']-scene['start']) for at in review_times(scene,snapshot['motion']['fps']))})
             for effect in scene.get('reviewed_depth_effects',[]):
                 final_fractions.update((effect['start'],effect['start']+(effect['end']-effect['start'])*.4,effect['end']))
             if scene.get('speech_bubble_plan',{}).get('cues'):
@@ -1389,17 +1410,17 @@ def process_one(engine='ae', job_id=None):
                     a,b=cue['start_seconds'],cue['end_seconds']
                     final_fractions.update(t/(scene['end']-scene['start']) for t in (a+.08,(a+b)/2,b-.08))
             for fraction in sorted(final_fractions):
-                t=max(0,min(scene['end']-scene['start']-2/snapshot['motion']['fps'],fraction*(scene['end']-scene['start'])))
-                frame=capture_review_frame(segment,t,final_dir/f'final-{scene["number"]}-{fraction}.png',compact=compact_review);context['_local_image_paths'].append(str(frame.resolve()))
+                t=max(0,min(scene['end']-scene['start']-(1 if scene.get('video_toon') else 2)/snapshot['motion']['fps'],fraction*(scene['end']-scene['start'])))
+                frame=final_frame(segment,t,final_dir/f'final-{scene["number"]}-{fraction}.png');context['_local_image_paths'].append(str(frame.resolve()))
             for boundary in (scene['start'],scene['end']):
                 for delta in (-.06,.06):
                     t=boundary+delta
                     if 0<=t<snapshot['scenes'][-1]['end']-2/snapshot['motion']['fps']:
-                        frame=capture_review_frame(output,t,final_dir/f'boundary-{t:.6f}.png',compact=compact_review);context['_local_image_paths'].append(str(frame.resolve()))
+                        frame=final_frame(output,t,final_dir/f'boundary-{t:.6f}.png');context['_local_image_paths'].append(str(frame.resolve()))
             from final_caption_evidence import caption_samples
             context['caption_frame_evidence']=[]
             for sample in caption_samples(screen_subtitles,scene,snapshot['motion']['fps'],snapshot['scenes'][-1]['end']):
-                frame=capture_review_frame(output,sample['time'],final_dir/f'caption-{sample["subtitle_index"]}-{sample["phase"]}.png',compact=compact_review)
+                frame=final_frame(output,sample['time'],final_dir/f'caption-{sample["subtitle_index"]}-{sample["phase"]}.png')
                 context['_local_image_paths'].append(str(frame.resolve()))
                 context['caption_frame_evidence'].append({**sample,'file':str(frame.resolve())})
             context['final_audio_evidence']={'method':'decoded_pcm_same_clock_without_time_warp','sample_rate':8000,
@@ -1420,6 +1441,11 @@ def process_one(engine='ae', job_id=None):
                 context['required_checks']+=['bubble_readability','bubble_speaker_tail','bubble_occlusion']
                 context['speech_bubble_plan']=scene['speech_bubble_plan']
             if scene.get('video_toon'):
+                scene['_video_toon_fps']=snapshot['motion']['fps']
+                context['_local_image_paths']=list(dict.fromkeys(context['_local_image_paths']))
+                proof_by_path={p['file']:p for p in context['actual_final_frames']}
+                context['image_labels']=[f'ACTUAL FINAL frame {proof_by_path[p]["frame_index"]} PTS {proof_by_path[p]["pts_seconds"]:.6f}s' for p in context['_local_image_paths']]
+                context['video_toon_master_clock']={**toon_master_clock,'last_frame_index':toon_master_clock['frames']-1,'last_frame_pts':(toon_master_clock['frames']-1)/toon_master_clock['fps'],'video_end_seconds':toon_master_clock['frames']/toon_master_clock['fps']}
                 from video_toon import attach_review_sources,REVIEW_TASK as TOON_REVIEW_TASK
                 attach_review_sources(context,scene,final_dir,fresh,acting_clock=False)
                 context['video_toon_review_scope']=TOON_REVIEW_TASK+' This is the assembled caption/boundary review. The attached source_review records the separate complete acting-clock review. Inspect actual supplied final samples for introduced corruption; do not claim new verification of unshown animation instants.'
