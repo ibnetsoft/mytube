@@ -179,7 +179,11 @@ def recover(store,workspace,worker):
             except (OSError,ValueError,KeyError):stopped=False
         for name in filter(None,names):
             owned=OwnedExecution(name=name)
-            try:stopped=owned.stop() and stopped
+            try:
+                # Windows retains a named job while associated children live.
+                # ERROR_FILE_NOT_FOUND is positive absence, unlike access denied.
+                absent=os.name=='nt' and not owned.handle and owned.c.get_last_error()==2
+                stopped=(absent or owned.stop()) and stopped
             finally:owned.close()
         store.request('POST','rpc/std_story_supervision_stop',body={'p_id':row['id'],'p_worker':worker,'p_lease':row['lease_token'],'p_error':'중단된 감독 실행의 실제 종료를 확인하고 저장된 자산에서 재개합니다.','p_stopped':stopped})
 

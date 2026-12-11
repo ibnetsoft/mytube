@@ -34,4 +34,6 @@ let browser,plan
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  if(browser)await browser.close()
  if(plan)await db.from('std_ai_chat_production_plans').delete().eq('id',plan.id).eq('owner_email',owner)
+ await db.from('std_ai_chat_worker_owners').delete().eq('owner_email',owner)
+ await db.from('std_ai_chat_threads').delete().eq('owner_email',owner)
 })
