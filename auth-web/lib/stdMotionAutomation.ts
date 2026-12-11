@@ -87,12 +87,13 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     if(!motion?.enabled || !motion.automation)throw new Error('자동 제작 모드를 선택해 주세요.')
     if(recording && !sceneScope) throw Error('씬 저장 음성은 씬 편집 범위에서만 사용할 수 있습니다.')
     if(recording && sceneScope)lipSyncPlan(project,scenes,assets,true,{recording,scope:sceneScope})
-    if(!recording)lipSyncPlan(project,scenes,assets,Boolean(sceneScope)) // Full narration keeps its exact identity checks.
+    const recordedTail=Boolean(sceneScope)||project.project_payload?.structure?.script_style==='story_animation_2d'
+    if(!recording)lipSyncPlan(project,scenes,assets,recordedTail) // Full narration keeps its exact identity checks.
     const audio=recording?.audio??selectNarrationAsset(project,assets)
     if(!storageSourceForAsset(audio))throw new Error('확정 음성을 저장한 뒤 제출해 주세요.')
-    const starts=recording?scenes.map(s=>recording.clocks[Number(s.scene_number)]?.start):lipSyncSceneStarts(project,scenes,audio,Boolean(sceneScope))
+    const starts=recording?scenes.map(s=>recording.clocks[Number(s.scene_number)]?.start):lipSyncSceneStarts(project,scenes,audio,recordedTail)
     const timeline=recording?.timeline??audio.metadata.subtitle_timeline
-    const total=recording?Number(audio.metadata.duration_seconds):recordedSceneClockEnd(audio,Boolean(sceneScope))
+    const total=recording?Number(audio.metadata.duration_seconds):recordedSceneClockEnd(audio,recordedTail)
     const active=assets.filter(a=>['uploaded','assigned'].includes(a.status)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
     const psds=aeSceneSources(active)
     const scopedScenes=sceneScope?scenes.filter(s=>sceneScope.has(Number(s.scene_number))):scenes

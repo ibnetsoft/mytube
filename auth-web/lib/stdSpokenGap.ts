@@ -8,7 +8,7 @@ const run=promisify(execFile), rate=44100
 const encoder=process.env.FFMPEG_PATH || ffmpeg
 
 /** Trim external quiet only. Internal pauses and source recordings stay intact. */
-export async function joinWithSpokenGap(clips:Buffer[], gapSeconds=.17) {
+export async function joinWithSpokenGap(clips:Buffer[], gapSeconds=.17,holds?:{leading:number;trailing:number;before:number[]}) {
     if(!encoder || !clips.length)throw Error('발화 간격을 구성할 음성이 없습니다.')
     const dir=await mkdtemp(path.join(tmpdir(),'air-spoken-gap-'))
     try {
@@ -27,16 +27,22 @@ export async function joinWithSpokenGap(clips:Buffer[], gapSeconds=.17) {
             windows.push({source_seconds:seconds,source_onset:onset,source_offset:offset,trim_start:start/rate,trim_end:end/rate,lead,tail})
             parts.push(pcm.subarray(start*2,end*2))
         }
-        const joined:Buffer[]=[]
+        const joined:Buffer[]=[],speechTimeline:{start:number;end:number}[]=[]
+        let elapsed=0
+        const pad=(seconds:number)=>{const samples=Math.max(0,Math.round(seconds*rate));if(samples)joined.push(Buffer.alloc(samples*2));elapsed+=samples/rate;return samples/rate}
+        if(holds)pad(holds.leading-windows[0].lead)
         for(let i=0;i<parts.length;i++) {
+            speechTimeline.push({start:elapsed+windows[i].lead,end:elapsed+parts[i].length/2/rate-windows[i].tail})
             joined.push(parts[i])
-            const gap=i<parts.length-1?Math.max(0,Math.round((gapSeconds-windows[i].tail-windows[i+1].lead)*rate)):0
-            if(gap)joined.push(Buffer.alloc(gap*2))
-            durations.push(parts[i].length/2/rate+gap/rate)
+            elapsed+=parts[i].length/2/rate
+            const desired=holds?.before[i+1]||gapSeconds
+            const gap=i<parts.length-1?pad(desired-windows[i].tail-windows[i+1].lead):0
+            durations.push(parts[i].length/2/rate+gap)
         }
+        if(holds)pad(holds.trailing-windows.at(-1).tail)
         const source=path.join(dir,'joined.pcm'),output=path.join(dir,'narration.mp3')
         await writeFile(source,Buffer.concat(joined))
         await run(encoder,['-hide_banner','-loglevel','error','-nostdin','-y','-f','s16le','-ar',String(rate),'-ac','1','-i',source,'-c:a','libmp3lame','-b:a','128k','-write_xing','1',output],{timeout:60000})
-        return {audioBuffer:await readFile(output),durations,speechWindows:windows,gapSeconds}
+        return {audioBuffer:await readFile(output),durations,speechWindows:windows,gapSeconds,speechTimeline,durationSeconds:elapsed}
     } finally { await rm(dir,{recursive:true,force:true}) }
 }

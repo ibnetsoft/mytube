@@ -1,0 +1,25 @@
+// Actual audio clock test using synthetic tones; no voice/model/media production.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process')
+const rt=require('../../scripts/std_web_runtime.cjs'),ffmpeg=require('ffmpeg-static')
+const {joinWithSpokenGap}=rt.load('stdSpokenGap'),{storyNarrationClock,storySceneStarts}=rt.load('stdStoryNarrationClock')
+const dir=path.join(rt.root,'.codex-temp/story-clock-fixture');fs.mkdirSync(dir,{recursive:true})
+const pcm=Buffer.alloc(Math.round(44100*1.4)*2)
+for(let i=0;i<pcm.length/2;i++){const t=i/44100;if(t>=.2&&t<.6||t>=.68&&t<1.0)pcm.writeInt16LE(Math.round(Math.sin(2*Math.PI*440*t)*8000),i*2)}
+fs.writeFileSync(path.join(dir,'tone.pcm'),pcm)
+execFileSync(ffmpeg,['-v','error','-y','-f','s16le','-ar','44100','-ac','1','-i',path.join(dir,'tone.pcm'),'-c:a','libmp3lame',path.join(dir,'tone.mp3')])
+const clip=fs.readFileSync(path.join(dir,'tone.mp3'))
+;(async()=>{
+ const normal=await joinWithSpokenGap([clip,clip],.17)
+ assert(Math.abs(normal.speechTimeline[1].start-normal.speechTimeline[0].end-.17)<1/44100)
+ const project={project_payload:{structure:{script_style:'story_animation_2d',scenes:[1,2,3,4,5].map(scene_number=>({scene_number,target_duration_seconds:scene_number===3?2:1}))},subtitles:[{scene_number:2,text:'technical fixture'},{scene_number:4,text:'technical fixture'}]}}
+ const clock=storyNarrationClock(project),joined=await joinWithSpokenGap([clip,clip],.17,clock)
+ const timeline=joined.speechTimeline,starts=storySceneStarts(clock,timeline,joined.durationSeconds)
+ assert(Math.abs(timeline[0].start-1)<1/44100)
+ assert(Math.abs(timeline[1].start-timeline[0].end-2)<1/44100)
+ assert(Math.abs(joined.durationSeconds-timeline[1].end-1)<1/44100)
+ assert.equal(starts.length,5);assert(starts.every((t,i)=>i===0||t>starts[i-1]))
+ assert(timeline[0].end-timeline[0].start>.79,'Internal pause was shortened')
+ fs.writeFileSync(path.join(dir,'story-clock.mp3'),joined.audioBuffer)
+ execFileSync(ffmpeg,['-v','error','-i',path.join(dir,'story-clock.mp3'),'-f','null','-'])
+ console.log('PASS: actual tone decode, external silence trimming, internal pause, 0.17s spoken gap, leading/intermediate/trailing silent cuts, monotonic scene clock; technical fixture only')
+})().catch(e=>{console.error(e);process.exitCode=1})

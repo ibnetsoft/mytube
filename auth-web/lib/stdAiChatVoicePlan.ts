@@ -5,7 +5,8 @@ export function planVoiceAuditions(project:any,catalog:any[],preferences='') {
     const rows=(project.project_payload?.subtitles||[]).filter((r:any)=>String(r.text||'').trim())
     if(!rows.length)throw Error('발화 원문이 있는 자막을 저장해 주세요.')
     const names=[...new Set<string>(rows.map(voiceRole))]
-    const characters=Array.isArray(project.project_payload?.structure?.characters)?project.project_payload.structure.characters:[]
+    const structure=project.project_payload?.structure||{}
+    const characters=[...(Array.isArray(structure.characters)?structure.characters:[]),...(structure.main_character?[structure.main_character]:[]),...(Array.isArray(structure.supporting_characters)?structure.supporting_characters:[])]
     return names.map(role=>{
         const own=rows.filter((r:any)=>voiceRole(r)===role)
         if(role==='narrator'&&own.some((r:any)=>r.dialogue_kind==='dialogue'||r.dialogue_override===true))throw Error('대사의 화자 이름을 먼저 확인해 주세요.')

@@ -83,6 +83,8 @@ def package(workflow, request, applied=None):
         spoken='\n'.join(b['text'] for b in r['spoken_blocks'])
         scenes.append({**r,'scene_number':n,'scene_order':n,'scene_text':spoken,'narration':spoken})
     structure={'scenes':scenes,'manual_workflow_contract':CONTRACT}
+    from worker.story_animation_guidance import applies as story_animation
+    if story_animation(request):structure['characters']=copy.deepcopy(first.get('characters',[]))
     performance = manual_performance(first['scenes'], required=first.get('audio_tags_contract') == 'elevenlabs_audio_tags/v1')
     if performance is not None:
         structure['audio_performance'] = performance
@@ -163,6 +165,9 @@ def generate(index, request, workflow, identity, notify, runner=None):
     from worker.generation_validation import validated_stage
     def validate_generated(value):
         validate(index, value, workflow)
+        if index == 0:
+            from worker.story_animation_guidance import validate as validate_story
+            validate_story(value, request)
         if index == 1 and shorts_plan: validate_image_handoff(value, workflow)
         if index == 0:
             validate_manual_tags(value['scenes'], required=True)
@@ -171,6 +176,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
     if shopping(request):
         from worker.shopping_shorts_plan import stage_task as shopping_stage_task
         shopping_task = '\n' + DIRECTIVE + shopping_stage_task(workflow['shopping_product_analysis'])
+    from worker.story_animation_guidance import applies as story_animation, TASK as STORY_TASK
+    if index == 0 and story_animation(request): shopping_task += '\n' + STORY_TASK
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
         f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request) + shopping_task,validate_generated)
     if index == 0:

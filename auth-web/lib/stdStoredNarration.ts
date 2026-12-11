@@ -1,6 +1,7 @@
 import { finalizeNarrationMp3 } from './stdNarrationMp3'
 import { VoicePerformance } from './stdVoicePerformance'
 import { joinWithSpokenGap } from './stdSpokenGap'
+import {storySceneStarts,type StoryClock} from './stdStoryNarrationClock'
 
 type Segment = { text: string; voiceId: string; direction?: string; performance?: VoicePerformance }
 type Resolved = { asset: any; cached: boolean }
@@ -64,7 +65,7 @@ export async function prepareStoredNarration(segments: Segment[], resolve: (
 export async function assembleStoredNarration(segments: Segment[], io: {
     resolve: (segment: Segment, index: number, cacheOnly: boolean) => Promise<Resolved | null>
     read: (asset: any) => Promise<Buffer>
-}, options: { allowGenerate?: boolean; spokenGapSeconds?: number } = {}) {
+}, options: { allowGenerate?: boolean; spokenGapSeconds?: number;storyClock?:StoryClock } = {}) {
     const deadline = Date.now() + 270_000
     const buffers: (Buffer | null)[] = Array(segments.length).fill(null)
     let reused = 0, generated = 0
@@ -112,8 +113,13 @@ export async function assembleStoredNarration(segments: Segment[], io: {
         else reused++
     })
     let elapsed = 0
-    const { audioBuffer, durations } = options.spokenGapSeconds === .17
-        ? await joinWithSpokenGap(buffers as Buffer[],.17) : await finalizeNarrationMp3(buffers as Buffer[])
+    const joined = options.spokenGapSeconds === .17
+        ? await joinWithSpokenGap(buffers as Buffer[],.17,options.storyClock) : await finalizeNarrationMp3(buffers as Buffer[])
+    const {audioBuffer,durations}=joined
+    if(options.storyClock&&'speechTimeline' in joined){
+        const timeline=joined.speechTimeline.map((t,index)=>({...t,text:segments[index].text,voice_id:segments[index].voiceId}))
+        return {audioBuffer,reused,generated,timeline,durationSeconds:joined.durationSeconds,sceneTimingStarts:storySceneStarts(options.storyClock,timeline,joined.durationSeconds)}
+    }
     const timeline = durations.map((duration, index) => {
         const start = elapsed
         elapsed += duration

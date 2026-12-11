@@ -18,12 +18,12 @@ export function StdAiChatVoiceFinish({run,api,onChanged}:{run:any;api:(path:stri
         catch(e){setError(e instanceof Error?e.message:'음성 작업을 확인하지 못했습니다.')}
         finally{setPending(false)}
     }
-    const picking=run.stage==='voice'&&data?.phase==='choose'&&run.state==='waiting_input'
-    const confirming=run.stage==='voice'&&data?.phase==='review'&&run.state==='waiting_input'
+    const picking=!data?.automatic&&run.stage==='voice'&&data?.phase==='choose'&&run.state==='waiting_input'
+    const confirming=!data?.automatic&&run.stage==='voice'&&data?.phase==='review'&&run.state==='waiting_input'
     const castReady=data?.cast?.every((role:any)=>role.selected_voice_id||choices[role.role])
     return <section className="mt-3 border-t border-white/15 pt-3" aria-label={ui('음성·최종 렌더 결과')}>
         {data?.cast?.length>0&&run.stage==='voice'&&<details open={picking} className="mt-2"><summary>{ui('캐릭터별 비교 음성')} · {(data.auditions||[]).filter((a:any)=>a.asset_id).length} / {data.auditions?.length||0}</summary>
-            <div className="mt-2 max-h-[55dvh] space-y-4 overflow-y-auto">{data.cast.map((role:any)=><fieldset key={role.role} disabled={pending||!picking} className="rounded border border-white/15 p-2"><legend className="px-1 font-semibold">{role.role==='narrator'?ui('내레이션'):role.label}</legend>
+            <div className="mt-2 max-h-[55dvh] space-y-4 overflow-y-auto">{data.cast.map((role:any)=><fieldset key={role.role} disabled={pending} className="rounded border border-white/15 p-2"><legend className="px-1 font-semibold">{role.role==='narrator'?ui('내레이션'):role.label}</legend>
                 <p className="whitespace-pre-wrap text-slate-300">{role.sample_text}</p>
                 {role.selected_voice_id?<p className="mt-2 text-blue-200">{ui('기존 성우 유지')} · {role.selected_voice_name}</p>:(data.auditions||[]).filter((a:any)=>a.role===role.role).map((audition:any)=><div key={audition.id} className="mt-2 border-t border-white/10 pt-2">
                     <label className="flex gap-2"><input type="radio" name={'cast-'+run.id+'-'+role.role} value={audition.id} disabled={pending||!picking||!audition.asset_id} checked={choices[role.role]===audition.id} onChange={()=>setChoices(old=>({...old,[role.role]:audition.id}))}/>{ui('후보')} {audition.slot+1} · {audition.voice_name}</label>

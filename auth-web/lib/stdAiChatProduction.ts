@@ -3,7 +3,7 @@ export const scriptFields = [
  {key:'title',label:'제목·주제',value:''},
  {key:'category',label:'카테고리',value:''},
  {key:'production_mode',label:'제작 유형',value:'standard',options:['standard','moving_comic']},
- {key:'script_style',label:'대본 유형',value:'story',options:['story','japanese_historical_documentary','japanese_domestic_drama']},
+ {key:'script_style',label:'대본 유형',value:'story',options:['story','story_animation_2d','japanese_historical_documentary','japanese_domestic_drama']},
  {key:'duration_minutes',label:'전체 길이(분)',value:15,min:1,max:360},
  {key:'chapter_minutes',label:'챕터 길이(분)',value:15,min:5,max:20},
  {key:'language',label:'언어',value:'ko',options:['ko','en','ja','es']},
@@ -22,7 +22,7 @@ export const scriptFields = [
  {key:'youtube_url',label:'참고 영상 URL(선택)',value:''},
  {key:'notes',label:'참조·음악·추가 요청(선택)',value:''},
 ] as const
-export const scriptOptionLabels:Record<string,string>={standard:'기본 영상',moving_comic:'모션 웹툰',story:'이야기',japanese_historical_documentary:'일본 역사 다큐',japanese_domestic_drama:'일본 생활극',ko:'한국어',en:'영어',ja:'일본어',es:'스페인어',auto:'자동',japanese_folktale:'일본 야담',vertical_webtoon_speed:'세로 웹툰',selective:'선택 씬',all_scenes:'모든 씬',hybrid:'선택 레이어',full_psd:'전체 레이어'}
+export const scriptOptionLabels:Record<string,string>={standard:'기본 영상',moving_comic:'모션 웹툰',story:'이야기',story_animation_2d:'2D 이야기 자동 제작',japanese_historical_documentary:'일본 역사 다큐',japanese_domestic_drama:'일본 생활극',ko:'한국어',en:'영어',ja:'일본어',es:'스페인어',auto:'자동',japanese_folktale:'일본 야담',vertical_webtoon_speed:'세로 웹툰',selective:'선택 씬',all_scenes:'모든 씬',hybrid:'선택 레이어',full_psd:'전체 레이어'}
 export const scriptDefaults = () => Object.fromEntries(scriptFields.map(f=>[f.key,f.value])) as Record<string,string|number>
 export function validatedScriptSettings(value:any) {
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==scriptFields.length)throw Error('모든 제작 설정을 확인해 주세요.')

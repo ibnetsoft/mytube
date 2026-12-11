@@ -145,6 +145,7 @@ export default function StdMemeStudio() {
             <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-4">
                 <div><Link href="/std" className="text-xs tracking-[.2em] text-slate-400 hover:text-white">AIR STUDIO / 영상 제작</Link><h1 className="mt-2 text-2xl font-bold">2D 밈 애니메이션</h1><p className="mt-1 text-sm text-slate-400">짧은 연기, 한마디 자막, 음악 박자를 연결하세요.</p></div>
                 <div className="flex flex-wrap gap-2">
+                    <Link href="/std/ai-chat" className="rounded-xl bg-lime-300 px-4 py-2.5 text-sm font-bold text-slate-950">주제로 2D 애니메이션 자동 제작</Link>
                     <button className={button} disabled={locked} onClick={() => download(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }), 'air-meme-project.json')}>편집본 JSON 저장</button>
                     <label className={`${button} cursor-pointer ${locked ? 'pointer-events-none opacity-40' : ''}`}>편집본 열기<input className="sr-only" type="file" accept=".json,application/json" disabled={locked} onChange={async e => {
                         const file = e.target.files?.[0]; e.target.value = ''; if (!file) return

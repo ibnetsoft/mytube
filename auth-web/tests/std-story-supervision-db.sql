@@ -1,0 +1,110 @@
+-- Protocol fixtures ONLY. Run inside a transaction and ROLLBACK; no media is generated.
+do $$
+declare owner text:='story-protocol-'||gen_random_uuid()||'@example.invalid';plan uuid:=gen_random_uuid();project uuid:=gen_random_uuid();run uuid:=gen_random_uuid();
+ lease uuid:=gen_random_uuid();worker text:='stopped-story-fixture-'||gen_random_uuid();job jsonb;claimed jsonb;input jsonb;settings jsonb;result jsonb;
+ bg uuid:=gen_random_uuid();pose uuid:=gen_random_uuid();audio uuid:=gen_random_uuid();sample uuid:=gen_random_uuid();assets jsonb;draft jsonb;rev timestamptz;payload jsonb;oldrev timestamptz;
+begin
+ settings:='{"voice":{"strategy":"codex_supervised"},"script":{"script_style":"story_animation_2d"}}';
+ insert into public.std_ai_chat_production_plans(id,owner_email,contract,message,locale,settings,settings_sha256)
+ values(plan,owner,'ai_chat_full_production_settings/v1','Technical fixture only','ko',settings,repeat('a',64));
+ insert into public.std_projects(id,employee_email,title,project_payload) values(project,owner,'Technical fixture only','{"script":"fixture","subtitles":[{"text":"fixture","scene_number":1,"voice_id":"test-voice","dialogue_speaker":"Fixture","dialogue_kind":"dialogue"}]}');
+ insert into public.std_project_scenes(project_id,scene_number) values(project,1);
+ insert into public.std_ai_chat_production_runs(id,plan_id,owner_email,plan_sha256,stage,state,project_id,scene_count,lease_token,lease_until,speech_hash)
+ values(run,plan,owner,repeat('a',64),'images','running',project,1,lease,now()+interval '5 minutes',repeat('b',64));
+ insert into public.std_ai_chat_workers(id,label,status) values(worker,'Stopped technical fixture','stopped');
+ insert into public.std_ai_chat_worker_owners(worker_id,owner_email,enabled) values(worker,owner,true);
+ select updated_at into rev from public.std_projects where id=project;
+ input:=jsonb_build_object('settings',settings,'project_id',project,'project_revision',rev,'scenes',(select jsonb_agg(jsonb_build_object('scene_number',scene_number,'updated_at',updated_at)) from public.std_project_scenes where project_id=project));
+ assert public.std_story_supervision_queue(run,null,'artwork',repeat('c',64),input) is null,'Null lease accepted';
+ job:=public.std_story_supervision_queue(run,lease,'artwork',repeat('c',64),input);
+ assert job->>'state'='queued';
+ assert public.std_story_supervision_queue(run,lease,'artwork',repeat('c',64),input)->>'id'=job->>'id','Duplicate queue';
+ assert public.std_story_supervision_claim('not-paired-fixture') is null;
+ claimed:=public.std_story_supervision_claim(worker);assert claimed->>'id'=job->>'id';
+ assert not public.std_story_supervision_renew((job->>'id')::uuid,worker,gen_random_uuid(),'fixture');
+ begin
+  perform public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,'{"contract":"story_supervision_result/v1","source_hash":"wrong"}');
+  raise exception 'Mismatched result accepted';
+ exception when others then if sqlerrm='Mismatched result accepted' then raise;end if;end;
+ oldrev:=(input->'scenes'->0->>'updated_at')::timestamptz;
+ update public.std_project_scenes set updated_at=oldrev+interval '1 second' where project_id=project;
+ assert not public.std_story_supervision_source_current(project,input),'Scene edit not detected';
+ update public.std_project_scenes set updated_at=oldrev where project_id=project;
+ update public.std_ai_chat_production_runs set cancel_requested=true where id=run;
+ assert not public.std_story_supervision_renew((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,'fixture');
+ assert not public.std_story_supervision_stop((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,'fixture',false),'Unconfirmed stop accepted';
+ assert public.std_story_supervision_stop((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,'fixture',true);
+ assert (select state='cancelled' from public.std_story_supervision_jobs where id=(job->>'id')::uuid);
+ perform public.std_story_supervision_control(owner,run,'retry');
+ update public.std_ai_chat_production_runs set cancel_requested=false where id=run;
+ claimed:=public.std_story_supervision_claim(worker);
+ assets:=jsonb_build_array(jsonb_build_object('id',bg,'project_id',project,'asset_type','other','scene_number',1,'file_name','fixture-not-media.png','mime_type','image/png','file_size',100,'status','uploaded',
+ 'metadata',jsonb_build_object('kind','video_toon_library','role','background','gcs_bucket','fixture','gcs_path','std-projects/'||project||'/story-supervision/'||(job->>'id')||'/fixture.png','sha256',repeat('d',64),'review',jsonb_build_object('sha256',repeat('d',64),'passed',true,'observations','Technical DB fixture only; no image exists'))));
+ draft:=jsonb_build_object('contract','video_toon/v1','enabled',true,'scenes',jsonb_build_object('1',jsonb_build_object('kind','stage','title','Technical fixture','background_asset_id',bg,'actors','[]'::jsonb,'messages','[]'::jsonb)));
+ result:=jsonb_build_object('contract','story_supervision_result/v1','source_hash',repeat('c',64),'assets',assets,'draft',draft,'quality_notes',jsonb_build_array('Technical fixture; never production media'));
+ assert public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,result);
+ assert not public.std_story_supervision_adopt(run,null,(job->>'id')::uuid,rev,assets,draft),'Adopt accepted null lease';
+ assert public.std_story_supervision_adopt(run,lease,(job->>'id')::uuid,rev,assets,draft);
+ assert (select asset_status='ready' and metadata->>'image_asset_id' is not null and metadata->>'image_url' like '/api/std/projects/%' from public.std_project_scenes where project_id=project);
+ assert (select count(*)=2 from public.std_project_assets where project_id=project),'Library and selected background missing';
+ -- Actual user-audio receipts must never be fabricated by supervised wrappers.
+ update public.std_ai_chat_production_runs set stage='voice',voice_phase='choose' where id=run;
+ select updated_at,project_payload into rev,payload from public.std_projects where id=project;
+ input:=jsonb_build_object('settings',settings,'project_id',project,'project_revision',rev,'scenes',(select jsonb_agg(jsonb_build_object('scene_number',scene_number,'updated_at',updated_at)) from public.std_project_scenes where project_id=project));
+ insert into public.std_project_assets(id,project_id,asset_type,file_name,status,metadata) values(audio,project,'audio','fixture-no-audio.wav','uploaded','{"technical_fixture":true}');
+ insert into public.std_ai_chat_voice_cast(run_id,role,label,sample_text,source_hash) values(run,'Fixture','Fixture','fixture',repeat('b',64));
+ insert into public.std_ai_chat_voice_auditions(id,run_id,role,slot,voice_id,voice_name,asset_id,sha256) values(sample,run,'Fixture',0,'test-voice','Fixture',audio,repeat('e',64));
+ job:=public.std_story_supervision_queue(run,lease,'cast',repeat('f',64),input);claimed:=public.std_story_supervision_claim(worker);
+ result:=jsonb_build_object('contract','story_supervision_result/v1','source_hash',repeat('f',64),'choices',jsonb_build_object('Fixture',sample),'comparisons','[]'::jsonb);
+ assert public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,result);
+ payload:=payload||jsonb_build_object('voice_map',jsonb_build_object('Fixture','test-voice'));
+ assert public.std_story_supervision_select_cast(run,lease,(job->>'id')::uuid,rev,payload,repeat('1',64));
+ assert (select selection_receipt->>'method'='codex_actual_audio_comparison' from public.std_ai_chat_voice_cast where run_id=run);
+ -- Bounded repair retains original files/cast/words and all selected-audio pointers.
+ update public.std_ai_chat_production_runs set state='running',voice_phase='review',voice_asset_id=audio,voice_sha256=repeat('e',64) where id=run;
+ update public.std_projects set project_payload=project_payload||jsonb_build_object('subtitle_source_audio_id',audio,'audio_url','/audio?assetId='||audio,'tts_url','/audio?assetId='||audio),progress_payload=jsonb_build_object('tts_asset_id',audio,'subtitle_tts_completed',true) where id=project;
+ select updated_at,project_payload into rev,payload from public.std_projects where id=project;
+ input:=input||jsonb_build_object('project_revision',rev);
+ job:=public.std_story_supervision_queue(run,lease,'voice',repeat('2',64),input);claimed:=public.std_story_supervision_claim(worker);
+ result:=jsonb_build_object('contract','story_supervision_result/v1','source_hash',repeat('2',64),'voice_sha256',repeat('e',64),'repairs',jsonb_build_array(jsonb_build_object('subtitle_index',0,'direction','Fixture repair','reason','Technical fixture')));
+ assert public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,result);
+ payload:=jsonb_set(payload,'{subtitles,0,voice_direction}','"Fixture repair"');
+ assert public.std_story_supervision_repair_voice(run,lease,(job->>'id')::uuid,rev,payload,repeat('3',64),null);
+ assert (select voice_repairs=1 and voice_phase='synthesize' and jsonb_array_length(voice_history)=1 from public.std_ai_chat_production_runs where id=run);
+ update public.std_ai_chat_production_runs set voice_phase='review',voice_asset_id=audio,voice_sha256=repeat('4',64) where id=run;
+ select updated_at,project_payload into rev,payload from public.std_projects where id=project;
+ input:=input||jsonb_build_object('project_revision',rev);
+ job:=public.std_story_supervision_queue(run,lease,'voice',repeat('4',64),input);claimed:=public.std_story_supervision_claim(worker);
+ result:=jsonb_build_object('contract','story_supervision_result/v1','source_hash',repeat('4',64),'voice_sha256',repeat('4',64),'preferred_voice_sha256',repeat('e',64),'repairs','[]'::jsonb);
+ assert public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,result);
+ select payload||(h->'audio_binding') into payload from public.std_ai_chat_production_runs r cross join lateral jsonb_array_elements(r.voice_history) h where r.id=run;
+ assert public.std_story_supervision_repair_voice(run,lease,(job->>'id')::uuid,rev,payload,repeat('5',64),audio);
+ assert (select voice_repairs=2 and voice_sha256=repeat('e',64) from public.std_ai_chat_production_runs where id=run);
+ assert (select project_payload->>'subtitle_source_audio_id'=audio::text and progress_payload->>'tts_asset_id'=audio::text from public.std_projects where id=project);
+ select updated_at into rev from public.std_projects where id=project;
+ input:=input||jsonb_build_object('project_revision',rev);
+ job:=public.std_story_supervision_queue(run,lease,'voice',repeat('6',64),input);claimed:=public.std_story_supervision_claim(worker);
+ result:=jsonb_build_object('contract','story_supervision_result/v1','source_hash',repeat('6',64),'voice_sha256',repeat('e',64),'repairs','[]'::jsonb,'quality_notes','[]'::jsonb);
+ assert public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,result);
+ assert public.std_story_supervision_review_voice(run,lease,(job->>'id')::uuid);
+ assert (select stage='postproduction' and voice_review->>'method'='codex_actual_audio_model_input_review' from public.std_ai_chat_production_runs where id=run);
+ job:=public.std_story_supervision_queue(run,lease,'sound',repeat('7',64),input);claimed:=public.std_story_supervision_claim(worker);
+ result:=jsonb_build_object('contract','story_supervision_result/v1','source_hash',repeat('7',64),'assets','[]'::jsonb,'sfx_cues','[]'::jsonb,'quality_notes',jsonb_build_array('Technical silence fixture'));
+ assert public.std_story_supervision_publish((job->>'id')::uuid,worker,(claimed->>'lease_token')::uuid,result);
+ assert public.std_story_supervision_adopt_sound(run,lease,(job->>'id')::uuid,rev);
+ assert (select progress_payload#>>'{story_sound,run_id}'=run::text from public.std_projects where id=project);
+ assert public.std_story_supervision_control_run('other-fixture@example.invalid',run,1,'cancel')->>'error'='missing';
+ -- Confirmed profile starts on the current unified server without a script-only pairing.
+ update public.std_ai_chat_production_runs set state='cancelled' where id=run;
+ plan:=gen_random_uuid();
+ insert into public.std_ai_chat_production_plans(id,owner_email,contract,message,locale,settings,settings_sha256) values(plan,owner,'ai_chat_full_production_settings/v1','Technical start fixture','ko',settings,repeat('8',64));
+ worker:='server-'||replace(gen_random_uuid()::text,'-','');
+ insert into public.std_ai_chat_workers(id,label,status,heartbeat_at) values(worker,'Technical stopped fixture process','online',clock_timestamp());
+ insert into public.std_execution_servers(worker_id,version,accepting_users) values(worker,'fixture',true);
+ result:=public.std_story_supervision_start(owner,plan,repeat('8',64));
+ assert result->>'id' is not null,'Unified-server start rejected';
+ assert public.std_story_supervision_start(owner,plan,repeat('8',64))->>'id'=result->>'id','Duplicate unified start';
+ assert not has_table_privilege('anon','public.std_story_supervision_jobs','SELECT');
+ assert not has_function_privilege('authenticated','public.std_story_supervision_claim(text)','EXECUTE');
+end $$;
+select 'PASS: source/scene/lease/owner fences, cancellation, idempotent queue, atomic artwork pointers, supervised receipts, RLS; rolled-back fixtures only' as result;

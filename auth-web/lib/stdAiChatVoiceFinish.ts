@@ -10,6 +10,8 @@ import {postworkMotion} from './stdSubmittedVideoPostwork'
 import {motionForProject} from './stdMotionStudio'
 import {registerMotionAutomation} from './stdMotionAutomation'
 import {createGcsSignedReadUrl} from './gcsStorage'
+import {auditionSupervision,fullVoiceSupervision,supervision,repairSupervisedVoice} from './stdStorySupervision'
+import {isStoryAnimation} from './stdStoryAnimation'
 
 async function read(query:any){const r=await query;if(r.error)throw new ProductionPlanError('제작 단계 저장에 실패했습니다. 현재 상태를 다시 확인해 주세요.',r.error.code==='P0001'?409:503);return r.data}
 const call=(name:string,args:any)=>read(db.rpc(name,args))
@@ -36,10 +38,12 @@ async function selectedAudio(run:any,project:any){
 }
 export async function finishVoiceState(owner:string,id:string){
     const run=await ownedFinishRun(owner,id)
+    const plan=await read(db.from('std_ai_chat_production_plans').select('settings').eq('id',run.plan_id).eq('owner_email',owner).maybeSingle())
     const [cast,auditions]=await Promise.all([castFor(id),auditionsFor(id)])
     const final=run.final_asset_id?await read(db.from('std_project_assets').select('review:metadata->review').eq('id',run.final_asset_id).eq('project_id',run.project_id).maybeSingle()):null
-    return {phase:run.voice_phase,cast:cast.map((r:any)=>({role:r.role,label:r.label,sample_text:r.sample_text,selected_voice_id:r.selected_voice_id,selected_voice_name:r.selected_voice_name})),auditions,
-        voice_asset_id:run.voice_asset_id,voice_sha256:run.voice_sha256,final_asset_id:run.final_asset_id,final_sha256:run.final_sha256,quality_notes:final?.review?.quality_notes||[]}
+    const notes=await read(db.from('std_story_supervision_jobs').select('kind,notes:result->quality_notes').eq('run_id',run.id).eq('state','completed').order('created_at').limit(30))
+    return {phase:run.voice_phase,automatic:plan?.settings?.voice?.strategy==='codex_supervised',cast:cast.map((r:any)=>({role:r.role,label:r.label,sample_text:r.sample_text,selected_voice_id:r.selected_voice_id,selected_voice_name:r.selected_voice_name})),auditions,
+        voice_asset_id:run.voice_asset_id,voice_sha256:run.voice_sha256,final_asset_id:run.final_asset_id,final_sha256:run.final_sha256,quality_notes:[...notes.flatMap((n:any)=>(n.notes||[]).map((v:any)=>typeof v==='string'?{category:n.kind,detail:v}:{category:n.kind,...v})),...(final?.review?.quality_notes||[])]}
 }
 export async function finishVoiceAction(owner:string,id:string,body:any){
     const run=await ownedFinishRun(owner,id)
@@ -77,13 +81,15 @@ export async function finishVoiceAction(owner:string,id:string,body:any){
 
 export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Promise<any>){
     const project=await projectFor(run)
+    const supervised=run.plan.settings.voice?.strategy==='codex_supervised'
+    const model=project.project_payload?.tts_model_id||(isStoryAnimation(run.plan.settings)?'eleven_v4':'eleven_multilingual_v2')
     if(run.stage==='voice'){
         requireSpeech(run,project)
         if(run.voice_phase==='prepare'){
             // Explicitly finalized recordings are reused, never silently regenerated.
             if(project.progress_payload?.subtitle_tts_completed&&project.progress_payload?.tts_asset_id){
                 const audio=await selectedAudio(run,project)
-                return checkpoint({voice_phase:'review',speech_hash:voiceSpeechHash(project),voice_asset_id:audio.id,voice_sha256:audio.metadata.sha256,state:'waiting_input',detail:'기존 확정 음성을 보존했습니다. 실제 음성을 확인해 주세요.'})
+                return checkpoint({voice_phase:'review',speech_hash:voiceSpeechHash(project),voice_asset_id:audio.id,voice_sha256:audio.metadata.sha256,state:supervised?'running':'waiting_input',detail:supervised?'기존 확정 음성 보존 · Codex 실제 음성 검토 준비':'기존 확정 음성을 보존했습니다. 실제 음성을 확인해 주세요.'})
             }
             const response=await listVoices(new Request('https://studio.airing.work/api/std/voices'))
             const catalog=await response.json();if(!response.ok)throw Error('성우 후보를 불러오지 못했습니다.')
@@ -96,7 +102,7 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
             const cast=await castFor(run.id),auditions=await auditionsFor(run.id),sample=auditions.find((a:any)=>!a.asset_id)
             if(sample){
                 const role=cast.find((r:any)=>r.role===sample.role)
-                const response=await runTts({text:role.sample_text,voice_id:sample.voice_id,provider:'elevenlabs',model_id:project.project_payload?.tts_model_id||'eleven_multilingual_v2',speed:project.project_payload?.tts_speed||1,
+                const response=await runTts({text:role.sample_text,voice_id:sample.voice_id,provider:'elevenlabs',model_id:model,speed:project.project_payload?.tts_speed||1,
                     mode:'vrew_segment_preview',segment_index:-1,preserve_existing_audio:true,production_run_id:run.id},authFor(project),project)
                 const result=await response.json();if(!response.ok||!result.asset?.id)throw new Error(result.error||'비교 음성 저장을 확인하지 못했습니다.')
                 await call('std_ai_chat_audition_result',{p_run:run.id,p_lease:run.lease_token,p_audition:sample.id,p_asset:result.asset.id})
@@ -107,16 +113,24 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
                 await call('std_ai_chat_select_cast',{p_owner:run.owner_email,p_run:run.id,p_revision:run.revision,p_speech_hash:run.speech_hash,p_project_revision:project.updated_at,p_payload:payload,p_next_hash:voiceSpeechHash({...project,project_payload:payload}),p_choices:{}})
                 return checkpoint({voice_phase:'synthesize',detail:'기존 성우를 유지해 음성 제작 준비'})
             }
-            return checkpoint({voice_phase:'choose',state:'waiting_input',detail:'비교 음성이 준비되었습니다. 화자별 성우를 선택해 주세요.'})
+            return checkpoint({voice_phase:'choose',state:supervised?'running':'waiting_input',detail:supervised?'실제 대사 후보 준비 완료 · Codex 성우 비교 중':'비교 음성이 준비되었습니다. 화자별 성우를 선택해 주세요.'})
         }
-        if(run.voice_phase==='choose')return checkpoint({state:'waiting_input',detail:'비교 음성이 준비되었습니다. 화자별 성우를 선택해 주세요.'})
+        if(run.voice_phase==='choose'){
+            if(!supervised)return checkpoint({state:'waiting_input',detail:'비교 음성이 준비되었습니다. 화자별 성우를 선택해 주세요.'})
+            const cast=await castFor(run.id),auditions=await auditionsFor(run.id),result=await auditionSupervision(run,project,cast,auditions)
+            if(!result)return checkpoint({detail:'Codex가 실제 녹음 후보와 대사 문맥을 비교하고 있습니다.'})
+            const selected=cast.map((c:any)=>{if(c.selected_voice_id)return c;const sample=auditions.find((a:any)=>a.id===result.choices[c.role]&&a.role===c.role);return {...c,selected_voice_id:sample.voice_id,selected_voice_name:sample.voice_name}})
+            const payload=applyVoiceCast(project,selected)
+            if(!await call('std_story_supervision_select_cast',{p_run:run.id,p_lease:run.lease_token,p_job:result.job_id,p_revision:project.updated_at,p_payload:payload,p_next_hash:voiceSpeechHash({...project,project_payload:payload})}))throw Error('캐스트 선택 전 실행 권한이 바뀌었습니다.')
+            return checkpoint({detail:'실제 녹음 비교·캐스트 선택 완료 · 전체 음성 제작 준비'})
+        }
         if(run.voice_phase==='synthesize'){
             if(!run.voice_job_id){
                 const rows=project.project_payload?.subtitles||[],cast=await castFor(run.id)
                 const payload=applyVoiceCast(project,cast)
                 const segments=rows.filter((r:any)=>String(r.text||'').trim()).map((r:any)=>({text:r.text,voice_id:r.voice_id,direction:r.voice_direction||'',...(r.voice_performance?{performance:r.voice_performance}:{})}))
                 if(segments.some((s:any)=>!s.voice_id))throw Error('모든 자막의 성우를 확인해 주세요.')
-                const body={provider:'elevenlabs',model_id:project.project_payload?.tts_model_id||'eleven_multilingual_v2',voice_id:payload.voice_id,voice_map:payload.voice_map,multi_voice:cast.length>1,voice_segments:segments,speed:project.project_payload?.tts_speed||1,preserve_existing_audio:true,spoken_gap_seconds:.17}
+                const body={provider:'elevenlabs',model_id:model,voice_id:payload.voice_id,voice_map:payload.voice_map,multi_voice:cast.length>1,voice_segments:segments,speed:project.project_payload?.tts_speed||1,preserve_existing_audio:true,spoken_gap_seconds:.17}
                 await call('std_ai_chat_enqueue_voice',{p_run:run.id,p_lease:run.lease_token,p_project_revision:project.updated_at,p_user:String(project.user_id),p_fingerprint:ttsJobFingerprint(body),p_source_hash:ttsSourceHash(project),p_body:body})
                 return checkpoint({detail:'선택한 성우로 전체 음성 생성 중'})
             }
@@ -127,7 +141,14 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
             if(job.status!=='completed')return checkpoint({detail:'선택한 성우로 전체 음성 생성 중'})
             const audio=await selectedAudio(run,project)
             if(audio.id!==job.result?.asset_id)throw Error('완료된 음성과 웹 선택 음성이 다릅니다.')
-            return checkpoint({voice_phase:'review',voice_asset_id:audio.id,voice_sha256:audio.metadata.sha256,state:'waiting_input',detail:'전체 음성이 저장되었습니다. 실제 음성을 확인한 뒤 렌더를 시작해 주세요.'})
+            return checkpoint({voice_phase:'review',voice_asset_id:audio.id,voice_sha256:audio.metadata.sha256,state:supervised?'running':'waiting_input',detail:supervised?'전체 음성 저장 완료 · Codex 전 구간 실제 음성 검토':'전체 음성이 저장되었습니다. 실제 음성을 확인한 뒤 렌더를 시작해 주세요.'})
+        }
+        if(run.voice_phase==='review'&&supervised){
+            const audio=await selectedAudio(run,project),result=await fullVoiceSupervision(run,project,audio)
+            if(!result)return checkpoint({detail:'Codex가 실제 전체 음성·대사 연결·연기를 검토하고 있습니다.'})
+            if(await repairSupervisedVoice(run,project,result))return checkpoint({detail:'문제 발화만 재녹음·후보 비교 중 · 원음과 나머지 녹음 보존'})
+            if(!await call('std_story_supervision_review_voice',{p_run:run.id,p_lease:run.lease_token,p_job:result.job_id}))throw Error('음성 검토 전 실행 권한이 바뀌었습니다.')
+            return checkpoint({stage:'postproduction',detail:'실제 음성 검토 기록 완료 · 연출·음향 준비'})
         }
         return checkpoint({state:'waiting_input',detail:'실제 완성 음성을 확인해 주세요.'})
     }
@@ -135,6 +156,15 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
     const audio=await selectedAudio(run,project)
     if(audio.id!==run.voice_asset_id||audio.metadata.sha256!==run.voice_sha256||!run.voice_review)throw new ProductionPlanError('확인한 확정 음성이 바뀌었습니다. 음성을 다시 확인해 주세요.',409)
     if(run.stage==='postproduction'){
+        if(supervised){
+            const completed=project.progress_payload?.story_sound?.run_id===run.id
+            if(!completed){
+                const result=await supervision(run,'sound',project,{recordings:[audio]})
+                if(!result)return checkpoint({detail:'Codex가 확정 시계에 맞춘 효과음·배경음악을 준비하고 있습니다.'})
+                if(!await call('std_story_supervision_adopt_sound',{p_run:run.id,p_lease:run.lease_token,p_job:result.job_id,p_revision:project.updated_at}))throw Error('음향 채택 전 실행 권한이 바뀌었습니다.')
+                return checkpoint({detail:'씬 음향 준비·등록 완료 · 최종 렌더 준비'})
+            }
+        }
         let prepared=project
         if(!motionForProject(project)){
             const payload={...project.project_payload,render_settings:{...project.project_payload?.render_settings,motion:postworkMotion(project)}}
@@ -158,6 +188,7 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
 }
 
 export async function cancelFinishPending(run:any){
+    const native=await read(db.from('std_story_supervision_jobs').select('id').eq('run_id',run.id).eq('state','working').limit(1));if(native?.length)return true
     if(run.voice_job_id){const job=await read(db.from('std_tts_jobs').select('status,lease_token').eq('id',run.voice_job_id).eq('production_run_id',run.id).maybeSingle());if(job&&['queued','processing'].includes(job.status))return true}
     if(run.render_job_id){const job=await read(db.from('std_project_assets').select('metadata').eq('id',run.render_job_id).eq('project_id',run.project_id).maybeSingle());if(job&&job.metadata?.state==='processing')return true}
     return false

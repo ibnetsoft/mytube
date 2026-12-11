@@ -58,6 +58,11 @@ def pending_roles(*, scene_only=False):
     from worker.workflow_roles import PREPARATION, POSTPRODUCTION, asset_query
     from ae_scene_preparation import claimable_filter as simple_filter
     roles=[]
+    from story_supervision_worker import worker_identity
+    story_worker=worker_identity(Path(os.getenv('AIR_STORY_WORKSPACE',str(ROOT))))
+    pending=requests.post(base+'/rest/v1/rpc/std_story_supervision_pending',headers=headers,json={'p_worker':story_worker},timeout=(5,15))
+    pending.raise_for_status()
+    if pending.json():roles.append('story_supervision')
     if exists('std_project_assets',{'metadata->>kind':'eq.wuxia_scene_ae','status':'in.(uploaded,assigned)',
             'or':simple_filter(),'and':'(or(metadata->>retry_after.is.null,metadata->>retry_after.lte.'+now()+'))'}):
         roles.append('scene_ae')
@@ -101,6 +106,7 @@ def ae_worker_source():
 def role_command(role):
     from worker.production_engine_policy import require_engine
     require_engine(role)
+    if role=='story_supervision':return [sys.executable,'-X','utf8','-u',str(ROOT/'worker/story_supervision_worker.py'),'--once']
     if role=='motion2d': return [sys.executable,'-u',str(ROOT/'worker/motion2d_queue_worker.py'),'--once']
     if role=='webtoon': return [sys.executable,'-u',str(ROOT/'worker/motion_automation_worker.py'),'--engine','webtoon','--once']
     if role=='filmcraft': return [sys.executable,'-u',str(ROOT/'worker/motion_automation_worker.py'),'--engine','filmcraft','--once']
@@ -158,7 +164,7 @@ class Supervisor:
     def choose(self,roles):
         if (HOME/'pause-render').exists():roles=[r for r in roles if r!='render']
         # Legacy topic/highlight discovery cannot bypass user submission.
-        roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','scene_ae','motion_preview','motion2d')]
+        roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','scene_ae','motion_preview','motion2d','story_supervision')]
         available=[r for r in roles if time.monotonic()>=self.retry_after.get(r,0)]
         if 'render' in available: return 'render'
         return next((r for r in available if r!=self.last_role),available[0] if available else None)

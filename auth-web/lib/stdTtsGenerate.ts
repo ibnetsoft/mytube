@@ -1,4 +1,5 @@
 import { changeMp3Tempo } from '@/lib/stdNarrationMp3'
+import {storyNarrationClock} from './stdStoryNarrationClock'
 import {assertChatTtsActive} from './stdAiChatTtsGuard'
 import { preserveAudioAnchors } from '@/lib/stdAudioAnchors'
 import { normalizeVoicePerformance, performanceTextForChunk, elevenLabsVoiceSettings, VoicePerformance } from '@/lib/stdVoicePerformance'
@@ -892,6 +893,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
         let elevenLabsKeyInspections: any[] = []
         let segmentReuse: { reused: number; generated: number } | null = null
         let subtitleTimeline: { text: string; voice_id: string; start: number; end: number }[] | null = null
+        let storyTiming:{durationSeconds:number;sceneTimingStarts:number[]}|undefined
         const prepareOnly = body?.mode === 'prepare_narration_segments'
         const assembleOnly = body?.mode === 'assemble_narration_segments'
         if ((prepareOnly && (!voiceSegments.length || voiceSegments.length > (finalizeSubtitles ? BACKGROUND_NARRATION_BATCH_SIZE : NARRATION_BATCH_SIZE)))
@@ -992,7 +994,9 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
                     segment_reuse: { reused: prepared.reused, generated: prepared.generated } })
             }
             const assembled = await assembleStoredNarration(voiceSegments, narrationIo, { allowGenerate: !assembleOnly,
-                ...(body.spoken_gap_seconds===.17||shortsSelectedVideoScenes(project) !== null ? {spokenGapSeconds:.17} : {}) })
+                ...(body.spoken_gap_seconds===.17||shortsSelectedVideoScenes(project) !== null ? {spokenGapSeconds:.17} : {}),
+                ...(body.production_run_id?{storyClock:storyNarrationClock(project)}:{}) })
+            if('sceneTimingStarts' in assembled&&assembled.sceneTimingStarts)storyTiming={durationSeconds:assembled.durationSeconds!,sceneTimingStarts:assembled.sceneTimingStarts}
             audioBuffer = assembled.audioBuffer
             subtitleTimeline = assembled.timeline
             segmentReuse = { reused: assembled.reused, generated: assembled.generated }
@@ -1115,6 +1119,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
                 subtitle_timeline: subtitleTimeline,
                 ...(subtitleTimeline?.length ? { audio_format: 'mp3-44100-mono-seekable-v1',
                     duration_seconds: subtitleTimeline[subtitleTimeline.length - 1].end } : {}),
+                ...(storyTiming?{duration_seconds:storyTiming.durationSeconds,scene_timing_starts:storyTiming.sceneTimingStarts,story_clock_contract:'story_recorded_clock/v1'}:{}),
                 text_length: text.length, chunk_count: chunkCount, generated_by: auth.requester.email,
                 elevenlabs_key_slots: elevenLabsTrace?.keySlots || [],
                 elevenlabs_model_ids: elevenLabsTrace?.modelIds || [],

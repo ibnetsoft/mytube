@@ -19,7 +19,7 @@ class StartRequest(BaseModel):
     setting_country: str = Field(default='', max_length=80)
     era_region: str = Field(default='현대 지방 소도시', max_length=120)
     image_style: str = Field(default='실사', max_length=80)
-    script_style: Literal['story', 'japanese_historical_documentary', 'japanese_domestic_drama', 'nonverbal_preschool'] = 'story'
+    script_style: Literal['story', 'story_animation_2d', 'japanese_historical_documentary', 'japanese_domestic_drama', 'nonverbal_preschool'] = 'story'
     production_mode: Literal['standard', 'moving_comic', 'nonverbal_preschool'] = 'standard'
     direction_profile: Literal['auto', 'standard', 'japanese_folktale', 'vertical_webtoon_speed'] = 'auto'
     parallax_mode: Literal['selective', 'all_scenes'] = 'selective'

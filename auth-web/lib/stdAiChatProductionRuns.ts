@@ -2,6 +2,8 @@ import {supabaseAdmin as db} from './supabaseAdmin'
 import {registerChatProject,registerChatImage,ChatDeliveryError} from './stdAiChatDelivery'
 import {ProductionPlanError} from './stdAiChatProductionPlans'
 import {advanceVoiceAndRender,cancelFinishPending} from './stdAiChatVoiceFinish'
+import {isStoryAnimation} from './stdStoryAnimation'
+import {supervision,adoptArtwork,verifyAdoptedArtwork} from './stdStorySupervision'
 
 const columns='id,plan_id,state,stage,revision,project_id,script_request_id,current_request_id,scene_cursor,scene_count,detail,started_at,updated_at,voice_phase,voice_job_id,voice_asset_id,voice_sha256,render_job_id,final_asset_id,final_sha256,execution_limit'
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -22,11 +24,11 @@ export async function productionRuns(owner:string) {
 }
 export async function startProductionRun(owner:string,body:any) {
     if(body?.confirmed!==true||!uuid.test(body.plan_id)||!/^[a-f0-9]{64}$/.test(body.expected_hash))throw new ProductionPlanError('저장된 설정을 확인하고 제작 시작을 눌러 주세요.')
-    return rpc('std_ai_chat_production_start',{p_owner:owner,p_plan:body.plan_id,p_hash:body.expected_hash})
+    return rpc('std_story_supervision_start',{p_owner:owner,p_plan:body.plan_id,p_hash:body.expected_hash})
 }
 export async function controlProductionRun(owner:string,id:string,body:any) {
     if(!uuid.test(id)||!Number.isSafeInteger(body?.expected_revision)||!['cancel','retry'].includes(body.action))throw new ProductionPlanError('전체 제작 작업과 실행 상태를 확인해 주세요.')
-    return rpc('std_ai_chat_production_control',{p_owner:owner,p_id:id,p_revision:body.expected_revision,p_action:body.action})
+    return rpc('std_story_supervision_control_run',{p_owner:owner,p_id:id,p_revision:body.expected_revision,p_action:body.action})
 }
 
 export type ProductionRunPorts={
@@ -70,6 +72,10 @@ export async function advanceProductionRun(run:any,ports:ProductionRunPorts) {
         return checkpoint({stage:'images',project_id:delivery.project_id,scene_count:scenes.length,scene_cursor:1,current_request_id:null,detail:'웹 프로젝트 등록 완료 · 전체 씬 이미지 준비'})
     }
     if(run.stage==='images'){
+        if(isStoryAnimation(run.plan.settings)){
+            if(!ports.finish)throw Error('2D 자동 제작 실행 경로가 필요합니다.')
+            return ports.finish(run)
+        }
         if(run.scene_cursor>run.scene_count)return checkpoint({stage:'voice',current_request_id:null,detail:'대본과 전체 씬 이미지가 등록되었습니다. 음성 제작을 준비합니다.'})
         if(!child){
             const source=await ports.child(run.script_request_id)
@@ -104,7 +110,18 @@ export async function processProductionRuns(id?:string,interactive=false) {
     try{
         await advanceProductionRun(run,{
             child,checkpoint,
-            finish:r=>advanceVoiceAndRender(r,checkpoint),cancelFinishPending,
+            finish:async r=>{
+                if(r.stage==='images'&&isStoryAnimation(r.plan.settings)){
+                    const project=await read(db.from('std_projects').select('*').eq('id',r.project_id).eq('employee_email',r.owner_email).maybeSingle())
+                    if(!project||project.submitted_at||!['claimed','in_progress'].includes(project.status))throw Error('현재 제작 가능한 내 프로젝트가 아닙니다.')
+                    if(project.progress_payload?.story_artwork?.run_id===r.id){await verifyAdoptedArtwork(r,project);return checkpoint({stage:'voice',current_request_id:null,scene_cursor:r.scene_count+1,detail:'저장된 원화 채택 기록 확인 · 성우 오디션 준비'})}
+                    const result=await supervision(r,'artwork',project)
+                    if(!result)return checkpoint({detail:'Codex가 캐릭터·배경·표정·포즈 원화를 제작·검토하고 있습니다.'})
+                    if(!await adoptArtwork(r,project,result))throw Error('원화 채택 전 프로젝트 버전이 바뀌었습니다.')
+                    return checkpoint({stage:'voice',current_request_id:null,scene_cursor:r.scene_count+1,detail:'실제 인물·포즈 원화 등록 완료 · 성우 오디션 준비'})
+                }
+                return advanceVoiceAndRender(r,checkpoint)
+            },cancelFinishPending,
             dispatch:async(message,context,receipt)=>{
                 const result=await read(db.rpc('std_ai_chat_production_dispatch',{p_id:run.id,p_lease:run.lease_token,p_message:message,p_context:context,p_receipt:receipt}))
                 if(result?.error&&!['busy','stale'].includes(result.error))throw new Error(errors[result.error]||errors.invalid)
