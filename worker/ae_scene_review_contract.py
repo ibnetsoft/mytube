@@ -129,19 +129,23 @@ def render_review_matches(scene, audio, review, render_sha256):
         acting = plan.get('dialogue_acting_plan') or {}
         if acting.get('tracks'):
             executed = review.get('dialogue_acting') or {}
-            if executed.get('tracks') != acting['tracks'] or executed.get('timing_status') != 'bound_to_recorded_subtitles':
+            if (executed.get('tracks') != acting['tracks'] or executed.get('timing_status') != 'bound_to_recorded_subtitles'
+                    or executed.get('style') != acting.get('style')):
                 return False
-            expected_cues = [(track['actor'], state['quote'], state['phase'])
+            expected_cues = [(track['actor'], state['quote'], state['phase'], state.get('offset_frames', 0), state.get('beat'))
                              for track in acting['tracks'] for state in track['variants'][1:]]
             cues = executed.get('bound_cues') or []
-            if [(c.get('actor'), c.get('quote'), c.get('phase')) for c in cues] != expected_cues:
+            if [(c.get('actor'), c.get('quote'), c.get('phase'), c.get('offset_frames', 0), c.get('beat')) for c in cues] != expected_cues:
                 return False
             for cue in cues:
                 a, b, frame = cue.get('subtitle_start'), cue.get('subtitle_end'), cue.get('frame')
                 if not all(_number(v) for v in (a, b, frame)) or not scene['start'] <= a < b <= scene['end'] + 1e-6:
                     return False
                 at = a if cue['phase'] == 'start' else b
-                if frame != math.floor((at-scene['start'])*24+.5) or not 0 < frame < video['frames']:
+                offset = cue.get('offset_frames', 0)
+                if type(offset) is not int or not -6 <= offset <= 12 or offset and acting.get('style') != 'expressive_stationary':
+                    return False
+                if frame != math.floor((at-scene['start'])*24+.5) + offset or not 0 < frame < video['frames']:
                     return False
                 expected_times.extend(max(0, min(video['frames']-1, frame+d))/24 for d in (-1, 0, 1))
         return all(any(_close(expected, actual, 1e-5) for actual in observed) for expected in expected_times)

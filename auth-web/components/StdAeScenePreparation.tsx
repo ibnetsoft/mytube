@@ -6,7 +6,7 @@ import { DIALOGUE_ACTING_CONTRACT } from '../lib/stdDialogueActing'
 
 type Scene = {
     depth_effects_reason?: string; depth_effects?: string[]; number: number; title: string; source: { id: string; file_name: string } | null
-    preparation: { id: string; enabled: boolean; state: string; direction_text: string; requested_effects?: string[]; dialogue_acting?: { enabled: boolean } | null; error: string; progress: string; plan: any } | null
+    preparation: { id: string; enabled: boolean; state: string; direction_text: string; requested_effects?: string[]; dialogue_acting?: { enabled: boolean; style?: string } | null; error: string; progress: string; plan: any } | null
 }
 type Data = { editable: boolean; scenes: Scene[] }
 const statusText: Record<string, string> = { queued: '준비 대기', processing: '레이어·연출 준비 중', prepared: '제출 준비 완료', failed: '수정 필요', stale: '다시 준비 필요', disabled: '사용 안 함' }
@@ -25,6 +25,7 @@ export default function StdAeScenePreparation({ projectId, headers, onPreparedSc
     const [number, setNumber] = useState(0), [drafts, setDrafts] = useState<Record<number, string>>({})
     const [effectDrafts, setEffectDrafts] = useState<Record<number, string[]>>({})
     const [actingDrafts, setActingDrafts] = useState<Record<number, boolean>>({})
+    const [actingStyles, setActingStyles] = useState<Record<number, string>>({})
     const [busy, setBusy] = useState(''), [error, setError] = useState('')
     const headerKey = JSON.stringify(headers), endpoint = `/api/std/projects/${projectId}/ae-scene`
     const read = useCallback(async (signal?: AbortSignal) => {
@@ -48,6 +49,7 @@ export default function StdAeScenePreparation({ projectId, headers, onPreparedSc
     const direction = scene ? drafts[scene.number] ?? scene.preparation?.direction_text ?? '' : ''
     const effects = scene ? effectDrafts[scene.number] ?? scene.preparation?.requested_effects ?? scene.depth_effects ?? [] : []
     const acting = scene ? actingDrafts[scene.number] ?? scene.preparation?.dialogue_acting?.enabled ?? false : false
+    const actingStyle = scene ? actingStyles[scene.number] ?? scene.preparation?.dialogue_acting?.style ?? 'natural' : 'natural'
     const locked = !data?.editable || Boolean(busy)
     const applyPreset = (preset: typeof EFFECT_PRESETS[number]) => {
         if (!scene) return
@@ -81,7 +83,8 @@ export default function StdAeScenePreparation({ projectId, headers, onPreparedSc
         setBusy('요청 중…'); setError('')
         try {
             const result = await json(endpoint, { action, scene_number: scene.number, source_asset_id: scene.source?.id, direction_text: direction, requested_effects: effects,
-                dialogue_acting: { contract: DIALOGUE_ACTING_CONTRACT, enabled: acting } })
+                dialogue_acting: { contract: DIALOGUE_ACTING_CONTRACT, enabled: acting,
+                    ...(actingStyle === 'expressive_stationary' ? {style: actingStyle} : {}) } })
             setData(result)
         } catch (e: any) { setError(e.message) }
         finally { setBusy('') }
@@ -109,6 +112,13 @@ export default function StdAeScenePreparation({ projectId, headers, onPreparedSc
                     <label className="flex items-center gap-2"><input type="checkbox" checked={acting} disabled={locked}
                         onChange={e => setActingDrafts(d => ({ ...d, [scene.number]: e.target.checked }))} />{ui('대화 연기 · 표정·시선·손짓')}</label>
                     <p className="mt-2 leading-relaxed text-gray-400">{ui('인물별로 분리된 PSD를 바탕으로 듣는 반응과 필요한 손짓을 새로 준비합니다. 원하는 연출에 인물 이름과 행동을 적어 주세요. 제출 후 확정 음성에 맞춰 연결하며, 휴대폰 글자는 원래 화면을 보존합니다.')}</p>
+                    {acting && <label className="mt-2 block">{ui('인물 연기 방식')}
+                        <select value={actingStyle} disabled={locked} onChange={e => setActingStyles(d => ({...d, [scene.number]: e.target.value}))} className="ml-2 rounded bg-[#242d3b] p-2 text-white">
+                            <option value="natural">{ui('일상 대화')}</option>
+                            <option value="expressive_stationary">{ui('과장된 표정·몸짓 · 제자리')}</option>
+                        </select>
+                    </label>}
+                    {acting && actingStyle === 'expressive_stationary' && <p className="mt-2 leading-relaxed text-cyan-100">{ui('동작을 준비하는 자세, 크게 반응하는 자세와 힘을 빼는 자세를 필요한 만큼 새로 그립니다. 발·앉은 자리와 소품 글자를 고정하고 대사 안에서 짧게 연결합니다.')}</p>}
                     {scene.preparation?.plan?.dialogue_acting_plan && <p className="mt-2 text-cyan-100">{ui('준비한 인물 연기')}: {(scene.preparation.plan.dialogue_acting_plan.tracks || []).map((t: any) => `${t.actor} ${t.variants?.length || 0}`).join(' · ') || ui('변경 필요 없음')} · {ui('최종 음성 연결은 제출 후 진행')}</p>}
                 </div>
                 <fieldset disabled={locked} className="space-y-2">

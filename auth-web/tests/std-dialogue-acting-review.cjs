@@ -19,4 +19,14 @@ test('acting output cannot pass without matching actor cues and before/on/after 
  assert.equal(aeSceneRenderReviewMatches(scene,audio,review,sha),true)
  review.dialogue_acting.bound_cues[0].actor='민준'
  assert.equal(aeSceneRenderReviewMatches(scene,audio,review,sha),false)
+ const cue=review.dialogue_acting.bound_cues[0],state=tracks[0].variants[1]
+ state.offset_frames=-4;state.beat='prepare';plan.dialogue_acting_plan.style='expressive_stationary'
+ scene.ae_scene.metadata.result.plan_sha256=review.plan_sha256=aeSceneHash(plan)
+ Object.assign(review.dialogue_acting,{style:'expressive_stationary'})
+ Object.assign(cue,{actor:'지우',offset_frames:-4,beat:'prepare',frame:44})
+ assert.equal(aeSceneRenderReviewMatches(scene,audio,review,sha),false)
+ setFrames([...ordinary,43/24,44/24,45/24])
+ assert.equal(aeSceneRenderReviewMatches(scene,audio,review,sha),true)
+ cue.offset_frames=-3
+ assert.equal(aeSceneRenderReviewMatches(scene,audio,review,sha),false)
 })

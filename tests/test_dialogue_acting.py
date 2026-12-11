@@ -116,3 +116,54 @@ def test_preparation_rejects_cast_changes_during_generation():
     assert preparation.input_is_current(snapshot, 'job', fingerprint, projects, assets, scenes)
     scenes[0]['spoken_blocks'][0]['speaker'] = '민준'
     assert not preparation.input_is_current(snapshot, 'job', fingerprint, projects, assets, scenes)
+
+
+def test_expressive_beats_share_a_quote_preserve_support_and_reuse_exact_base(tmp_path):
+    plan, files, request, proposal, runner, _, calls = fixture(tmp_path)
+    request['dialogue_acting']['style'] = 'expressive_stationary'
+    proposal['tracks'] = proposal['tracks'][:1]
+    track = proposal['tracks'][0]
+    track['fixed_bounds'] = [[0, 0, .1, .3]]
+    state = track['states'][0]
+    track['states'] = [{**state, 'beat': 'prepare', 'offset_frames': -4},
+                       {**state, 'beat': 'accent', 'offset_frames': 0},
+                       {**state, 'beat': 'settle', 'offset_frames': 8, 'return_to_base': True}]
+    def generate(**kwargs):
+        calls.append(kwargs)
+        with Image.open(kwargs['reference']) as picture:
+            image = picture.convert('RGBA')
+        image.putpixel((20, 20), (0, 0, 0, 0))  # Deliberately damage the fixed support.
+        image.putpixel((50, 20), (0, len(calls)*40, 100, 255))
+        image.putpixel((200, 100), (0, 0, 0, 255))  # Drift outside editing region.
+        out = kwargs['work_dir']/'candidate.png'; image.save(out)
+        return out
+    prepared, saved, _ = prepare(plan, files, request, runner, SimpleNamespace(generate=generate), tmp_path)
+    assert len(calls) == 2  # Recovery is the original recording of the pose, no new generation.
+    assert saved[-1]['path'] == files[0]['path']
+    with Image.open(saved[-3]['path']) as edited, Image.open(files[0]['path']) as original:
+        assert edited.getpixel((20,20)) == original.getpixel((20,20))
+        assert edited.getpixel((200,100)) == original.getpixel((200,100))
+        assert edited.getpixel((50,20)) != original.getpixel((50,20))
+    subtitles = [{'text':'내일 약속인데?', 'start':11, 'end':12}]
+    before = copy.deepcopy(subtitles)
+    bound, evidence = bind(prepared, subtitles, 10, 15)
+    assert [e['frame'] for e in evidence] == [44, 48, 56]
+    assert [e['beat'] for e in evidence] == ['prepare', 'accent', 'settle']
+    assert subtitles == before
+    assert bound['dialogue_acting_plan']['timing_status'] == 'bound_to_recorded_subtitles'
+
+
+@pytest.mark.parametrize('damage', ['missing_support', 'fractional_offset', 'travel_style', 'excess_offset'])
+def test_expressive_input_errors_fail_before_generation(tmp_path, damage):
+    plan, files, request, proposal, runner, generator, calls = fixture(tmp_path)
+    request['dialogue_acting']['style'] = 'expressive_stationary'
+    proposal['tracks'] = proposal['tracks'][:1]
+    track = proposal['tracks'][0]
+    track['fixed_bounds'] = [[0, 0, .1, .3]]
+    track['states'][0].update(beat='accent', offset_frames=0)
+    if damage == 'missing_support': track.pop('fixed_bounds')
+    if damage == 'fractional_offset': track['states'][0]['offset_frames'] = 1.5
+    if damage == 'excess_offset': track['states'][0]['offset_frames'] = 20
+    if damage == 'travel_style': request['dialogue_acting']['style'] = 'walk'
+    with pytest.raises(ValueError): prepare(plan, files, request, runner, generator, tmp_path)
+    assert not calls

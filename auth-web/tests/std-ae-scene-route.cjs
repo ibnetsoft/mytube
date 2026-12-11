@@ -99,3 +99,13 @@ test('dialogue acting is opt-in, persisted immutably, and rejected for unknown c
     assert.equal((await f.submit({ dialogue_acting: { ...setting, enabled: false } })).status, 202)
     assert.equal(f.state.assets[2].metadata.input.dialogue_acting, undefined)
 })
+
+test('expressive stationary style is frozen and unsupported travel cannot queue', async () => {
+    const f=fixture(), setting={contract:'dialogue_acting/v1',enabled:true,style:'expressive_stationary'}
+    assert.equal((await f.submit({dialogue_acting:setting})).status,202)
+    assert.deepEqual(f.state.assets[1].metadata.input.dialogue_acting,setting)
+    assert.equal((await f.submit({dialogue_acting:{...setting,style:'walk'}})).status,400)
+    assert.equal(f.state.assets.length,2)
+    const normalized=require('./load-ts.cjs')(require('node:path').join(__dirname,'../lib/stdDialogueActing.ts'))
+    assert.deepEqual(normalized.dialogueActingRequest({...setting,style:'natural'}),{contract:'dialogue_acting/v1',enabled:true})
+})
