@@ -215,3 +215,38 @@ def test_background_verification_promotes_only_the_bound_actual_result(result_fi
     assert snapshot['tasks'][IDENTITY]['state'] == 'completed'
     assert snapshot['tasks'][IDENTITY]['result']['asset_id'] == ASSET
     assert chat.media_path(IDENTITY).is_file()
+
+
+@pytest.mark.skipif(__import__('os').name != 'nt', reason='Windows standalone sandbox execution')
+def test_windows_cli_writes_only_attempt_scratch_and_explicit_outputs(tmp_path, monkeypatch):
+    import io
+    from pathlib import Path
+    import worker.codex_local_chat as module
+    captured={}
+    class Input(io.StringIO):
+        def close(self):captured['prompt']=self.getvalue();super().close()
+    class Process:
+        stdin=Input();stdout=io.StringIO('');stderr=io.StringIO('')
+        def wait(self,timeout):return 0
+    class Owner:
+        name='test-owned-job'
+        def start(self,command,**kwargs):captured.update(command=command,cwd=kwargs['cwd']);return Process()
+        def close(self):pass
+        def stop(self):return True
+    monkeypatch.setattr(module,'OwnedExecution',Owner)
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'owned-local'))
+    source=tmp_path/'admin-checkout';source.mkdir()
+    output=tmp_path/'approved-output';output.mkdir()
+    chat=LocalChat(tmp_path/'tenant',source,Pool())
+    chat._execution.key=(IDENTITY,2)
+    chat.data['tasks'][IDENTITY]={'mode':'chat','state':'working'}
+    command=['codex','exec','--sandbox','workspace-write','--add-dir',str(output),'-C',str(source),'--json','-']
+    assert list(chat.stream(command,'authorized task'))==[]
+    actual=captured['command'];scratch=Path(actual[actual.index('-C')+1])
+    assert scratch.is_relative_to(tmp_path/'owned-local')
+    assert scratch.parts[-2:]==(IDENTITY,'2')
+    assert captured['cwd']==str(scratch) and scratch.is_dir()
+    assert actual[actual.index('--add-dir')+1]==str(output)
+    assert '--skip-git-repo-check' in actual and '--sandbox' in actual
+    assert command[command.index('-C')+1]==str(source)
+    assert str(source) in captured['prompt']

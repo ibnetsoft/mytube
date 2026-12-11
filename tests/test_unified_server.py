@@ -121,3 +121,12 @@ def test_foreign_claim_rejected_before_launch(tmp_path):
     with pytest.raises(ValueError):server.start_record({'worker_id':'another','lease_token':'token'})
     assert not server.children and not server.journal.rows()
     server.journal.close()
+
+
+def test_queued_scene_director_cannot_hold_the_slot_its_render_engine_needs():
+    from worker.unified_server.job import director_needs_engine_slot
+    assert director_needs_engine_slot('scene_edit')
+    assert not director_needs_engine_slot('chat')
+    assert not director_needs_engine_slot('scene_edit',fast_patch=True)
+    assert not director_needs_engine_slot('scene_edit',queued_scene_tools=True)
+    assert director_needs_engine_slot('scene_edit',queued_scene_tools=False)

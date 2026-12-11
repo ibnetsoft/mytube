@@ -10,6 +10,11 @@ from .scheduler import tenant_key
 from .repair import RepairMixin
 
 
+def director_needs_engine_slot(mode,fast_patch=False,queued_scene_tools=False):
+    # Queued engines own the lock; their waiting director must leave it free.
+    return mode=='scene_edit' and not fast_patch and not queued_scene_tools
+
+
 def main(file):
     payload=json.loads(Path(file).read_text(encoding='utf-8'));record=payload['record'];directory=Path(payload['directory']).resolve()
     if Path(file).resolve().parent!=directory:raise ValueError('Invalid per-attempt directory')
@@ -33,7 +38,7 @@ def main(file):
         def stream(self,command,prompt,*,cwd=None):
             # Source preparation and registration do not occupy Adobe. Unknown
             # interactive scene programs remain conservative until classified.
-            if self.task.get('mode')=='scene_edit' and not getattr(self,'fast_patch',False):
+            if director_needs_engine_slot(self.task.get('mode'),getattr(self,'fast_patch',False),getattr(self,'queued_scene_tools',False)):
                 with self.scene_guard():yield from super().stream(command,prompt,cwd=cwd)
             else:yield from super().stream(command,prompt,cwd=cwd)
 

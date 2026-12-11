@@ -99,7 +99,7 @@ class LocalChat:
     def prepare_shell(self,command):
         key=self._execution.key
         probe=[command[0],'sandbox','-P','air-chat','-c','permissions.air-chat.extends=":workspace"',
-               '-c','permissions.air-chat.network.enabled=true','-C',str(self.workspace)]
+               '-c','permissions.air-chat.network.enabled=true','-C',command[command.index('-C')+1]]
         roots=[]
         for index,value in enumerate(command[:-1]):
             if value=='--add-dir':
@@ -120,7 +120,7 @@ class LocalChat:
         try:
             self.check_cancel()
             process=owner.start(probe,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                                cwd=str(self.workspace),env=standalone_environment())
+                                cwd=probe[probe.index('-C')+1],env=standalone_environment())
             while process.poll() is None:
                 self.check_cancel()
                 if time.monotonic()-started>timeout:
@@ -272,6 +272,20 @@ class LocalChat:
     def stream(self,command,prompt,*,cwd=None):
         key=getattr(self._execution,'key',None)
         task=self.data['tasks'].get(key[0],{}) if key else {}
+        if os.name=='nt' and key and '--sandbox' in command:
+            # Keep the source checkout read-only. Admin-owned repository ACLs
+            # cannot be updated by the standalone Windows sandbox helper.
+            # Only this attempt and the explicit --add-dir outputs are writable.
+            execution_base=Path(os.environ['LOCALAPPDATA'])/'AIRStudio/AIRWorker/state/chat-execution'
+            import hashlib
+            scope=hashlib.sha256(str(self.root.resolve()).encode()).hexdigest()[:20]
+            execution=(execution_base/scope/str(uuid.UUID(key[0]))/str(int(key[1]))).resolve()
+            execution.mkdir(parents=True,exist_ok=True)
+            command=list(command)
+            command[command.index('-C')+1]=str(execution)
+            if '--skip-git-repo-check' not in command:command.insert(command.index('exec')+1,'--skip-git-repo-check')
+            cwd=execution
+            prompt+='\n[Source workspace] '+str(self.workspace.resolve())+' . The current directory is this request attempt’s isolated scratch directory. Read source/context from the source workspace or the approved MCP tools; write only this attempt’s authorized output paths. Do not modify source code or other requests.'
         if os.name=='nt' and task.get('mode','scene_edit')=='scene_edit' and '--sandbox' in command:self.prepare_shell(command)
         events=queue.Queue(maxsize=128);reader_stop=threading.Event()
         owner=OwnedExecution();key=getattr(self._execution,'key',None)

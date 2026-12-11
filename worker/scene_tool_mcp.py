@@ -42,7 +42,10 @@ def stage(executor,directory):
         'source_context':'scene-repair-context.json','instructions':'Call scene_catalog and scene_context to read actual current tools, inputs, clock, source SHA and neighboring scenes. Then submit the structured plan before production.'},ensure_ascii=False),encoding='utf-8')
     executor.task['_scene_tool_plan_file']=str(directory/'scene-tool-plan.json')
     executor.save()
-    return tool_arguments(executor.workspace,file,code),direction_prompt(directory)
+    # Engine workers acquire AE/GPU only while producing a queued job.
+    # A director waiting on that queue must not occupy its engine slot.
+    executor.queued_scene_tools=True
+    return tool_arguments(executor.workspace,file,code),direction_prompt(directory)+'\nAE/Adobe 실행은 scene_run의 기존 렌더 큐로만 제출하라. 이 연출 프로세스에서 Adobe를 직접 실행하지 마라. 엔진 워커가 실제 작업 동안 공유 자원을 소유한다.'
 
 
 def sync(executor,directory):
