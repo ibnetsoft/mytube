@@ -126,9 +126,12 @@ class CloudExecutor(LocalChat):
             dispatch=plan_path(self);dispatch.parent.mkdir(parents=True,exist_ok=True)
             # The directory belongs to this request/attempt, including on an output junction.
             command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(dispatch.parent),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json']
+            from worker.chat_guidance_mcp import tool_arguments
+            command+=tool_arguments(self.workspace,self.record['owner_email'])
             if self.data.get('thread_id'):command+=['resume',self.data['thread_id']]
             command+=['-'];output=[];failed=False
             prompt=self.request_prompt(self.record['message'],self.record.get('context'),'chat')+dispatch_prompt(self,dispatch)
+            prompt+='\n[지침 원문 직접 읽기]\n문서 발췌로 충분하면 바로 답하라. 추가 원문이 필요하면 air_studio_guidance_v1의 list_guidance/search_guidance/read_guidance 읽기 전용 도구를 사용하라. 문서 조회를 셸 실행으로 돌리지 마라. read_guidance의 next_line으로 이어 읽을 수 있다. 이 도구는 승인된 에어스튜디오 지침만 읽고 파일 변경이나 제작을 수행하지 않는다.'
             for event in self.stream(command,prompt):
                 self.check_cancel()
                 if event.get('type')=='thread.started':self.data['thread_id']=event.get('thread_id');self.save()

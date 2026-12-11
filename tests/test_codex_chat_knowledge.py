@@ -106,3 +106,14 @@ def test_no_editor_still_receives_common_execution_and_target_rules():
 def test_korean_particles_and_episode_ordinals_do_not_break_title_search():
     assert '파천무혼' in terms('파천무혼이 어떤 작품이야? 2화 85씬')
     assert '2화' not in terms('파천무혼 2화')
+
+
+def test_operational_guides_and_local_changes_require_the_owner_binding(tmp_path,monkeypatch):
+    from worker import chat_desktop_sync
+    docs=tmp_path/'docs';docs.mkdir();(docs/'SCENE_SOUND_DIRECTING_GUIDE.md').write_text('# 음향 지침\nOWNER OPERATING GUIDANCE',encoding='utf-8')
+    row={**ROW,'message':'음향 지침'}
+    blocked=collect_context(Store(),row,tmp_path)
+    assert not blocked['document_catalog'] and not blocked['repository_changes']
+    monkeypatch.setattr(chat_desktop_sync,'synchronize',lambda *args:{'enabled':True,'turns':[]})
+    allowed=collect_context(Store(),row,tmp_path)
+    assert any('OWNER OPERATING GUIDANCE' in s['text'] for s in allowed['guidance'])

@@ -9,7 +9,6 @@ import re
 from pathlib import Path
 
 STOP_WORDS = {'몰라', '알려줘', '알려', '뭐야', '누구야', '대해서', '관련', '프로젝트', '현재', '작품', '방금', '이전', '그거', '있는', '어떤', '뭔지', '이름', '주인공', '등장인물', '대본', '내용', '질문', '확인', '검증', '연결'}
-GUIDES = ('docs/AI_CHAT_SHARED_CONTEXT.md', 'docs/AI_CHAT_FULL_PRODUCTION_SETUP.md')
 PROJECT_FIELDS = ('id,title,status,updated_at,language,script:project_payload->>script,'
     'series:project_payload->structure->>series_title,'
     'main_character:project_payload->structure->main_character,'
@@ -126,13 +125,31 @@ def collect_context(store, record, workspace):
                     'notes': [bounded(n, 1800) for n in memory.get('notes', [])[:16]]}
     except (OSError, ValueError, TypeError):
         result['warnings'].append('공유한 데스크톱 대화 메모 읽기 실패')
-    for name in GUIDES:
-        path = Path(workspace)/name
-        try:
-            if path.is_file() and path.stat().st_size <= 100000:
-                result['guidance'].append({'source': name, 'text': bounded(path.read_text(encoding='utf-8'), 6500)})
-        except OSError:
-            result['warnings'].append('운영 지침 읽기 실패: '+name)
+    from worker.chat_desktop_sync import synchronize
+    from worker.chat_guidance_library import guidance_context,repository_changes
+    operational_access=False
+    try:
+        desktop=synchronize(workspace,owner)
+        operational_access=desktop.get('enabled') is True
+        # Retain the private archive, send only relevant/recent excerpts to a turn.
+        query=terms(record['message']);turns=desktop.get('turns',[])
+        ranked=sorted(turns,key=lambda t:sum(token in json.dumps(t,ensure_ascii=False) for token in query),reverse=True)
+        selected={t['turn_id']:t for t in turns[-3:]+ranked[:3]}
+        remaining=20000;visible=[]
+        for turn in sorted(selected.values(),key=lambda t:t.get('completed_at') or 0):
+            item={**turn,'messages':[]}
+            for message in turn['messages']:
+                if remaining<100:break
+                text=message['text'][:remaining];item['messages'].append({**message,'text':text});remaining-=len(text)
+            visible.append(item)
+        result['automatic_desktop_context']={**desktop,'turns':visible}
+        if desktop.get('warning'):result['warnings'].append(desktop['warning'])
+    except (OSError,ValueError,TypeError):
+        result['warnings'].append('데스크톱 자동 공유 설정 확인 실패')
+    guides=guidance_context(workspace,record['message'],operational=operational_access)
+    result['guidance']=guides['excerpts'];result['document_catalog']=guides['catalog']
+    result['warnings'].extend(guides['warnings'])
+    result['repository_changes']=repository_changes(workspace) if operational_access else {}
     return result
 
 
@@ -143,5 +160,7 @@ def knowledge_prompt(bundle):
         '이미 제공된 대본과 인물·이전 대화로 질문에 바로 구체적으로 답하라. 확인하겠다는 예고만 답으로 끝내거나 사용자에게 자료를 다시 요구하지 마라. '
         '프로젝트 선택이 없어도 명시한 이름으로 찾은 자료를 사용한다. 여러 화는 같은 작품의 기록임을 구분한다. '
         '도구 추가 호출에 실패해도 이미 확인한 사실까지 모른다고 하지 말고, 확인된 답과 추가 확인이 필요한 부분을 구분한다. '
-        '미디어 파일을 실제 재생·검수했다고 추정하지 마라. 공유 메모는 명시적으로 전달한 데스크톱 대화의 요약이며 모든 사적 대화를 볼 수 있다는 뜻이 아니다.\n'
+        '미디어 파일을 실제 재생·검수했다고 추정하지 마라. 자동 공유는 동의한 에어스튜디오 대화 하나의 완료된 관련 발언만 대상으로 한다. 다른 프로젝트·개인 대화는 포함하지 않는다. '
+        '사용자 요청, 과거 assistant 보고, 실제 DB 상태와 문서 지침을 구분한다. 코드 커밋이나 지침 저장을 배포·미디어 완료로 해석하지 마라. '
+        '문서 질문에는 제공된 실제 원문을 읽고 파일명과 필요한 절을 근거로 답하라. 발췌만 받았으면 문서 전체를 읽었다고 말하지 마라.\n'
         + json.dumps(bundle, ensure_ascii=False))

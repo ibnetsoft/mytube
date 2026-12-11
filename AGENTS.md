@@ -4,6 +4,7 @@
 
 - Share AIR Studio context only. Before web-chat answers, supply owner-scoped web history and current named-project facts through `worker.codex_chat_knowledge`; do not require editor selection for questions. Prefer verified current sources over old assistant claims.
 - Explicit desktop-to-web sharing uses `docs/AI_CHAT_SHARED_CONTEXT.md` and an owner-bound AIR Studio summary. Never scrape unrelated projects, personal chats, secrets or another account. Current scope and execution/version/cancellation checks remain authoritative.
+- User authorization (2026-12-11): automatically share future AIR Studio content from this bound conversation and relevant code changes with the same owner's web chat. Use the read-only bound-thread sync and current directing/sound document library in `docs/AI_CHAT_SHARED_CONTEXT.md`; never broaden the binding to other chats/projects or treat a code/document change as verified media delivery.
 
 ## Natural-language web chat commands (2026-12-09)
 
