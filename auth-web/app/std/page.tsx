@@ -11464,6 +11464,7 @@ export default function StdPortalPage() {
                                                             onChange={e => {
                                                                 const newText = e.target.value
                                                                 const wasDialogue = isSubtitleDialogue(currentSub, selectedSubIndex)
+                                                                if (sceneAeEnabled && wasDialogue) sceneAe.rebindBubbleText(Number(currentSub.scene_number), selectedSubIndex, String(currentSub.text || ''), newText)
                                                                 const updatedSub = {
                                                                     ...currentSub,
                                                                     text: newText,

@@ -5,6 +5,14 @@ export const WUXIA_BUBBLE_PRESETS = catalog.presets
 export const WUXIA_BUBBLE_VERSION = catalog.version
 export const bubblePreset = (id: string) => WUXIA_BUBBLE_PRESETS.find(preset => preset.id === id)
 export type BubbleChoice = { row: number; text: string; style: string; center: [number, number]; tail?: [number, number] }
+
+/** Rebind only an explicitly edited source row; stale/reordered choices stay excluded. */
+export function rebindBubbleChoiceText(choices: BubbleChoice[], row: number, previousText: string, text: string): BubbleChoice[] {
+    const before = previousText.trim(), after = text.trim()
+    if (before === after || !choices.some(choice => choice.row === row && choice.text === before)) return choices
+    return choices.flatMap(choice => choice.row === row && choice.text === before
+        ? after ? [{ ...choice, text: after }] : [] : [choice])
+}
 type Point = [number, number]
 const bound = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 

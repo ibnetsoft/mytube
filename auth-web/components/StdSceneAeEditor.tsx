@@ -13,7 +13,7 @@ import StdSceneTypographyEditor, { newSceneTypographyItem } from './StdSceneTypo
 import type { EffectText } from '@/lib/stdEffectText'
 import StdSceneBubblePicker, { type BubbleLine } from './StdSceneBubblePicker'
 import StdBubbleLayoutEditor from './StdBubbleLayoutEditor'
-import type { BubbleChoice } from '@/lib/stdEditorBubbles'
+import { rebindBubbleChoiceText, type BubbleChoice } from '@/lib/stdEditorBubbles'
 import type { MotionActivity } from '@/lib/stdMotionJobStatus'
 import type { StdSceneEffectDirection } from '@/lib/stdSceneEffectChoice'
 import StdFaceExpressionDialog from './StdFaceExpressionDialog'
@@ -129,6 +129,19 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         update(number, { direction: saved.trim() === direction.trim() ? undefined : direction })
     const editBubbles = (number: number, choices: BubbleChoice[]) =>
         update(number, { bubble_choices: JSON.stringify(choices) === JSON.stringify(storedDrafts[number]?.bubble_choices ?? status[number]?.bubble_choices ?? []) ? undefined : choices })
+    const rebindBubbleText = (number: number, row: number, previousText: string, text: string) => {
+        setDrafts(previous => {
+            const saved = storedDrafts[number]?.bubble_choices ?? status[number]?.bubble_choices ?? []
+            const current = previous[number]?.bubble_choices ?? saved
+            const rebound = rebindBubbleChoiceText(current, row, previousText, text)
+            if (rebound === current) return previous
+            const base = previous[number] || { base: status[number]?.id ?? null, draft_revision: storedDrafts[number]?.revision ?? null }
+            const draft = { ...base, bubble_choices: JSON.stringify(rebound) === JSON.stringify(saved) ? undefined : rebound }
+            const next = { ...previous, [number]: draft }
+            if (draft.direction === undefined && draft.bubble_choices === undefined && draft.effect_texts === undefined && draft.whip_pan === undefined) delete next[number]
+            return next
+        })
+    }
     const editEffectTexts = (number: number, items: EffectText[]) =>
         update(number, { effect_texts: JSON.stringify(items) === JSON.stringify(storedDrafts[number]?.effect_texts ?? status[number]?.effect_texts ?? []) ? undefined : items })
     const editWhipPan = (number: number, value: SceneWhip | null) =>
@@ -315,7 +328,7 @@ export function useStdSceneAe(projectId: string, headers: Record<string, string>
         aeRead:async()=>{const response=await fetch(endpoint,{headers,cache:'no-store'});if(!response.ok)throw Error('AE 상태를 읽지 못했습니다.');const data=await response.json();if(project.current!==projectId)throw Error('프로젝트가 변경되었습니다.');return data.scenes?.[number]},
         aePlay:clipUrl,
     })
-    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>{nativeChecks.current.delete(scene);nativeRevision.current.set(scene,(nativeRevision.current.get(scene)||0)+1);setRenderers(previous=>({...previous,[scene]:renderer}))},action:nativeAction,clip:nativeClip}, projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, editEffectTexts, editWhipPan, saveChatInstruction,
+    return { native:{enabled:nativeEnabled,renderers,jobs:nativeJobs,busy:nativeBusy,select:(scene:number,renderer:'ae'|'air_motion')=>{nativeChecks.current.delete(scene);nativeRevision.current.set(scene,(nativeRevision.current.get(scene)||0)+1);setRenderers(previous=>({...previous,[scene]:renderer}))},action:nativeAction,clip:nativeClip}, projectId, headers, status, directionState, drafts, storedDrafts, saving, captionTarget, captionItem, selectCaption, editCaption, notice: sceneEffectNotice(locale, notice), locale, loaded, offline, edit, editBubbles, rebindBubbleText, editEffectTexts, editWhipPan, saveChatInstruction,
         workResults, requesting, soundWork, refreshSavedSound, requestSavedWork, runChatSceneCommand, saveScene: (number: number) => save([number]),
         saveDrafts: () => save(Object.keys(drafts).filter(n => !workPosting.current.has(Number(n))).map(Number)), discardLocalDraft, clipUrl }
 }
