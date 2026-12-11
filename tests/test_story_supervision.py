@@ -47,3 +47,22 @@ def test_cancellation_stops_only_owned_audio():
     def cancel():raise ChatCancelled()
     with pytest.raises(ChatCancelled):cancellable_request(lambda:time.sleep(.1),cancel,owner)
     assert owner.stopped
+
+@pytest.mark.parametrize('error,confirmed',[(2,True),(5,False)])
+def test_recovery_distinguishes_absent_windows_job_from_access_denied(tmp_path,monkeypatch,error,confirmed):
+    from types import SimpleNamespace
+    class Store:
+        saved=None
+        def request(self,method,table,**kw):
+            if method=='GET':return [{'id':'fixture','lease_token':'fixture','process_name':'owned-fixture'}],1
+            self.saved=kw['body'];return True,None
+    class Owner:
+        handle=None
+        c=SimpleNamespace(get_last_error=lambda:error)
+        def __init__(self,**kw):pass
+        def stop(self):return False
+        def close(self):pass
+    monkeypatch.setattr(worker,'OwnedExecution',Owner)
+    monkeypatch.setattr(worker,'os',SimpleNamespace(name='nt'))
+    store=Store();worker.recover(store,tmp_path,'fixture-worker')
+    assert store.saved['p_stopped'] is confirmed
