@@ -16,6 +16,7 @@ from pathlib import Path
 
 ALLOWED = {'initialize', 'thread/read', 'thread/turns/list'}
 AIR_TERMS = re.compile(r'에어\s*스튜디오|AIR\s*Studio|파천무혼|무협|씬|대본|대사|자막|패럴럭스|연출|음향|효과음|성우|발화|입모양|말풍선|원화|렌더|통합워커|대본워커|AI\s*채팅|채팅창|auth-web|LongformGenerator|DIRECTING_|SCENE_SOUND_', re.I)
+TECHNICAL_CONTINUATION = re.compile(r'회귀\s*(?:검사|테스트)|\d+\s*개\s*(?:검사|테스트)|빌드|배포|운영\s*반영|원문\s*조회|커밋|SHA-?256',re.I)
 OFF_TOPIC = re.compile(r'(?:에어\s*스튜디오|AIR\s*Studio).{0,12}(?:말고|제외하고)|다른\s*프로젝트\s*(?:질문|얘기)|개인(?:적인)?\s*(?:질문|이야기)|주민등록|통장번호|비밀번호|API[_ -]?KEY\s*[:=]|service_role\s*[:=]',re.I)
 
 
@@ -100,7 +101,9 @@ def visible_excerpt(item):
     else:return ''
     if OFF_TOPIC.search(text):return ''
     # Copy only AIR Studio paragraphs. Never import tools, reasoning or raw logs.
-    paragraphs=[p.strip() for p in re.split(r'\n\s*\n',text) if AIR_TERMS.search(p)]
+    anchored=bool(AIR_TERMS.search(text))
+    paragraphs=[p.strip() for p in re.split(r'\n\s*\n',text)
+                if AIR_TERMS.search(p) or anchored and TECHNICAL_CONTINUATION.search(p)]
     text='\n\n'.join(paragraphs)
     text=re.sub(r'[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}','[개인 연락처 제외]',text)
     text=re.sub(r'\b(?:sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b','[비밀값 제외]',text)

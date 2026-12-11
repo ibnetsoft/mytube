@@ -85,3 +85,11 @@ def test_file_mentions_share_only_actual_request_and_redact_contacts():
 def test_client_cannot_start_or_resume_any_chat():
     client=HistoryReader('.')
     with pytest.raises(ValueError):client.call('turn/start',{})
+
+
+def test_related_verification_paragraph_survives_without_copying_personal_asides():
+    item={'type':'agentMessage','phase':'final_answer','text':'에어스튜디오 자동 공유를 적용했습니다.\n\n운영 반영을 완료했고 실제 웹 원문 조회와 59개 검사를 통과했습니다.\n\n오늘 저녁은 파스타를 먹을 예정입니다.'}
+    result=visible_excerpt(item)
+    assert '59개 검사' in result['text'] and '운영 반영' in result['text']
+    assert '파스타' not in result['text']
+    assert not visible_excerpt({'type':'agentMessage','phase':'final_answer','text':'59개 검사를 통과했습니다.'})

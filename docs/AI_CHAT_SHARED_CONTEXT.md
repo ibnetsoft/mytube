@@ -37,8 +37,12 @@ web answers. API reference: https://learn.chatgpt.com/docs/app-server
 
 Only user-visible AIR Studio requests and final assistant reports are retained.
 Incomplete turns, reasoning, tool outputs, unrelated personal paragraphs and
-instruction/environment wrappers are excluded. A private owner-bound cache keeps
-up to 40 completed relevant turns; only recent/query-relevant excerpts enter a
+instruction/environment wrappers are excluded.
+Technical continuation paragraphs (test counts, build/deployment reports and
+source verification) remain attached to an AIR Studio message even when the
+project name is not repeated in that paragraph. This does not admit unrelated
+personal asides or standalone technical text from an unanchored message.
+A private owner-bound cache keeps up to 40 completed relevant turns; only recent/query-relevant excerpts enter a
 web answer. The live reader also checks the thread's workspace. Its source being
 temporarily unavailable preserves the last confirmed copy with an explicit stale
 warning; it never claims to have read new turns. Changing the consent boundary
