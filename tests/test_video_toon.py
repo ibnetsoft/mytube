@@ -112,3 +112,21 @@ def test_review_receives_actual_character_sources_and_frozen_cues_not_only_the_b
     toon.attach_review_sources(final,scene,tmp_path/'final-review',lambda:None,acting_clock=False)
     assert 'video_toon_acting_clock' not in final['required_checks']
     assert 'video_toon_isolation' in final['required_checks']
+
+
+def test_positive_review_with_extra_ids_is_actually_reinspected_not_silently_filtered():
+    class Runner:
+        calls=[]
+        def _stage(self,job,name,ctx,task):
+            self.calls.append(ctx)
+            return dict(passed=True,critical_issues=[],checks=[dict(id='captions',passed=True,evidence='Actual supplied caption pixels')])
+    runner=Runner();ctx=dict(required_checks=['captions'],_local_image_paths=['actual-final.png'])
+    response=dict(passed=True,critical_issues=[],checks=[dict(id=k,passed=True,evidence='Actual evidence') for k in ('captions','extra')])
+    actual=toon.retry_review_shape(runner,'job','final',ctx,response)
+    assert len(runner.calls)==1 and runner.calls[0]['_local_image_paths']==ctx['_local_image_paths']
+    assert runner.calls[0]['previous_schema_response']==response and len(response['checks'])==2
+    assert len(actual['checks'])==1
+    assert toon.retry_review_shape(runner,'job','final',ctx,actual) is actual
+    response['passed']=False
+    assert toon.retry_review_shape(runner,'job','final',ctx,response) is response
+    assert len(runner.calls)==1

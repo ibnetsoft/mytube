@@ -44,6 +44,19 @@ def review_scope(context,actual_times,requested_times):
         'policy':'Inspect only the explicitly supplied actual output timestamps in this batch. Other requested timestamps are reviewed in separate batches, never infer their state or fail this batch because they are absent. For each shown time compare the frozen active pose, speaker, mouth, blink and isolated part with its actual PNG. All batches must pass before the scene passes.'}
 
 
+def retry_review_shape(runner,job_id,name,context,response):
+    """Reinspect actual images once when a positive review has a wrong ID schema."""
+    if not isinstance(response,dict):return response
+    required=context['required_checks'];checks=response.get('checks',[]) if isinstance(response,dict) else []
+    by_id={c.get('id'):c for c in checks if isinstance(c,dict)}
+    if (response.get('passed') is not True or response.get('critical_issues')!=[]
+        or any(by_id.get(k,{}).get('passed') is not True or not by_id.get(k,{}).get('evidence') for k in required)
+        or len(checks)==len(required) and set(by_id)==set(required)):
+        return response
+    return runner._stage(job_id,name,{**context,'previous_schema_response':response},
+        REVIEW_TASK+'Reinspect the attached ACTUAL rendered images and source PNGs. The previous response has an invalid check-ID schema. Return {passed:boolean,repair_scope:direction_only|source_material|uncertain,critical_issues:[],checks:[{id,passed,evidence}]}. Include EXACTLY one check for each required_checks ID and NO additional IDs. Put audio measurements into an existing relevant check, never add narration_preservation. Judge actual supplied pixels and recorded measurements independently; never copy an approval merely to repair JSON. Follow the supplied sample/final review scope and record uncertainty truthfully.')
+
+
 def review_times(scene,fps):
     f=scene.get('video_toon')
     if not f:return set()
