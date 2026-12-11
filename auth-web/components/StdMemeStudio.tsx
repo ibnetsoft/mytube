@@ -77,8 +77,13 @@ export default function StdMemeStudio() {
         playback.current?.nodes.forEach(n => { try { n.stop() } catch {} })
         void playback.current?.context.close(); playback.current = null; setPlaying(false)
     }
-    function change(next: MemeProject) {
-        try { const valid = validateMemeProject(next); stop(); writeRevision.current++; setProject(valid); setTime(0); setError(''); setResult(null); setSaved('변경사항 저장 중…') }
+    function change(next: MemeProject, focusId = selected) {
+        try {
+            const valid = validateMemeProject(next), focus = valid.scenes.find(s => s.id === focusId) || valid.scenes[0]
+            stop(); writeRevision.current++; setProject(valid); setSelected(focus.id)
+            setTime(memeTimeline(valid).find(s => s.scene.id === focus.id)!.startFrame / MEME_FPS)
+            setError(''); setResult(null); setSaved('변경사항 저장 중…')
+        }
         catch (e) { setError(e instanceof Error ? e.message : '설정을 확인하세요.') }
     }
     function patchScene(patch: Partial<MemeScene>) {
@@ -145,7 +150,7 @@ export default function StdMemeStudio() {
                         const file = e.target.files?.[0]; e.target.value = ''; if (!file) return
                         try {
                             if (file.size > 150000) throw Error('편집본 JSON은 150KB 이하입니다.')
-                            const next = validateMemeProject(JSON.parse(await file.text())); change(next); setSelected(next.scenes[0].id); setFiles({ music: null, voice: null }); setBuffers({ music: null, voice: null }); setSaved('편집본을 열었습니다. JSON에는 음원이 포함되지 않으므로 사용할 음원을 다시 연결하세요.')
+                            const next = validateMemeProject(JSON.parse(await file.text())); change(next, next.scenes[0].id); setFiles({ music: null, voice: null }); setBuffers({ music: null, voice: null }); setSaved('편집본을 열었습니다. JSON에는 음원이 포함되지 않으므로 사용할 음원을 다시 연결하세요.')
                         } catch (err) { setError(err instanceof Error ? err.message : '편집본 형식 오류') }
                     }} /></label>
                     <button className="rounded-xl bg-amber-300 px-5 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-40" disabled={locked} onClick={() => void render()}>영상 만들기</button>
@@ -166,14 +171,14 @@ export default function StdMemeStudio() {
                 </div>
                 {exporting && <div role="status" className="rounded-xl border border-amber-300/30 p-4"><div className="flex items-center justify-between"><span>영상 출력 {Math.round(progress)}%</span><button className={button} onClick={() => cancel.current?.abort()}>출력 취소</button></div><progress aria-label="영상 출력 진행률" max={100} value={progress} className="mt-3 w-full accent-amber-300" /></div>}
                 {result && <section className="space-y-3 rounded-2xl border border-emerald-300/25 bg-emerald-300/5 p-4" aria-label="완성 영상"><h2 className="font-semibold">출력 영상</h2><video src={result.url} controls playsInline className="mx-auto max-h-80 max-w-full rounded-lg" /><a className={`${button} inline-block`} href={result.url} download={`air-meme.${result.blob.type === 'video/mp4' ? 'mp4' : 'webm'}`}>영상 다운로드 · {(result.blob.size / 1024 / 1024).toFixed(1)}MB</a></section>}
-                <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">컷 타임라인 <span className="text-sm font-normal text-slate-400">{project.scenes.length}컷</span></h2><button className={button} disabled={locked || project.scenes.length >= 120} onClick={() => { const scene = newMemeScene(); change({ ...project, scenes: [...project.scenes, scene] }); setSelected(scene.id) }}>＋ 컷 추가</button></div>
+                <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">컷 타임라인 <span className="text-sm font-normal text-slate-400">{project.scenes.length}컷</span></h2><button className={button} disabled={locked || project.scenes.length >= 120} onClick={() => { const scene = newMemeScene(); change({ ...project, scenes: [...project.scenes, scene] }, scene.id) }}>＋ 컷 추가</button></div>
                 <div className="flex gap-3 overflow-x-auto pb-3" role="group" aria-label="컷 목록">
                     {timeline.map((shot, i) => <button key={shot.scene.id} data-meme-cut disabled={locked} aria-pressed={current.id === shot.scene.id} onClick={() => { stop(); setSelected(shot.scene.id); setTime(shot.startFrame / MEME_FPS) }} className={`min-w-40 max-w-48 shrink-0 rounded-xl border p-4 text-left ${current.id === shot.scene.id ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-[#181f2b] hover:border-white/30'}`}><span className="text-xs text-slate-400">{i + 1} · {(shot.startFrame / MEME_FPS).toFixed(1)}초 · {shot.scene.beats}박</span><strong className="mt-2 block truncate">{shot.scene.label || '새 컷'}</strong><span className="mt-1 line-clamp-2 block text-sm text-slate-300">{shot.scene.caption || '자막 없음'}</span></button>)}
                 </div>
                 <details className="rounded-xl border border-white/10 bg-[#181f2b] p-4"><summary className="cursor-pointer font-medium">자막 여러 줄로 컷 만들기</summary><p className="mt-3 text-xs text-slate-400">한 줄이 한 컷이 됩니다. 현재 컷의 캐릭터·연출과 박자 수를 사용해 뒤에 추가합니다.</p><textarea aria-label="컷별 자막 목록" value={lines} maxLength={12000} rows={4} className={control} onChange={e => setLines(e.target.value)} placeholder={'첫 번째 컷의 한마디\n두 번째 컷의 반응'} /><button className={`${button} mt-3`} disabled={locked || !lines.trim()} onClick={() => {
                     const captions = lines.split('\n').map(s => s.trim()).filter(Boolean)
                     const scenes = captions.map((caption, i) => ({ ...current, id: crypto.randomUUID(), label: `추가 컷 ${i + 1}`, caption }))
-                    try { const next = validateMemeProject({ ...project, scenes: [...project.scenes, ...scenes] }); change(next); setLines(''); setSelected(scenes[0].id) } catch (e) { setError(e instanceof Error ? e.message : '컷 추가 실패') }
+                    try { const next = validateMemeProject({ ...project, scenes: [...project.scenes, ...scenes] }); change(next, scenes[0].id); setLines('') } catch (e) { setError(e instanceof Error ? e.message : '컷 추가 실패') }
                 }}>컷으로 추가</button></details>
                 <p className="text-xs leading-6 text-slate-400" role="status">{saved}</p>
                 {!files.music && !files.voice && <p className="text-xs text-amber-200">음원을 연결하기 전에는 무음 영상으로 출력됩니다.</p>}
@@ -199,7 +204,7 @@ export default function StdMemeStudio() {
                         <label className="text-sm">구도<select className={control} value={current.camera} onChange={e => patchScene({ camera: e.target.value as MemeScene['camera'] })}><option value="medium">미디엄</option><option value="close">가까이</option><option value="wide">넓게</option></select></label>
                     </div>
                     <div className="flex flex-wrap gap-2">{([-1, 1] as const).map(delta => <button key={delta} className={button} disabled={locked || project.scenes.findIndex(s => s.id === current.id) + delta < 0 || project.scenes.findIndex(s => s.id === current.id) + delta >= project.scenes.length} onClick={() => { const scenes = [...project.scenes], i = scenes.findIndex(s => s.id === current.id); [scenes[i], scenes[i + delta]] = [scenes[i + delta], scenes[i]]; change({ ...project, scenes }) }}>{delta < 0 ? '← 앞으로' : '뒤로 →'}</button>)}
-                        <button className={button} onClick={() => { const copy = { ...current, id: crypto.randomUUID(), label: `${current.label} 복사`.slice(0, 80) }; const scenes = [...project.scenes]; scenes.splice(scenes.findIndex(s => s.id === current.id) + 1, 0, copy); change({ ...project, scenes }); setSelected(copy.id) }}>복제</button>
+                        <button className={button} onClick={() => { const copy = { ...current, id: crypto.randomUUID(), label: `${current.label} 복사`.slice(0, 80) }; const scenes = [...project.scenes]; scenes.splice(scenes.findIndex(s => s.id === current.id) + 1, 0, copy); change({ ...project, scenes }, copy.id) }}>복제</button>
                         <button className={`${button} text-red-300`} disabled={locked || project.scenes.length === 1} onClick={() => { const scenes = project.scenes.filter(s => s.id !== current.id); change({ ...project, scenes }); setSelected(scenes[0].id) }}>삭제</button>
                     </div>
                 </fieldset>
