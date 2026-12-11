@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { topicUiText } from '@/lib/topicUiText'
 import Image from 'next/image'
+import Link from 'next/link'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
 import ShoppingShortsPlanner from './ShoppingShortsPlanner'
 import { SHORTS_STRUCTURES } from '@/lib/stdShortsProduction'
@@ -74,6 +75,10 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
         <div><h1 className="text-2xl font-semibold">{ui('토픽 등록')}</h1><p className="mt-2 text-gray-400">{ui('이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-red-300">{ui(error)}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-500/10 p-3 text-emerald-300">{notice}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-300/25 bg-amber-300/5 p-5">
+            <div><h2 className="font-semibold">2D 밈 애니메이션</h2><p className="mt-1 text-sm text-gray-400">캐릭터 연기·표정·자막을 음악 박자에 맞춰 편집하고 영상 파일로 출력합니다.</p></div>
+            <Link href="/std/meme-animation" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-slate-950">밈 애니메이션 만들기 ↗</Link>
+        </div>
         <TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
             const form = topicForm.current
             const url = form?.elements.namedItem('youtube_url') as HTMLInputElement | null
