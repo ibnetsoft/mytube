@@ -158,3 +158,17 @@ def test_windows_journal_contention_retries_the_atomic_write_without_repeating_a
  monkeypatch.setattr(Path,'replace',replace)
  graph=SceneOrchestrator(tmp_path,Bridge());graph.plan(plan())
  assert len(attempts)==3 and graph.read()['plan']['purpose']==plan()['purpose']
+
+
+def test_scene_tools_preapproval_is_only_for_the_exact_request_bound_inventory(tmp_path):
+ from worker.scene_tool_mcp import tool_arguments,TOOLS
+ args=tool_arguments(tmp_path,tmp_path/'scene-tool-execution.private.json',tmp_path)
+ values=[args[i+1] for i,value in enumerate(args[:-1]) if value=='-c']
+ prefix='mcp_servers.air_scene_tools_v1.'
+ allowed=json.loads(next(value.split('=',1)[1] for value in values if value.startswith(prefix+'enabled_tools=')))
+ assert allowed==[tool['name'] for tool in TOOLS]
+ policies=[value for value in values if '.approval_mode=' in value]
+ assert set(policies)=={prefix+'tools.'+name+'.approval_mode="approve"' for name in allowed}
+ assert all(value.startswith(prefix) for value in values)
+ assert not any(value.startswith(('approval_policy','sandbox','apps.')) for value in values)
+ assert all(tool['annotations']['readOnlyHint']==(tool['name'] in ('scene_catalog','scene_context','scene_status')) for tool in TOOLS)

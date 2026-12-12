@@ -29,7 +29,9 @@ def tool_arguments(workspace,execution_file,code_root=None):
             '-c','mcp_servers.air_scene_tools_v1.args='+json.dumps(['-X','utf8',(code/'worker/scene_tool_mcp.py').as_posix(),
                 '--workspace',Path(workspace).resolve().as_posix(),'--code-root',code.as_posix(),'--execution',Path(execution_file).resolve().as_posix()],ensure_ascii=False),
             '-c','mcp_servers.air_scene_tools_v1.startup_timeout_sec=15',
-            '-c','mcp_servers.air_scene_tools_v1.tool_timeout_sec=360']
+            '-c','mcp_servers.air_scene_tools_v1.tool_timeout_sec=360',
+            '-c','mcp_servers.air_scene_tools_v1.enabled_tools='+json.dumps([tool['name'] for tool in TOOLS]),
+            *[arg for tool in TOOLS for arg in ('-c','mcp_servers.air_scene_tools_v1.tools.'+tool['name']+'.approval_mode="approve"')]]
 
 
 def stage(executor,directory):
