@@ -73,3 +73,12 @@ RECEIPT: 같은 `contract`, PLAN 파일 바이트의 `plan_file_sha256`, 같은 
 웹 재시도의 결과 계약은 DB가 발급한 현재 `attempt_id`를 사용한다. 로컬 재시도 전용 UUID로 대체하면 MCP 생산 작업과 등록 검사가 충돌한다. 로컬 전용 실행의 UUID 발급은 유지한다. DB 미디어 선택 검사에서도 같은 요청·회차의 최신 완료 AE 생산 작업, 원래 지시/초안, 입력 fingerprint와 출력 SHA가 모두 일치하는 경우에만 소비된 초안을 인정한다. 새 사용자 초안, 취소, 만료 리스, 다른 회차/출력은 계속 거절한다.
 
 실제 생성·등록·인증 웹 재생 예시 및 품질 한계: [2026-12-12 테스트 씬 기록](SCENE_TOOL_EXAMPLE_20261212.md).
+
+
+## 2D 연기 → AIR Motion → AE와 위임 검증
+
+검토된 영상툰 배경·새 포즈/HOLD 큐는 서버에서 PNG SHA·크기와 현재 저장 시각을 확인한 뒤 기존 AIR Motion `source-state-schedule`로 합성한다. 입/눈/연속 부품 등 미지원 선택은 생략하지 않고 거절한다. 파생 소스는 실제 생성 원화의 ID/SHA와 포즈를 보존하며 합성 자체가 화면 검수 합격을 만들지는 않는다.
+
+`ae_render.inputs.source_choice="air_motion_result"`는 같은 요청/회차의 최신 완료·검증·적용 Native 결과와 실제 음성/프레임 시계를 확인한 뒤 그 MP4를 AE 입력으로 사용한다. 편집 가능한 영상툰 원문/소스와 기존 버전은 보존한다. 첫 영상 등록은 prior asset이 null일 수 있으며 실제 Native 입력은 `source_render_asset_id/source_render_sha256`로 별도로 증명한다.
+
+Native 위임 v2는 기존 공유 DB 서비스 자격에서 용도를 분리해 파생한 서명 키(또는 양쪽에 배치한 `SCENE_MOTION_GRANT_SECRET`)를 사용한다. 웹 전용 `DESKTOP_SESSION_SECRET`를 워커에 복사하지 않는다. 발급은 실제 인증된 불변 pilot 세션의 사용자 ID에만 허용하고 요청 ID·소유자·8시간 만료·현재 pilot/worker/소유권/취소 검사를 유지한다. 진행 중 v1은 원래 키로 검증한다. 웹 grant 존재와 로컬 검증 성공을 구분한다.
