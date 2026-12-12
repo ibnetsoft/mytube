@@ -6,6 +6,7 @@ import { REVIEW_SOURCE_SIZE_MESSAGE, validReviewSourceUpload } from '@/lib/stdWe
 
 type Status = {
     updated_at: string; enabled: boolean
+    source_text?: {number:number;quotes:{id:string;text:string;speaker:string;kind:string;source_name:string;layer_path:string}[]}[]
     sources: { id: string; number: number; name: string }[]
     scenes: { number: number; title: string; selected: string[] }[]
     run: { id: string; state: string; error?: string; connection_error?: string; final?: unknown } | null
@@ -72,6 +73,8 @@ export default function StdWebtoonReview({ projectId, headers, disabled, onSaved
             <p>등록한 웹툰 원본과 확정 음성으로 컷 선택·클로즈업·순차 공개·말풍선 강조·포인트 자막을 준비하고 최종 영상을 제작합니다.</p>
             <p className="text-xs text-slate-400">대본과 음성을 먼저 확정하세요. 한 씬에 원본을 1~8개 사용할 수 있습니다. 글자 영역이 명확한 말풍선만 흐리게 했다가 대사에 맞춰 공개하며, 불확실한 강조는 품질 메모에 남깁니다. 등록된 편집 효과음은 필요한 시점에 사용하고 기존 음악·효과음은 유지합니다.</p>
             {status&&<>
+                {Boolean(status.source_text?.length)&&<details className="rounded border border-emerald-400/30 p-3"><summary className="cursor-pointer font-semibold text-emerald-200">원작 문장 잠금 · {status.source_text!.reduce((n,s)=>n+s.quotes.length,0)}개</summary><p className="my-2 text-xs text-slate-400">대조한 원문을 보존합니다. 제작 전과 렌더 입력에서 자막 문장과 원본 변경을 확인합니다.</p>{status.source_text!.map(s=><div key={s.number} className="space-y-2">{s.quotes.map(q=><div key={q.id} className="border-t border-white/10 py-2"><p className="text-xs text-slate-400">{s.number}번 · {q.speaker} · {q.kind==='dialogue'?'원작 대사':q.kind==='thought'?'원작 속마음':'원작 설명문'} · {q.source_name}</p><p>{q.text}</p></div>)}</div>)}</details>}
+
                 <fieldset disabled={busy||disabled||running} className="max-h-72 space-y-3 overflow-y-auto">
                     <legend className="mb-2 font-semibold">씬별 사용할 원본</legend>
                     {status.scenes.map(scene=><div key={scene.number} className="rounded border border-white/10 p-2">

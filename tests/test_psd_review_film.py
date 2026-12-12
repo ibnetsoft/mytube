@@ -27,3 +27,21 @@ def test_saved_project_cannot_be_reused_for_a_new_frozen_plan(tmp_path):
 def test_invalid_panel_extent_rejected(tmp_path,frame):
  p=film(tmp_path);p['shots'][0]['panels'][0]['frame']=frame
  with pytest.raises(ValueError,match='panel'):validate_film(p)
+
+def test_sample_frame_clock_is_dynamic_and_preserves_v1(tmp_path):
+ p=film(tmp_path);p.update(contract='psd_review_film/v2',duration=32);p['shots'][0]['end']=32
+ validate_film(p);jsx,_,_=write_project(p,tmp_path/'sample',samples=False)
+ assert '1,P.duration,P.fps' in jsx.read_text() and 'mix.outPoint=P.duration' in jsx.read_text()
+ p['duration']=32.01
+ with pytest.raises(ValueError,match='clock'):validate_film(p)
+ p['duration']=32;p['contract']='psd_review_film/v1'
+ with pytest.raises(ValueError,match='clock'):validate_film(p)
+
+
+def test_original_v1_composition_name_is_backward_compatible(tmp_path):
+ import json
+ p=film(tmp_path);jsx,project,_=write_project(p,tmp_path/'legacy',samples=False)
+ frozen=json.loads(jsx.read_text().split(';\n',1)[0][6:])
+ assert project.name=='Saint_Review_180.aep' and frozen['composition']=='SAINT_REVIEW_180'
+ p['shots'][0]['end']=float('nan')
+ with pytest.raises(ValueError,match='finite'):validate_film(p)

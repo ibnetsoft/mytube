@@ -1,3 +1,4 @@
+import { validateSourceText } from './stdWebtoonSourceText'
 import { createHash, randomUUID } from 'node:crypto'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { assetMatchesContentRevision } from './stdContentIdentity'
@@ -127,4 +128,22 @@ export async function cancelReview(id: string, owner: string) {
     if (!run || run.metadata.owner_email !== owner) throw Error('리뷰 요청을 찾을 수 없습니다.')
     if (run.metadata.state === 'submitting' || run.metadata.state === 'queued') throw Error('렌더 제출 단계입니다. 프로젝트 제작 현황의 중단 기능을 사용하세요.')
     return await saveRun(run, { state: 'canceled', enabled: false, error: null }) || run
+}
+
+/** Save reviewed original text independently of a render run, preserving CAS and ownership. */
+export async function saveReviewSourceText(ctx: Awaited<ReturnType<typeof reviewContext>>, expected:string, ledgers:any) {
+    if(!mutable(ctx.project)||ctx.project.updated_at!==expected)throw Error('프로젝트가 변경되었거나 제출되었습니다.')
+    if(!ledgers||typeof ledgers!=='object'||Array.isArray(ledgers)||!Object.keys(ledgers).length||Object.keys(ledgers).length>1000)throw Error('원작 문장 목록을 확인하세요.')
+    if(ctx.assets.some(a=>a.metadata?.kind===REVIEW_RUN&&['planning','submitting','queued'].includes(a.metadata.state)))throw Error('진행 중인 제작의 원문은 변경할 수 없습니다.')
+    const payload=ctx.project.project_payload||{},settings=payload.render_settings||{},available=reviewSourceAssets(ctx.project,ctx.assets)
+    for(const [number,ledger]of Object.entries(ledgers)){
+        if(!ctx.scenes.some(s=>String(s.scene_number)===number))throw Error('원문을 연결할 씬을 확인하세요.')
+        const subtitles=(payload.subtitles||[]).filter((s:any)=>String(s.scene_number)===number)
+        validateSourceText(ledger,subtitles,Object.fromEntries(available.map(a=>[a.id,a.metadata?.sha256])))
+    }
+    const next={...payload,render_settings:{...settings,webtoon_source_text:{...settings.webtoon_source_text,...ledgers}}}
+    const saved=await db.from('std_projects').update({project_payload:next,updated_at:new Date().toISOString()}).eq('id',ctx.project.id).eq('employee_email',ctx.project.employee_email).eq('updated_at',expected).is('submitted_at',null).select('*').maybeSingle()
+    if(saved.error||!saved.data)throw Error('원문 저장 중 다른 편집이 발생했습니다. 최신 내용을 확인하세요.')
+    ctx.project=saved.data
+    return saved.data
 }

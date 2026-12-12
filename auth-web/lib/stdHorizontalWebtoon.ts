@@ -1,3 +1,4 @@
+import { validateSourceText } from './stdWebtoonSourceText'
 import { createHash } from 'crypto'
 import { motionForProject, motionProductionMethod } from './stdMotionStudio'
 import { selectNarrationAsset } from './stdContentIdentity'
@@ -71,7 +72,9 @@ export function webtoonInputs(project:any,scenes:any[],assets:any[]) {
             const sources=ids.map((id:string)=>available.find(a=>a.id===id))
             if(sources.some((a:any)=>!a))throw Error(`${number}번 씬의 리뷰 원본이 변경되었거나 삭제되었습니다.`)
             const sounds=assets.filter(a=>['uploaded','assigned'].includes(a.status)&&audioAssetRole(a)==='sfx'&&storageSourceForAsset(a)).sort((a,b)=>String(a.id).localeCompare(String(b.id))).slice(0,40)
-            review={contract:WEBTOON_REVIEW,sources,sounds,context:{previous:scenes[i-1]?.scene_text||'',current:scene.scene_text||'',next:scenes[i+1]?.scene_text||''}}
+            const source_text=config.source_text?.[String(number)] || project.project_payload.render_settings.webtoon_source_text?.[String(number)]
+            if(source_text)validateSourceText(source_text,subtitles,Object.fromEntries(sources.map((a:any)=>[a.id,a.metadata?.sha256])))
+            review={contract:WEBTOON_REVIEW,sources,sounds,...(source_text?{source_text}:{}),context:{previous:scenes[i-1]?.scene_text||'',current:scene.scene_text||'',next:scenes[i+1]?.scene_text||''}}
         }
         const primary=review?.sources[0]||asset
         const input={version:1,motion_capability_version:2,task:'direction',horizontal_webtoon:true,aspect:'16:9',fps:motion!.fps,asset:primary,scene:{number},duration:end-start,subtitles,...(review?{review}:{}),audio_identity:{id:audio.id,fingerprint:createHash('sha256').update(JSON.stringify(audio.metadata)).digest('hex')},start,end}
@@ -86,6 +89,7 @@ export function readyWebtoonPlan(item:ReturnType<typeof webtoonInputs>[number],a
     validateWebtoonPlan(suggestion.webtoon)
     const review=item.input.review
     if(review){
+        if(JSON.stringify(suggestion.webtoon.review?.source_text)!==JSON.stringify(review.source_text))throw Error('원작 대사 잠금이 연출 결과와 다릅니다.')
         validateReviewPlan(suggestion.webtoon,item.end-item.start,item.input.subtitles,review.sources.map((a:any)=>a.id),review.sounds.map((a:any)=>a.id))
         if(suggestion.webtoon.review.sources.find((s:any)=>s.id===item.asset.id)?.sha256!==job.metadata.source_sha256)throw Error('리뷰 기준 원본의 검수 해시가 다릅니다.')
     }

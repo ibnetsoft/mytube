@@ -77,6 +77,9 @@ def validate_review(plan, duration, subtitles=None, source_ids=None, sound_ids=N
         if not re.fullmatch('[a-f0-9]{64}',s.get('sha256','')) or not isinstance(s.get('protected_regions'),list) or len(s['protected_regions']) > 64 or not all(_rect(b) for b in s['protected_regions']): raise ValueError('Missing source checksum or observed protected regions')
     subtitles = subtitles if subtitles is not None else r.get('subtitles')
     if not isinstance(subtitles,list): raise ValueError('Finalized review subtitle clock is required')
+    if r.get('source_text'):
+        from worker.webtoon_source_text import validate_source_text
+        validate_source_text(r['source_text'],subtitles,{s['id']:s['sha256'] for s in sources})
     sound_ids = sound_ids if sound_ids is not None else r.get('sound_ids',[])
     for shot in plan['shots']:
         if not _evidence(shot.get('reason')) or any(p.get('source_id') not in ids for p in shot['panels']): raise ValueError('Review shot must use an inspected original and explain its cut')
@@ -136,13 +139,18 @@ def prepare_review(snapshot,directory,download,runner):
         catalog.append({'id':asset['id'],'name':asset.get('file_name'),'size':list(image.size),'overview':str((directory/f'overview-{index}.png').resolve()),'bands':bands})
     if len(references) > 48: raise ValueError('리뷰 분석 원본을 씬별로 나눠 주세요. 한 번에 최대 48개 개요·구간 이미지를 확인합니다.')
     sounds=[{'id':a['id'],'name':a.get('file_name'),'event':a.get('metadata',{}).get('editorial_event')} for a in snapshot['review'].get('sounds',[]) if a.get('metadata',{}).get('editorial_event') in ('caption','reveal','cut')]
-    context={'_local_image_paths':references,'sources':catalog,'subtitles':snapshot['subtitles'],'duration':snapshot['duration'],'story_context':snapshot['review'].get('context',{}),'editorial_sounds':sounds}
+    ledger=snapshot['review'].get('source_text')
+    if ledger:
+        from worker.webtoon_source_text import validate_source_text
+        validate_source_text(ledger,snapshot['subtitles'],hashes)
+    context={'source_text':ledger,'_local_image_paths':references,'sources':catalog,'subtitles':snapshot['subtitles'],'duration':snapshot['duration'],'story_context':snapshot['review'].get('context',{}),'editorial_sounds':sounds}
     identity=hashlib.sha256(json.dumps({'hashes':hashes,'context':context},ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     plan=runner._stage('webtoon-review-'+identity[:24],'webtoon_review_direction',context,TASK)
     if plan.get('status')=='needs_repair': raise ValueError(plan.get('reason') or 'Review originals require repair')
     r=plan.get('review') or {}
     if not isinstance(r.get('sources'),list) or any(s.get('id') not in hashes for s in r['sources']): raise ValueError('Review director changed registered source identities')
     for s in r['sources']: s['sha256']=hashes[s['id']]
+    if ledger:r['source_text']=ledger
     r['subtitles']=snapshot['subtitles'];r['sound_ids']=[s['id'] for s in sounds]
     validate_plan(plan,float(snapshot['duration']))
     validate_review(plan,float(snapshot['duration']),snapshot['subtitles'],list(hashes),r['sound_ids'])

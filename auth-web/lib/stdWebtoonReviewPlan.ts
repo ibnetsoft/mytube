@@ -1,3 +1,4 @@
+import { validateSourceText } from './stdWebtoonSourceText'
 /** The same source/voice-bound review contract is checked again by the AE worker. */
 export const WEBTOON_REVIEW = 'webtoon_review/v1'
 export const reviewEnabled = (project: any) => project?.project_payload?.render_settings?.webtoon_review?.contract === WEBTOON_REVIEW
@@ -17,6 +18,7 @@ export function validateReviewPlan(plan: any, duration: number, subtitles: any[]
         if (!sourceIds.includes(s.id) || seen.has(s.id) || !/^[a-f0-9]{64}$/.test(s.sha256) || !Array.isArray(s.protected_regions) || s.protected_regions.length > 64 || !s.protected_regions.every(reviewRect)) fail('원본 해시와 보호 영역을 확인하세요.')
         seen.add(s.id)
     }
+    if(r.source_text)validateSourceText(r.source_text,subtitles,Object.fromEntries(r.sources.map((s:any)=>[s.id,s.sha256])))
     for (const shot of plan.shots) {
         if (!evidence(shot.reason)) fail('컷 선택 이유가 없습니다.')
         for (const p of shot.panels) if (!seen.has(p.source_id)) fail('선택하지 않은 원본입니다.')
