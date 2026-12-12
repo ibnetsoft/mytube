@@ -46,7 +46,7 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
    direction_revision:row.receipt.draft_revision,direction:row.receipt.direction,scene:s,neighbors:scenes.filter((v:any)=>v.scene_number!==n),
    subtitles:rows,assets:sourceAssets,clock:{fps,frames,duration_seconds:duration,basis:preview?.frames&&preview?.sha256?'selected_video_metadata; current recording revalidated by renderer':'provisional_saved_subtitle_timing; exact recording clock required at render'},
    video_toon:settings.video_toon?{contract:settings.video_toon.contract,enabled:settings.video_toon.enabled,scene:settings.video_toon.scenes?.[String(n)]}:null,native_motion:{delegated_session:!!grant,policy:'current pilot scope and worker policy rechecked on every admission'},
-   render_inputs:{ae_render:{render_direction:'선택한 실제 화면 연출만 기재. 저장된 원문 지시는 유지하고 이 문자열을 AE 실행값으로 컴파일한다.'}},source_review:'pending_actual_pixels_and_audio'}
+   render_inputs:{ae_render:{render_direction:'선택한 실제 화면 연출만 기재. 저장된 원문 지시는 유지하고 이 문자열을 AE 실행값으로 컴파일한다.',source_choice:'기존 영상의 구워진 글자 등을 제거해 재합성할 때 scene_image를 명시하면 현재 선택 원화 ID/SHA를 검사하고 원화부터 새로 제작한다. 생략하면 기존 선택 미디어 보존. 원본 파일/선택/프로젝트 설정은 변경하지 않는다.'}},source_review:'pending_actual_pixels_and_audio'}
  }
  if(action==='context')return context()
  if(action==='media'){
@@ -147,11 +147,11 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
   }
  }else if(tool.id==='ae_render'){
   if(action==='execute'){
-   if(Object.keys(input).some(k=>k!=='render_direction')||input.render_direction!==undefined&&(typeof input.render_direction!=='string'||!input.render_direction.trim()||input.render_direction.length>8000))throw Error('AE 실행 연출 입력을 확인하세요.')
+   if(Object.keys(input).some(k=>!['render_direction','source_choice'].includes(k))||input.source_choice!==undefined&&input.source_choice!=='scene_image'||input.render_direction!==undefined&&(typeof input.render_direction!=='string'||!input.render_direction.trim()||input.render_direction.length>8000))throw Error('AE 실행 연출 입력을 확인하세요.')
    const {submitSceneAe}=await import('./stdSceneAeQueue')
    const history=await read(db.rpc('std_scene_ae_history',{p_project_id:id,p_numbers:[n]})),base=(history.latest||[]).find((j:any)=>j.scene_number===n)?.id||null
    if(before.scene.metadata?.scene_ae_draft?.revision!==row.receipt.draft_revision)throw Error('현재 채팅 요청에 저장된 연출 초안이 변경됐습니다.')
-   const accepted=await submitSceneAe(id,owner,[{scene:n,base,draft_revision:row.receipt.draft_revision,request_render:true}],{...requestBinding,...(input.render_direction?{render_direction:input.render_direction.trim()}:{})})
+   const accepted=await submitSceneAe(id,owner,[{scene:n,base,draft_revision:row.receipt.draft_revision,request_render:true}],{...requestBinding,...(input.render_direction?{render_direction:input.render_direction.trim()}:{}),...(input.source_choice?{source_choice:input.source_choice}:{})})
    const after=await read(db.rpc('std_scene_ae_history',{p_project_id:id,p_numbers:[n]})),job=(after.latest||[]).find((j:any)=>j.scene_number===n)
    if(!accepted.success||!job?.id)throw Error('AE 큐 접수를 확인하지 못했습니다.')
    result={job_id:job.id};state='waiting'

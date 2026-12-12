@@ -20,6 +20,7 @@ import { scenePanelSource } from './stdScenePanelSource'
 import { freezeFaceMotion, matchingFaceMotionReceipt } from './stdFaceMotionFreeze'
 import { sceneWorkOptions } from './stdSceneWorkState'
 import { needsSceneRecording, prepareSceneRecording } from './stdSceneRecording'
+import { sceneToolSourceProject,assertSceneToolArtwork } from './stdSceneToolSource'
 
 export class SceneAeError extends Error {
     constructor(message: string, readonly status: number) { super(message) }
@@ -109,7 +110,7 @@ export async function saveSceneAeDrafts(id: string, owner: string, edits: any[])
     return commit(id, owner, null, 'draft', batch)
 }
 
-type SceneToolBinding={id:string;attempt:number;attempt_id:string;operation_id?:string;source_draft_revision?:string;render_direction?:string}
+type SceneToolBinding={id:string;attempt:number;attempt_id:string;operation_id?:string;source_draft_revision?:string;render_direction?:string;source_choice?:'scene_image'}
 async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<number, Edit>, sceneToolRequest?:SceneToolBinding) {
     const id = sourceProject.id
     const [sceneRows, stored, history] = await Promise.all([
@@ -158,7 +159,8 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         }
     })
     const recording = needsSceneRecording(sourceProject, assets) ? await prepareSceneRecording(db, sourceProject, scenes, assets, scope) : undefined
-    const frozen = await freezeMotionCuts(sourceProject, scenes, assets, scope, recording)
+    const frozen = await freezeMotionCuts(sceneToolSourceProject(sourceProject,[...revisions.keys()],sceneToolRequest?.source_choice), scenes, assets, scope, recording)
+    assertSceneToolArtwork(frozen.ordered,scenes,[...revisions.keys()],sceneToolRequest?.source_choice)
     const deliveredAudio = await loadDeliveredSceneAudio(db,id,assets,frozen)
     const rows = new Map<number, any>()
     for (const scene of frozen.ordered) {
