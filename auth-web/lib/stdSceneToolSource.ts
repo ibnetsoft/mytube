@@ -1,11 +1,12 @@
+import {defaultMotionDraft,motionScene} from './stdMotionStudio'
 /** A queued repair can recompose the scene's current artwork without changing
  * editor selection or silently reusing text already baked into a prior clip. */
 export function sceneToolSourceProject(project:any,numbers:number[],choice?:string){
  if(!choice)return project
  if(choice!=='scene_image')throw Error('지원하는 씬 소스 선택이 아닙니다.')
- const payload=project.project_payload||{},settings=payload.render_settings||{},motion=settings.motion||{}
+ const payload=project.project_payload||{},settings=payload.render_settings||{},motion=defaultMotionDraft(settings.motion)
  const scenes={...motion.scenes}
- for(const n of numbers)scenes[String(n)]={...scenes[String(n)],source:'image'}
+ for(const n of numbers)scenes[String(n)]={...(scenes[String(n)]||motionScene()),source:'image'}
  return {...project,project_payload:{...payload,render_settings:{...settings,motion:{...motion,scenes}}}}
 }
 export function assertSceneToolArtwork(ordered:any[],scenes:any[],numbers:number[],choice?:string){
