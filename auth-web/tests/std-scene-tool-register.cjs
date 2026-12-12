@@ -9,9 +9,9 @@ function fixture(t){
   clock:{width:1920,height:1080,fps:24,frames:48},review_notes:'Technical fixture receipt; not artistic/media approval',source_review:{actual_frames_reviewed:true,actual_audio_reviewed:true}}
  const state={uploads:0,project:{id:plan.project_id,employee_email:plan.owner_email,status:'in_progress'},
   request:{...plan.request,owner_email:plan.owner_email,state:'working',lease_expires_at:new Date(Date.now()+60000).toISOString(),cancel_requested:false,context:{project_id:plan.project_id,scene_number:1},receipt:{draft_revision:plan.direction_revision,direction:'original user instruction'}},
-  scene:{id:'scene',scene_number:1,scene_text:'unchanged words',updated_at:'scene-1',project_id:plan.project_id,metadata:{keep:'preserved',video_asset_id:'old-video',director_visual_preview:{asset_id:'old-video',sha256:plan.source_prior_sha256,source_image_sha256:plan.source_image_sha256}}},assets:[]}
+  scene:{id:'scene',scene_number:1,scene_text:'unchanged words',updated_at:'scene-1',project_id:plan.project_id,metadata:{keep:'preserved',image_asset_id:'artwork',source_image_sha256:plan.source_image_sha256,video_asset_id:'old-video',director_visual_preview:{asset_id:'old-video',sha256:plan.source_prior_sha256}}},assets:[]}
  const producer={id:plan.producer_job_id,project_id:plan.project_id,scene_number:1,status:'uploaded',metadata:{kind:'wuxia_scene_ae',state:'ready',direction:state.request.receipt.direction,fingerprint:'d'.repeat(64),
-  input:{motion:{fps:24},scenes:[{number:1,start:0,end:2}],scene_tool_request:{id:plan.request.id,attempt:2,attempt_id:'attempt-2',source_draft_revision:plan.direction_revision}},result:{sha256:sha(bytes)}}}
+  input:{motion:{fps:24},scenes:[{number:1,start:0,end:2,source:{id:'artwork',metadata:{sha256:plan.source_image_sha256}}}],scene_tool_request:{id:plan.request.id,attempt:2,attempt_id:'attempt-2',source_draft_revision:plan.direction_revision}},result:{sha256:sha(bytes)}}}
  state.assets.push(producer)
  function value(row,key){return key.replaceAll('->>','.').replaceAll('->','.').split('.').reduce((v,k)=>v?.[k],row)}
  class Q{
@@ -44,6 +44,8 @@ for(const [name,mutate] of Object.entries({
  'new user draft':f=>f.state.scene.metadata.scene_ae_draft={revision:'new-revision'},
  'cancelled execution':f=>f.state.request.cancel_requested=true,
  'changed source':f=>f.state.scene.metadata.video_asset_id='other',
+ 'changed artwork selection':f=>f.state.scene.metadata.image_asset_id='other-artwork',
+ 'changed artwork SHA':f=>f.state.scene.metadata.source_image_sha256='e'.repeat(64),
  'missing actual review':f=>{f.plan.source_review.actual_frames_reviewed=false;f.write()},
 }))test('AE registration preserves work when '+name,async t=>{const f=fixture(t);mutate(f);await assert.rejects(f.run);assert.equal(f.state.uploads,0)})
 test('scene edit while storage is verified cannot replace selected media',async t=>{

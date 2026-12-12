@@ -45,6 +45,10 @@ async function registerScene(planFile, receiptFile, dependencies) {
         assert.equal(m.result?.sha256,receipt.sha256,'File is not this request actual AE output');
         assert.equal(m.fingerprint,receipt.input_sha256,'AE producer input differs');
         assert.equal(m.direction,bound.receipt.direction,'Original instruction differs');
+        const source=m.input.scenes[0].source;
+        assert.equal(source?.id,s.metadata.image_asset_id,'Selected AE artwork changed');
+        assert.equal(source?.metadata?.sha256,plan.source_image_sha256,'Frozen AE artwork differs');
+        assert.equal(s.metadata.source_image_sha256,plan.source_image_sha256,'Selected AE artwork SHA changed');
         assert.equal(m.input.motion.fps,plan.clock.fps);
         assert(Math.abs((m.input.scenes[0].end-m.input.scenes[0].start)-plan.clock.frames/plan.clock.fps)<1/plan.clock.fps,'AE source clock differs');
         assert(plan.review_notes?.trim() && plan.source_review?.actual_frames_reviewed===true && plan.source_review?.actual_audio_reviewed===true,'Actual AE output review is required');
@@ -58,7 +62,7 @@ async function registerScene(planFile, receiptFile, dependencies) {
     }
     if(!consumedDraft)assert.equal(s.metadata.scene_ae_draft?.revision, plan.direction_revision, 'Scene direction changed');
     if(local)assert.equal(s.metadata.cowork_image_asset?.sha256??null,plan.scene_source_image_sha256??null,'Scene source selection changed');
-    assert.equal((local ? s.metadata.director_visual_preview?.source_image_sha256 : s.metadata.cowork_image_asset?.sha256 || s.metadata.director_visual_preview?.source_image_sha256),
+    assert.equal((sceneAe?s.metadata.source_image_sha256:local ? s.metadata.director_visual_preview?.source_image_sha256 : s.metadata.cowork_image_asset?.sha256 || s.metadata.director_visual_preview?.source_image_sha256),
         plan.source_image_sha256, 'Source artwork changed');
     const h = sha(Buffer.from(plan.project_id + ':' + plan.scene_number + ':' + receipt.input_sha256 + ':' + receipt.sha256));
     const id = [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
