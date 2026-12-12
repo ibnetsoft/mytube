@@ -148,6 +148,11 @@ class SceneTools:
         from worker.gcs_media_storage import _gcs_credentials
         output=self.directory/('render-'+ref['sha256']+'.mp4')
         if output.is_file() and digest(output)==ref['sha256']:return {'file':str(output),'sha256':ref['sha256'],'reused':True}
+        # MCP children inherit a reduced environment. Reuse the ordinary
+        # worker's local credential loader, without putting secrets in tool
+        # arguments, config overrides or model-visible results.
+        from worker import worker_config
+        worker_config._load_worker_env()
         credentials,_=_gcs_credentials();temporary=output.with_suffix('.partial');size=0
         try:
             url='https://storage.googleapis.com/storage/v1/b/'+quote(ref['gcs_bucket'],safe='')+'/o/'+quote(ref['gcs_path'],safe='')+'?alt=media'
