@@ -47,8 +47,18 @@ async function registerScene(planFile, receiptFile, dependencies) {
         assert.equal(m.direction,bound.receipt.direction,'Original instruction differs');
         const source=m.input.scenes[0].source;
         if(m.input.scenes[0].source_kind==='video'){
-            assert.equal(source?.id,plan.source_prior_asset_id,'Frozen AE video source changed');
-            assert.equal(source?.metadata?.sha256,plan.source_prior_sha256,'Frozen AE video source SHA differs');
+            if(plan.source_render_asset_id){
+                const native=m.input.scenes[0].native_source_provenance;
+                assert.equal(native?.asset_id,plan.source_render_asset_id,'Frozen Native provenance missing');
+                assert.equal(native?.sha256,plan.source_render_sha256);
+                assert.equal(source?.id,plan.source_render_asset_id,'Frozen Native input changed');
+                assert.equal(source?.metadata?.sha256,plan.source_render_sha256);
+                assert.equal(s.metadata.air_motion_result?.asset_id,source.id,'Selected Native source changed');
+                assert.equal(s.metadata.air_motion_result?.sha256,plan.source_render_sha256);
+            }else{
+                assert.equal(source?.id,plan.source_prior_asset_id,'Frozen AE video source changed');
+                assert.equal(source?.metadata?.sha256,plan.source_prior_sha256,'Frozen AE video source SHA differs');
+            }
         }else{
             assert.equal(source?.id,s.metadata.image_asset_id,'Selected AE artwork changed');
             assert.equal(source?.metadata?.sha256,plan.source_image_sha256,'Frozen AE artwork differs');
@@ -74,8 +84,8 @@ async function registerScene(planFile, receiptFile, dependencies) {
     if (s.metadata.video_asset_id === id && s.metadata.director_visual_preview?.sha256 === receipt.sha256) {
         return { asset_id: id, sha256: receipt.sha256, db_readback_verified: true, reused_selection: true };
     }
-    assert.equal(s.metadata.video_asset_id, plan.source_prior_asset_id, 'Selected source changed');
-    assert.equal(s.metadata.director_visual_preview?.sha256, plan.source_prior_sha256, 'Selected source SHA changed');
+    assert.equal(s.metadata.video_asset_id??null, plan.source_prior_asset_id??null, 'Selected source changed');
+    assert.equal(s.metadata.director_visual_preview?.sha256??null, plan.source_prior_sha256??null, 'Selected source SHA changed');
     const bucket = 'air-studio-prod', objectPath = `std-projects/${plan.project_id}/${sceneAe?'scene-tool-ae-finish':local?'scene-local-finish':'flow-scene-finish'}/${receipt.sha256}.mp4`;
     await gcs.uploadGcsBuffer({ bucket, objectPath, data: bytes, contentType: 'video/mp4' });
     assert.equal(sha(await gcs.downloadGcsObject({ bucket, objectPath })), receipt.sha256, 'Storage SHA mismatch');
@@ -94,7 +104,7 @@ async function registerScene(planFile, receiptFile, dependencies) {
             end_frame: plan.clock.frames - 1, baked_in_clip: true } } : {}) };
     const metadata = { ...storage, ...plan.clock, duration_seconds: preview.duration_seconds, kind: 'scene_directed_clip',
         origin: sceneAe?'authorized_scene_tool_ae_render':local?'authorized_source_bound_local_patch':'authorized_Codex_browser_download', [sceneAe?'scene_ae_input_sha256':local?'local_patch_input_sha256':'flow_finish_input_sha256']: receipt.input_sha256,
-        ...(sceneAe?{producer_job_id:plan.producer_job_id}:{}),
+        ...(sceneAe?{producer_job_id:plan.producer_job_id,...(plan.source_render_asset_id?{source_render_asset_id:plan.source_render_asset_id,source_render_sha256:plan.source_render_sha256}:{} )}:{}),
         source_draft_revision: plan.direction_revision, source_prior_asset_id: plan.source_prior_asset_id,
         source_image_sha256: plan.source_image_sha256, scene_directed_preview: preview, source_review: plan.source_review,
         validation_mode: 'basic_file_checks', ...(local?{review_notes:plan.review_notes,authenticated_playback_verified:false}:{}),
@@ -111,7 +121,8 @@ async function registerScene(planFile, receiptFile, dependencies) {
             previous_video_url: s.metadata.video_url, previous_director_visual_preview: s.metadata.director_visual_preview, new_asset_id: id }] };
     await fence();
     let update = db.from('std_project_scenes').update({ metadata: next, updated_at: now }).eq('id', s.id)
-        .eq('updated_at', s.updated_at).eq('metadata->>video_asset_id', plan.source_prior_asset_id)
+        .eq('updated_at', s.updated_at)
+    update=plan.source_prior_asset_id?update.eq('metadata->>video_asset_id',plan.source_prior_asset_id):update.is('metadata->>video_asset_id',null);
     update=consumedDraft?update.is('metadata->scene_ae_draft',null):update.eq('metadata->scene_ae_draft->>revision',plan.direction_revision);
     const changed = await q(update.select('id'));
     assert.equal(changed.length, 1, 'Concurrent scene edit; existing work preserved');

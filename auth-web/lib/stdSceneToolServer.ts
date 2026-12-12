@@ -147,7 +147,7 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
   }
  }else if(tool.id==='ae_render'){
   if(action==='execute'){
-   if(Object.keys(input).some(k=>!['render_direction','source_choice'].includes(k))||input.source_choice!==undefined&&input.source_choice!=='scene_image'||input.render_direction!==undefined&&(typeof input.render_direction!=='string'||!input.render_direction.trim()||input.render_direction.length>8000))throw Error('AE 실행 연출 입력을 확인하세요.')
+   if(Object.keys(input).some(k=>!['render_direction','source_choice'].includes(k))||input.source_choice!==undefined&&!['scene_image','air_motion_result'].includes(input.source_choice)||input.render_direction!==undefined&&(typeof input.render_direction!=='string'||!input.render_direction.trim()||input.render_direction.length>8000))throw Error('AE 실행 연출 입력을 확인하세요.')
    const {submitSceneAe}=await import('./stdSceneAeQueue')
    const history=await read(db.rpc('std_scene_ae_history',{p_project_id:id,p_numbers:[n]})),base=(history.latest||[]).find((j:any)=>j.scene_number===n)?.id||null
    if(before.scene.metadata?.scene_ae_draft?.revision!==row.receipt.draft_revision)throw Error('현재 채팅 요청에 저장된 연출 초안이 변경됐습니다.')

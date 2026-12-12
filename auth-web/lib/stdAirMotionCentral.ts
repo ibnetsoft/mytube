@@ -92,8 +92,12 @@ export function createSceneMotionCentral(db:any,cleanupOnly=false,sceneToolReque
    const {worker_token,...metadata}=a.metadata;removedLease=true;return {...a,metadata}
   })
   const stableCompile={...compile,validation:{...compile.validation,scenes:compile.validation.scenes.map(({updated_at,...s}:any)=>s),assets:inputRecords}}
-  if(removedLease){const rebuilt=await connectPreparedMotion(stableCompile,inputRecords);if(rebuilt.state!=='prepared'||rebuilt.plan.planHash!==plan.planHash)throw new SceneMotionError('준비 lease를 제외한 source-bound handoff를 다시 확인해 주세요.')}
-  const manifest={...(retryOf?{retry_of:retryOf}:{}),contract:'air_motion_bundle/v1',qualification:'reviewed_sources',compile:stableCompile,preparationRecords:inputRecords,assets,audio:{file:'audio/recording',sha256:voice.sha256},pcm:{file:'audio/decoded.f32le',sha256:sha(pcm)}}
+  if(removedLease&&!compile.serverCompiledToonPlan){const rebuilt=await connectPreparedMotion(stableCompile,inputRecords);if(rebuilt.state!=='prepared'||rebuilt.plan.planHash!==plan.planHash)throw new SceneMotionError('준비 lease를 제외한 source-bound handoff를 다시 확인해 주세요.')}
+  // This plan is created exclusively by the server's reviewed-toon adapter.
+  // Existing Workers already validate server-admitted reviewed compiled plans.
+  // Public routes still accept only scene/action, never a client-supplied plan.
+  if(compile.serverCompiledToonPlan&&canonical(compile.serverCompiledToonPlan)!==canonical(plan))throw new SceneMotionError('서버가 준비한 영상툰 Plan과 전달 Plan이 다릅니다.')
+  const manifest={...(retryOf?{retry_of:retryOf}:{}),contract:'air_motion_bundle/v1',qualification:'reviewed_sources',...(compile.serverCompiledToonPlan?{plan}:{compile:stableCompile,preparationRecords:inputRecords}),assets,audio:{file:'audio/recording',sha256:voice.sha256},pcm:{file:'audio/decoded.f32le',sha256:sha(pcm)}}
   const noSecrets=(v:any):void=>{if(typeof v==='string'&&/^https?:/i.test(v)){const u=new URL(v);if(u.username||u.password||[...u.searchParams.keys()].some(k=>/token|signature|credential|api.key/i.test(k)))throw new SceneMotionError('서명 URL·인증 정보가 포함된 입력은 전달하지 않습니다.')}if(v&&typeof v==='object'){if(Object.keys(v).some(k=>/(^|_)(token|secret|password|authorization|api_key|service_role)($|_)/i.test(k)))throw new SceneMotionError('인증 정보가 포함된 입력은 전달하지 않습니다.');Object.values(v).forEach(noSecrets)}};noSecrets(manifest)
   const text=Buffer.from(JSON.stringify(manifest));if(text.length>8*1024**2)throw new SceneMotionError('준비 manifest가 너무 큽니다.');entries.push({path:'motion-input.json',data:text})
   const zip=createStoredZip(entries,new Date(1980,0,1));if(zip.length>MAX_BUNDLE)throw new SceneMotionError('입력 bundle이 너무 큽니다.');const digest=sha(zip),path=`std-projects/${plan.projectId}/air-motion/inputs/${plan.planHash}/${digest}.zip`
@@ -122,7 +126,7 @@ export function createSceneMotionCentral(db:any,cleanupOnly=false,sceneToolReque
   if(q.error){const again=await db.from('remote_render_queue').select('*').eq('id',jobId).maybeSingle();if(again.error||canonical(again.data?.metadata?.air_motion)!==canonical(input)||again.data?.email!==p.project.employee_email)throw new SceneMotionError('중앙 작업 접수 결과를 확인하지 못했습니다. 같은 요청으로 복구해 주세요.',503)}
   return jobId
  }
- return {mode:'central',files,bundle,submit,verifyExcerpt:async(project,records,parent,child,start,end)=>{
+ return {mode:'central',sceneToolRequest,files,bundle,submit,verifyExcerpt:async(project,records,parent,child,start,end)=>{
   await requireMotionPilotOwner(db,project.id,project.employee_email)
   const map=refs(project.id,records),full=recordingWavePcm(await checked(project.id,map.get(parent.id))),part=recordingWavePcm(await checked(project.id,map.get(child.id)))
   if(!full||!part)throw new SceneMotionError('전체 녹음과 씬 발췌의 검증된 48kHz mono WAV가 필요합니다.')

@@ -11,7 +11,7 @@ import { nativeSceneSourceSelection, nativeSceneAudioSelection } from './stdScen
 import {motionStorageBucket} from './airMotionStorage'
 
 export class SceneMotionError extends Error { constructor(message:string,public status=409,public missing:any[]=[]){super(message)} }
-export type SceneMotionLocal={mode?:'central';verifyExcerpt?:(project:any,assets:any[],parent:any,child:any,startSample:number,endSample:number)=>Promise<void>;read?:(path:string)=>Promise<Buffer>;playback?:(path:string)=>Promise<string>;capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string;storage?:{gcs_bucket:string;gcs_path:string;storage_provider:'gcs'}}>}
+export type SceneMotionLocal={mode?:'central';sceneToolRequest?:{id:string;attempt:number;attempt_id:string;operation_id?:string};verifyExcerpt?:(project:any,assets:any[],parent:any,child:any,startSample:number,endSample:number)=>Promise<void>;read?:(path:string)=>Promise<Buffer>;playback?:(path:string)=>Promise<string>;capability:()=>Promise<any>;files:(project:any,assets:any[],audio:any,sourceIds?:string[])=>Promise<{dimensions:any;pcm:any}>;bundle:(plan:any,compile:any,records:any[],retryOf?:string)=>Promise<any>;submit:(input:any)=>Promise<string>;job:(id:string)=>Promise<any>;cancel:(id:string)=>Promise<any>;verify:(job:any,input:any)=>Promise<{sha256:string;path:string;storage?:{gcs_bucket:string;gcs_path:string;storage_provider:'gcs'}}>}
 const KIND='air_motion_scene_job'
 function selectionHash(project:any,scene:any,assets:any[]){const {air_motion_result:_,air_motion_dispatch:__,...metadata}=scene.metadata||{};return createHash('sha256').update(canonical({project:project.project_payload,scene:{id:scene.id,scene_number:scene.scene_number,metadata},assets:assets.filter(a=>![KIND,'air_motion_scene_video'].includes(a.metadata?.kind)).map(a=>({id:a.id,metadata:a.metadata})).sort((a,b)=>a.id.localeCompare(b.id))})).digest('hex')}
 const stableId=(key:string)=>{const h=createHash('sha256').update(key).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
@@ -124,7 +124,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    return {job:view(row)}
   }
   if(!['prepare','render','retry'].includes(action))throw new SceneMotionError('지원하지 않는 작업입니다.',400)
-  const assets=await rows(projectId),scope=new Set<number>([n])
+  let assets=await rows(projectId);const scope=new Set<number>([n])
   const scenes=await db.from('std_project_scenes').select('*').eq('project_id',projectId).order('scene_number');if(scenes.error)throw new SceneMotionError('씬 시간표를 읽지 못했습니다.',503)
   const sourceScenes=scenes.data.map((s:any)=>{const {air_motion_result:_,air_motion_dispatch:__,...metadata}=s.metadata||{};return {...s,metadata}})
   const psds=nativePsdSources(projectId,assets,scope,sourceScenes)
@@ -145,7 +145,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
   }
   const frozen=nativeFrozenSnapshot(original),media=await local.files(project,assets,audio,frozen.ordered.map((s:any)=>s.source.id))
   const missingSources=frozen.ordered.filter((s:any)=>!media.dimensions[s.source.id]).map((s:any)=>({scene:s.number,asset:s.source.id,prepare:'기준 원화의 SHA가 같은 격리 로컬 사본을 준비해 주세요.'}));if(missingSources.length)throw new SceneMotionError('기준 원화 준비가 필요합니다.',409,missingSources)
-  const compile={projectId,frozen,scope:{kind:'scene_excerpt' as const,projectOrigin},dimensions:media.dimensions,pcm:media.pcm,validation:{project,scenes:sourceScenes,assets}}
+  const compile:any={projectId,frozen,scope:{kind:'scene_excerpt' as const,projectOrigin},dimensions:media.dimensions,pcm:media.pcm,validation:{project,scenes:sourceScenes,assets}}
   // Reverse selection check: a selected hair/cloth plan must not disappear when its handoff is absent.
   for(const s of frozen.ordered){
    const selected=assets.filter((a:any)=>a.project_id===projectId&&Number(a.scene_number)===s.number&&['uploaded','assigned'].includes(a.status)&&a.metadata?.kind==='region_motion_plan'&&a.metadata.enabled===true)
@@ -154,9 +154,15 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
     if(!covered)throw new SceneMotionError('선택한 머리카락·옷감 영역의 준비 자산이 필요합니다.',409,[{scene:s.number,asset:r.id,prepare:'기존 승인 mask·clean plate·고정점과 동일한 region motion 선택을 source-bound handoff로 내보내 주세요.'}])
    }
   }
-  const connected=await connectPreparedMotion(compile,assets)
+  let connected:any
+  if(frozen.ordered.some((s:any)=>s.video_toon)){
+   if(local.mode!=='central')throw new SceneMotionError('영상툰의 검증된 원화 전환은 인증된 중앙 AIR Motion 경로를 사용하세요.')
+   const {prepareToonMotion}=await import('./stdVideoToonMotion'),gcs=await import('./gcsStorage')
+   connected=await prepareToonMotion(compile,assets,{db,download:gcs.downloadGcsObject,upload:gcs.uploadGcsBuffer})
+   assets=connected.records;compile.validation.assets=assets;compile.serverCompiledToonPlan=connected.plan
+  }else connected=await connectPreparedMotion(compile,assets)
   if(connected.state!=='prepared')throw new SceneMotionError('선택한 효과의 준비 자산이 필요합니다.',409,connected.missing)
-  const plan=connected.plan
+  const plan:Awaited<ReturnType<typeof import('./airMotionPlan').compileMotionPlan>>=connected.plan
   if(local.mode==='central'){assertMotionPilotFrames(plan.ledger.frameCount);if(plan.audio.pcm.sampleCount>60*48000)throw new SceneMotionError('초기 Motion 파일럿은 음성 포함 최대 60초입니다.')}
   const capability=await local.capability(),supported=capability.air_motion
   if(!supported||!supported.compilers?.includes(plan.compiler)||plan.requiredFeatures.some((f:string)=>!supported.features?.includes(f)))throw new SceneMotionError('이 작업을 지원하는 AIR Worker capability가 없습니다.')
@@ -173,7 +179,7 @@ export function createSceneMotionService(db:any,local:SceneMotionLocal,freeze:(.
    retryOf=current.metadata.worker_job_id
   }
   const input=await local.bundle(plan,compile,assets,retryOf);await admitMotionJob(input,plan,projectId)
-  const id=stableId(canonical([projectId,n,plan.planHash,input.bundle_sha256])),metadata={...(retryOf?{retry_of:retryOf}:{}),...(pilot?{air_motion_pilot:pilot}:{}),selection_sha256:selectionHash(project,q.data,assets),kind:KIND,state:'queued',renderer:'air_worker_canvas_ffmpeg',input,base_source_assets:frozen.ordered.map((s:any)=>({id:s.source.id,sha256:s.source.metadata.sha256})),source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:plan.audio.pcm.sha256,output_verified:false}
+  const id=stableId(canonical([projectId,n,plan.planHash,input.bundle_sha256])),metadata={...(retryOf?{retry_of:retryOf}:{}),...(local.sceneToolRequest?{scene_tool_request:local.sceneToolRequest}:{}),audio_sha256:audio.metadata.sha256,...(pilot?{air_motion_pilot:pilot}:{}),selection_sha256:selectionHash(project,q.data,assets),kind:KIND,state:'queued',renderer:'air_worker_canvas_ffmpeg',input,base_source_assets:frozen.ordered.map((s:any)=>({id:s.source.id,sha256:s.source.metadata.sha256})),source_assets:plan.assets.map(a=>({id:a.id,sha256:a.sha256})),cuts:plan.cuts.map(c=>({scene_id:c.sceneId,cut_id:c.cutId,start:c.start,end:c.end})),pcm_sha256:plan.audio.pcm.sha256,output_verified:false}
   const insert=await db.from('std_project_assets').insert({id,project_id:projectId,scene_number:n,asset_type:'other',file_name:`scene_${n}_air_motion_job.json`,mime_type:'application/json',status:'uploaded',metadata})
   if(insert.error&&insert.error.code!=='23505')throw new SceneMotionError('작업 연결을 저장하지 못했습니다.',503)
   const stored=await db.from('std_project_assets').select('*').eq('id',id).eq('project_id',projectId).single();if(stored.error||canonical(stored.data?.metadata?.input)!==canonical(input))throw new SceneMotionError('기존 작업 연결이 일치하지 않습니다.')

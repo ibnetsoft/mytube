@@ -16,3 +16,22 @@ test('real PNG decoding rejects opaque foregrounds, empty masks and absent actua
  assert.equal(f.state.writes.length,0)
 })
 test('route authenticates before reading any project context',async()=>{let reads=0;const api={},code=ts.transpileModule(fs.readFileSync('app/api/std/projects/[projectId]/video-toon/route.ts','utf8'),{compilerOptions:{module:1,target:9}}).outputText;new Function('exports','require',code)(api,id=>{if(id==='next/server')return {NextResponse:{json:(body,opts={})=>({body,status:opts.status||200})}};if(id.includes('stdWeb')&&!id.includes('stdVideo'))return {requireStdUser:async()=>({ok:false,response:{status:401}})};if(id.includes('stdVideoToonServer'))return {toonContext:async()=>{reads++;throw Error('should not read')}};return {}});assert.equal((await api.GET(new Request('http://localhost/api'),{params:{projectId:'foreign'}})).status,401);assert.equal(reads,0)})
+test('recorded preview retains the same explicit silent tail as rendering without extending speech',async()=>{
+ const api={},rows=[{text:'원문',voice_id:'voice',scene_number:1,start_num:0,end_num:1}],audio={id:'audio',metadata:{sha256:'a'.repeat(64),duration_seconds:1.3,scene_timing_starts:[0],subtitle_timeline:[{text:'원문',voice_id:'voice',start:0,end:1}]}};
+ const project={id:'p',project_payload:{script:'원문',subtitles:rows,render_settings:{video_toon:{enabled:true}}}},ctx={project,scenes:[{scene_number:1,scene_title:'반응'}],assets:[audio]},clock=load('lib/stdRecordedSceneClock.ts'),identity=load('lib/stdContentIdentity.ts');
+ const code=ts.transpileModule(fs.readFileSync('app/api/std/projects/[projectId]/video-toon/route.ts','utf8'),{compilerOptions:{module:1,target:9}}).outputText;
+ new Function('exports','require',code)(api,id=>{
+  if(id==='next/server')return {NextResponse:{json:(body)=>({body,status:200})}};
+  if(id==='@/lib/stdWeb')return {requireStdUser:async()=>({ok:true,requester:{email:'owner@test'}})};
+  if(id==='@/lib/stdVideoToonServer')return {toonContext:async()=>ctx};
+  if(id==='@/lib/stdVideoToon')return {emptyVideoToon:()=>({}),toonLibrary:()=>[],freezeToonScene:(_p,_n,_a,r,start,end)=>({duration:end-start,lines:r})};
+  if(id==='@/lib/stdContentIdentity')return {selectNarrationAsset:()=>audio};
+  if(id==='@/lib/stdLipSync')return {...clock,lipSyncPlan:(p,s,a,tail)=>{assert.equal(tail,true);identity.assertNarrationIdentity(p,a[0],rows,tail)}};
+  if(id==='@/lib/stdVideoToonCards')return {materializeToonCards:async v=>v};
+  if(id==='@/lib/stdVideoToonPreparation')return {preparationJobs:()=>[]};throw Error(id);
+ });
+ const result=await api.GET(new Request('http://localhost/api?scene=1'),{params:{projectId:'p'}});
+ assert.equal(result.body.preview_error,null);assert.equal(result.body.preview.duration,1.3);assert.equal(result.body.preview.lines[0].end,1);
+ delete audio.metadata.scene_timing_starts;
+ const invalid=await api.GET(new Request('http://localhost/api?scene=1'),{params:{projectId:'p'}});assert.match(invalid.body.preview_error,/음성 파일 길이/);assert.equal(invalid.body.preview,null);
+})

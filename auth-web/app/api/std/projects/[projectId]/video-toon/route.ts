@@ -30,8 +30,10 @@ async function handle(req:Request,id:string,write:boolean){
         let preview:any=null,previewError:string|null=null,audio:any=null,clocks:any[]=[]
         try{
             audio=selectNarrationAsset(ctx.project,ctx.assets)
-            lipSyncPlan(ctx.project,ctx.scenes,ctx.assets)
-            const starts=lipSyncSceneStarts(ctx.project,ctx.scenes,audio),timeline=audio.metadata.subtitle_timeline,total=recordedSceneClockEnd(audio)
+            // Match the render path's explicit, source-bound recording clock,
+            // including its measured silent tail. Never extend the last line.
+            lipSyncPlan(ctx.project,ctx.scenes,ctx.assets,true)
+            const starts=lipSyncSceneStarts(ctx.project,ctx.scenes,audio,true),timeline=audio.metadata.subtitle_timeline,total=recordedSceneClockEnd(audio,true)
             const rows=subtitles.map((r:any,i:number)=>({...r,start:timeline[i].start,end:timeline[i].end}))
             clocks=ctx.scenes.map((s:any,i:number)=>({number:Number(s.scene_number),start:i===0?0:starts[i],end:starts[i+1]??total}))
             const number=Number(new URL(req.url).searchParams.get('scene')),clock=clocks.find(c=>c.number===number)

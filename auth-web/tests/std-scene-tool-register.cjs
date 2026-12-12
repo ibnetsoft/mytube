@@ -42,6 +42,15 @@ test('AE can preserve the selected video as its frozen source',async t=>{
  const f=fixture(t),scene=f.producer.metadata.input.scenes[0];scene.source_kind='video';scene.source={id:f.plan.source_prior_asset_id,metadata:{sha256:f.plan.source_prior_sha256}}
  assert((await f.run()).db_readback_verified)
 })
+test('first AE delivery uses a null source CAS and preserves the editable scene fields',async t=>{
+ const f=fixture(t);delete f.state.scene.metadata.video_asset_id;delete f.state.scene.metadata.director_visual_preview;f.plan.source_prior_asset_id=null;f.plan.source_prior_sha256=null;f.write();const result=await f.run();assert.equal(f.state.scene.metadata.video_asset_id,result.asset_id);assert.equal(f.state.scene.metadata.scene_video_version_history.length,1);assert.equal(f.state.scene.metadata.keep,'preserved')
+})
+test('AE over a verified Native output distinguishes render input from the replaced selection',async t=>{
+ const f=fixture(t),s=f.producer.metadata.input.scenes[0];f.plan.source_render_asset_id='native';f.plan.source_render_sha256='e'.repeat(64);s.source_kind='video';s.source={id:'native',metadata:{sha256:f.plan.source_render_sha256}};s.native_source_provenance={asset_id:'native',sha256:f.plan.source_render_sha256};f.state.scene.metadata.air_motion_result={asset_id:'native',sha256:f.plan.source_render_sha256};f.write();assert((await f.run()).db_readback_verified)
+})
+test('changed Native binding cannot register an older composited output',async t=>{
+ const f=fixture(t),s=f.producer.metadata.input.scenes[0];f.plan.source_render_asset_id='native';f.plan.source_render_sha256='e'.repeat(64);s.source_kind='video';s.source={id:'native',metadata:{sha256:f.plan.source_render_sha256}};s.native_source_provenance={asset_id:'native',sha256:f.plan.source_render_sha256};f.state.scene.metadata.air_motion_result={asset_id:'new-native',sha256:f.plan.source_render_sha256};f.write();await assert.rejects(f.run,/Native source changed/);assert.equal(f.state.uploads,0)
+})
 for(const [name,mutate] of Object.entries({
  'foreign attempt':f=>f.producer.metadata.input.scene_tool_request.attempt_id='other',
  'foreign producer revision':f=>f.producer.metadata.input.scene_tool_request.source_draft_revision='new-revision',
