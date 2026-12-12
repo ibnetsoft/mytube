@@ -2,7 +2,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 // The execution bridge and web share the existing database service credential.
 // DESKTOP_SESSION_SECRET belongs to web sessions and need not exist on workers.
 // Derive a separate signing domain; never export the web session key to a worker.
-const secret=(version=2)=>version===1?(process.env.DESKTOP_SESSION_SECRET||process.env.SUPABASE_SERVICE_ROLE_KEY||''):(process.env.SCENE_MOTION_GRANT_SECRET||process.env.SUPABASE_SERVICE_ROLE_KEY||'')
+const secret=(version=2)=>version===1?(process.env.DESKTOP_SESSION_SECRET||process.env.SUPABASE_SERVICE_ROLE_KEY||''):(process.env.SCENE_MOTION_GRANT_SECRET||process.env.SUPABASE_SERVICE_ROLE_KEY||'').trim()
 const key=(version:number)=>version===1?secret(1):createHmac('sha256',secret()).update('air_studio_scene_motion_grant/v2').digest()
 /** Delegates only the already authenticated Motion pilot identity to this exact
  * queued request. No bearer/cookie is retained or sent to the local CLI. */

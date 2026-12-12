@@ -82,3 +82,6 @@ RECEIPT: 같은 `contract`, PLAN 파일 바이트의 `plan_file_sha256`, 같은 
 `ae_render.inputs.source_choice="air_motion_result"`는 같은 요청/회차의 최신 완료·검증·적용 Native 결과와 실제 음성/프레임 시계를 확인한 뒤 그 MP4를 AE 입력으로 사용한다. 편집 가능한 영상툰 원문/소스와 기존 버전은 보존한다. 첫 영상 등록은 prior asset이 null일 수 있으며 실제 Native 입력은 `source_render_asset_id/source_render_sha256`로 별도로 증명한다.
 
 Native 위임 v2는 기존 공유 DB 서비스 자격에서 용도를 분리해 파생한 서명 키(또는 양쪽에 배치한 `SCENE_MOTION_GRANT_SECRET`)를 사용한다. 웹 전용 `DESKTOP_SESSION_SECRET`를 워커에 복사하지 않는다. 발급은 실제 인증된 불변 pilot 세션의 사용자 ID에만 허용하고 요청 ID·소유자·8시간 만료·현재 pilot/worker/소유권/취소 검사를 유지한다. 진행 중 v1은 원래 키로 검증한다. 웹 grant 존재와 로컬 검증 성공을 구분한다.
+
+
+운영 배치 시 웹과 로컬 DB 서비스 키가 다를 수도 있다. 그 경우 같은 `SCENE_MOTION_GRANT_SECRET`를 Vercel Production의 Sensitive 값과 고정 릴리스 체크아웃의 Git 제외 `.env`에 설정한다. 웹 로그인으로 새 요청을 발급해 실제 서명 검증을 확인한다. 운영 웹 세션 키를 내보내거나 DB profile ID만으로 grant를 수동 발급하지 않는다.

@@ -43,3 +43,17 @@ test('in-flight v1 delegations remain signed by their original web session key',
   assert.equal(readSceneMotionGrant(proof,'other-r','owner@example.invalid',1001),null);
  }finally{if(original===undefined)delete process.env.DESKTOP_SESSION_SECRET;else process.env.DESKTOP_SESSION_SECRET=original}
 });
+
+
+test('the explicit delegation key is independent of rotated database service credentials',()=>{
+ const before={...process.env};process.env.SCENE_MOTION_GRANT_SECRET='synthetic-explicit-domain-'.repeat(3);
+ try{
+  process.env.SUPABASE_SERVICE_ROLE_KEY='synthetic-web-service-'.repeat(3);
+  const proof=issueSceneMotionGrant('r',{id:'verified-auth-id',email:'owner@example.invalid'},1000);
+  process.env.SUPABASE_SERVICE_ROLE_KEY='synthetic-worker-service-'.repeat(3);
+  process.env.SCENE_MOTION_GRANT_SECRET+='\n';
+  assert.deepEqual(readSceneMotionGrant(proof,'r','owner@example.invalid',1001),{user_id:'verified-auth-id'});
+  process.env.SCENE_MOTION_GRANT_SECRET='a-different-explicit-key-'.repeat(3);
+  assert.equal(readSceneMotionGrant(proof,'r','owner@example.invalid',1001),null);
+ }finally{for(const k of ['SUPABASE_SERVICE_ROLE_KEY','SCENE_MOTION_GRANT_SECRET']){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k]}}
+});
