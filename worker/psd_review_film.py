@@ -11,6 +11,22 @@ def validate_film(p):
   if abs(s['start']-cursor)>1e-6 or s['end']<=cursor or s['end']-cursor<.25:raise ValueError('Film shots must be contiguous and readable')
   for q in s['panels']:
    if q['asset'] not in p['assets'] or len(q['frame'])!=4 or not all(isinstance(n,(int,float)) and math.isfinite(n) for n in q['frame']) or min(q['frame'])<0 or min(q['frame'][2:])<=0 or q['frame'][0]+q['frame'][2]>1.001 or q['frame'][1]+q['frame'][3]>1.001:raise ValueError('Invalid source panel')
+   asset=p['assets'][q['asset']]
+   reveal=q.get('reveal',0)
+   if type(reveal) not in (int,float) or not math.isfinite(reveal) or not 0<=reveal<1:raise ValueError('Invalid panel reveal clock')
+   media=asset.get('media')
+   if media:
+    if media.get('kind')!='video' or media.get('fps')!=24 or type(media.get('frames')) is not int or media['frames']<1 or asset.get('stages'):raise ValueError('Verified 24fps intermediate video required')
+    offset=q.get('source_start_frame',0)
+    needed=round((s['end']-s['start'])*(1-q.get('reveal',0))*24)
+    if type(offset) is not int or offset<0 or offset+needed>media['frames']:raise ValueError('Intermediate video does not cover normal-speed panel interval')
+   elif 'source_start_frame' in q:raise ValueError('Video offset on still source')
+   if ('pan_from' in q)!=('pan_to' in q):raise ValueError('Camera pan requires both source anchors')
+   if 'pan_from' in q:
+    for anchor in (q['pan_from'],q['pan_to']):
+     if not isinstance(anchor,list) or len(anchor)!=2 or not all(type(n) in (int,float) and math.isfinite(n) and 0<=n<=1 for n in anchor):raise ValueError('Invalid source camera anchor')
+    window=q.get('camera_window',[0,1])
+    if not isinstance(window,list) or len(window)!=2 or not all(type(n) in (int,float) and math.isfinite(n) for n in window) or not 0<=window[0]<window[1]<=1:raise ValueError('Invalid camera motion window')
    hidden=False;previous=0
    for state in p['assets'][q['asset']].get('stages',[]):
     at=q.get('stages',{}).get(state['name'])
@@ -36,6 +52,19 @@ def validate_film(p):
 def film_name(film):
  return 'Saint_Review_180' if film['contract']=='psd_review_film/v1' else 'PSD_Review_'+str(round(film['duration']*film['fps']))+'frames'
 
+def verify_video_assets(film,ffmpeg):
+ """Decode real intermediates before native composition; a declared frame count is not evidence."""
+ receipts=[]
+ for key,asset in film['assets'].items():
+  if not asset.get('media'):continue
+  checked=subprocess.run([str(ffmpeg),'-hide_banner','-nostdin','-i',str(asset['file']),'-map','0:v:0','-an','-f','null','-','-progress','pipe:1'],capture_output=True,text=True,timeout=600,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+  counts=re.findall(r'^frame=(\d+)',checked.stdout,re.M)
+  geometry=re.search(r'Video: [^\r\n]*?(\d{2,5})x(\d{2,5})[^\r\n]*?, ([\d.]+) fps',checked.stderr)
+  errors=re.search(r'Error|Invalid|corrupt|failed',checked.stderr,re.I)
+  if checked.returncode or errors or not counts or int(counts[-1])!=asset['media']['frames'] or not geometry or [int(geometry[1]),int(geometry[2])]!=[asset['width'],asset['height']] or abs(float(geometry[3])-24)>1e-6:raise ValueError('Actual intermediate video decode/geometry/frame clock mismatch: '+key)
+  receipts.append({'asset':key,'sha256':digest(asset['file']),'frames':int(counts[-1]),'fps':24,'width':int(geometry[1]),'height':int(geometry[2]),'audio_policy':'all intermediate audio disabled; frozen master used once'})
+ return receipts
+
 def write_project(film,directory,samples=True):
  validate_film(film);directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
  frozen=json.dumps(film,ensure_ascii=True,sort_keys=True);receipt=directory/'frozen-film.json'
@@ -58,7 +87,10 @@ def produce(film,directory,compose_only=False):
   if host:return host
   import imageio_ffmpeg
   return imageio_ffmpeg.get_ffmpeg_exe()
- directory=Path(directory).resolve();jsx,project,native=write_project(film,directory,samples=False)
+ directory=Path(directory).resolve();validate_film(film)
+ videos=verify_video_assets(film,ffmpeg())
+ jsx,project,native=write_project(film,directory,samples=False)
+ (directory/'intermediate-video-receipt.json').write_text(json.dumps(videos,indent=2),encoding='utf-8')
  afterfx=find_afterfx();aerender=find_aerender()
  if not afterfx or not aerender:raise ValueError('Installed native AE runtime required')
  if afterfx.suffix.lower()=='.com' and afterfx.with_suffix('.exe').is_file():afterfx=afterfx.with_suffix('.exe')
@@ -95,7 +127,12 @@ try{
   if(bg){var bl=C.layers.add(footage(bg.file));bl.name='actual-background '+shot.id;fit(bl,1920,1080,true);tr(bl,'ADBE Opacity').setValue(shot.background_opacity===undefined?18:shot.background_opacity);bl.inPoint=shot.start;bl.outPoint=shot.end;}
   for(var j=0;j<shot.panels.length;j++){
    var panel=shot.panels[j],asset=P.assets[panel.asset],rect=panel.frame,w=Math.round(rect[2]*1920),h=Math.round(rect[3]*1080);
-   var src=app.project.items.addComp(shot.id+' source '+j,asset.width,asset.height,1,P.duration,P.fps);src.layers.add(footage(asset.file));
+   var begin=shot.start+panel.reveal*(shot.end-shot.start);
+   var src=app.project.items.addComp(shot.id+' source '+j,asset.width,asset.height,1,P.duration,P.fps),sourceLayer=src.layers.add(footage(asset.file));
+   if(asset.media&&asset.media.kind==='video'){
+    sourceLayer.startTime=begin-(panel.source_start_frame||0)/P.fps;sourceLayer.inPoint=begin;sourceLayer.outPoint=shot.end;
+    try{sourceLayer.audioEnabled=false;}catch(e){}
+   }
    var allowed=true,previous=0;
    for(var k=0;k<(asset.stages||[]).length;k++){
     var state=asset.stages[k],at=panel.stages[state.name];
@@ -105,6 +142,11 @@ try{
    }
    var frame=app.project.items.addComp(shot.id+' frame '+j,w,h,1,P.duration,P.fps),art=frame.layers.add(src),s=fit(art,w,h,panel.fit==='cover')/Math.max(panel.zoom_from,panel.zoom_to),begin=shot.start+panel.reveal*(shot.end-shot.start);
    tr(art,'ADBE Scale').setValueAtTime(begin,[s*panel.zoom_from,s*panel.zoom_from]);tr(art,'ADBE Scale').setValueAtTime(Math.min(shot.end,begin+1.65),[s*panel.zoom_to,s*panel.zoom_to]);
+   if(panel.pan_from&&panel.pan_to){
+    var window=panel.camera_window||[0,1],p0=panel.pan_from,p1=panel.pan_to;
+    tr(art,'ADBE Anchor Point').setValueAtTime(begin+window[0]*(shot.end-begin),[p0[0]*asset.width,p0[1]*asset.height]);
+    tr(art,'ADBE Anchor Point').setValueAtTime(begin+window[1]*(shot.end-begin),[p1[0]*asset.width,p1[1]*asset.height]);
+   }
    var shown=C.layers.add(frame);shown.name=shot.id+' '+panel.asset;shown.inPoint=begin;shown.outPoint=shot.end;tr(shown,'ADBE Position').setValue([(rect[0]+rect[2]/2)*1920,(rect[1]+rect[3]/2)*1080]);
    if(panel.reveal>0){tr(shown,'ADBE Opacity').setValueAtTime(begin,0);tr(shown,'ADBE Opacity').setValueAtTime(Math.min(shot.end,begin+.12),100);}
   }

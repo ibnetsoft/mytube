@@ -150,11 +150,16 @@ function sceneStorageVideoUrl(scene: any): string {
 function sceneMediaAsset(scene: any, assetType: 'image' | 'video', assets: any[] = []) {
     const sceneId = String(scene?.id || '').trim()
     const sceneNumber = Number(scene?.scene_number || scene?.scene_order || 0)
-    return (assets || []).find((asset: any) => {
+    const candidates = (assets || []).filter((asset: any) => {
         if (String(asset?.asset_type || '').toLowerCase() !== assetType) return false
-        if (sceneId && String(asset?.scene_id || '').trim() === sceneId) return true
+        const assetSceneId = String(asset?.scene_id || '').trim()
+        if (sceneId && assetSceneId) return assetSceneId === sceneId
         return Number.isFinite(sceneNumber) && sceneNumber > 0 && Number(asset?.scene_number) === sceneNumber
-    }) || null
+    })
+    // Uploading an audition/intermediate must not replace the selected final.
+    // Revision filtering happens before hydration; keep the scene scope here too.
+    const selectedId = String(scene?.metadata?.[`${assetType}_asset_id`] || scene?.[`${assetType}_asset_id`] || '').trim()
+    return candidates.find((asset: any) => asset.id === selectedId) || candidates[0] || null
 }
 
 function assetFastMediaUrl(asset: any): string {
