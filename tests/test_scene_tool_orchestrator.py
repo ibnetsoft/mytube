@@ -59,6 +59,13 @@ def test_composite_graph_runs_preparation_then_effect_then_render_without_duplic
  assert 'result' not in restored.status()['steps'][0]  # no local paths in web progress
 
 
+def test_failed_producer_can_be_reconciled_after_operator_recovery_without_resubmission(tmp_path):
+ bridge=Bridge();graph=SceneOrchestrator(tmp_path,bridge);reviewed(graph,bridge,tmp_path)
+ graph.run('draw');state=graph.read();state['steps']['draw']['state']='failed';graph.save(state)
+ bridge.wait=False;assert graph.run('draw',poll=True)['state']=='complete'
+ assert len([c for c in bridge.calls if c[0]=='execute' and c[1]['tool']=='toon_prepare'])==1
+
+
 @pytest.mark.parametrize('mutation',[
  lambda p:p['steps'][1]['depends_on'].append('absent'),
  lambda p:p['steps'][0]['depends_on'].append('render'),
