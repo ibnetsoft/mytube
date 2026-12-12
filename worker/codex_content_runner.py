@@ -17,6 +17,7 @@ import hashlib
 import math
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -2162,8 +2163,9 @@ class CodexContentConfig:
 
     @classmethod
     def from_environment(cls) -> "CodexContentConfig":
+        executable=os.environ.get("CODEX_EXECUTABLE", "codex").strip() or "codex"
         return cls(
-            executable=os.environ.get("CODEX_EXECUTABLE", "codex").strip() or "codex",
+            executable=shutil.which(executable) or executable,
             model=os.environ.get("CODEX_CONTENT_MODEL", "").strip(),
             timeout_seconds=max(60, int(os.environ.get("CODEX_CONTENT_TIMEOUT_SECONDS", "1800"))),
         )

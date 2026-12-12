@@ -16,6 +16,12 @@ import codex_content_runner as runner_module
 from senior_script_guard import PROFILE, CHECKS
 
 
+def test_cli_config_resolves_installed_windows_command(monkeypatch):
+    monkeypatch.setenv('CODEX_EXECUTABLE', 'codex')
+    monkeypatch.setattr(runner_module.shutil, 'which', lambda value: 'C:/installed/codex.CMD' if value=='codex' else None)
+    assert runner_module.CodexContentConfig.from_environment().executable=='C:/installed/codex.CMD'
+
+
 def test_required_video_scene_count_is_clamped_to_generated_scenes():
     assert runner_module._required_video_scene_count({"required_video_scene_count": 24}) == 24
     assert runner_module._required_video_scene_count({"required_video_scene_count": 24}, 20) == 20
