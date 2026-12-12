@@ -328,3 +328,13 @@ test('state footage freezes its exact clock and requires an updated worker witho
  await f.run();const m=f.calls.rpc[0].args.p_manifest.automation,t=JSON.parse(m.snapshot_json).scenes[0].wuxia_timeline;
  assert.equal(m.required_worker_contract,'wuxia_ae_playbook/v1');assert.equal(t.states[0].clip.sha256,'b'.repeat(64));assert.equal(t.samples[72].video.source_seconds,1);assert.equal(t.samples.filter(s=>s.video).length,48);assert.equal(t.samples[120].video,undefined);assert.equal(f.calls.models,0);
 });
+
+
+test('all-scene Flow never freezes a still or footage shorter than the final scene clock',async()=>{
+ const f=fixture();f.project.scene_ae_editing=true;f.project.project_payload.structure={production_mode:'flow_all_scenes',scenes:[{scene_number:1}]}
+ await assert.rejects(f.freeze({scene_number:1}),/Flow/)
+ const clip={...f.image,id:'flow-clip',asset_type:'video',metadata:{gcs_path:'clip.mp4',provider:'flow',duration_seconds:8}};f.assets.push(clip)
+ await assert.rejects(f.freeze({scene_number:1}),/Flow 클립 길이/)
+ clip.metadata.duration_seconds=20
+ assert.equal((await f.freeze({scene_number:1})).ordered[0].source.id,'flow-clip')
+})

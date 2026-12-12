@@ -64,7 +64,7 @@ export async function POST(req:Request){
             mime_type:'video/mp4',file_name:`scene-${number}-generated.mp4`,file_size:video.size,
             metadata:{kind:input.state_asset_id?'wuxia_state_clip':'scene_generated_video',ready:true,enabled:true,
                 ...(input.state_asset_id?{clip}:{}),storage_provider:'gcs',gcs_bucket:video.bucket,gcs_path:video.path,sha256:video.sha256,
-                source_sha256:input.source.sha256,generation_job_id:job.data.id,provider:input.provider||'gemini',output_review:review,quality_notes:review.notes||[],reference_inputs:input.references||[],content_identity:input.content_identity}}
+                source_sha256:input.source.sha256,duration_seconds:video.duration,production_run_id:m.production_run_id||null,generation_job_id:job.data.id,provider:input.provider||'gemini',output_review:review,quality_notes:review.notes||[],reference_inputs:input.references||[],content_identity:input.content_identity}}
         const inserted=await db.from('std_project_assets').upsert(asset,{onConflict:'id',ignoreDuplicates:true})
         if(inserted.error)throw Error('씬 영상 연결 저장 실패')
         const touch=await db.from('std_projects').update({updated_at:new Date().toISOString()}).eq('id',projectId).eq('employee_email',m.owner_email)

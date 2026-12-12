@@ -107,8 +107,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const n=Number(scene.scene_number)
         if(toonNumbers.has(n)){
             if(panelNumbers.has(n))throw Error(n+'번 씬의 기존 패널 편집과 영상툰 구성이 겹칩니다.')
-            if(isFlowAllScenes(project)&&(source.asset_type!=='video'||source.metadata?.provider!=='flow'))throw Error(`${n}번 씬의 검증된 Flow 영상이 필요합니다.`)
-        const clock=recording?.clocks[n],start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
+            if(isFlowAllScenes(project))throw Error(`${n}번 씬은 전체 Flow 클립 모드입니다. 영상 소스를 선택해 주세요.`)
+            const clock=recording?.clocks[n],start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
             const rows=project.project_payload.subtitles.map((r:any,i:number)=>({...r,start:timeline[i].start,end:timeline[i].end}))
             const video_toon=freezeToonScene(project,n,assets,rows,start,end)!
             const source:any=video_toon.scene.kind==='stage'?{...requireToonAsset(assets,video_toon.scene.background_asset_id!,project.id,'background'),asset_type:'image'}:null
@@ -116,8 +116,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
                 prepared_direction:{source:'image',fit:'contain',direction:'검토된 캐릭터 자산과 확정 대사에 고정된 영상툰',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],effects:[],transition:'cut'}}
         }
         if(panelNumbers.has(n)){
-            if(isFlowAllScenes(project)&&(source.asset_type!=='video'||source.metadata?.provider!=='flow'))throw Error(`${n}번 씬의 검증된 Flow 영상이 필요합니다.`)
-        const clock=recording?.clocks[n]
+            if(isFlowAllScenes(project))throw Error(`${n}번 씬은 전체 Flow 클립 모드입니다. 영상 소스를 선택해 주세요.`)
+            const clock=recording?.clocks[n]
             const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
             if(!Number.isFinite(start+end)||end-start<1/motion.fps)throw Error(n+'번 씬의 확정 음성 구간을 확인해 주세요.')
             const m=scene.metadata,{asset,duration:_,...binding}=freezePanelSource(project,scene,assets,end-start)
@@ -149,6 +149,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         if(isFlowAllScenes(project)&&(source.asset_type!=='video'||source.metadata?.provider!=='flow'))throw Error(`${n}번 씬의 검증된 Flow 영상이 필요합니다.`)
         const clock=recording?.clocks[n]
         const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
+        if(isFlowAllScenes(project)&&(!Number.isFinite(source.metadata?.duration_seconds)||Number(source.metadata.duration_seconds)+.04<end-start))throw Error(`${n}번 씬의 Flow 클립 길이가 확정 음성보다 짧습니다.`)
         if(!Number.isSafeInteger(n)||n<1||scenes.slice(0,index).some(s=>Number(s.scene_number)===n)||!Number.isFinite(start)||!Number.isFinite(end)||end-start<1/motion.fps)throw new Error(`${n}번 씬의 최종 음성 구간이 유효하지 않습니다.`)
         if(reviewEnabled(project)&&!sceneScope){
             if(!webtoon)throw Error(`${n}번 씬의 리뷰 연출을 준비하세요.`)
