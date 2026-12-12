@@ -172,3 +172,11 @@ def test_scene_tools_preapproval_is_only_for_the_exact_request_bound_inventory(t
  assert all(value.startswith(prefix) for value in values)
  assert not any(value.startswith(('approval_policy','sandbox','apps.')) for value in values)
  assert all(tool['annotations']['readOnlyHint']==(tool['name'] in ('scene_catalog','scene_context','scene_status')) for tool in TOOLS)
+
+
+def test_generic_composite_request_is_not_forced_into_legacy_flow_handoff():
+ from worker.scene_tool_binding import use_flow_handoff
+ assert not use_flow_handoff('복합 연출 도구로 실제 생성·등록·재생',True,True)
+ assert use_flow_handoff('Python Flow로 이 씬을 생성해줘',True,True)
+ assert use_flow_handoff('기존 영상 생성 작업',True,False)
+ assert not use_flow_handoff('Python Flow 영상',False,True)

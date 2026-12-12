@@ -109,7 +109,7 @@ export async function saveSceneAeDrafts(id: string, owner: string, edits: any[])
     return commit(id, owner, null, 'draft', batch)
 }
 
-type SceneToolBinding={id:string;attempt:number;attempt_id:string;operation_id?:string}
+type SceneToolBinding={id:string;attempt:number;attempt_id:string;operation_id?:string;source_draft_revision?:string;render_direction?:string}
 async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<number, Edit>, sceneToolRequest?:SceneToolBinding) {
     const id = sourceProject.id
     const [sceneRows, stored, history] = await Promise.all([
@@ -169,7 +169,10 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
         const draft = drafts.get(edit.scene)
         const direction = edit.direction ?? draft?.direction ?? previous?.metadata.direction ?? null
         const selected: StdSceneEffectDirection[] = scene.editor_effect_directions || []
-        const renderDirection = [direction, sceneEffectDirectionText(selected)].filter(Boolean).join('\n')
+        // Keep the original chat instruction, but compile only the selected
+        // visual operations instead of old workflow instructions in its history.
+        const renderInstruction = sceneToolRequest?.render_direction ?? direction
+        const renderDirection = [renderInstruction, sceneEffectDirectionText(selected)].filter(Boolean).join('\n')
         const choices = edit.bubble_choices ?? draft?.bubble_choices ?? previous?.metadata.bubble_choices ?? []
         const subtitles = frozen.subtitles.filter((r: any) => Number(r.scene_number) === scene.number)
         const bubbles = bindEditorBubbles(choices, subtitles, scene, frozen.motion.fps)
@@ -262,7 +265,7 @@ async function commitSceneAe(sourceProject: any, owner: string, revisions: Map<n
             editor_direction: renderDirection,
             ...(sceneToolRequest ? { scene_tool_request: sceneToolRequest } : {}),
             ...(deliveredAudio.has(scene.number) ? { delivery_audio: deliveredAudio.get(scene.number) } : {}),
-            ...(selected.length ? { editor_freeform_direction: direction || '' } : {}),
+            ...(selected.length ? { editor_freeform_direction: renderInstruction || '' } : {}),
             ...(camera ? { editor_whip_pan: camera } : {}),
             ...(expression ? { editor_face_expression: expression } : {}),
             ...(faceMotion ? { editor_face_motion: faceMotion } : {}),

@@ -46,7 +46,7 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
    direction_revision:row.receipt.draft_revision,direction:row.receipt.direction,scene:s,neighbors:scenes.filter((v:any)=>v.scene_number!==n),
    subtitles:rows,assets:sourceAssets,clock:{fps,frames,duration_seconds:duration,basis:preview?.frames&&preview?.sha256?'selected_video_metadata; current recording revalidated by renderer':'provisional_saved_subtitle_timing; exact recording clock required at render'},
    video_toon:settings.video_toon?{contract:settings.video_toon.contract,enabled:settings.video_toon.enabled,scene:settings.video_toon.scenes?.[String(n)]}:null,native_motion:{delegated_session:!!grant,policy:'current pilot scope and worker policy rechecked on every admission'},
-   source_review:'pending_actual_pixels_and_audio'}
+   render_inputs:{ae_render:{render_direction:'선택한 실제 화면 연출만 기재. 저장된 원문 지시는 유지하고 이 문자열을 AE 실행값으로 컴파일한다.'}},source_review:'pending_actual_pixels_and_audio'}
  }
  if(action==='context')return context()
  if(action==='media'){
@@ -70,7 +70,7 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
  if(!tool||tool.executor!=='web')throw Error('이 실행 경로의 도구가 아닙니다.')
  const before=await context()
  if(action==='execute'&&args.expected!==before.revision)throw Error('계획 후 씬·원화·대사·확정 음성이 변경됐습니다. 새 편집을 보존했습니다.')
- const input=args.inputs||{},prior=args.previous||{},requestBinding={id:row.id,attempt:row.attempt,attempt_id:row.attempt_id,operation_id:args.operation_id}
+ const input=args.inputs||{},prior=args.previous||{},requestBinding={id:row.id,attempt:row.attempt,attempt_id:row.attempt_id,operation_id:args.operation_id,source_draft_revision:row.receipt.draft_revision}
  let result:any,state='complete',detail='도구 실행 확인'
  if(['ae_effect','ae_draft'].includes(tool.id)){
   if(action!=='execute')throw Error('설정 저장은 대기 작업이 아닙니다. 현재 문맥과 저장값을 확인하세요.')
@@ -85,7 +85,7 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
   }
   result=await read(db.rpc('std_scene_tool_commit',{p_request:row.id,p_worker:execution.worker_id,p_lease:execution.lease_token,p_attempt:execution.attempt,
    p_project_updated_at:before.project_updated_at,p_scene_updated_at:before.scene_updated_at,p_action:tool.id==='ae_effect'?'effect':'draft',p_value:value}))
-  if(!result?.success)throw Error('씬 도구 설정 저장을 확인하지 못했습니다: '+(result?.error||'no receipt'))
+  if(!result?.success)return {state:'failed',result,detail:'설정 접수 거부: '+(result?.error||'no receipt'),context:await context()}
   // The draft RPC rotates only our request's revision atomically.
   const saved=await read(db.from('std_ai_chat_requests').select('receipt').eq('id',row.id).single());row.receipt=saved.receipt
  }else if(tool.id==='panel_compose'){
@@ -147,10 +147,11 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
   }
  }else if(tool.id==='ae_render'){
   if(action==='execute'){
+   if(Object.keys(input).some(k=>k!=='render_direction')||input.render_direction!==undefined&&(typeof input.render_direction!=='string'||!input.render_direction.trim()||input.render_direction.length>8000))throw Error('AE 실행 연출 입력을 확인하세요.')
    const {submitSceneAe}=await import('./stdSceneAeQueue')
    const history=await read(db.rpc('std_scene_ae_history',{p_project_id:id,p_numbers:[n]})),base=(history.latest||[]).find((j:any)=>j.scene_number===n)?.id||null
    if(before.scene.metadata?.scene_ae_draft?.revision!==row.receipt.draft_revision)throw Error('현재 채팅 요청에 저장된 연출 초안이 변경됐습니다.')
-   const accepted=await submitSceneAe(id,owner,[{scene:n,base,draft_revision:row.receipt.draft_revision,request_render:true}],requestBinding)
+   const accepted=await submitSceneAe(id,owner,[{scene:n,base,draft_revision:row.receipt.draft_revision,request_render:true}],{...requestBinding,...(input.render_direction?{render_direction:input.render_direction.trim()}:{})})
    const after=await read(db.rpc('std_scene_ae_history',{p_project_id:id,p_numbers:[n]})),job=(after.latest||[]).find((j:any)=>j.scene_number===n)
    if(!accepted.success||!job?.id)throw Error('AE 큐 접수를 확인하지 못했습니다.')
    result={job_id:job.id};state='waiting'
@@ -161,9 +162,10 @@ export async function sceneToolRequest(execution:Execution,action:string,args:an
      .eq('metadata->input->scene_tool_request->>id',row.id).eq('metadata->input->scene_tool_request->>attempt_id',row.attempt_id).eq('metadata->input->scene_tool_request->>operation_id',args.operation_id).limit(2))
     if(recovered.length!==1)throw Error('기존 AE 큐 접수 결과를 확정하지 못했습니다. 중복 제출하지 않습니다.');prior.job_id=recovered[0].id
    }
-   const job=await read(db.from('std_project_assets').select('id,kind:metadata->>kind,state:metadata->>state,error:metadata->>error,result:metadata->result').eq('id',prior.job_id).eq('project_id',id).eq('scene_number',n).single())
+   const job=await read(db.from('std_project_assets').select('id,kind:metadata->>kind,state:metadata->>state,error:metadata->>error,result:metadata->result,fingerprint:metadata->>fingerprint').eq('id',prior.job_id).eq('project_id',id).eq('scene_number',n).single())
    if(job.kind!=='wuxia_scene_ae')throw Error('다른 종류의 AE 작업입니다.')
    result={...prior,...job};state=job.state==='ready'&&/^[a-f0-9]{64}$/.test(job.result?.sha256||'')&&job.result?.gcs_path?'complete':['failed','superseded'].includes(job.state)?'failed':'waiting';detail=job.error||job.state
+   if(state==='complete')result.registration_recipe={contract:'scene_ae_finish/v1',entry:'worker/flow_scene_register.cjs',producer_job_id:job.id,input_sha256:job.fingerprint,instruction:'scene_fetch로 같은 출력 SHA를 내려받아 실제 검토하고 docs/SCENE_TOOL_ORCHESTRATION.md의 AE 등록 계약으로 등록·선택한다. 이전 로컬 예시 재등록은 금지한다.'}
   }
  }else if(tool.id==='sfx_generate'){
   if(action==='cancel')throw Error('효과음 생성은 기존 요청의 실제 실행 상태를 확인하세요.')

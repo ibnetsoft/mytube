@@ -53,3 +53,17 @@ AE/영상툰 하위 작업과 Native 중앙 작업에는 원래 채팅 요청·�
 2026-12-12 사용자 지시: 승인 오류를 해결하고 실제 웹 시스템의 생성·등록·재생까지 실행한다. standalone CLI는 전체 `approval_policy=never` 및 `workspace-write`를 유지한다. `tool_arguments()`는 이 요청의 private 실행 descriptor를 받는 `air_scene_tools_v1`에만 현재 도구 8개의 `enabled_tools`와 도구별 `approval_mode="approve"`를 전달한다. 전역 설정 파일, 다른 MCP 서버/앱, 샌드박스, 파일럿 권한은 변경하지 않는다. 도구를 읽기 전용이라고 거짓 표시하지 않는다.
 
 이는 [공식 도구별 MCP 승인 설정](https://learn.chatgpt.com/docs/config-file/config-reference)의 요청별 사용이다. 승인 설정은 도구 서버의 소유권·리스·회차·취소·현재 소스/초안 검사와 별개다. 실제 CLI에서 `scene_plan`이 도구 서버까지 호출되고 종료된 요청은 기존 소유권/취소/회차 검사로 거부되는 것을 확인했다. 라이브 작업의 그래프·큐·실제 파일·등록/선택·재생은 각각 추가 검증한다.
+
+## AE 결과 등록 계약
+
+`ae_render`의 선택 입력 `render_direction`에는 이번 그래프의 구체적인 화면 지시만 넣는다(8,000자 이하). 원래 사용자 지시는 작업의 `direction`에 보존한다. 이미 영상이 있는 씬의 카메라 변경 금지 등 기존 저장 검사는 유지한다. 명시적인 저장 거절은 `failed`이며 접수 응답 유실의 `waiting`과 구별한다.
+
+AE 큐는 초안을 원자적으로 소비한다. `scene_poll`의 `registration_recipe.producer_job_id`와 `input_sha256`에 연결된 새 실제 AE 파일을 `scene_fetch`로 내려받아 전체 디코드와 프레임/음성 검토를 한다. 이전 로컬 예시를 대신 등록하지 않는다. 등록 명령은 릴리스 체크아웃 cwd에서 `node worker/flow_scene_register.cjs PLAN.json RECEIPT.json`이다.
+
+PLAN: `contract:scene_ae_finish/v1`, `project_id`, `owner_email`, `scene_number`, `direction_revision`(요청 receipt의 draft_revision), `request:{id,attempt,attempt_id,lease_token}`, `producer_job_id`, `source_prior_asset_id`, `source_prior_sha256`, `source_image_sha256`, `scene_source_image_sha256`(없으면 null), `clock:{width,height,fps,frames}`, `baked_spoken_text`, `review_notes`, `source_review:{actual_frames_reviewed,actual_audio_reviewed,...실제 관찰/한계}`. private 리스는 공개 답변에 출력하지 않는다.
+
+RECEIPT: 같은 `contract`, PLAN 파일 바이트의 `plan_file_sha256`, 같은 `clock`, 실제 파일 절대경로 `file`, 실제 파일 `sha256`, 생산 작업 fingerprint인 `input_sha256`, 전체 디코드 확인 `full_decode_passed:true`. 검토는 실제 수행한 범위만 기록하고 기술 검사/ASR을 사람의 청취라고 부르지 않는다.
+
+등록기는 소유자·활성 요청/회차/리스·최신 AE 생산 작업·생산 입력의 원래 초안/지시·출력 SHA·시계·이전 선택 소스와 실제 검토를 재검사한다. 같은 완료 작업이 소비한 초안만 허용하며 새 사용자 초안이나 다른 생산 결과는 거절한다. 저장소 바이트 왕복 검증 뒤 씬 updated_at/이전 선택/새 초안 부재를 CAS로 확인하고 새 영상 선택 및 이전 버전을 보존한다. 기존 최종 인계 manifest도 실제 새 파일/asset/SHA와 현재 요청에 연결하고 `output_review`를 같은 생산 SHA로 완료한다. 인증 웹 재생은 실제 수행한 뒤 별도로 기록한다.
+
+복합 연출 큐에는 일반 Python Flow 인계 지침을 자동 덧붙이지 않는다. 사용자가 Python/Google Flow를 명시했거나 복합 연출 요청이 아닌 경우 기존 Flow 경로를 유지한다. 통합 서버의 최신 Flow mixin을 오래된 소스로 덮어쓰지 않고 `use_flow_handoff` 분기만 적용한다.
