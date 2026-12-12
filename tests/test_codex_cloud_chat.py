@@ -82,6 +82,22 @@ def test_private_nested_data_never_appears_in_progress():
     assert public({'_local':'private','result':{'_local_path':'secret','asset_id':'safe'},'list':[{'_token':'secret','state':'queued'}]})=={'result':{'asset_id':'safe'},'list':[{'state':'queued'}]}
 
 
+def test_scene_retry_contract_uses_authoritative_database_attempt(tmp_path,monkeypatch):
+    row=record();row.update(mode='scene_edit',attempt=2,retry_from='failed',
+        context={'project_id':'project','scene_number':1},receipt={'draft_revision':'draft'},
+        runtime={'tasks':{ID:{'id':ID,'attempt':1,'state':'failed','created_at':1,
+            'message':'render','_attempt_id':'old-attempt','_artifact_attempt':1,'_execution_stopped':True}}})
+    executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row))
+    executor.data['state']='idle'
+    captured=[]
+    monkeypatch.setattr(executor,'run',lambda *args:captured.append((executor.task['_attempt_id'],executor.task['_artifact_attempt'])))
+    executor.retry(ID,1)
+    executor._futures[(ID,2)].result()
+    assert captured==[(row['attempt_id'],2)]
+    assert executor.task['_attempt_id']!='old-attempt'
+    executor.pool.shutdown()
+
+
 def test_fresh_retry_does_not_reuse_old_stop_or_reply_evidence(tmp_path,monkeypatch):
     from worker.codex_chat_process import ChatCancelled
     row=record();row.update(attempt=2,retry_from='failed',runtime={'tasks':{ID:{'id':ID,'attempt':1,'state':'failed','created_at':1,

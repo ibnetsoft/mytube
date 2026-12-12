@@ -49,6 +49,13 @@ class CloudExecutor(LocalChat):
     @property
     def task(self): return self.data['tasks'][self.record['id']]
 
+    def next_artifact_attempt_id(self,attempt):
+        # Cloud retry IDs belong to the leased database attempt. A local UUID
+        # would disagree with the MCP producer and block verified registration.
+        if attempt!=self.record['attempt']:
+            raise ValueError('웹 실행 회차가 바뀌었습니다.')
+        return self.record['attempt_id']
+
     def request_prompt(self,message,context=None,mode='chat',receipt=None):
         prompt=super().request_prompt(message,context,mode,receipt)
         if mode=='chat':

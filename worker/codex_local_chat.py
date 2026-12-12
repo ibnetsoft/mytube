@@ -383,6 +383,9 @@ class LocalChat:
             elif self._active_key==key: self.data['state']='cancelling';self.save()
             return self.snapshot()
 
+    def next_artifact_attempt_id(self,attempt):
+        return str(uuid.uuid4())
+
     def retry(self,identity,expected_attempt):
         with self.lock:
             task=self.data['tasks'].get(identity)
@@ -421,7 +424,7 @@ class LocalChat:
                 self.phase(identity,'awaiting_result','같은 요청의 기존 결과를 다시 확인합니다.')
                 self.refresh_results()
             else:
-                task.update(_attempt_id=str(uuid.uuid4()),_artifact_attempt=attempt)
+                task.update(_attempt_id=self.next_artifact_attempt_id(attempt),_artifact_attempt=attempt)
                 task.pop('result',None);task.pop('_checked_manifest',None);task.pop('_job_name',None);task.pop('_execution_stopped',None)
                 self._active_key=key;self.data.update(state='queued',error='')
                 self.phase(identity,'queued','같은 요청으로 다시 실행 대기 · '+str(attempt)+'회차')
