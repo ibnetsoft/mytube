@@ -129,9 +129,11 @@ window.newCountryOverridden = false;
 window.updateNewSettingSummary = function() {
   const form = $('new-form');
   if (!form) return {};
+  const flow=form.elements.production_mode?.value==='flow_all_scenes';
+  if(flow){for(const name of ['required_video_scene_count','image_layer_scene_start','image_layer_scene_end','character_state_count','character_state_scene_start','character_state_scene_end'])if(form.elements[name])form.elements[name].value=['image_layer_scene_start','image_layer_scene_end','character_state_scene_start','character_state_scene_end'].includes(name)?'':'0';form.elements.parallax_mode.value='selective';form.elements.image_layer_mode.value='hybrid';}
   const allParallax=form.elements.parallax_mode?.value==='all_scenes';
   if(allParallax){form.elements.required_video_scene_count.value='0';form.elements.image_layer_mode.value='full_psd';}
-  form.elements.required_video_scene_count.readOnly=allParallax;
+  form.elements.required_video_scene_count.readOnly=allParallax||flow;
   const lang = form.elements.language?.value || 'ko';
   const countrySelect = $('new-country');
   const customCountry = $('new-custom-country');

@@ -83,6 +83,8 @@ def package(workflow, request, applied=None):
         spoken='\n'.join(b['text'] for b in r['spoken_blocks'])
         scenes.append({**r,'scene_number':n,'scene_order':n,'scene_text':spoken,'narration':spoken})
     structure={'scenes':scenes,'manual_workflow_contract':CONTRACT}
+    from worker.flow_all_scenes import attach_plan
+    attach_plan(structure, request)
     from worker.story_animation_guidance import applies as story_animation
     if story_animation(request):structure['characters']=copy.deepcopy(first.get('characters',[]))
     performance = manual_performance(first['scenes'], required=first.get('audio_tags_contract') == 'elevenlabs_audio_tags/v1')
@@ -165,6 +167,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
     from worker.generation_validation import validated_stage
     def validate_generated(value):
         validate(index, value, workflow)
+        from worker.flow_all_scenes import validate_stage
+        validate_stage(index, value, request)
         if index == 0:
             from worker.story_animation_guidance import validate as validate_story
             validate_story(value, request)
@@ -178,8 +182,10 @@ def generate(index, request, workflow, identity, notify, runner=None):
         shopping_task = '\n' + DIRECTIVE + shopping_stage_task(workflow['shopping_product_analysis'])
     from worker.story_animation_guidance import applies as story_animation, TASK as STORY_TASK
     if index == 0 and story_animation(request): shopping_task += '\n' + STORY_TASK
+    from worker.flow_all_scenes import task_for
+    step_task = task_for(index, request, TASKS[index])
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
-        f'manual_{index+1}_{workflow["revision"]}',context,TASKS[index] + stage_task(index, request) + shopping_task,validate_generated)
+        f'manual_{index+1}_{workflow["revision"]}',context,step_task + stage_task(index, request) + shopping_task,validate_generated)
     if index == 0:
         value['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
     notify(f'{index+1}/5 {LABELS[index]} 결과 검토 중')
@@ -264,6 +270,8 @@ def register(app, jobs, token=""):
                 if body.action in ('save','approve') and step['status'] not in ('review','approved'):raise ValueError('생성된 최신 결과를 먼저 확인하세요.')
                 if body.action=='save':
                     validate(index,body.output,workflow)
+                    from worker.flow_all_scenes import validate_stage
+                    validate_stage(index,body.output,bundle['request'])
                     if index == 0 and step['output'].get('audio_tags_contract') == 'elevenlabs_audio_tags/v1':
                         validate_manual_tags(body.output['scenes'], required=True)
                         body.output['audio_tags_contract'] = 'elevenlabs_audio_tags/v1'
@@ -277,6 +285,8 @@ def register(app, jobs, token=""):
                     step.update(status='review',output=body.output,output_hash=digest(body.output));step.pop('approved_hash',None)
                 elif body.action=='approve':
                     validate(index,step['output'],workflow)
+                    from worker.flow_all_scenes import validate_stage
+                    validate_stage(index,step['output'],bundle['request'])
                     if step.get('input_hash')!=digest([s['approved_hash'] for s in workflow['stages'][:index]]):raise ValueError('앞 단계가 변경됐습니다. 이 단계를 다시 생성하세요.')
                     step.update(status='approved',approved_hash=digest(step['output']),approved_at=time.time())
                 else:

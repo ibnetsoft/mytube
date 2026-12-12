@@ -86,12 +86,22 @@ function matchesDisplay(raw: unknown, image: any, ref: any, projectId: string, o
 }
 
 export async function submitPromptRequest(req: Request, { params }: { params: { projectId: string } }, generate = false,
-    prepared?: { context: any; project: any; assets: any[]; batchId: string }) {
+    prepared?: { context: any; project: any; assets: any[]; batchId: string; productionRun?: any }) {
     const kind = generate ? 'scene_video_generation' : 'scene_video_prompt'
     const mime = generate ? generationMime : 'application/vnd.air.scene-video-prompt+json'
     try {
         const body = await req.json(), number = Number(body.scene_number)
-        const ctx = prepared?.context || await access(req, params.projectId, number)
+        const checkedAccess=async()=>{
+            if(!prepared?.productionRun)return access(req,params.projectId,number)
+            const run=prepared.productionRun
+            const current=await db.from('std_ai_chat_production_runs').select('id').eq('id',run.id).eq('owner_email',run.owner_email).eq('project_id',params.projectId).eq('lease_token',run.lease_token).eq('state','running').eq('stage','postproduction').eq('cancel_requested',false).maybeSingle()
+            const project=await db.from('std_projects').select('id,status,employee_email,user_id').eq('id',params.projectId).eq('employee_email',run.owner_email).maybeSingle()
+            const scene=await db.from('std_project_scenes').select('*').eq('project_id',params.projectId).eq('scene_number',number).maybeSingle()
+            if(current.error||project.error||scene.error)throw Error('Flow 실행 권한 확인 실패')
+            if(!current.data||!project.data||!scene.data||!canEditWuxiaClip(project.data.status,false))return {response:reply({error:'전체 제작 실행 권한이나 씬 상태가 변경되었습니다.'},409)}
+            return {project:project.data,scene:scene.data,owner:run.owner_email,userId:project.data.user_id,response:undefined}
+        }
+        const ctx = prepared?.productionRun ? await checkedAccess() : prepared?.context || await checkedAccess()
         if (ctx.response) return ctx.response
         const existing = typeof body.existing_prompt === 'string' ? body.existing_prompt.trim() : ''
         const instructions = (typeof body.instructions === 'string' ? body.instructions.trim() : '')
@@ -162,13 +172,13 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             const retry = await jobs(params.projectId, number, mime).eq('id', body.retry_of).maybeSingle()
             if (retry.error || !retry.data || !['failed', 'stale'].includes(visible(retry.data, ctx.scene)?.state || '')) return reply({ error: '다시 요청할 작업을 확인하세요.' }, 409)
         }
-        const fresh = await access(req, params.projectId, number)
+        const fresh = await checkedAccess()
         if (fresh.response) return fresh.response
         if (fresh.scene.updated_at !== ctx.scene.updated_at) return reply({ error: '씬 내용이 변경되었습니다. 현재 씬에서 다시 요청하세요.' }, 409)
         const added = await db.from('std_project_assets').insert({ id, project_id: params.projectId, scene_number: number, asset_type: 'other',
             status: 'uploaded', mime_type: mime, file_name: `scene-video-prompt-${number}-${fingerprint.slice(0, 12)}.json`,
             metadata: { kind, state: 'queued', input, fingerprint, requested_by: ctx.userId, owner_email: ctx.owner,
-                ...(prepared ? {batch_id:prepared.batchId} : {}) } }).select(fields).single()
+                ...(prepared ? {batch_id:prepared.batchId} : {}),...(prepared?.productionRun?{production_run_id:prepared.productionRun.id}:{}) } }).select(fields).single()
         if (added.error) {
             if (added.error.code !== '23505') throw added.error
             const recovered = await jobs(params.projectId, number, mime).eq('id', id).maybeSingle()

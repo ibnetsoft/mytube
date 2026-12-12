@@ -327,7 +327,7 @@ export function buildStdScenes(topic: any) {
                 video_prompt: videoPrompt,
                 visual_type: requiresVideoPrompt ? 'video' : 'image',
                 video_prompt_required: requiresVideoPrompt,
-                video_generation_mode: isNonverbalProject(topic) ? 'ae_joint_rig' : requiresVideoPrompt ? 'user_upload' : 'image',
+                video_generation_mode: isNonverbalProject(topic) ? 'ae_joint_rig' : requiresVideoPrompt ? (topic?.pregenerated_structure?.production_mode==='flow_all_scenes'?'flow':'user_upload') : 'image',
                 transition_to_next: requiresVideoPrompt
                     ? firstText(scene?.transition_to_next, scene?.video_keyframe_plan?.mode, 'cut')
                     : '',

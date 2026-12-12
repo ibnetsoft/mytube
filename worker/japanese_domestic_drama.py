@@ -15,7 +15,7 @@ def prepare_request(request):
         raise ValueError('일본사건 영상 길이는 1~60분 범위에서 정확한 초 단위로 설정하세요.')
     return {**request,'language':'ja','setting_country':'일본','category':PROFILE['category'],
         'duration_minutes':(int(seconds)+59)//60,'duration_seconds':int(seconds),'target_duration_seconds':int(seconds),
-        'image_style':PROFILE['image_style'],'production_mode':'standard','required_video_scene_count':18,'generate_bgm_prompt':True,
+        'image_style':PROFILE['image_style'],'production_mode':request.get('production_mode') or 'standard','required_video_scene_count':0 if request.get('production_mode')=='flow_all_scenes' else 18,'generate_bgm_prompt':True,
         'era_region':'현대 일본 · 원본 사건에 대응하는 현지 지역',
         'notes':str(request.get('notes') or '')+'\n\n'+PROFILE['narration_directive']+'\nRequired opening: '+PROFILE['fiction_disclaimer']}
 
@@ -49,12 +49,12 @@ def enforce_package(package,payload):
     structure=package.setdefault('structure',{})
     scenes=structure.get('scenes') or []
     if not scenes:raise ValueError('일본사건 장면 계획이 없습니다.')
-    clip_count=min(18,len(scenes))
+    clip_count=len(scenes) if payload.get('production_mode')=='flow_all_scenes' else min(18,len(scenes))
     for i,scene in enumerate(scenes,1):
         if i<=clip_count:
             if not payload.get('script_only') and structure.get('media_prompt_status')=='ready' and not scene.get('video_prompt'):
                 raise ValueError(f'일본사건 {i}씬 영상 연출 프롬프트가 필요합니다.')
-            scene.update(video_prompt_required=True,visual_type='video',video_generation_mode='user_upload')
+            scene.update(video_prompt_required=True,visual_type='video',video_generation_mode='flow' if payload.get('production_mode')=='flow_all_scenes' else 'user_upload')
         else:
             scene.update(video_prompt_required=False,visual_type='image',video_generation_mode='image')
             scene.pop('video_prompt',None)

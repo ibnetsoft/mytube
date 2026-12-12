@@ -11,11 +11,11 @@ function fixture() {
     const project = { id: projectId, employee_email: 'owner@example.invalid', status: 'in_progress' }
     const scene = { id: 'scene', project_id: projectId, scene_number: 7, scene_title: 'fixture', scene_text: 'untouched speech', video_prompt: 'untouched prompt', updated_at: '2026-12-02T01:00:00Z', metadata: {} }
     const image = { id: sourceId, project_id: projectId, scene_number: 7, asset_type: 'image', status: 'assigned', metadata: { sha256: sha } }
-    const state = { project, scene, image, jobs: [], auth: true, email: project.employee_email, expected: true, revisionOnSecondRead: false, reads: 0 }
+    const state = { project, scene, image, runs: [], jobs: [], auth: true, email: project.employee_email, expected: true, revisionOnSecondRead: false, reads: 0 }
     function query(table) {
         let filters = [], mode = '', insert
         const result = () => {
-            let rows = table === 'std_projects' ? [project] : table === 'std_project_scenes' ? [scene] : [image, ...state.jobs]
+            let rows = table === 'std_projects' ? [project] : table === 'std_project_scenes' ? [scene] : table==='std_ai_chat_production_runs'?state.runs:[image, ...state.jobs]
             rows = rows.filter(row => filters.every(([key, value, op]) => {
                 const actual = key === 'metadata->>kind' ? row.metadata?.kind : row[key]
                 return op === 'in' ? value.includes(actual) : actual === value
@@ -55,7 +55,7 @@ function fixture() {
     const body = { scene_number: 7, image_url: `/api/std/projects/${projectId}/assets/file?assetId=${sourceId}`, instructions: 'Cross arms and blink', existing_prompt: 'preserve user draft', duration: 5, aspect: '16:9', camera: 'fixed' }
     const request = (method, data = body) => route[method](new Request(`https://fixture/api/std/projects/${projectId}/video-prompt?scene=7`, { method, ...(method === 'GET' ? {} : { body: JSON.stringify(data) }) }), { params: { projectId } })
     const generate=()=>route.submitPromptRequest(new Request(`https://fixture/api/std/projects/${projectId}/scene-video`,{method:'POST',body:JSON.stringify(body)}),{params:{projectId}},true)
-    return { state, body, request,generate }
+    return { state, body, request,generate, route }
 }
 
 test('prompt request is authenticated, owner scoped and idempotent without changing script/media', async () => {
@@ -127,4 +127,13 @@ test('Flow refuses unsupported length and unowned, duplicate, or excessive refer
  for(const change of [b=>b.duration=10,b=>b.reference_asset_ids=['00000000-0000-4000-8000-000000000099'],b=>b.reference_asset_ids=['bad'],b=>b.reference_asset_ids=Array(3).fill('00000000-0000-4000-8000-000000000099')]){
   const f=fixture();change(f.body);assert((await f.generate()).status>=400);assert.equal(f.state.jobs.length,0)
  }
+})
+
+
+test('internal full production enqueues only under its current owned lease and stops cancellation',async()=>{
+ const f=fixture(),run={id:'run',owner_email:f.state.project.employee_email,project_id:projectId,lease_token:'lease',state:'running',stage:'postproduction',cancel_requested:false};f.state.runs.push(run);f.state.auth=false
+ const send=()=>f.route.submitPromptRequest(new Request('https://fixture/api/std/projects/'+projectId+'/scene-video',{method:'POST',body:JSON.stringify(f.body)}),{params:{projectId}},true,{context:{},project:f.state.project,assets:[f.state.image],batchId:run.id,productionRun:{...run}})
+ let response=await send();assert.equal(response.status,202);assert.equal(f.state.jobs[0].metadata.production_run_id,run.id)
+ f.state.jobs=[];run.cancel_requested=true;response=await send();assert.equal(response.status,409);assert.equal(f.state.jobs.length,0)
+ run.cancel_requested=false;run.owner_email='another-owner';response=await send();assert.equal(response.status,409);assert.equal(f.state.jobs.length,0)
 })

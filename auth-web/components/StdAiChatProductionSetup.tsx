@@ -1,5 +1,7 @@
 'use client'
 
+import {isFlowAllScenes,flowModeSettings} from '@/lib/stdFlowAllScenes'
+
 import {useEffect,useRef,useState} from 'react'
 import {useChatUi} from './StdAiChatLocale'
 import {StdAiChatProductionRuns} from './StdAiChatProductionRuns'
@@ -61,10 +63,10 @@ export function StdAiChatProductionPlans({message,open,onClose,api,story=false}:
 export function ProductionPlanSummary({settings}:{settings:FullProductionSettings}) {
     const {ui}=useChatUi()
     return <dl className="space-y-2 text-xs">
-        {scriptFields.map(field=><div key={field.key}><dt className="text-slate-400">{ui(field.label)}</dt><dd className="whitespace-pre-wrap break-words">{settings.script[field.key]===''?'—':ui(scriptOptionLabels[String(settings.script[field.key])]||String(settings.script[field.key]))}</dd></div>)}
+        {scriptFields.map(field=><div key={field.key}><dt className="text-slate-400">{ui(field.label)}</dt><dd className="whitespace-pre-wrap break-words">{isFlowAllScenes(settings.script)&&field.key==='required_video_scene_count'?ui('전체 씬 자동 적용'):settings.script[field.key]===''?'—':ui(scriptOptionLabels[String(settings.script[field.key])]||String(settings.script[field.key]))}</dd></div>)}
         <div><dt className="text-slate-400">{ui('음성 선택 방식')}</dt><dd>{ui(settings.voice.strategy==='codex_supervised'?'Codex 감독 · 실제 음성 비교·선택·검토':settings.voice.strategy==='audition_select'?'캐릭터별 실제 음성 비교 후 선택':'음성 후보 확인 후 제작')}</dd></div>
         <div><dt className="text-slate-400">{ui('음성 요청')}</dt><dd className="whitespace-pre-wrap break-words">{settings.voice.notes||'—'}</dd></div>
-        <div><dt className="text-slate-400">{ui('허용할 제작 단계')}</dt><dd>{settings.allowed_stages.filter(stage=>stage!=='youtube').map(stage=>ui(productionStageLabels[stage])).join(' → ')}</dd></div>
+        <div><dt className="text-slate-400">{ui('허용할 제작 단계')}</dt><dd>{settings.allowed_stages.filter(stage=>stage!=='youtube').map(stage=>ui(isFlowAllScenes(settings.script)&&stage==='postproduction'?'Flow 전체 씬 영상·자막·음향':productionStageLabels[stage])).join(' → ')}</dd></div>
         <div><dt className="text-slate-400">{ui('완료 범위')}</dt><dd>{ui('최종 영상 저장까지 · 업로드 제외')}</dd></div>
     </dl>
 }
@@ -106,14 +108,15 @@ export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose,st
                     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving} onChange={e=>setConfirmed(e.target.checked)}/>{ui('위 설정과 허용할 제작 단계를 확인했습니다.')}</label>
                 </>:<>
                     {script.script_style==='story_animation_2d'&&<p className="rounded-xl border border-lime-300/25 bg-lime-300/5 p-3 text-sm">주제 → 대본 → 인물·포즈 원화 → 성우 비교·선택 → 장면 연기·음향 → 최종 영상. 설정을 확인하고 시작하면 중간 선택은 Codex가 감독합니다.</p>}
+                    {isFlowAllScenes(script)&&<p className="rounded border border-blue-400/30 p-2 text-xs">{ui('모든 씬을 Flow 영상클립으로 제작합니다. 확정 음성에 맞춘 5초·8초 클립을 순서대로 생성하고 검증 후 최종 조립합니다. 로그인된 Flow 작업 컴퓨터가 필요합니다.')}</p>}
                     <fieldset disabled={saving} className="space-y-3"><legend className="mb-2 text-sm font-semibold">{ui('대본·이미지 제작 설정')}</legend>
-                        {scriptFields.map(field=><label key={field.key} className="block text-xs">{ui(field.label)}{'options' in field?<select value={script[field.key]} onChange={e=>setScript(old=>({...old,[field.key]:typeof field.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2">{field.options.map(value=><option key={value} value={value}>{ui(scriptOptionLabels[String(value)]||value)}</option>)}</select>:<input autoFocus={field.key==='title'} type={typeof field.value==='number'?'number':'text'} min={'min' in field?field.min:undefined} max={'max' in field?field.max:undefined} maxLength={field.key==='notes'?4000:field.key==='youtube_url'?2048:200} value={script[field.key]} required={!['notes','youtube_url'].includes(field.key)} onChange={e=>setScript(old=>({...old,[field.key]:typeof field.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2"/>}</label>)}
+                        {scriptFields.map(field=><label key={field.key} className="block text-xs">{ui(field.label)}{'options' in field?<select disabled={isFlowAllScenes(script)&&['parallax_mode','image_layer_mode','character_state_count'].includes(field.key)} value={script[field.key]} onChange={e=>setScript(old=>flowModeSettings({...old,[field.key]:typeof field.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2">{field.options.map(value=><option key={value} value={value}>{ui(scriptOptionLabels[String(value)]||value)}</option>)}</select>:<input disabled={isFlowAllScenes(script)&&['required_video_scene_count','image_layer_scene_start','image_layer_scene_end','character_state_scene_start','character_state_scene_end'].includes(field.key)} autoFocus={field.key==='title'} type={typeof field.value==='number'?'number':'text'} min={'min' in field?field.min:undefined} max={'max' in field?field.max:undefined} maxLength={field.key==='notes'?4000:field.key==='youtube_url'?2048:200} value={script[field.key]} required={!['notes','youtube_url'].includes(field.key)} onChange={e=>setScript(old=>flowModeSettings({...old,[field.key]:typeof field.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2"/>}</label>)}
                     </fieldset>
                     <fieldset disabled={saving} className="space-y-3 border-t border-white/15 pt-3"><legend className="text-sm font-semibold">{ui('음성 제작')}</legend>
                         <label className="block text-xs">{ui('음성 선택 방식')}<select value={voice.strategy} onChange={e=>setVoice(old=>({...old,strategy:e.target.value as typeof voice.strategy}))} className="mt-1 block w-full rounded bg-slate-900 p-2"><option value="codex_supervised">{ui('Codex 감독 · 자동 비교·선택·검토')}</option><option value="audition_select">{ui('캐릭터별 실제 음성 비교 후 선택')}</option><option value="confirm_cast">{ui('음성 후보 확인 후 제작')}</option></select></label>
                         <label className="block text-xs">{ui('음성 요청')}<textarea value={voice.notes} maxLength={2000} rows={2} onChange={e=>setVoice(old=>({...old,notes:e.target.value}))} placeholder={ui('선호하는 목소리·기존 성우·발음 요청(선택)')} className="mt-1 block w-full rounded bg-slate-900 p-2"/></label>
                     </fieldset>
-                    <section className="border-t border-white/15 pt-3 text-xs"><strong>{ui('완료 범위')}</strong><p className="mt-2">{ui('최종 영상 저장까지 · 업로드 제외')}</p><p className="mt-2 text-slate-300">{settings.allowed_stages.map(stage=>ui(productionStageLabels[stage])).join(' → ')}</p></section>
+                    <section className="border-t border-white/15 pt-3 text-xs"><strong>{ui('완료 범위')}</strong><p className="mt-2">{ui('최종 영상 저장까지 · 업로드 제외')}</p><p className="mt-2 text-slate-300">{settings.allowed_stages.map(stage=>ui(isFlowAllScenes(settings.script)&&stage==='postproduction'?'Flow 전체 씬 영상·자막·음향':productionStageLabels[stage])).join(' → ')}</p></section>
                 </>}
                 <p className="rounded border border-amber-300/20 p-2 text-xs text-amber-200">{ui('설정 저장 후 제작 시작을 눌러야 실행됩니다. 저장만으로 제작이나 업로드를 시작하지 않습니다.')}</p>
             </div>

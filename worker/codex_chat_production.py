@@ -48,6 +48,10 @@ def script(request, root):
         candidate=produce(identity,parsed.model_dump(),None,directory,lambda stage:save(stage))
         script_text=candidate.get('action_script') or candidate.get('script')
         if not isinstance(script_text,str) or not script_text.strip():raise ValueError('Generated script is empty')
+        if parsed.production_mode == 'flow_all_scenes':
+            # The existing delivery RPC reads request_data. Persist the real count
+            # only after the confirmed script exists; no sentinel or schema change.
+            bundle['request']['required_video_scene_count'] = len(candidate['structure']['scenes'])
         bundle['candidate']=candidate
         bundle['job'].update(status='awaiting_approval',candidate_hash=digest(candidate),manual_workflow=state_summary(candidate['manual_workflow']))
         save('대본 초안 저장·검토 완료 · 다음 단계는 별도 요청')

@@ -182,6 +182,9 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
         if provider=='flow':
             lease,_=store.request('GET',TABLE,params={'id':'eq.'+row['id'],'metadata->>worker_token':'eq.'+token,'metadata->>state':'eq.processing','select':'id','limit':1})
             if not lease:return False
+        if meta.get('production_run_id'):
+            runs, _ = store.request('GET', 'std_ai_chat_production_runs', params={'id':'eq.'+meta['production_run_id'], 'owner_email':'eq.'+meta['owner_email'], 'project_id':'eq.'+row['project_id'], 'state':'eq.running', 'stage':'eq.postproduction', 'cancel_requested':'eq.false', 'select':'id', 'limit':1})
+            if not runs:return False
         projects, _ = store.request('GET', 'std_projects', params={'id': 'eq.' + row['project_id'],
             'select': 'id,status,employee_email', 'limit': 1})
         scenes, _ = store.request('GET', 'std_project_scenes', params={'project_id': 'eq.' + row['project_id'],

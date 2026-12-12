@@ -46,6 +46,10 @@ export async function POST(req:Request){
             ||typeof video.duration!=='number'||video.duration<=0||video.duration>30||!Number.isFinite(video.duration)
             ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
             return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
+        if(m.production_run_id){
+            const run=await db.from('std_ai_chat_production_runs').select('id').eq('id',m.production_run_id).eq('owner_email',m.owner_email).eq('project_id',projectId).eq('state','running').eq('stage','postproduction').eq('cancel_requested',false).maybeSingle()
+            if(run.error||!run.data)return reply({error:'전체 제작이 취소되었거나 실행 상태가 변경되었습니다.'},409)
+        }
         const stored=await getGcsObjectMetadata({bucket:video.bucket,objectPath:video.path})
         if(stored.size!==video.size||stored.contentType!=='video/mp4')return reply({error:'영상 업로드를 확인하세요.'},422)
         const uploaded=await downloadGcsObjectViaSignedUrl({bucket:video.bucket,objectPath:video.path})

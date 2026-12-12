@@ -20,7 +20,7 @@ class StartRequest(BaseModel):
     era_region: str = Field(default='현대 지방 소도시', max_length=120)
     image_style: str = Field(default='실사', max_length=80)
     script_style: Literal['story', 'story_animation_2d', 'japanese_historical_documentary', 'japanese_domestic_drama', 'nonverbal_preschool'] = 'story'
-    production_mode: Literal['standard', 'moving_comic', 'nonverbal_preschool'] = 'standard'
+    production_mode: Literal['standard', 'moving_comic', 'nonverbal_preschool', 'flow_all_scenes'] = 'standard'
     direction_profile: Literal['auto', 'standard', 'japanese_folktale', 'vertical_webtoon_speed'] = 'auto'
     parallax_mode: Literal['selective', 'all_scenes'] = 'selective'
     image_layer_mode: Literal['hybrid', 'full_psd'] = 'hybrid'
@@ -62,6 +62,17 @@ class StartRequest(BaseModel):
             raise ValueError('일반 제작의 초 단위 길이는 60초 이상입니다.')
         if self.manual_stages and (self.mode != 'new' or self.production_mode == 'nonverbal_preschool'):
             raise ValueError('단계별 진행은 신규 대본 작업에서 사용하세요. 논버벌 전용 작업은 기존 흐름을 유지합니다.')
+        if self.production_mode == 'flow_all_scenes':
+            if self.mode != 'new' or self.script_style in ('nonverbal_preschool', 'story_animation_2d'):
+                raise ValueError('전체 씬 Flow는 신규 이야기·다큐 제작에서 선택하세요.')
+            self.manual_stages = True
+            self.parallax_mode = 'selective'
+            self.image_layer_mode = 'hybrid'
+            self.required_video_scene_count = 0  # Derived from the final scene list.
+            self.concentrated_scene_effects = False
+            self.character_state_count = 0
+            self.character_state_scene_start = self.character_state_scene_end = None
+            self.image_layer_scene_start = self.image_layer_scene_end = None
         if self.character_state_count and (self.mode != 'new' or self.production_mode != 'standard'):
             raise ValueError('장면 상태 레이어는 신규 기본 영상 작업에서 선택하세요.')
         if self.character_state_count:

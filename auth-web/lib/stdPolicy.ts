@@ -1,3 +1,4 @@
+import {isFlowAllScenes} from './stdFlowAllScenes'
 import { isNonverbalProject } from './stdNonverbal'
 import { isComicProject } from './stdComic'
 import { motionForProject } from './stdMotionStudio'
@@ -9,6 +10,7 @@ export const STD_REQUIRED_CLIP_SCENE_END = 18
 
 /** Explicit project opt-in: every scene starts as a still and may receive a clip. */
 export function isStdImageFirstProject(project: any): boolean {
+    if(isFlowAllScenes(project))return false
     return project?.project_payload?.image_first_optional_video === true || shortsSelectedVideoScenes(project) !== null
 }
 
@@ -26,6 +28,10 @@ function structureFrom(value: any): any {
 }
 
 export function stdRequiredVideoSceneCount(projectOrTopic?: any): number {
+    if(isFlowAllScenes(projectOrTopic)){
+        const scenes=structureFrom(projectOrTopic)?.scenes
+        return Array.isArray(scenes)?scenes.length:0
+    }
     if (shortsSelectedVideoScenes(projectOrTopic) !== null) return 0
     // Topic 3197 was explicitly extended to 18 source-video scenes. Its legacy
     // worker snapshot still marks only the first 12, so honor the approved scope.
@@ -99,6 +105,7 @@ export function isStdRequiredVideoScene(sceneNumber: any, project?: any): boolea
 }
 
 export function isStdRequiredClipScene(sceneNumber: any, project?: any): boolean {
+    if(isFlowAllScenes(project))return Number.isInteger(Number(sceneNumber))&&Number(sceneNumber)>=1&&Number(sceneNumber)<=stdRequiredVideoSceneCount(project)
     if(project?.project_payload?.render_settings?.motion?.enabled===true && project.project_payload.render_settings.motion.edit_mode==='horizontal_webtoon')return false
     if (isComicProject(project)) return false
     const parsed = Number(sceneNumber)

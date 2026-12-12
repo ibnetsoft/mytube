@@ -1,3 +1,4 @@
+import {isFlowAllScenes} from './stdFlowAllScenes'
 import { freezeGeneratedSfx } from './stdGeneratedSfx'
 import { assertSceneEffectTiming, sceneEffectDirectionText, type StdSceneEffectDirection } from './stdSceneEffectChoice'
 import { freezePanelSource } from './stdScenePanelSource'
@@ -87,7 +88,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
     if(!motion?.enabled || !motion.automation)throw new Error('자동 제작 모드를 선택해 주세요.')
     if(recording && !sceneScope) throw Error('씬 저장 음성은 씬 편집 범위에서만 사용할 수 있습니다.')
     if(recording && sceneScope)lipSyncPlan(project,scenes,assets,true,{recording,scope:sceneScope})
-    const recordedTail=Boolean(sceneScope)||project.project_payload?.structure?.script_style==='story_animation_2d'
+    const recordedTail=isFlowAllScenes(project)||Boolean(sceneScope)||project.project_payload?.structure?.script_style==='story_animation_2d'
     if(!recording)lipSyncPlan(project,scenes,assets,recordedTail) // Full narration keeps its exact identity checks.
     const audio=recording?.audio??selectNarrationAsset(project,assets)
     if(!storageSourceForAsset(audio))throw new Error('확정 음성을 저장한 뒤 제출해 주세요.')
@@ -106,7 +107,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const n=Number(scene.scene_number)
         if(toonNumbers.has(n)){
             if(panelNumbers.has(n))throw Error(n+'번 씬의 기존 패널 편집과 영상툰 구성이 겹칩니다.')
-            const clock=recording?.clocks[n],start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
+            if(isFlowAllScenes(project)&&(source.asset_type!=='video'||source.metadata?.provider!=='flow'))throw Error(`${n}번 씬의 검증된 Flow 영상이 필요합니다.`)
+        const clock=recording?.clocks[n],start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
             const rows=project.project_payload.subtitles.map((r:any,i:number)=>({...r,start:timeline[i].start,end:timeline[i].end}))
             const video_toon=freezeToonScene(project,n,assets,rows,start,end)!
             const source:any=video_toon.scene.kind==='stage'?{...requireToonAsset(assets,video_toon.scene.background_asset_id!,project.id,'background'),asset_type:'image'}:null
@@ -114,7 +116,8 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
                 prepared_direction:{source:'image',fit:'contain',direction:'검토된 캐릭터 자산과 확정 대사에 고정된 영상툰',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],effects:[],transition:'cut'}}
         }
         if(panelNumbers.has(n)){
-            const clock=recording?.clocks[n]
+            if(isFlowAllScenes(project)&&(source.asset_type!=='video'||source.metadata?.provider!=='flow'))throw Error(`${n}번 씬의 검증된 Flow 영상이 필요합니다.`)
+        const clock=recording?.clocks[n]
             const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
             if(!Number.isFinite(start+end)||end-start<1/motion.fps)throw Error(n+'번 씬의 확정 음성 구간을 확인해 주세요.')
             const m=scene.metadata,{asset,duration:_,...binding}=freezePanelSource(project,scene,assets,end-start)
@@ -143,6 +146,7 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
         const source=plateSource||editorClip||(allParallax?psds.get(n):uploadedPostwork||webtoonInput?.asset||lipSync.get(n)||selected||((isWuxiaMovingtoon(project)||hasAmbientLoops(project)||hasWuxiaMouths(project))&&!horizontal&&!effectcraft&&!filmcraft&&choice==='auto'?wuxiaStateSource(project,n):null))
         if(filmcraft&&source?.asset_type==='original')throw new Error(`${n}번 씬: FilmCraft는 이미지·영상 소스를 사용합니다. PSD는 준비된 영상으로 저장한 뒤 선택해 주세요.`)
         if(!source||!storageSourceForAsset(source))throw new Error(`${n}번 씬의 이미지·영상 또는 원본 PSD가 필요합니다.`)
+        if(isFlowAllScenes(project)&&(source.asset_type!=='video'||source.metadata?.provider!=='flow'))throw Error(`${n}번 씬의 검증된 Flow 영상이 필요합니다.`)
         const clock=recording?.clocks[n]
         const start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
         if(!Number.isSafeInteger(n)||n<1||scenes.slice(0,index).some(s=>Number(s.scene_number)===n)||!Number.isFinite(start)||!Number.isFinite(end)||end-start<1/motion.fps)throw new Error(`${n}번 씬의 최종 음성 구간이 유효하지 않습니다.`)

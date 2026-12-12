@@ -1,0 +1,53 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript')
+function load(name,mocks={}){
+ const file=path.resolve('lib',name+'.ts'),out={}
+ new Function('exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:1,target:9}}).outputText)(out,id=>{
+  if(id in mocks)return mocks[id]
+  if(id.startsWith('./'))return load(id.slice(2),mocks)
+  throw Error(id)
+ });return out
+}
+const mode=load('stdFlowAllScenes'),settings=load('stdAiChatProduction')
+test('explicit mode derives whole-scene settings without modifying defaults',()=>{
+ const original={...settings.scriptDefaults(),title:'Test',category:'Test'}
+ const flow=mode.flowModeSettings({...original,production_mode:'flow_all_scenes',parallax_mode:'all_scenes',character_state_count:3})
+ assert.equal(settings.validatedScriptSettings(flow).production_mode,'flow_all_scenes')
+ assert.equal(flow.required_video_scene_count,0);assert.equal(flow.character_state_count,0)
+ assert.equal(original.production_mode,'standard')
+ assert.throws(()=>settings.validatedScriptSettings({...flow,required_video_scene_count:18}))
+})
+test('every actual scene remains required after render settings or shorts metadata',()=>{
+ const policy=load('stdPolicy',{'./stdNonverbal':{isNonverbalProject:()=>false},'./stdComic':{isComicProject:()=>false},'./stdMotionStudio':{motionForProject:()=>({enabled:true})},'./stdShortsProduction':{shortsSelectedVideoScenes:()=>[1]}})
+ const project={project_payload:{image_first_optional_video:true,required_video_scene_count:0,structure:{production_mode:'flow_all_scenes',scenes:Array.from({length:27},()=>({}))}}}
+ assert.equal(policy.stdRequiredVideoSceneCount(project),27)
+ assert.equal(policy.isStdRequiredClipScene(27,project),true);assert.equal(policy.isStdRequiredClipScene(28,project),false)
+ assert.equal(policy.isStdImageFirstProject(project),false)
+})
+test('Flow duration preserves short intervals and rejects unsupported long clips',()=>{
+ assert.equal(mode.flowSceneDuration(3,1),5);assert.equal(mode.flowSceneDuration(6.2,1),8)
+ for(const value of [0,9,NaN])assert.throws(()=>mode.flowSceneDuration(value,2))
+})
+function fixture(){
+ const scenes=[1,2].map(n=>({scene_number:n,updated_at:'scene-'+n,scene_text:'unchanged',metadata:{}}))
+ const assets=[],submitted=[]
+ const db={from(table){let filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},in(){return q},order(){return q},limit(){return q},then(resolve){return Promise.resolve({data:table==='std_project_scenes'?scenes:assets.filter(a=>filters.every(([k,v])=>a[k]===v))}).then(resolve)}};return q}}
+ const api=load('stdFlowProduction',{'./supabaseAdmin':{supabaseAdmin:db},'./stdRecordedSceneClock':{lipSyncSceneStarts:()=>[0,6],recordedSceneClockEnd:()=>12},'./stdScenePanelSource':{scenePanelSource:()=>({url:'source'})},'./stdContentIdentity':{assetMatchesContentRevision:()=>true},'./stdSceneVideoRequests':{generationMime:'flow',submitPromptRequest:async(req,ctx,generate,prepared)=>{submitted.push({body:await req.json(),generate,prepared});return Response.json({job:{id:'queued'}})}}})
+ const run={id:'run',owner_email:'owner',scene_count:2,plan:{settings:{script:{production_mode:'flow_all_scenes'}}}},project={id:'project',user_id:'user'}
+ function completed(n){const id='job-'+n,clip='clip-'+n,sha='a'.repeat(64);assets.push({id,project_id:project.id,scene_number:n,mime_type:'flow',metadata:{production_run_id:'run',state:'ready',input:{scene_revision:'scene-'+n,scene_duration:6},clip_id:clip,registration_readback:{sha256:sha}}},{id:clip,project_id:project.id,scene_number:n,asset_type:'video',metadata:{provider:'flow',generation_job_id:id,sha256:sha}})}
+ return {api,run,project,scenes,assets,submitted,completed}
+}
+test('full production enqueues one Flow scene per durable step, bound to the run',async()=>{
+ const f=fixture();assert.match(await f.api.advanceFlowClips(f.run,f.project,{}),/1\/2/)
+ assert.equal(f.submitted.length,1);assert.equal(f.submitted[0].prepared.productionRun.id,'run')
+ assert.equal(f.submitted[0].body.duration,8);assert.equal(f.submitted[0].body.scene_seconds,6)
+ f.completed(1);assert.match(await f.api.advanceFlowClips(f.run,f.project,{}),/2\/2/)
+ f.completed(2);assert.equal(await f.api.advanceFlowClips(f.run,f.project,{}),null)
+ assert.equal(f.submitted.length,2)
+})
+test('pending, stale, failed and missing-file results cannot advance to render',async()=>{
+ const f=fixture();f.completed(1);f.assets[0].metadata.state='processing'
+ assert.match(await f.api.advanceFlowClips(f.run,f.project,{}),/1\/2/);assert.equal(f.submitted.length,0)
+ f.assets[0].metadata.state='failed';await assert.rejects(f.api.advanceFlowClips(f.run,f.project,{}))
+ f.assets[0].metadata.state='ready';f.assets.pop();await assert.rejects(f.api.advanceFlowClips(f.run,f.project,{}))
+ f.scenes[0].updated_at='changed';await assert.rejects(f.api.advanceFlowClips(f.run,f.project,{}))
+})

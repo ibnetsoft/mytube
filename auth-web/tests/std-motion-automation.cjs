@@ -5,6 +5,7 @@ function fixture(mode='ae_only', alternativesEnabled=false) {
  const project={id:'qa-project',updated_at:'now',employee_email:'owner@test',project_payload:{render_settings:{motion:{version:1,enabled:true,aspect:'9:16',fps:24,scenes:{},automation:{mode,max_ai_clips:1,max_ai_seconds:5}}},subtitles:[{text:'Final voice',scene_number:1,start:0,end:20}]}}
  const audio={id:'voice',asset_type:'audio',status:'uploaded',metadata:{gcs_path:'voice.wav',subtitle_timeline:[{start:0,end:20}]}},image={id:'image',asset_type:'image',scene_number:1,status:'uploaded',created_at:'now',metadata:{gcs_path:'source.png'}}
  new Function('exports','require',ts.transpileModule(fs.readFileSync('lib/stdMotionAutomation.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(exports,name=>{
+ if(name==='./stdFlowAllScenes')return require('./load-ts-module.cjs')('lib/stdFlowAllScenes.ts')
  if(name==='./stdVideoToon')return require('./load-ts-module.cjs')('lib/stdVideoToon.ts')
  if(name==='./stdVideoToonCards')return {materializeToonCards:async f=>({...f,cards:[{at:0,sha256:'c'.repeat(64),gcs_bucket:'test',gcs_path:'card.png'}]})}
   if(['./stdSceneEffectChoice','./stdWorkerTransitions','./stdSceneMotion','./stdSceneAeEditing','./stdScenePanelSource'].includes(name))return require('./load-ts-module.cjs')('lib/'+name.slice(2)+'.ts')

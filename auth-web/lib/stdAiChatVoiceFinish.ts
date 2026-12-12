@@ -1,3 +1,4 @@
+import {isFlowAllScenes} from './stdFlowAllScenes'
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {ProductionPlanError} from './stdAiChatProductionPlans'
 import {planVoiceAuditions,applyVoiceCast,voiceSpeechHash} from './stdAiChatVoicePlan'
@@ -11,6 +12,8 @@ import {motionForProject} from './stdMotionStudio'
 import {registerMotionAutomation} from './stdMotionAutomation'
 import {createGcsSignedReadUrl} from './gcsStorage'
 import {auditionSupervision,fullVoiceSupervision,supervision,repairSupervisedVoice} from './stdStorySupervision'
+import {advanceFlowClips} from './stdFlowProduction'
+import {generationMime} from './stdSceneVideoRequests'
 import {isStoryAnimation} from './stdStoryAnimation'
 
 async function read(query:any){const r=await query;if(r.error)throw new ProductionPlanError('제작 단계 저장에 실패했습니다. 현재 상태를 다시 확인해 주세요.',r.error.code==='P0001'?409:503);return r.data}
@@ -41,9 +44,10 @@ export async function finishVoiceState(owner:string,id:string){
     const plan=await read(db.from('std_ai_chat_production_plans').select('settings').eq('id',run.plan_id).eq('owner_email',owner).maybeSingle())
     const [cast,auditions]=await Promise.all([castFor(id),auditionsFor(id)])
     const final=run.final_asset_id?await read(db.from('std_project_assets').select('review:metadata->review').eq('id',run.final_asset_id).eq('project_id',run.project_id).maybeSingle()):null
+    const flowNotes=isFlowAllScenes(plan?.settings)?await read(db.from('std_project_assets').select('scene_number,notes:metadata->output_review->notes').eq('project_id',run.project_id).eq('mime_type',generationMime).eq('metadata->>production_run_id',run.id).eq('metadata->>state','ready').limit(1000)):[]
     const notes=await read(db.from('std_story_supervision_jobs').select('kind,notes:result->quality_notes').eq('run_id',run.id).eq('state','completed').order('created_at').limit(30))
     return {phase:run.voice_phase,automatic:plan?.settings?.voice?.strategy==='codex_supervised',cast:cast.map((r:any)=>({role:r.role,label:r.label,sample_text:r.sample_text,selected_voice_id:r.selected_voice_id,selected_voice_name:r.selected_voice_name})),auditions,
-        voice_asset_id:run.voice_asset_id,voice_sha256:run.voice_sha256,final_asset_id:run.final_asset_id,final_sha256:run.final_sha256,quality_notes:[...notes.flatMap((n:any)=>(n.notes||[]).map((v:any)=>typeof v==='string'?{category:n.kind,detail:v}:{category:n.kind,...v})),...(final?.review?.quality_notes||[])]}
+        voice_asset_id:run.voice_asset_id,voice_sha256:run.voice_sha256,final_asset_id:run.final_asset_id,final_sha256:run.final_sha256,quality_notes:[...flowNotes.flatMap((n:any)=>(n.notes||[]).map((detail:string)=>({category:'flow',scene_number:n.scene_number,detail}))),...notes.flatMap((n:any)=>(n.notes||[]).map((v:any)=>typeof v==='string'?{category:n.kind,detail:v}:{category:n.kind,...v})),...(final?.review?.quality_notes||[])]}
 }
 export async function finishVoiceAction(owner:string,id:string,body:any){
     const run=await ownedFinishRun(owner,id)
@@ -156,6 +160,8 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
     const audio=await selectedAudio(run,project)
     if(audio.id!==run.voice_asset_id||audio.metadata.sha256!==run.voice_sha256||!run.voice_review)throw new ProductionPlanError('확인한 확정 음성이 바뀌었습니다. 음성을 다시 확인해 주세요.',409)
     if(run.stage==='postproduction'){
+        const flowProgress=await advanceFlowClips(run,project,audio)
+        if(flowProgress)return checkpoint({detail:flowProgress})
         if(supervised){
             const completed=project.progress_payload?.story_sound?.run_id===run.id
             if(!completed){
@@ -188,6 +194,10 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
 }
 
 export async function cancelFinishPending(run:any){
+    if(run.project_id){
+        const jobs=await read(db.from('std_project_assets').select('id,metadata,updated_at').eq('project_id',run.project_id).eq('mime_type',generationMime).eq('metadata->>production_run_id',run.id).in('metadata->>state',['queued','processing']).limit(1000))
+        for(const job of jobs)await read(db.from('std_project_assets').update({status:'assigned',updated_at:new Date().toISOString(),metadata:{...job.metadata,state:'cancelled',worker_token:null,error:'전체 제작이 취소되었습니다.'}}).eq('id',job.id).eq('updated_at',job.updated_at))
+    }
     const native=await read(db.from('std_story_supervision_jobs').select('id').eq('run_id',run.id).eq('state','working').limit(1));if(native?.length)return true
     if(run.voice_job_id){const job=await read(db.from('std_tts_jobs').select('status,lease_token').eq('id',run.voice_job_id).eq('production_run_id',run.id).maybeSingle());if(job&&['queued','processing'].includes(job.status))return true}
     if(run.render_job_id){const job=await read(db.from('std_project_assets').select('metadata').eq('id',run.render_job_id).eq('project_id',run.project_id).maybeSingle());if(job&&job.metadata?.state==='processing')return true}

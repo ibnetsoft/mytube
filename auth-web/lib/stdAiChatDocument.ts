@@ -1,3 +1,4 @@
+import {isFlowAllScenes} from './stdFlowAllScenes'
 import {splitTextToSingleLineChunks} from './stdSubtitles'
 import {normalizeSubtitleFragments} from './stdSubtitleFragments'
 import {mapVoicePerformance} from './stdVoicePerformance'
@@ -8,7 +9,7 @@ export function chatProjectDocument(candidate:any,settings:any){
  if(!Array.isArray(scenes)||!scenes.length||scenes.length>1000)throw Error('원본 씬 목록을 확인해 주세요.')
  const texts=scenes.map((s:any)=>{if(!Array.isArray(s.spoken_blocks))throw Error('발화 목록을 확인해 주세요.');return s.spoken_blocks.map((b:any)=>{if(!['narration','dialogue'].includes(b.kind)||typeof b.text!=='string'||!b.text.trim()||b.kind==='dialogue'&&!b.speaker?.trim())throw Error('발화 원문과 화자 정보를 확인해 주세요.');return b.text}).join('\n')})
  const seconds=Math.max(scenes.length,Math.min(21600,Number(settings.duration_seconds)||Number(settings.duration_minutes||1)*60))
- const authored=settings.script_style==='story_animation_2d'
+ const authored=settings.script_style==='story_animation_2d'||isFlowAllScenes(settings)
  if(authored&&(scenes.some((s:any)=>!Number.isFinite(s.target_duration_seconds)||s.target_duration_seconds<=0)||Math.abs(scenes.reduce((n:number,s:any)=>n+s.target_duration_seconds,0)-seconds)>.1))throw Error('확정된 씬별 시간 예산이 필요합니다.')
  const weights=authored?scenes.map((s:any)=>s.target_duration_seconds):texts.map((text:string)=>Math.max(10,text.replace(/\s/g,'').length)),total=weights.reduce((a:number,b:number)=>a+b,0)
  let clock=0;const subtitles:any[]=[],durations:number[]=[]
