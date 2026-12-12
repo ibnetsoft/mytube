@@ -82,6 +82,9 @@ async function registerScene(planFile, receiptFile, dependencies) {
         contract: 'scene_directed_visual_preview/v1', revision: sceneAe?'scene-tool-ae-finish-v1':local?'scene-local-finish-v1':'flow-scene-finish-v1', stage: sceneAe?'scene_tool_ae_delivery':local?'source_bound_local_patch':'flow_fixed_clock_delivery',
         source_image_sha256: plan.source_image_sha256, baked_spoken_text: sceneAe?Boolean(plan.baked_spoken_text):local?Boolean(s.metadata.director_visual_preview?.baked_spoken_text):(plan.subtitles || []).length > 0,
         generated_audio_used: false, review_status: 'source_bound_review_and_full_decode',
+        ...(sceneAe?{renderer:'After Effects / scene_tool_orchestration/v1',producer_job_id:plan.producer_job_id,
+            source_draft_revision:plan.direction_revision,source_prior_asset_id:plan.source_prior_asset_id,
+            ai_chat_request_id:plan.request.id,ai_chat_attempt_id:plan.request.attempt_id}:{}),
         ...(plan.transition ? { transition: { type: plan.transition.type, start_frame: plan.clock.frames - plan.transition.frames,
             end_frame: plan.clock.frames - 1, baked_in_clip: true } } : {}) };
     const metadata = { ...storage, ...plan.clock, duration_seconds: preview.duration_seconds, kind: 'scene_directed_clip',

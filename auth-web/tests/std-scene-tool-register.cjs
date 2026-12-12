@@ -34,6 +34,8 @@ test('a completed owned AE producer proves consumed draft and registers only tha
  assert(result.db_readback_verified&&result.storage_roundtrip_verified);assert.notEqual(result.asset_id,'old-video')
  assert.equal(f.state.scene.metadata.video_asset_id,result.asset_id);assert.equal(f.state.scene.metadata.keep,'preserved')
  assert.equal(f.state.scene.metadata.scene_ae_draft,undefined)
+ assert.equal(f.state.scene.metadata.director_visual_preview.ai_chat_request_id,f.plan.request.id)
+ assert.equal(f.state.scene.metadata.director_visual_preview.producer_job_id,f.plan.producer_job_id)
  const output=f.state.assets.find(a=>a.id===result.asset_id);assert.equal(output.metadata.origin,'authorized_scene_tool_ae_render');assert.equal(output.metadata.ai_chat_attempt_id,'attempt-2')
 })
 for(const [name,mutate] of Object.entries({
