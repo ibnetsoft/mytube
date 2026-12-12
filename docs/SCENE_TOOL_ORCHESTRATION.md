@@ -58,6 +58,8 @@ AE/영상툰 하위 작업과 Native 중앙 작업에는 원래 채팅 요청·�
 
 `ae_render`의 선택 입력 `render_direction`에는 이번 그래프의 구체적인 화면 지시만 넣는다(8,000자 이하). 원래 사용자 지시는 작업의 `direction`에 보존한다. 이미 영상이 있는 씬의 카메라 변경 금지 등 기존 저장 검사는 유지한다. 명시적인 저장 거절은 `failed`이며 접수 응답 유실의 `waiting`과 구별한다.
 
+기존 영상에 이미 구워진 글자는 초안 배열을 비워도 제거되지 않는다. 실제 검토 후 원화 재합성을 선택하면 `ae_render.inputs.source_choice="scene_image"`를 명시한다. 기존 동결기에서 현재 씬의 선택 원화 ID/SHA를 대조하고 새 입력에만 이미지 소스를 적용한다. 프로젝트 설정·원본 영상·현재 선택 포인터는 유지하며, 완료 결과 선택은 기존 등록 CAS로 처리한다. 생략 시 기존 선택 미디어를 보존한다. 임의 새 후보 원화를 대신 선택하거나 소유권/리뷰/취소 검사를 우회하지 않는다. 원문 자막을 영상에 합성하려면 기존 `ae_draft.effect_texts`의 검증된 point_caption 입력을 원문·녹음 시각에 연결한다. 메뉴 지시 문자열에서 별도 글자 생성을 중복 요청하지 않는다.
+
 AE 큐는 초안을 원자적으로 소비한다. `scene_poll`의 `registration_recipe.producer_job_id`와 `input_sha256`에 연결된 새 실제 AE 파일을 `scene_fetch`로 내려받아 전체 디코드와 프레임/음성 검토를 한다. 이전 로컬 예시를 대신 등록하지 않는다. 등록 명령은 릴리스 체크아웃 cwd에서 `node worker/flow_scene_register.cjs PLAN.json RECEIPT.json`이다.
 
 PLAN: `contract:scene_ae_finish/v1`, `project_id`, `owner_email`, `scene_number`, `direction_revision`(요청 receipt의 draft_revision), `request:{id,attempt,attempt_id,lease_token}`, `producer_job_id`, `source_prior_asset_id`, `source_prior_sha256`, `source_image_sha256`, `scene_source_image_sha256`(없으면 null), `clock:{width,height,fps,frames}`, `baked_spoken_text`, `review_notes`, `source_review:{actual_frames_reviewed,actual_audio_reviewed,...실제 관찰/한계}`. private 리스는 공개 답변에 출력하지 않는다.
