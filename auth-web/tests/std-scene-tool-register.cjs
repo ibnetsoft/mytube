@@ -38,6 +38,10 @@ test('a completed owned AE producer proves consumed draft and registers only tha
  assert.equal(f.state.scene.metadata.director_visual_preview.producer_job_id,f.plan.producer_job_id)
  const output=f.state.assets.find(a=>a.id===result.asset_id);assert.equal(output.metadata.origin,'authorized_scene_tool_ae_render');assert.equal(output.metadata.ai_chat_attempt_id,'attempt-2')
 })
+test('AE can preserve the selected video as its frozen source',async t=>{
+ const f=fixture(t),scene=f.producer.metadata.input.scenes[0];scene.source_kind='video';scene.source={id:f.plan.source_prior_asset_id,metadata:{sha256:f.plan.source_prior_sha256}}
+ assert((await f.run()).db_readback_verified)
+})
 for(const [name,mutate] of Object.entries({
  'foreign attempt':f=>f.producer.metadata.input.scene_tool_request.attempt_id='other',
  'foreign producer revision':f=>f.producer.metadata.input.scene_tool_request.source_draft_revision='new-revision',

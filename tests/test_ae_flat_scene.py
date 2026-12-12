@@ -35,6 +35,18 @@ def test_short_video_and_invalid_camera_are_rejected_before_ae(tmp_path,monkeypa
     direction['keys'][1]['scale']=9
     with pytest.raises(ValueError,match='camera'):prepare(source,scene,motion,direction)
 
+
+def test_sample_accurate_audio_boundary_accepts_the_same_verified_video_frame_clock(tmp_path,monkeypatch):
+    import ae_scene_production
+    source,scene,motion,direction=args(tmp_path)
+    scene.update(source_kind='video',end=12.251428571428566);motion['fps']=24
+    info=dict(width=640,height=360,duration=12.25,frames=294,fps=24)
+    monkeypatch.setattr(ae_scene_production,'_video_info',lambda _:info)
+    assert prepare(source,scene,motion,direction)['video_source']
+    assert scene['end']==12.251428571428566
+    info.update(duration=293/24,frames=293)
+    with pytest.raises(ValueError,match='shorter'):prepare(source,scene,motion,direction)
+
 def test_old_python_motion_cache_cannot_count_as_an_ae_render():
     from motion_automation_worker import renderer_cache_is_current
     from services.video_playback_policy import POLICY

@@ -16,7 +16,13 @@ def prepare(source, scene, motion, direction):
         from ae_scene_production import _video_info
         info = _video_info(source)
         width, height = info['width'], info['height']
-        if info['duration'] + .001 < duration:
+        # A sample-accurate audio boundary can sit just beyond the same
+        # quantized video frame boundary (12.2514s vs 294/24). Accept only
+        # identical verified frame clocks, never an actually missing frame.
+        fps=motion['fps']
+        same_clock=(info.get('fps')==fps and info.get('frames')==math.floor(duration*fps+.5)
+                    and 0 <= duration-info['duration'] < .5/fps)
+        if info['duration'] + .001 < duration and not same_clock:
             raise ValueError('Source video is shorter than finalized narration; AE will not freeze, loop or retime it')
     else:
         from PIL import Image

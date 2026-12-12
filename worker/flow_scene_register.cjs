@@ -46,8 +46,13 @@ async function registerScene(planFile, receiptFile, dependencies) {
         assert.equal(m.fingerprint,receipt.input_sha256,'AE producer input differs');
         assert.equal(m.direction,bound.receipt.direction,'Original instruction differs');
         const source=m.input.scenes[0].source;
-        assert.equal(source?.id,s.metadata.image_asset_id,'Selected AE artwork changed');
-        assert.equal(source?.metadata?.sha256,plan.source_image_sha256,'Frozen AE artwork differs');
+        if(m.input.scenes[0].source_kind==='video'){
+            assert.equal(source?.id,plan.source_prior_asset_id,'Frozen AE video source changed');
+            assert.equal(source?.metadata?.sha256,plan.source_prior_sha256,'Frozen AE video source SHA differs');
+        }else{
+            assert.equal(source?.id,s.metadata.image_asset_id,'Selected AE artwork changed');
+            assert.equal(source?.metadata?.sha256,plan.source_image_sha256,'Frozen AE artwork differs');
+        }
         assert.equal(s.metadata.source_image_sha256,plan.source_image_sha256,'Selected AE artwork SHA changed');
         assert.equal(m.input.motion.fps,plan.clock.fps);
         assert(Math.abs((m.input.scenes[0].end-m.input.scenes[0].start)-plan.clock.frames/plan.clock.fps)<1/plan.clock.fps,'AE source clock differs');
