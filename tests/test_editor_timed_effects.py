@@ -55,6 +55,17 @@ def test_legacy_selection_without_duration_is_compiled_as_before(monkeypatch):
     assert '기존 메모' in compiler.call_args.args[0]
 
 
+def test_legacy_catalog_effect_is_translated_to_supported_native_operations(tmp_path):
+    selected=pick('reflected_light', x=.1, y=.51)
+    del selected['duration_seconds']
+    scene=dict(number=1,start=0,end=12.25,editor_effect_directions=[selected])
+    runner=Mock()
+    runner._stage.return_value={'effects':[operation('focus_glow')]}
+    revision=editor_revision(scene,{'editor_freeform_direction':'바다 내부의 약한 반사광','subtitles':[],'motion':{'fps':24}},tmp_path/'source.png',runner,'reflection')
+    assert runner._stage.call_args.args[2]['selected_effect_operations']=={'reflected_light':['focus_glow','light_sweep']}
+    assert revision['effects'][0]['type']=='focus_glow'
+
+
 def test_thai_direction_and_face_cues_keep_their_respective_execution_paths(tmp_path):
     note = 'ให้มีแสงแฟลชสีขาวตรงกลางภาพตั้งแต่วินาทีที่ 2 ถึง 2.25'
     face = {'kind':'direction','id':'face_expression','face_expressions':[{'id':3},{'id':5}]}

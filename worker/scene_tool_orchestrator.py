@@ -153,7 +153,7 @@ class SceneOrchestrator:
         if entry['state'] in DONE:return entry
         if entry['state'] in ('running','waiting') and not poll:
             raise ValueError('같은 실행을 다시 제출하지 않습니다. scene_poll로 기존 작업을 확인하세요.')
-        if poll and entry['state'] not in ('running','waiting'):raise ValueError('대기 중인 도구만 확인할 수 있습니다.')
+        if poll and entry['state'] not in ('running','waiting','failed'):raise ValueError('접수된 도구만 확인할 수 있습니다.')
         catalog=self.bridge('catalog',{});tool=next(t for t in catalog['tools'] if t['id']==step['tool'])
         if tool['executor']=='native':
             if poll:raise ValueError('외부 제작은 실제 결과를 scene_record로 연결하세요.')
