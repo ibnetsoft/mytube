@@ -13,6 +13,7 @@ MEDIA=PROJECT+'/edit/33333333-3333-4333-a333-333333333333'
 
 @pytest.fixture
 def fixture(tmp_path,monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'worker'))
     import worker_config
     monkeypatch.setattr(worker_config,'PROJECT_ROOT',tmp_path)
     runtime=tmp_path/'.runtime/flow';runtime.mkdir(parents=True)
@@ -120,3 +121,16 @@ def test_native_submitted_recovery_never_configures_or_clicks_generate(fixture,m
     assert native.generate(job_file,d)['media_url']==MEDIA
     state=json.loads((d/'flow-native-state.json').read_text())
     assert state['submitted_at']==2 and state['submission_intent_at']==1
+
+
+def test_cleanup_never_closes_a_window_with_user_tabs_or_other_page():
+    from types import SimpleNamespace
+    from worker.flow_native_ui import ChromeFlow
+    ui=object.__new__(ChromeFlow);closed=[]
+    ui.url=lambda:MEDIA
+    ui.window=SimpleNamespace(handle=7,descendants=lambda **kw:[1,2],close=lambda:closed.append(7))
+    assert not ui.close_owned(MEDIA) and closed==[]
+    ui.window.descendants=lambda **kw:[1];ui.url=lambda:PROJECT
+    assert not ui.close_owned(MEDIA) and closed==[]
+    ui.url=lambda:MEDIA;ui.desktop=SimpleNamespace(windows=lambda **kw:[])
+    assert ui.close_owned(MEDIA) and closed==[7]

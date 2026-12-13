@@ -32,7 +32,7 @@ def wait(function,seconds=30):
 class ChromeFlow:
     def __init__(self,url):
         from pywinauto import Desktop
-        self.desktop=Desktop(backend='uia');self.window=None
+        self.desktop=Desktop(backend='uia');self.window=None;self.created_window=False
         def find():
             for w in self.desktop.windows(class_name='Chrome_WidgetWin_1'):
                 if 'Google Flow' not in w.window_text():continue
@@ -46,6 +46,7 @@ class ChromeFlow:
             if not exe:raise RuntimeError('Installed Google Chrome executable was not found')
             # Normal profile/normal window. Never change flags, account or browser security.
             subprocess.Popen([str(exe),'--new-window',url],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            self.created_window=True
             wait(find,45)
         self.window.set_focus()
         wait(lambda:self.document(),45)
@@ -136,6 +137,13 @@ class ChromeFlow:
         if len(windows)>1:raise RuntimeError('Assigned Chrome has multiple upload dialogs; refusing to guess')
         return windows[0] if windows else None
 
+    def close_owned(self,media_url):
+        # A user may have added another tab while generation was running.
+        # Never close that window or a window showing a different page.
+        if self.url()!=media_url or len(self.window.descendants(control_type='TabItem'))!=1:return False
+        handle=self.window.handle;self.window.close()
+        return not any(w.handle==handle for w in self.desktop.windows(class_name='Chrome_WidgetWin_1'))
+
 
 def generate(job_file,directory,timeout=600):
     from worker.flow_download_ui import desktop_available
@@ -154,6 +162,10 @@ def generate(job_file,directory,timeout=600):
     if state.get('status') in ('provider_activity_rejected','provider_failed'):raise RuntimeError(state['reason'])
     url=state.get('media_url') or state.get('project_url') or 'https://flow.google.com'
     ui=ChromeFlow(url)
+    if getattr(ui,'created_window',False):
+        state.update(window_owned=True,window_handle=ui.window.handle);write(state_file,state)
+    elif state.get('window_owned') and state.get('window_handle')!=ui.window.handle:
+        state['window_owned']=False;write(state_file,state)
     if not state.get('project_url'):
         if state.get('submission_intent_at'):raise RuntimeError('Uncertain paid submission is preserved; no duplicate submission')
         ui.click('새 프로젝트')
@@ -188,7 +200,12 @@ def generate(job_file,directory,timeout=600):
             state.update(status='generated',media_url=media);write(state_file,state)
             result={'state':'generated','contract':job['contract'],'project_url':state['project_url'],'media_url':media,
                     'source_sha256':digest,'input_hash':job['input_hash'],'job_id':job['job_id'],'generation_controller':'normal_chrome_public_windows_ui'}
-            write(receipt,result);return result
+            write(receipt,result)
+            if state.get('window_owned'):
+                try:result['owned_window_closed']=ui.close_owned(media)
+                except Exception as error:result['window_cleanup_note']=str(error)[:300]
+                write(receipt,result)
+            return result
         text=ui.text()
         if ui.matches('다시 시도','Button') and ('비정상적인 활동이 감지되었습니다' in text or ('동영상을 생성할 수 없습니다.' in text and '환불' in text)):
             activity='비정상적인 활동이 감지되었습니다' in text
