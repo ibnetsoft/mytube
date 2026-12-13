@@ -42,6 +42,16 @@ def activate(element):
         except (NoPatternInterfaceError,AttributeError):continue
         if pattern=='iface_legacy_iaccessible' and not interface.CurrentDefaultAction:continue
         getattr(interface,method)();return
+    # A completed thumbnail is decorative; its immediately enclosing named
+    # media card owns the public Invoke action. Never walk to a broad container.
+    if getattr(getattr(element,'element_info',None),'control_type',None)=='Image':
+        card=element.parent()
+        if card.element_info.control_type=='Group' and card.element_info.name:
+            images=card.descendants(control_type='Image')
+            if len(images)==1 and images[0].element_info.name==element.element_info.name:
+                try:interface=card.iface_invoke
+                except (NoPatternInterfaceError,AttributeError):pass
+                else:interface.Invoke();return
     element.click_input()
 
 

@@ -75,3 +75,19 @@ def test_readonly_field_is_never_sent_keyboard_or_clipboard_input():
     setter=Mock();control=SimpleNamespace(iface_value=SimpleNamespace(CurrentIsReadOnly=True,SetValue=setter))
     with pytest.raises(RuntimeError,match='read-only'):ChromeFlow.paste(None,control,'job prompt')
     setter.assert_not_called()
+
+
+def test_completed_decorative_image_activates_only_its_direct_named_card():
+    action=Mock();image=Control();image.element_info=SimpleNamespace(control_type='Image',name='generated thumbnail')
+    card=SimpleNamespace(element_info=SimpleNamespace(control_type='Group',name='This generated card'),descendants=lambda **kw:[image],iface_invoke=SimpleNamespace(Invoke=action))
+    image.parent=lambda:card
+    activate(image)
+    action.assert_called_once_with();image.click_input.assert_not_called()
+
+
+def test_image_parent_with_multiple_images_is_not_activated():
+    action=Mock();image=Control();image.element_info=SimpleNamespace(control_type='Image',name='generated thumbnail')
+    card=SimpleNamespace(element_info=SimpleNamespace(control_type='Group',name='many media cards'),descendants=lambda **kw:[image,image],iface_invoke=SimpleNamespace(Invoke=action))
+    image.parent=lambda:card
+    activate(image)
+    action.assert_not_called();image.click_input.assert_called_once_with()
