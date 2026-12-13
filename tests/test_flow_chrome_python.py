@@ -128,9 +128,13 @@ def test_cleanup_never_closes_a_window_with_user_tabs_or_other_page():
     from worker.flow_native_ui import ChromeFlow
     ui=object.__new__(ChromeFlow);closed=[]
     ui.url=lambda:MEDIA
+    ui.matches=lambda *args:[SimpleNamespace(get_value=lambda:'')]
     ui.window=SimpleNamespace(handle=7,descendants=lambda **kw:[1,2],close=lambda:closed.append(7))
     assert not ui.close_owned(MEDIA) and closed==[]
     ui.window.descendants=lambda **kw:[1];ui.url=lambda:PROJECT
     assert not ui.close_owned(MEDIA) and closed==[]
+    ui.url=lambda:MEDIA;ui.matches=lambda *args:[SimpleNamespace(get_value=lambda:'user draft')]
+    assert not ui.close_owned(MEDIA) and closed==[]
+    ui.matches=lambda *args:[SimpleNamespace(get_value=lambda:'')]
     ui.url=lambda:MEDIA;ui.desktop=SimpleNamespace(windows=lambda **kw:[])
     assert ui.close_owned(MEDIA) and closed==[7]

@@ -141,6 +141,11 @@ class ChromeFlow:
         # A user may have added another tab while generation was running.
         # Never close that window or a window showing a different page.
         if self.url()!=media_url or len(self.window.descendants(control_type='TabItem'))!=1:return False
+        edits=self.matches('이 동영상을 어떻게 수정할지 설명하세요…','Edit')
+        if len(edits)!=1:return False
+        try:
+            if edits[0].get_value().strip():return False
+        except Exception:return False  # Unknown unsaved state must be preserved.
         handle=self.window.handle;self.window.close()
         return not any(w.handle==handle for w in self.desktop.windows(class_name='Chrome_WidgetWin_1'))
 
