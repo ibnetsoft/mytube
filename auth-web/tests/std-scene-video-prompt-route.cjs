@@ -37,6 +37,7 @@ function fixture() {
         }
     }
     const modules = {
+        './stdFlowAllScenes': require('./load-ts-module.cjs')('lib/stdFlowAllScenes.ts'),
         '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p,withSceneVideoSourceReviews:p=>p},
         'next/server': { NextResponse: Response },
         '@/lib/stdWeb': { requireStdUser: async () => state.auth ? { ok: true, requester: { email: state.email, user: { id: 'owner' } } } : { ok: false, response: Response.json({ error: 'auth' }, { status: 401 }) } },
@@ -131,9 +132,10 @@ test('Flow refuses unsupported length and unowned, duplicate, or excessive refer
 
 
 test('internal full production enqueues only under its current owned lease and stops cancellation',async()=>{
- const f=fixture(),run={id:'run',owner_email:f.state.project.employee_email,project_id:projectId,lease_token:'lease',state:'running',stage:'postproduction',cancel_requested:false};f.state.runs.push(run);f.state.auth=false
+ const f=fixture(),run={id:'run',owner_email:f.state.project.employee_email,project_id:projectId,lease_token:'lease',state:'running',stage:'postproduction',cancel_requested:false,plan:{settings:{script:{production_mode:'flow_all_scenes'}}}};f.state.runs.push(run);f.state.auth=false
  const send=()=>f.route.submitPromptRequest(new Request('https://fixture/api/std/projects/'+projectId+'/scene-video',{method:'POST',body:JSON.stringify(f.body)}),{params:{projectId}},true,{context:{},project:f.state.project,assets:[f.state.image],batchId:run.id,productionRun:{...run}})
  let response=await send();assert.equal(response.status,202);assert.equal(f.state.jobs[0].metadata.production_run_id,run.id)
+ assert.equal(f.state.jobs[0].metadata.input.execution_contract,'flow_chrome_python/v1')
  f.state.jobs=[];run.cancel_requested=true;response=await send();assert.equal(response.status,409);assert.equal(f.state.jobs.length,0)
  run.cancel_requested=false;run.owner_email='another-owner';response=await send();assert.equal(response.status,409);assert.equal(f.state.jobs.length,0)
 })

@@ -85,5 +85,17 @@ class SceneVideoGenerationTests(unittest.TestCase):
             self.assertGreater(reviewer.payload['detail_times_seconds'][-1],1.5)
             self.assertTrue((directory/'review-detail-2.png').is_file())
 
+    def test_nonzero_provider_pts_preserves_all120_frames_in_five_seconds(self):
+        import subprocess,cv2
+        from worker.ae_highlight_worker import _ffmpeg_executable
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory);raw=directory/'offset.mp4'
+            subprocess.run([_ffmpeg_executable(),'-v','error','-f','lavfi','-i','color=c=blue:s=640x360:d=5:r=24',
+                '-vf','setpts=PTS+0.083333/TB','-fps_mode','passthrough','-c:v','libx264',str(raw)],check=True)
+            clip,info=video.prepare_video(raw,directory,{'duration':5,'aspect':'16:9'})
+            cap=cv2.VideoCapture(str(clip))
+            try:self.assertEqual(cap.get(cv2.CAP_PROP_FRAME_COUNT),120)
+            finally:cap.release()
+
 
 if __name__=='__main__':unittest.main()

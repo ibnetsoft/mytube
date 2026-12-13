@@ -2598,6 +2598,9 @@ class CodexStagedContentRunner:
         reasoning = 'low' if source_summary else (
             'high' if name in {'02f_scene_visual_director', '02g_uploaded_video_scene_director', 'webtoon_review_direction'} else None
         )
+        if name in {'02_scene_video_prompt','02_scene_video_output_review'} and context.get('execution_contract')=='flow_chrome_python/v1':
+            from worker.flow_model_catalog import resolve
+            model,reasoning=resolve(self.config)
         work_dir = OUTPUT_DIR / "codex_stage_requests"
         work_dir.mkdir(parents=True, exist_ok=True)
         from worker.shorts_production import manual_stage_context

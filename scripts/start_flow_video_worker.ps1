@@ -36,6 +36,8 @@ if (Test-Path -LiteralPath $flowState) {
     }
 }
 $flowLogs = Join-Path $flowWorkspace 'output/codex-local-console/scene-video-flow'
+$flowStop = Join-Path $flowProjectRoot '.runtime/flow/worker.stop'
+if (Test-Path -LiteralPath $flowStop) { Remove-Item -LiteralPath $flowStop }
 New-Item -ItemType Directory -Path $flowLogs -Force | Out-Null
 $flowProcess = Start-Process -FilePath $flowPython -ArgumentList $flowArguments -WorkingDirectory $flowWorkspace -WindowStyle Hidden -RedirectStandardOutput (Join-Path $flowLogs 'worker.stdout.log') -RedirectStandardError (Join-Path $flowLogs 'worker.stderr.log') -PassThru
 Write-Output ('Started Flow scene video worker: ' + $flowProcess.Id)

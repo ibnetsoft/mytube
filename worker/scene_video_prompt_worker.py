@@ -232,12 +232,14 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
         if not lost.is_set():
             save(state='failed', error='원화 또는 작성 결과를 검증하지 못했습니다. 요청 내용을 확인하고 다시 요청하세요.')
         log.warning('Video prompt validation failed: %s: %s', row['id'], str(issue)[:200])
-    except Exception:
+    except Exception as issue:
         if not lost.is_set():
             retry = int(meta.get('attempts') or 1) < 3
             label='Flow 생성·다운로드 연결' if provider=='flow' else '로컬 프롬프트 작성'
+            from worker.flow_scene_video import FlowRetryLater
+            detail=(' '+str(issue)[:600]) if isinstance(issue,FlowRetryLater) else ''
             save(state='queued' if retry else 'failed', next_attempt_at=time.time() + 30 * int(meta.get('attempts') or 1),
-                 error=label+'이 지연되어 기존 기록으로 자동 복구합니다.' if retry else label+'을 완료하지 못했습니다. 저장된 요청을 확인하세요.')
+                 error=(label+'이 지연되어 기존 기록으로 자동 복구합니다.' if retry else label+'을 완료하지 못했습니다. 저장된 요청을 확인하세요.')+detail)
         log.warning('Video prompt worker interrupted: %s', row['id'])
     finally:
         stopped.set()
@@ -273,7 +275,10 @@ def main():
     name='scene-video-flow' if args.provider=='flow' else 'scene-video-prompts'
     state = Path(worker_config.PROJECT_ROOT) / f'output/codex-local-console/{name}/worker.json'
     with instance_lock(worker_config.STATE_DIR / (name+'.lock')), Heartbeat(state, str(uuid.uuid4())) as heartbeat:
+        if args.provider=='flow':heartbeat.update(execution_contract='flow_chrome_python/v1',source_root=str(Path(__file__).resolve().parents[1]))
         while True:
+            if args.provider=='flow' and (Path(worker_config.PROJECT_ROOT)/'.runtime/flow/worker.stop').exists():
+                heartbeat.update(status='stopped');break
             try:
                 if args.provider=='flow':
                     from worker.flow_download_ui import desktop_available

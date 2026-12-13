@@ -63,6 +63,9 @@ def _gui_command(receipt,source,refs):
     return command
 
 def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=()):
+    if spec.get('execution_contract')=='flow_chrome_python/v1':
+        from worker.flow_chrome_python import flow_video as automatic
+        return automatic(job_id,spec,prompt,source,directory,current,save,reference_paths)
     from worker.scene_video_generation import VideoNeedsAttention
     if os.name!='nt':raise VideoNeedsAttention('Flow 자동 생성에는 로그인된 Windows 대화형 작업 컴퓨터가 필요합니다.')
     if spec['aspect'] not in ['16:9','9:16','1:1'] or spec['duration'] not in [5,8]:raise VideoNeedsAttention('현재 Flow 작업은 5초 또는 8초 요청을 지원합니다.')

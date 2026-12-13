@@ -104,7 +104,7 @@ def prepare_video(raw,directory,spec):
     width,height={(16,9):(1280,720),(9,16):(720,1280),(1,1):(960,960)}[(a,b)]
     target=directory/'clip.mp4'
     command=[_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-y','-i',str(raw),'-t',str(target_duration),'-map','0:v:0','-an',
-             '-vf',f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
+             '-vf',f'setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
              '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-crf','18','-movflags','+faststart',str(target)]
     subprocess.run(command,check=True,timeout=300,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     subprocess.run([_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-i',str(target),'-f','null','-'],check=True,timeout=120,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -155,6 +155,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
         '_local_image_paths':[str(source.resolve()),*[str(p.resolve()) for p in references],*[str(path.resolve()) for path in details],*[str(path.resolve()) for path in sheets]],
         'attachment_order':f'original source, {len(references)} appearance-only references, three full-resolution start/middle/end details, then every timestamped sample sheet',
         'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'prompt':prompt,'instructions':spec['instructions'],
+        'execution_contract':spec.get('execution_contract'),
         'production_guidance':guidance,
         'sample_rate_fps':8,'sample_count':len(frames),
         'actual_clip_duration_seconds':clip_duration,'detail_times_seconds':[0,clip_duration/2,last_time],
@@ -180,6 +181,13 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     from worker.ae_highlight_worker import _upload_gcs_file
     import requests
     spec=dict(meta['input']);directory=source.parent
+    # Existing all-scene queue entries also adopt the repaired operator. A job
+    # with an older paid submission keeps its old receipt/recovery path.
+    flow_intent=directory/'flow-intent.json'
+    if spec.get('provider')=='flow' and meta.get('production_run_id'):
+        previous=json.loads(flow_intent.read_text(encoding='utf-8')) if flow_intent.exists() else {}
+        if not previous or previous.get('execution_contract')=='flow_chrome_python/v1':
+            spec.setdefault('execution_contract','flow_chrome_python/v1')
     if len(spec.get('references',[]))>2:raise ValueError('Too many frozen reference images')
     from worker.scene_video_prompt_worker import download_source
     refs=[download_source({'source':r},directory/f'reference-{i+1}') for i,r in enumerate(spec.get('references',[]))]
