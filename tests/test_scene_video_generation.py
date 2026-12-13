@@ -92,9 +92,12 @@ class SceneVideoGenerationTests(unittest.TestCase):
             directory=Path(directory);raw=directory/'offset.mp4'
             subprocess.run([_ffmpeg_executable(),'-v','error','-f','lavfi','-i','color=c=blue:s=640x360:d=5:r=24',
                 '-vf','setpts=PTS+0.083333/TB','-fps_mode','passthrough','-c:v','libx264',str(raw)],check=True)
-            clip,info=video.prepare_video(raw,directory,{'duration':5,'aspect':'16:9'})
+            clip,info=video.prepare_video(raw,directory,{'duration':5,'aspect':'16:9','execution_contract':'flow_chrome_python/v1'})
             cap=cv2.VideoCapture(str(clip))
-            try:self.assertEqual(cap.get(cv2.CAP_PROP_FRAME_COUNT),120)
+            try:
+                self.assertEqual(cap.get(cv2.CAP_PROP_FRAME_COUNT),120)
+                self.assertEqual(cap.get(cv2.CAP_PROP_FPS),24)
+                self.assertEqual(info['duration'],5)
             finally:cap.release()
 
 

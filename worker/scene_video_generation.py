@@ -103,8 +103,26 @@ def prepare_video(raw,directory,spec):
     if spec.get('state_asset_id') and (a,b)!=(16,9):raise VideoNeedsAttention('이 상태 컷 영상은 16:9 형식이 필요합니다.')
     width,height={(16,9):(1280,720),(9,16):(720,1280),(1,1):(960,960)}[(a,b)]
     target=directory/'clip.mp4'
+    flow_clock=spec.get('execution_contract')=='flow_chrome_python/v1'
+    if flow_clock:
+        # Container average FPS can include the leading edit-list offset.
+        # Check decoded frame spacing before assigning an exact24fps clock.
+        import cv2,statistics
+        cap=cv2.VideoCapture(str(raw));times=[]
+        try:
+            for _ in range(48):
+                ok,_frame=cap.read()
+                if not ok:break
+                times.append(cap.get(cv2.CAP_PROP_POS_MSEC))
+        finally:cap.release()
+        deltas=[b-a for a,b in zip(times,times[1:]) if b-a>.001]
+        nominal=1000/statistics.median(deltas) if len(deltas)>=3 else float(info['fps'])
+        if abs(nominal-24)>.02:
+            raise VideoNeedsAttention('Flow 원본 프레임 간격이24fps와 다릅니다. 연기 속도를 바꾸지 않고 원본을 보존했습니다.')
+    clock='setpts=N/(24*TB)' if flow_clock else 'setpts=PTS-STARTPTS'
     command=[_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-y','-i',str(raw),'-t',str(target_duration),'-map','0:v:0','-an',
-             '-vf',f'setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
+             '-vf',f'{clock},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
+             *(['-r','24','-fps_mode','cfr'] if flow_clock else []),
              '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-crf','18','-movflags','+faststart',str(target)]
     subprocess.run(command,check=True,timeout=300,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     subprocess.run([_ffmpeg_executable(),'-v','error','-threads','2','-filter_threads','2','-i',str(target),'-f','null','-'],check=True,timeout=120,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
