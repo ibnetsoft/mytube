@@ -29,6 +29,20 @@ def wait(function,seconds=30):
     raise RuntimeError('Flow public UI did not reach the expected state: '+str(last or function.__name__))
 
 
+def activate(element):
+    """Use public accessibility actions before needing a hardware cursor.
+
+    Fall back only when a pattern is absent, never after an ambiguous action
+    failure (especially the paid generation button).
+    """
+    from pywinauto.uia_defines import NoPatternInterfaceError
+    for pattern,method in (('iface_invoke','Invoke'),('iface_selection_item','Select')):
+        try:interface=getattr(element,pattern)
+        except (NoPatternInterfaceError,AttributeError):continue
+        getattr(interface,method)();return
+    element.click_input()
+
+
 class ChromeFlow:
     def __init__(self,url):
         from pywinauto import Desktop
@@ -77,7 +91,7 @@ class ChromeFlow:
         return found[0]
 
     def click(self,name,kind='Button'):
-        wait(lambda:self.one(name,kind)).click_input()
+        activate(wait(lambda:self.one(name,kind)))
 
     def text(self):
         return '\n'.join(e.element_info.name for e in self.document().descendants() if e.element_info.name)
@@ -86,7 +100,7 @@ class ChromeFlow:
         # Write only job data; never read the user's existing clipboard.
         from pywinauto import keyboard
         import win32clipboard,win32con
-        element.click_input();keyboard.send_keys('^a')
+        element.set_focus();keyboard.send_keys('^a')
         win32clipboard.OpenClipboard()
         try:win32clipboard.EmptyClipboard();win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT,text)
         finally:win32clipboard.CloseClipboard()
@@ -115,7 +129,7 @@ class ChromeFlow:
                 self.click('시작' if self.matches('시작','Button') else '이미지 소재')
             existing=self.matches(path.name,'ListItem')
             if len(existing)==1:
-                existing[0].click_input()
+                activate(existing[0])
                 if self.matches('프롬프트에 추가','Button'):self.click('프롬프트에 추가')
                 wait(lambda:self.one('이미지 소재','Button'));return
             self.click('미디어 업로드');picker=wait(self.upload_dialog)
@@ -125,9 +139,9 @@ class ChromeFlow:
         if edits[0].get_value()!=str(path.resolve()):raise RuntimeError('Upload filename differs from the assigned source')
         buttons=[e for e in picker.descendants() if e.element_info.control_type in ('Button','SplitButton') and e.element_info.automation_id=='1']
         if len(buttons)!=1:raise RuntimeError('Native upload Open button was not found')
-        buttons[0].click_input()
+        activate(buttons[0])
         option=wait(lambda:self.one(path.name,'ListItem'),90)
-        option.click_input()
+        activate(option)
         if self.matches('프롬프트에 추가','Button'):self.click('프롬프트에 추가')
         wait(lambda:self.one('이미지 소재','Button'))
 
@@ -199,7 +213,7 @@ def generate(job_file,directory,timeout=600):
         completed=ui.matches('생성된 동영상 썸네일','Image')
         if completed:
             if len(completed)!=1:raise RuntimeError('Assigned project has more than one video; no result guessed')
-            completed[0].click_input()
+            activate(completed[0])
             media=wait(lambda:ui.url() if '/edit/' in ui.url() else None)
             if media.split('/edit/')[0]!=state['project_url']:raise RuntimeError('Completed edit belongs to another Flow project')
             state.update(status='generated',media_url=media);write(state_file,state)
