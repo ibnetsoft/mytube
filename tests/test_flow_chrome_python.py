@@ -161,6 +161,8 @@ def test_native_submitted_recovery_never_configures_or_clicks_generate(fixture,m
         def __init__(self,url):self.address=url
         def url(self):return self.address
         def matches(self,name,kind):return [self] if name=='생성된 동영상 썸네일' else []
+        @property
+        def iface_invoke(self):return Mock(Invoke=self.click_input)
         def click_input(self):self.address=MEDIA
         def configure(self,*a):pytest.fail('Paid recovery must not configure a new submission')
         def attach(self,*a):pytest.fail('Paid recovery must not upload a new source')

@@ -41,9 +41,10 @@ def test_selection_pattern_is_used_when_invoke_is_absent():
     select.assert_called_once_with();control.click_input.assert_not_called()
 
 
-def test_cursor_fallback_only_when_both_patterns_are_absent():
-    control=Control();activate(control)
-    control.click_input.assert_called_once_with()
+def test_missing_patterns_never_send_global_mouse_input():
+    control=Control()
+    with pytest.raises(RuntimeError,match='no public accessibility action'):activate(control)
+    control.click_input.assert_not_called()
 
 
 def test_ambiguous_action_failure_never_retries_or_clicks_again():
@@ -89,5 +90,5 @@ def test_image_parent_with_multiple_images_is_not_activated():
     action=Mock();image=Control();image.element_info=SimpleNamespace(control_type='Image',name='generated thumbnail')
     card=SimpleNamespace(element_info=SimpleNamespace(control_type='Group',name='many media cards'),descendants=lambda **kw:[image,image],iface_invoke=SimpleNamespace(Invoke=action))
     image.parent=lambda:card
-    activate(image)
-    action.assert_not_called();image.click_input.assert_called_once_with()
+    with pytest.raises(RuntimeError,match='no public accessibility action'):activate(image)
+    action.assert_not_called();image.click_input.assert_not_called()

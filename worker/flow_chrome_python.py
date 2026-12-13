@@ -47,7 +47,8 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
             route=directory/'flow-execution-route.json'
             native_state=directory/'flow-native-state.json';native=_read(native_state) if native_state.exists() else {}
             error=directory/'flow-native-error.json';reason=str(_read(error).get('reason','')) if error.exists() else ''
-            accessibility_missing='Flow accessibility document is not uniquely visible' in reason
+            accessibility_missing=any(message in reason for message in (
+                'Flow accessibility document is not uniquely visible','Assigned Flow control has no public accessibility action'))
             if route.exists() or (accessibility_missing and not native.get('submission_intent_at')):
                 if native.get('submission_intent_at'):raise VideoNeedsAttention('기존 유료 접수는 다른 실행기로 다시 제출하지 않습니다.')
                 from worker.flow_download_ui import desktop_available

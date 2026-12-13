@@ -52,7 +52,7 @@ def activate(element):
                 try:interface=card.iface_invoke
                 except (NoPatternInterfaceError,AttributeError):pass
                 else:interface.Invoke();return
-    element.click_input()
+    raise RuntimeError('Assigned Flow control has no public accessibility action')
 
 
 class ChromeFlow:
@@ -122,7 +122,6 @@ class ChromeFlow:
             for e in self.document().descendants() if e.element_info.name][:180]}
 
     def configure(self,job):
-        from pywinauto import keyboard
         if not self.matches('동영상','RadioButton'):self.click('설정 트리거')
         for name in ('동영상','프레임','16:9','720p','x1'):self.click(name,'RadioButton')
         self.click('모델 제품군 선택')
@@ -130,7 +129,7 @@ class ChromeFlow:
         slider=wait(lambda:self.one('길이','Slider'))
         slider.iface_range_value.SetValue(job['seconds']-3)
         if f"{job['seconds']}초" not in self.text():raise RuntimeError('Flow duration does not match the frozen request')
-        keyboard.send_keys('{ESC}')
+        self.click('설정 트리거')
 
     def attach(self,path):
         picker=self.upload_dialog()
@@ -201,8 +200,6 @@ def generate(job_file,directory,timeout=600):
         url=wait(lambda:ui.url() if project_url(ui.url()) else None)
         state.update(project_url=url,status='project_created');write(state_file,state)
         ui.paste(wait(lambda:ui.one('수정 가능한 텍스트','Edit')),job['project_name'])
-        from pywinauto import keyboard
-        keyboard.send_keys('{ENTER}')
     if ui.url().split('/edit/')[0]!=state['project_url']:raise RuntimeError('Flow project differs from the assigned job')
     # Never pay again on restart. Unsubmitted preparation is safe to repeat.
     completed=ui.matches('생성된 동영상 썸네일','Image')
