@@ -99,14 +99,12 @@ class ChromeFlow:
         return '\n'.join(e.element_info.name for e in self.document().descendants() if e.element_info.name)
 
     def paste(self,element,text):
-        # Write only job data; never read the user's existing clipboard.
-        from pywinauto import keyboard
-        import win32clipboard,win32con
-        element.set_focus();keyboard.send_keys('^a')
-        win32clipboard.OpenClipboard()
-        try:win32clipboard.EmptyClipboard();win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT,text)
-        finally:win32clipboard.CloseClipboard()
-        keyboard.send_keys('^v')
+        # A public editable ValuePattern does not need a hardware cursor,
+        # keyboard routing or the user's clipboard. Verify the assigned field.
+        value=element.iface_value
+        if value.CurrentIsReadOnly:raise RuntimeError('Assigned Flow text field is read-only')
+        value.SetValue(text)
+        wait(lambda:element.get_value().rstrip('\r\n')==text.rstrip('\r\n'),5)
 
     def inspect(self):
         return {'url':self.url(),'window_handle':self.window.handle,'controls':[

@@ -2,7 +2,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
-from worker.flow_native_ui import activate
+from worker.flow_native_ui import activate,ChromeFlow
 
 
 class MissingPattern(Exception):
@@ -62,3 +62,16 @@ def test_legacy_clickable_image_uses_its_actual_default_action():
     action=Mock();control=Control();control.iface_legacy_iaccessible=SimpleNamespace(CurrentDefaultAction='click',DoDefaultAction=action)
     activate(control)
     action.assert_called_once_with();control.click_input.assert_not_called()
+
+
+def test_job_text_is_written_to_assigned_value_pattern_and_read_back():
+    values=[];setter=Mock(side_effect=values.append)
+    control=SimpleNamespace(iface_value=SimpleNamespace(CurrentIsReadOnly=False,SetValue=setter),get_value=lambda:values[-1]+'\n')
+    ChromeFlow.paste(None,control,'the assigned job prompt')
+    setter.assert_called_once_with('the assigned job prompt')
+
+
+def test_readonly_field_is_never_sent_keyboard_or_clipboard_input():
+    setter=Mock();control=SimpleNamespace(iface_value=SimpleNamespace(CurrentIsReadOnly=True,SetValue=setter))
+    with pytest.raises(RuntimeError,match='read-only'):ChromeFlow.paste(None,control,'job prompt')
+    setter.assert_not_called()
