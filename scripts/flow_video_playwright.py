@@ -182,8 +182,11 @@ def job_lock(directory):
 
 def configure(page,job):
     from playwright.sync_api import expect
+    fixed_veo=job['model']=='Veo 3.1 - Lite'
+    if fixed_veo and job['seconds']!=8:
+        raise ValueError('The observed Veo 3.1 - Lite public UI supports fixed8second720p output')
     page.get_by_role('button',name='설정 트리거',exact=True).click()
-    for name in ('동영상','프레임','16:9','720p','x1'):
+    for name in ('동영상','프레임','16:9','x1'):
         choice=page.get_by_role('radio',name=name,exact=True)
         choice.click()
         expect(choice).to_have_attribute('aria-checked','true')
@@ -192,6 +195,16 @@ def configure(page,job):
         model.click()
         page.get_by_role('menuitem',name=job['model'],exact=True).click()
         expect(model).to_contain_text(job['model'])
+    trigger=page.get_by_role('button',name='설정 트리거',exact=True)
+    if fixed_veo:
+        # This actual model has no resolution radio or duration slider.
+        # Verify the public fixed settings rather than silently assuming them.
+        expect(trigger).to_contain_text('720p')
+        expect(trigger).to_contain_text('8초')
+        model.press('Escape')
+        return
+    resolution=page.get_by_role('radio',name='720p',exact=True)
+    resolution.click();expect(resolution).to_have_attribute('aria-checked','true')
     slider=page.get_by_role('slider',name='길이',exact=True)
     slider.press('Home')
     for _ in range(job['seconds']-3):slider.press('ArrowRight')
