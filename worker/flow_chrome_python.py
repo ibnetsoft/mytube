@@ -44,6 +44,21 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
             job_file=directory/'flow-native-job.json'
             if job_file.exists() and _read(job_file)!=job:raise VideoNeedsAttention('고정 Flow 실행 입력이 변경되었습니다.')
             _write(job_file,job)
+            route=directory/'flow-execution-route.json'
+            native_state=directory/'flow-native-state.json';native=_read(native_state) if native_state.exists() else {}
+            error=directory/'flow-native-error.json';reason=str(_read(error).get('reason','')) if error.exists() else ''
+            accessibility_missing='Flow accessibility document is not uniquely visible' in reason
+            if route.exists() or (accessibility_missing and not native.get('submission_intent_at')):
+                if native.get('submission_intent_at'):raise VideoNeedsAttention('기존 유료 접수는 다른 실행기로 다시 제출하지 않습니다.')
+                from worker.flow_download_ui import desktop_available
+                if not desktop_available():raise FlowRetryLater('Windows 대화형 화면이 돌아오면 기존 Flow 작업을 이어갑니다.')
+                if route.exists():
+                    if _read(route).get('input_hash')!=identity or _read(route).get('contract')!='pinned_flow_public_ui/v1':raise VideoNeedsAttention('Flow 실행 경로의 동결 입력이 다릅니다.')
+                else:
+                    _write(route,{'contract':'pinned_flow_public_ui/v1','input_hash':identity,'reason':reason,
+                                  'native_submission_started':False,'profile':'chrome_profile_flow'})
+                from worker.flow_pinned_public_ui import flow_video as pinned
+                return pinned(job,spec,directory,root,python,runtime,current,save)
             if not receipt.exists() or _read(receipt).get('state')!='generated':
                 save(phase='generating_video',execution_contract=CONTRACT)
                 try:_run([sys.executable,'-X','utf8','-u','-m','worker.flow_native_ui','--job',str(job_file),'--output',str(directory),'--timeout','600'],directory,'',current,timeout=720)

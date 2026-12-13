@@ -100,6 +100,55 @@ def test_changed_source_is_rejected_before_browser(fixture,monkeypatch):
     run.assert_not_called()
 
 
+def test_unsubmitted_accessibility_failure_selects_existing_authorized_pinned_ui(fixture,monkeypatch):
+    from worker import flow_pinned_public_ui as pinned
+    d,source,spec,saved,save=fixture
+    (d/'flow-native-error.json').write_text(json.dumps({'reason':'Flow accessibility document is not uniquely visible'}))
+    call=Mock(return_value=d/'fixture-pinned-result.mp4');monkeypatch.setattr(pinned,'flow_video',call)
+    monkeypatch.setattr('worker.flow_download_ui.desktop_available',lambda:True)
+    run=Mock();monkeypatch.setattr(flow,'_run',run)
+    assert automatic.flow_video(JOB,spec,'fixture',source,d,lambda:True,save)==d/'fixture-pinned-result.mp4'
+    assert call.call_args.args[0]['source_sha256']==spec['source']['sha256']
+    assert json.loads((d/'flow-execution-route.json').read_text())['native_submission_started'] is False
+    run.assert_not_called()
+
+
+def test_accessibility_failure_never_switches_an_already_paid_native_job(fixture,monkeypatch):
+    from worker import flow_pinned_public_ui as pinned
+    d,source,spec,saved,save=fixture
+    (d/'flow-native-error.json').write_text(json.dumps({'reason':'Flow accessibility document is not uniquely visible'}))
+    (d/'flow-native-state.json').write_text(json.dumps({'submission_intent_at':1}))
+    call=Mock(side_effect=AssertionError('Must not switch a paid job'));monkeypatch.setattr(pinned,'flow_video',call)
+    commands=[]
+    def execute(command,*a,**kw):commands.append(command);simulate(d,command)
+    monkeypatch.setattr(flow,'_run',execute)
+    assert automatic.flow_video(JOB,spec,'fixture',source,d,lambda:True,save)==d/'flow-original.mp4'
+    assert len(commands)==2 and not (d/'flow-execution-route.json').exists();call.assert_not_called()
+
+
+def test_pinned_public_ui_binds_the_real_download_and_never_retries_paid_failure(fixture,monkeypatch):
+    from worker import flow_pinned_public_ui as pinned
+    d,source,spec,saved,save=fixture;failed=False;commands=[]
+    job={'contract':automatic.CONTRACT,'job_id':JOB,'input_hash':'a'*64,'project_name':'fixture',
+         'source_file':str(source),'source_sha256':spec['source']['sha256'],'prompt':'fixture','aspect':'16:9','seconds':5,'model':'fixture'}
+    def execute(command,*a,**kw):
+        commands.append(command);work=Path(command[command.index('--output')+1]);request=json.loads((work/'job.json').read_text())
+        data={'input_sha256':hashlib.sha256(json.dumps(request,sort_keys=True,ensure_ascii=False).encode()).hexdigest(),
+              'status':'provider_failed' if failed else 'downloaded_and_verified','submission_intent_at':1,'project_url':PROJECT,'media_url':MEDIA}
+        if not failed:
+            raw=work/'CUT_001-flow-original.mp4';raw.write_bytes(b'fixture media only, not real production video')
+            data['download']={'sha256':hashlib.sha256(raw.read_bytes()).hexdigest(),'full_decode_passed':True}
+        (work/'flow-generation-state.json').write_text(json.dumps(data))
+        if failed:raise flow.FlowRetryLater('fixture failure')
+    monkeypatch.setattr(flow,'_run',execute)
+    assert pinned.flow_video(job,spec,d,d,d/'pinned-python',d/'runtime.json',lambda:True,save)==d/'flow-original.mp4'
+    assert '--retry-confirmed-failure' not in commands[0]
+    assert json.loads((d/'flow-download.json').read_text())['source_sha256']==spec['source']['sha256']
+    failed=True
+    with pytest.raises(VideoNeedsAttention,match='실제 생성 실패'):
+        pinned.flow_video(job,spec,d,d,d/'pinned-python',d/'runtime.json',lambda:True,save)
+
+
 def test_native_submitted_recovery_never_configures_or_clicks_generate(fixture,monkeypatch):
     from worker import flow_native_ui as native
     d,source,spec,saved,save=fixture

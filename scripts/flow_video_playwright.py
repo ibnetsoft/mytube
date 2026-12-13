@@ -189,7 +189,9 @@ def configure(page,job):
         expect(choice).to_have_attribute('aria-checked','true')
     model=page.get_by_role('button',name='모델 제품군 선택',exact=True)
     if job['model'] not in model.inner_text():
-        raise ValueError('Selected model differs from the authorized job; no generation submitted')
+        model.click()
+        page.get_by_role('menuitem',name=job['model'],exact=True).click()
+        expect(model).to_contain_text(job['model'])
     slider=page.get_by_role('slider',name='길이',exact=True)
     slider.press('Home')
     for _ in range(job['seconds']-3):slider.press('ArrowRight')
