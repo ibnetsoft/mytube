@@ -116,7 +116,7 @@ def test_actual_browser_asset_listbox_handles_both_observed_attachment_states(tm
     <div role="listbox" aria-label="자산 목록"><div role="option" onclick="choose()">CUT_069.png</div></div>
     <button id="confirm" onclick="attach()">프롬프트에 추가</button></section>
     <script>
-    function attach(){document.getElementById('picker').remove();document.getElementById('start').outerHTML='<button>이미지 소재</button>'}
+    function attach(){document.getElementById('picker').remove();document.getElementById('start').outerHTML='<button aria-label="이미지 소재">이미지 소재<img alt="소재 이미지" width="20" height="20"></button>'}
     function choose(){if(!CONFIRM)attach()}
     </script>'''.replace('CONFIRM',str(confirm_required).lower())
     with sync_playwright() as playwright:
@@ -138,7 +138,7 @@ def test_fresh_empty_project_uploads_before_asset_listbox_exists(tmp_path):
     <input id="file" type="file" hidden onchange="uploaded()"><div id="items"></div></section>
     <script>
     function uploaded(){document.getElementById('items').innerHTML='<div role="listbox" aria-label="자산 목록"><div role="option" onclick="attach()">CUT_069.png</div></div>'}
-    function attach(){document.getElementById('picker').remove();document.body.insertAdjacentHTML('beforeend','<button>이미지 소재</button>')}
+    function attach(){document.getElementById('picker').remove();document.body.insertAdjacentHTML('beforeend','<button aria-label="이미지 소재">이미지 소재<img alt="소재 이미지" width="20" height="20"></button>')}
     </script>'''
     with sync_playwright() as playwright:
         browser=playwright.chromium.launch(headless=True)

@@ -199,6 +199,22 @@ def configure(page,job):
     slider.press('Escape')
 
 
+def complete_frame_selection(page):
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+    heading=page.get_by_role('heading',name='프레임 이미지 선택',exact=True)
+    confirm=page.get_by_role('button',name='프롬프트에 추가',exact=True)
+    if confirm.is_visible():
+        try:confirm.click(timeout=1500)
+        except PlaywrightTimeoutError:
+            # The exact selected option can auto-attach while its old confirm
+            # button is disappearing. A still-open picker is a real failure.
+            if heading.is_visible():raise
+    heading.wait_for(state='hidden',timeout=15000)
+    attached=page.get_by_role('button',name='이미지 소재',exact=True)
+    attached.wait_for(state='visible',timeout=15000)
+    attached.get_by_role('img',name='소재 이미지',exact=True).wait_for(state='visible',timeout=15000)
+
+
 def attach_source(page,source):
     start=page.get_by_role('button',name='시작',exact=True)
     if start.count():start.click()
@@ -215,10 +231,7 @@ def attach_source(page,source):
     item.click()
     # Existing options attach immediately; newly uploaded selections can need
     # the explicit confirmation. Both states were observed in the public UI.
-    confirm=page.get_by_role('button',name='프롬프트에 추가',exact=True)
-    if confirm.is_visible():confirm.click()
-    page.get_by_role('heading',name='프레임 이미지 선택',exact=True).wait_for(state='hidden',timeout=15000)
-    page.get_by_role('button',name='이미지 소재',exact=True).wait_for(state='visible',timeout=15000)
+    complete_frame_selection(page)
 
 
 def generate_download(page,job_file,directory,timeout=600,retry_confirmed_failure=False):
