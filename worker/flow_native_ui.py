@@ -36,9 +36,11 @@ def activate(element):
     failure (especially the paid generation button).
     """
     from pywinauto.uia_defines import NoPatternInterfaceError
-    for pattern,method in (('iface_invoke','Invoke'),('iface_selection_item','Select')):
+    for pattern,method in (('iface_invoke','Invoke'),('iface_selection_item','Select'),
+                           ('iface_expand_collapse','Expand'),('iface_legacy_iaccessible','DoDefaultAction')):
         try:interface=getattr(element,pattern)
         except (NoPatternInterfaceError,AttributeError):continue
+        if pattern=='iface_legacy_iaccessible' and not interface.CurrentDefaultAction:continue
         getattr(interface,method)();return
     element.click_input()
 
@@ -113,7 +115,7 @@ class ChromeFlow:
 
     def configure(self,job):
         from pywinauto import keyboard
-        self.click('설정 트리거')
+        if not self.matches('동영상','RadioButton'):self.click('설정 트리거')
         for name in ('동영상','프레임','16:9','720p','x1'):self.click(name,'RadioButton')
         self.click('모델 제품군 선택')
         self.click(job['model'],'MenuItem')

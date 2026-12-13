@@ -50,3 +50,15 @@ def test_ambiguous_action_failure_never_retries_or_clicks_again():
     invoke=Mock(side_effect=RuntimeError('unknown submission outcome'));select=Mock();control=Control(invoke,select)
     with pytest.raises(RuntimeError,match='unknown submission'):activate(control)
     invoke.assert_called_once_with();select.assert_not_called();control.click_input.assert_not_called()
+
+
+def test_expandable_product_selector_uses_public_expand_pattern():
+    expand=Mock();control=Control();control.iface_expand_collapse=SimpleNamespace(Expand=expand)
+    activate(control)
+    expand.assert_called_once_with();control.click_input.assert_not_called()
+
+
+def test_legacy_clickable_image_uses_its_actual_default_action():
+    action=Mock();control=Control();control.iface_legacy_iaccessible=SimpleNamespace(CurrentDefaultAction='click',DoDefaultAction=action)
+    activate(control)
+    action.assert_called_once_with();control.click_input.assert_not_called()
