@@ -156,6 +156,8 @@ def validate(scene, snapshot):
         for cue in actor.get('cues',[]):
             index=cue.get('subtitle_index');pose=asset(cue.get('pose_asset_id'),'pose')
             if pose.get('character')!=actor['speaker']:raise ValueError('Invalid source-bound acting cue')
+            if 'hidden' in cue and (type(cue['hidden']) is not bool or cue['hidden'] and (cue.get('phase')!='scene_start' or cue.get('gesture_asset_id'))):
+                raise ValueError('Invalid layer visibility cue')
             if f['contract']==CONTRACT and (cue.get('phase','start')!='start' or cue.get('offset_seconds',0)!=0):raise ValueError('Acting event clock requires video_toon/v2 worker acknowledgement')
             at=cue_time(cue,lines,snapshot['motion']['fps'] if f['contract']==ACTING_CONTRACT else None)
             frame=math.floor(at*snapshot['motion']['fps']+.5)
@@ -274,12 +276,12 @@ JSX = r'''
         for(var ac=0;ac<F.scene.actors.length;ac++){
           var actor=F.scene.actors[ac],cues=actor.cues.slice();function cueAt(c){return c.at_seconds!==undefined?c.at_seconds:line(c.subtitle_index).start;}cues.sort(function(a,b){return cueAt(a)-cueAt(b);});
           var states=[{at:0,pose_asset_id:actor.pose_asset_id}];
-          for(var cq=0;cq<cues.length;cq++){var c=cues[cq],at=cueAt(c);if(at===0)states[0]={at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id};else states.push({at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id});}
+          for(var cq=0;cq<cues.length;cq++){var c=cues[cq],at=cueAt(c);var nextState={at:at,pose_asset_id:c.pose_asset_id,gesture_asset_id:c.gesture_asset_id,hidden:c.hidden===true};if(at===0)states[0]=nextState;else states.push(nextState);}
           // One actor subcomposition preserves actor stacking across every expression.
           var actorComp=app.project.items.addComp('toon_actor_'+actor.id,W,H,1,D,S.fps);
           for(var si=0;si<states.length;si++){
             var state=states[si],begin=state.at,end=si+1<states.length?states[si+1].at:D,pose=state.pose_asset_id;
-            if(end<=begin)continue;
+            if(state.hidden||end<=begin)continue;
             add(actorComp,A[pose],actor.rect,begin,end);
             var mouths=[related(pose,'mouth_closed'),related(pose,'mouth_half'),related(pose,'mouth_open')];
             for(var mo=0;mo<3;mo++)if(mouths[0]&&mouths[2]&&mouths[mo]){

@@ -9,11 +9,12 @@ import video_toon_preparation as prep
 def test_silent_scene_uses_scene_clock_only(tmp_path):
     source,plan,_=inputs(tmp_path)
     source.update(rows=[],scene_duration_seconds=7,scene_action='Postmark contact and release')
+    plan['cues'][1]['hidden']=True
     for cue,offset in zip(plan['cues'],(1.25,1.75)):
         cue.update(subtitle_index=None,phase='scene_start',offset_seconds=offset)
     prep.validate_plan(plan,source)
     for invalid in (dict(phase='start',subtitle_index=0),dict(subtitle_index=0),dict(offset_seconds=-.1),
-                    dict(offset_seconds=7),dict(offset_seconds=float('nan')),dict(offset_seconds=1.75)):
+                    dict(offset_seconds=7),dict(offset_seconds=float('nan')),dict(offset_seconds=1.75),dict(hidden=True)):
         bad=copy.deepcopy(plan)
         bad['cues'][0].update(invalid)
         with pytest.raises(prep.NeedsRepair):prep.validate_plan(bad,source)

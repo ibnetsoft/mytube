@@ -60,6 +60,12 @@ quality_notes:[]}. Asset roles: background,pose,mouth_closed,mouth_half,mouth_op
 For actions without a speech anchor use the actual draft actor cues, e.g.
 {subtitle_index:null,phase:"scene_start",offset_seconds:1.25,pose_asset_id:<contact UUID>,reason:<event>}.
 Use the initial pose before the cue. Set subsequent cues for the visible result or response.
+For an isolated prop that disappears (e.g. absorbed ink), use a scene_start cue with hidden:true,
+its existing pose_asset_id and no gesture. It stays hidden until the next visible cue. Use this
+only with a clean underlying plate. Never paint a duplicate into the background.
+If an isolated non-speaking prop changes position at a cut, keep both placements fixed with
+distinct layer IDs. Hide the second at time zero, then hide the first and reveal the second on
+the same frame. Check the full sequence for unintended overlap. Never slide characters.
 For props, bind their changing states to their own fixed actor and coordinate contact times
 with the hand. Verify contact pixels and screen positions in composed before/contact/after frames.
 Offsets are seconds from that scene's start, nonnegative, inside its time budget and at most 45s.
@@ -190,6 +196,8 @@ def validate_local(value,job,directory,thread):
             for cue in cues:
                 i=cue.get('subtitle_index');p=by_id.get(cue.get('pose_asset_id'),{});phase=cue.get('phase','start');offset=cue.get('offset_seconds',0)
                 if type(offset) not in (int,float) or not math.isfinite(offset) or p.get('role')!='pose' or p.get('character')!=actor['speaker']:raise ValueError('실제 대사·포즈·연기 시계 연결이 다릅니다.')
+                if 'hidden' in cue and (type(cue['hidden']) is not bool or cue['hidden'] and (phase!='scene_start' or cue.get('gesture_asset_id'))):
+                    raise ValueError('잘못된 레이어 숨김 설정입니다.')
                 if phase=='scene_start':
                     if 'subtitle_index' not in cue or i is not None or not 0<=offset<=45:raise ValueError('씬 기준 시각에는 대사 번호 없이 0~45초를 지정하세요.')
                     frame=math.floor(offset*fps+.5)

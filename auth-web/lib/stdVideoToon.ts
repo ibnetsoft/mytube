@@ -6,7 +6,7 @@ export const VIDEO_TOON_ACTING = 'video_toon/v2'
 export const TOON_ROLES = ['background','pose','mouth_closed','mouth_half','mouth_open','blink','part'] as const
 export type ToonRole = typeof TOON_ROLES[number]
 export type ToonRect = [number,number,number,number]
-export type ToonCue = { subtitle_index:number|null; pose_asset_id:string; gesture_asset_id?:string; phase?:'start'|'end'|'scene_start'; offset_seconds?:number; reason?:string }
+export type ToonCue = { hidden?:boolean; subtitle_index:number|null; pose_asset_id:string; gesture_asset_id?:string; phase?:'start'|'end'|'scene_start'; offset_seconds?:number; reason?:string }
 export type ToonActor = { id:string; speaker:string; pose_asset_id:string; rect:ToonRect; cues:ToonCue[] }
 export type ToonMessage = { subtitle_index:number; side:'left'|'right'; speaker:string; text:string }
 export type ToonScene = { kind:'stage'|'messenger'; background_asset_id?:string; actors:ToonActor[]; messages:ToonMessage[]; title:string }
@@ -43,8 +43,9 @@ export function normalizeVideoToon(raw:any):VideoToonDraft {
                 const anchorOk=phase==='scene_start'
                     ?c.subtitle_index===null&&offset>=0&&offset<=45
                     :['start','end'].includes(phase)&&Number.isInteger(c.subtitle_index)&&c.subtitle_index>=0&&Math.abs(offset)<=10
+                if(c.hidden!==undefined&&(typeof c.hidden!=='boolean'||c.hidden&&(phase!=='scene_start'||c.gesture_asset_id)))fail('레이어 숨김은 부품 회전 없이 씬 시작 기준으로 설정하세요.')
                 if(!anchorOk||indexes.has(key)||!text(c.pose_asset_id)||(c.gesture_asset_id!==undefined&&!text(c.gesture_asset_id))||typeof offset!=='number'||!Number.isFinite(offset)||(c.reason!==undefined&&!text(c.reason,1000)))fail('씬 또는 대사 기준 시각과 연기 시간을 확인하세요.')
-                indexes.add(key);return {subtitle_index:c.subtitle_index,pose_asset_id:c.pose_asset_id,...(c.gesture_asset_id?{gesture_asset_id:c.gesture_asset_id}:{}),...(c.phase!==undefined?{phase}:{}),...(c.offset_seconds!==undefined?{offset_seconds:offset}:{}),...(c.reason?{reason:c.reason}:{})}
+                indexes.add(key);return {...(c.hidden?{hidden:true}:{}),subtitle_index:c.subtitle_index,pose_asset_id:c.pose_asset_id,...(c.gesture_asset_id?{gesture_asset_id:c.gesture_asset_id}:{}),...(c.phase!==undefined?{phase}:{}),...(c.offset_seconds!==undefined?{offset_seconds:offset}:{}),...(c.reason?{reason:c.reason}:{})}
             })
             return {id:a.id,speaker:a.speaker.trim(),pose_asset_id:a.pose_asset_id,rect:[...a.rect] as ToonRect,cues}
         })
@@ -90,6 +91,8 @@ export function autoToonCues(scene:ToonScene,number:number,subtitles:any[],asset
         return {...scene,messages:lines.map(({r,i})=>({subtitle_index:i,side:toonSpeaker(r)===speakers[0]?'left':'right',speaker:toonSpeaker(r),text:r.text}))}
     }
     return {...scene,actors:scene.actors.map(actor=>{
+        // A dialogue reaction must never reveal an explicitly hidden layer.
+        if(actor.cues.some(c=>c.hidden))return actor
         const base=assets.find(a=>a.id===actor.pose_asset_id),view=base?.metadata?.view
         const poses=assets.filter(a=>a.metadata?.kind==='video_toon_library'&&a.metadata.role==='pose'&&a.metadata.character===actor.speaker&&a.metadata.view===view&&a.metadata.review?.passed===true)
         const preserved=actor.cues.filter(c=>c.reason||c.phase==='scene_start'||c.phase==='end'||Boolean(c.offset_seconds))
@@ -138,7 +141,7 @@ export function toonActorAt(actor:ToonActor,f:FrozenToon,t:number) {
     const related=(role:string)=>f.assets.find(a=>a.role===role&&a.pose_asset_id===poseId)
     const speaking=f.lines.some(l=>l.speaker===actor.speaker&&!['thought','screen_only','narration'].includes(l.kind)&&t>=l.start&&t<l.end)
     const elapsed=cue?t-cue.at:Infinity,angle=cue?.gesture_asset_id&&elapsed>=0&&elapsed<.48?4*Math.sin(elapsed/.48*Math.PI):0
-    return {poseId,cue,speaking,angle,closed:related('mouth_closed'),half:related('mouth_half'),open:related('mouth_open'),blink:related('blink'),blinking:t%4>=3.72&&t%4<3.86}
+    return {poseId,cue,hidden:cue?.hidden===true,speaking,angle,closed:related('mouth_closed'),half:related('mouth_half'),open:related('mouth_open'),blink:related('blink'),blinking:t%4>=3.72&&t%4<3.86}
 }
 /** Amplitude timing is approximate articulation; it never alters the approved audio. */
 export function toonMouthLevel(pcm:Float32Array,rate:number,seconds:number):number {

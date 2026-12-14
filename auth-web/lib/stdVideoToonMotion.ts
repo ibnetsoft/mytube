@@ -16,12 +16,15 @@ export function toonMotionSchedule(f:FrozenToon,count:number) {
  for(const a of f.scene.actors)for(const c of a.cues){if(c.gesture_asset_id)throw Error('분리 부품 회전의 Native 준비가 필요합니다.');frames.add(Math.round(toonCueTime(c,f.lines,24)*24))}
  const sorted=[...frames].sort((a,b)=>a-b)
  if(sorted.some(n=>n<0||n>count))throw Error('영상툰 포즈 시각이 씬 밖입니다.')
- return sorted.slice(0,-1).map((start,i)=>({start,end:sorted[i+1],poses:f.scene.actors.map(a=>({actor:a.id,pose:toonActorAt(a,f,start/24).poseId}))}))
+ return sorted.slice(0,-1).map((start,i)=>({start,end:sorted[i+1],poses:f.scene.actors.map(a=>{
+  const state=toonActorAt(a,f,start/24)
+  return {actor:a.id,pose:state.poseId,...(state.hidden?{hidden:true}:{})}
+ })}))
 }
 
 /** Exact deterministic compositing of already generated/reviewed PNG sources.
  * This creates no model artwork and records no perceptual output approval. */
-export async function rasterToonState(f:FrozenToon,poses:{actor:string;pose:string}[],files:Map<string,Buffer>,width=1920,height=1080) {
+export async function rasterToonState(f:FrozenToon,poses:{actor:string;pose:string;hidden?:boolean}[],files:Map<string,Buffer>,width=1920,height=1080) {
  const layers:{input:Buffer;left:number;top:number}[]=[]
  const add=async(id:string,rect:number[])=>{const asset=f.assets.find(a=>a.id===id),bytes=files.get(id);if(!asset||!bytes||digest(bytes)!==asset.sha256)throw Error('영상툰 PNG 원본 SHA가 다릅니다.')
   const im=await sharp(bytes).metadata();if(im.format!=='png'||im.width!==asset.width||im.height!==asset.height)throw Error('영상툰 PNG 크기가 다릅니다.')
@@ -29,7 +32,7 @@ export async function rasterToonState(f:FrozenToon,poses:{actor:string;pose:stri
   if(left<0||top<0||left+w>width||top+h>height)throw Error('영상툰 레이어가 출력 경계를 벗어납니다.')
   layers.push({input:await sharp(bytes).resize(w,h).png().toBuffer(),left,top})}
  await add(f.scene.background_asset_id!,[0,0,1,1])
- for(const a of f.scene.actors){const pose=poses.find(v=>v.actor===a.id);if(!pose)throw Error('영상툰 인물 상태가 없습니다.');await add(pose.pose,a.rect)}
+ for(const a of f.scene.actors){const pose=poses.find(v=>v.actor===a.id);if(!pose)throw Error('영상툰 인물 상태가 없습니다.');if(!pose.hidden)await add(pose.pose,a.rect)}
  return sharp({create:{width,height,channels:4,background:'#101722'}}).composite(layers).png().toBuffer()
 }
 

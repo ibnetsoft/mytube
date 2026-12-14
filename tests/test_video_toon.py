@@ -160,6 +160,12 @@ def test_silent_pose_switch_prepares_and_reviews_real_scene_frames(tmp_path):
     assert [x['at_seconds'] for x in runtime['scene']['actors'][0]['cues']]==[30/24,42/24]
     times=toon.review_times(scene,24)
     assert all(i/24 in times for i in (29,30,31,41,42,43))
+    actor['cues'][1]['hidden']=True
+    hidden=toon.prepare(scene,snap,tmp_path/'runtime',lambda:None,lambda a,p:p.write_bytes(paths[a['id']].read_bytes()),voice)
+    assert hidden['scene']['actors'][0]['cues'][1]['hidden'] is True
+    actor['cues'][1]['hidden']='true'
+    with pytest.raises(ValueError):toon.validate(scene,snap)
+    del actor['cues'][1]['hidden']
     for offset in (-.001,1.26,5.999,True,float('nan')):
         actor['cues'][1]['offset_seconds']=offset
         with pytest.raises(ValueError):toon.validate(scene,snap)

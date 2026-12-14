@@ -13,6 +13,13 @@ test('silent contact and return survive editing and share the AE frame clock wit
  const at=frame=>lib.toonActorAt(snap.scene.actors[0],snap,frame/24)
  assert.deepEqual([29,30,41,42].map(frame=>at(frame).poseId),['base','happy','happy','base'])
  assert.equal(at(30).speaking,false)
+ actor.cues=[{...cue('base',0),hidden:true},cue('happy',1.25),{...cue('happy',1.75),hidden:true}]
+ const visibility=freeze()
+ assert.deepEqual(lib.autoToonCues(f.scene,1,f.rows,f.assets).actors[0].cues,actor.cues)
+ assert.deepEqual([0,29,30,41,42,43].map(frame=>lib.toonActorAt(visibility.scene.actors[0],visibility,frame/24).hidden),[true,true,false,false,true,true])
+ for(const invalid of [{hidden:'true'},{hidden:true,gesture_asset_id:'part'}]){
+   actor.cues=[{...cue('base',1),...invalid}];assert.throws(freeze)
+ }
  for(const bad of [cue('base',-.001),cue('base',6.99),{...cue('base',1),subtitle_index:0},{...cue('base',2),phase:'end'}]){
   actor.cues=[bad];assert.throws(freeze)
  }
