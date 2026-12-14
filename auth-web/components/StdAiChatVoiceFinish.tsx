@@ -10,7 +10,23 @@ function ResultMedia({api,runId,assetId,label,video=false,onPlayed}:{api:(path:s
 }
 export function StdAiChatVoiceFinish({run,api,onChanged}:{run:any;api:(path:string,body?:any)=>Promise<any>;onChanged:(data:any)=>void}){
     const {ui}=useChatUi(),[data,setData]=useState<any>(null),[choices,setChoices]=useState<Record<string,string>>({}),[reviewed,setReviewed]=useState(false),[played,setPlayed]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState('')
-    useEffect(()=>{let stopped=false;void api('/production-runs/'+run.id+'/voice').then(next=>{if(!stopped)setData(next)}).catch(e=>{if(!stopped)setError(e instanceof Error?e.message:'음성 작업을 확인하지 못했습니다.')});return()=>{stopped=true}},[api,run.id,run.revision])
+    const [refresh,setRefresh]=useState(0),[loading,setLoading]=useState(false)
+    useEffect(()=>{
+        let stopped=false,flight=false
+        const load=async()=>{
+            if(stopped||flight)return
+            flight=true;setLoading(true)
+            try{
+                const next=await api('/production-runs/'+run.id+'/voice')
+                if(!stopped){setData(next);setError('')}
+            }catch(e){if(!stopped)setError(e instanceof Error?e.message:'음성 작업을 확인하지 못했습니다.')}
+            finally{flight=false;if(!stopped)setLoading(false)}
+        }
+        void load()
+        // An additional reviewed version does not change the completed run revision.
+        if(run.state==='completed')window.addEventListener('focus',load)
+        return()=>{stopped=true;window.removeEventListener('focus',load)}
+    },[api,run.id,run.revision,run.state,refresh])
     useEffect(()=>{setReviewed(false);setPlayed(false)},[run.voice_phase,run.voice_asset_id])
     const action=async(kind:string)=>{
         if(pending)return;setPending(true);setError('')
@@ -22,6 +38,7 @@ export function StdAiChatVoiceFinish({run,api,onChanged}:{run:any;api:(path:stri
     const confirming=!data?.automatic&&run.stage==='voice'&&data?.phase==='review'&&run.state==='waiting_input'
     const castReady=data?.cast?.every((role:any)=>role.selected_voice_id||choices[role.role])
     return <section className="mt-3 border-t border-white/15 pt-3" aria-label={ui('음성·최종 렌더 결과')}>
+        {run.state==='completed'&&<button type="button" disabled={loading} onClick={()=>setRefresh(n=>n+1)} className="mb-2 rounded border border-blue-400/30 px-2 py-1 text-xs disabled:opacity-50">{ui('결과 새로고침')}</button>}
         {data?.cast?.length>0&&run.stage==='voice'&&<details open={picking} className="mt-2"><summary>{ui('캐릭터별 비교 음성')} · {(data.auditions||[]).filter((a:any)=>a.asset_id).length} / {data.auditions?.length||0}</summary>
             <div className="mt-2 max-h-[55dvh] space-y-4 overflow-y-auto">{data.cast.map((role:any)=><fieldset key={role.role} disabled={pending} className="rounded border border-white/15 p-2"><legend className="px-1 font-semibold">{role.role==='narrator'?ui('내레이션'):role.label}</legend>
                 <p className="whitespace-pre-wrap text-slate-300">{role.sample_text}</p>

@@ -5,7 +5,8 @@ assert(['127.0.0.1','localhost','studio.airing.work'].includes(new URL(base).hos
 const id='00000000-0000-4000-8000-000000000001',audio='00000000-0000-4000-8000-000000000002',final='00000000-0000-4000-8000-000000000003'
 let run={id,plan_id:id,stage:'voice',state:'waiting_input',voice_phase:'choose',revision:1,detail:'',scene_count:2,scene_cursor:3},posts=[],browser
 const auditions=[0,1].map(slot=>({id:'sample-'+slot,role:'narrator',slot,voice_name:'Fixture '+slot,asset_id:'audio-'+slot}))
-const snapshot=()=>({phase:run.voice_phase,cast:[{role:'narrator',label:'narrator',sample_text:'Actual source line fixture.'}],auditions,voice_asset_id:run.voice_asset_id,voice_sha256:'a'.repeat(64),final_asset_id:run.final_asset_id,quality_notes:run.state==='completed'?[{scene:1,category:'fixture',detail:'Output review fixture.'}]:[]})
+let versions=[]
+const snapshot=()=>({versions,phase:run.voice_phase,cast:[{role:'narrator',label:'narrator',sample_text:'Actual source line fixture.'}],auditions,voice_asset_id:run.voice_asset_id,voice_sha256:'a'.repeat(64),final_asset_id:run.final_asset_id,quality_notes:run.state==='completed'?[{scene:1,category:'fixture',detail:'Output review fixture.'}]:[]})
 const wav=Buffer.alloc(44+16000);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(16000,40)
 ;(async()=>{
  browser=await chromium.launch({headless:true});const context=await browser.newContext({viewport:{width:438,height:953}}),page=await context.newPage(),errors=[]
@@ -43,6 +44,11 @@ const wav=Buffer.alloc(44+16000);wav.write('RIFF');wav.writeUInt32LE(wav.length-
  run={...run,stage:'render',state:'running',render_job:{current_scene:1,total_scenes:2},revision:run.revision+1};await page.reload();await card.getByText('렌더 씬 1 / 2',{exact:true}).waitFor()
  await card.getByRole('button',{name:'전체 작업 취소',exact:true}).click();await card.getByRole('button',{name:'저장된 단계부터 재개',exact:true}).click();await card.getByRole('button',{name:'전체 작업 취소',exact:true}).waitFor()
  run={...run,stage:'done',state:'completed',final_asset_id:final,revision:run.revision+1};await page.reload();await card.getByRole('button',{name:'최종 영상 · 불러오기',exact:true}).click();await card.locator('video[controls]').waitFor()
+ const writesBefore=posts.length
+ versions=[{id:'00000000-0000-4000-8000-000000000004'}]
+ await card.getByRole('button',{name:'결과 새로고침',exact:true}).click()
+ await card.getByRole('button',{name:'연출 보정본 · 불러오기',exact:true}).waitFor()
+ assert.equal(posts.length,writesBefore)
  await card.getByText('출력 검토 메모',{exact:true}).click();await card.getByText('1 · fixture · Output review fixture.',{exact:true}).waitFor()
  assert(!/Codex|유튜브 업로드/.test(await card.innerText()));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  await page.evaluate(()=>localStorage.setItem('air-ai-chat-locale','th'));run={...run,stage:'voice',state:'waiting_input',voice_phase:'choose',voice_asset_id:null,final_asset_id:null,revision:run.revision+1};await page.reload();await card.getByRole('radio').first().waitFor()
