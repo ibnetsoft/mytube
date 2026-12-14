@@ -1,4 +1,4 @@
-export type StoryClock={numbers:number[];silent:Record<number,number>;leading:number;trailing:number;before:number[];order:number[];actionSeconds?:number[]}
+export type StoryClock={numbers:number[];silent:Record<number,number>;leading:number;trailing:number;before:number[];order:number[];actionSeconds?:number[];replyScenes?:number[]}
 export function storyNarrationClock(project:any):StoryClock|undefined {
     if(project.project_payload?.structure?.script_style!=='story_animation_2d')return
     const rows=project.project_payload.subtitles||[],scenes=project.project_payload.structure.scenes||[]
@@ -17,7 +17,11 @@ export function storyNarrationClock(project:any):StoryClock|undefined {
     const timed=budgets.every(n=>Number.isFinite(n)&&n>0&&n<=45)
         && Math.abs(budgets.reduce((a,b)=>a+b,0)-60)<.001
         && scenes.every((s:any)=>typeof s.visual_action==='string'&&s.visual_action.trim())
-    return {numbers,silent,order,...(timed?{actionSeconds:budgets}:{}),leading:sum(0,numbers[0]),trailing:sum(numbers.at(-1)!,order.length+1),before:numbers.map((n:number,i:number)=>i?sum(numbers[i-1],n):0)}
+    const replyScenes=numbers.filter((n:number,i:number)=>i>0&&n===numbers[i-1]+1
+        &&rows[i].dialogue_kind==='dialogue'&&rows[i-1].dialogue_kind==='dialogue'
+        &&rows[i].dialogue_speaker&&rows[i-1].dialogue_speaker
+        &&rows[i].dialogue_speaker!==rows[i-1].dialogue_speaker)
+    return {numbers,silent,order,...(timed?{actionSeconds:budgets,...(replyScenes.length?{replyScenes}:{})}:{}),leading:sum(0,numbers[0]),trailing:sum(numbers.at(-1)!,order.length+1),before:numbers.map((n:number,i:number)=>i?sum(numbers[i-1],n):0)}
 }
 export function storySceneStarts(clock:StoryClock,timeline:{start:number;end:number}[],duration:number):number[] {
     const starts:Record<number,number>={};let priorEnd=0
@@ -46,16 +50,23 @@ export function actionTiming(clock:StoryClock, speech:number[], gap:number) {
     const room=targets.map((t,i)=>Math.max(t-minimum[i],0))
     const available=room.reduce((a,b)=>a+b,0)
     const starts:number[]=[],onsets:number[]=[]
+    const actions=room.map(s=>available>0?s*Math.max(0,remaining)/available:0)
+    const replies=new Set(clock.replyScenes)
     let at=0
+    // Center each continuous exchange as one unit. Put action time around
+    // the exchange, preserving both bordering silent cuts and the actual voices.
     for(const [i,ids] of indices.entries()){
         starts.push(at)
-        const action=available>0?room[i]*Math.max(0,remaining)/available:0
-        let cursor=at+gap/2+action/2
+        const follows=replies.has(i+1),continues=replies.has(i+2)
+        let lead=follows?0:actions[i]/2,tail=continues?0:actions[i]/2
+        if(!follows)for(let j=i+1;j<actions.length&&replies.has(j+1);j++)lead+=actions[j]/2
+        if(!continues)for(let j=i-1;j>=0&&replies.has(j+2);j--)tail+=actions[j]/2
+        let cursor=at+gap/2+lead
         for(const id of ids){
             onsets[id]=cursor
             cursor+=speech[id]+gap
         }
-        at+=minimum[i]+action
+        at+=minimum[i]+lead+tail
     }
     // Speech overflow is real time. Never truncate words or accelerate recordings.
     return {starts,onsets,duration:at}

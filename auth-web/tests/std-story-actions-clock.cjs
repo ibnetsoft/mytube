@@ -15,6 +15,16 @@ const extra=[...ds];extra[0]=8
 const long=actionTiming(c,extra,.17)
 assert(long.starts[1]>8&&Math.abs(long.duration-60)<1e-6)
 assert(actionTiming(c,ds.map(()=>8),.17).duration>80)
+const replies=structuredClone(project)
+replies.project_payload.subtitles=rows.map((r,i)=>({...r,dialogue_kind:'dialogue',dialogue_speaker:i%2?'A':'B'}))
+const conversation=actionTiming(storyNarrationClock(replies),ds,.17)
+for(const i of [1,2,3,5,6,7,9])assert(Math.abs(conversation.onsets[i]-conversation.onsets[i-1]-ds[i-1]-.17)<1e-6)
+for(const i of [0,3,4,7,8])assert(Math.abs(conversation.starts[i]-plan.starts[i])<1e-6)
+for(const [i,n] of nums.entries()){
+ assert(conversation.onsets[i]>=conversation.starts[n-1])
+ assert(conversation.onsets[i]+ds[i]<=(conversation.starts[n]??conversation.duration))
+}
+assert(Math.abs(conversation.duration-60)<1e-6)
 delete project.project_payload.structure.scenes[3].visual_action
 assert.equal(storyNarrationClock(project).actionSeconds,undefined)
 console.log('PASS scene actions, 60s timing, silent cuts, spoken gaps, natural overflow, old contracts')
