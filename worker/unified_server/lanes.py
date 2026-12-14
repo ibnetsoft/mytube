@@ -7,6 +7,57 @@ import time
 from pathlib import Path
 
 
+def _script_host_gone(pid):
+    """Return the OS boot timestamp only after checking the former local poller."""
+    if os.name != 'nt' or type(pid) is not int or not 0 < pid <= 0xffffffff:
+        return None
+    # The process list and the listener check are local. No command lines are logged.
+    probe = (
+        "$ErrorActionPreference='Stop'; "
+        "$boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; "
+        "$running=Get-CimInstance Win32_Process -Filter "
+        f"\"ProcessId = {pid} OR Name='python.exe' OR Name='pythonw.exe'\"; "
+        f"if($running | Where-Object {{$_.ProcessId -eq {pid} -or "
+        "$_.CommandLine -match 'script_host[.]py|codex_local_console[.]py'}){exit 2}; "
+        "if([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() "
+        "| Where-Object {$_.Port -eq 3003}){exit 3}; "
+        "([DateTimeOffset]$boot).ToUnixTimeSeconds()"
+    )
+    try:
+        shell=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+        return int(subprocess.check_output([str(shell),'-NoProfile','-NonInteractive','-Command',probe],
+                   timeout=12,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW))
+    except (KeyError,OSError,ValueError,subprocess.SubprocessError):
+        return None
+
+
+def _archive_interrupted_translation(home):
+    """A previous-boot poll cannot still be running. Never infer job completion."""
+    path=home/'state.json'
+    try:
+        raw=path.read_bytes()
+        state=json.loads(raw)
+        if set(state) != {'status','pid','signal','detail'} or state['status'] != 'working':
+            return False
+        if state['detail'] != '대본·번역·준비 서비스 실행 중: worker.codex_subtitle_translation.process_one':
+            return False
+        signal=state['signal']
+        if type(signal) not in (int,float) or not 0 < signal < time.time()-300:
+            return False
+        boot=_script_host_gone(state['pid'])
+        if not boot or not signal+120 < boot <= time.time() or path.read_bytes()!=raw:
+            return False
+        # Keep the interrupted state for diagnosis. The normal queue still owns
+        # claim, lease and retry decisions. Do not edit any translation job here.
+        archive=home/f"translation-preboot-{int(signal)}-{state['pid']}.json"
+        if archive.exists():
+            return False
+        path.rename(archive)
+        return True
+    except (OSError,ValueError,TypeError,KeyError):
+        return False
+
+
 class Lane:
     def __init__(self,kind,home,workspace):
         if kind not in ('ae','air_motion','script_services'):raise ValueError('Unknown engine lane')
@@ -15,6 +66,8 @@ class Lane:
         # A previous worker may own an Adobe project or an in-flight upload.
         previous=self.snapshot()
         if previous.get('status') in ('working','waiting_resource','preparing','rendering','uploading'):self.uncertain=True
+        if self.uncertain and kind=='script_services' and _archive_interrupted_translation(self.home):
+            self.uncertain=False
         if not self.uncertain:(self.home/'stop').unlink(missing_ok=True)
 
     def tick(self):
