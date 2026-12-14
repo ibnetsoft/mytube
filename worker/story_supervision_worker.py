@@ -43,6 +43,13 @@ pixels, shoulder-elbow-wrist-thumb chains, head/neck and lower body, identity/co
 patch coverage and isolated parts with clean underlying artwork. Exclude uncertain/failed sources;
 repair versioned candidates within bounded retries. No running/sliding characters. New viewpoint
 or causal contact requires newly drawn pose/contact/reaction artwork and a motivated cut.
+Inspect the alpha channel along the outermost two pixel columns of every pose.
+For each interior edge with an opaque span exceeding 2% of height, compare the composed
+frame to its neighbors. A held cloth or other object ending at a vertical canvas boundary
+must have a verified continuation, occlusion or a newly drawn complete end. Never erase or
+hide the edge with effects. Plan the workspace, desk and prop states from one fixed plate;
+compare first/last composed shots across every cut before delivery. Do not restore an earlier
+background after a state change unless the story explicitly resets it. Preserve screen sides.
 Keep final artwork flat 2D ink/cel, no PBR/3D final look. Do not bake captions, logos or UI.
 Return local-result.json {assets:[{id(UUID),path,role,scene_number,character,expression,view,
 pose_asset_id?,pivot?,clean_underlay?,review_notes,native_thread_id}],draft:{contract:'video_toon/v1',
@@ -92,6 +99,18 @@ def no_music_requested(job):
     return '배경음악 없음' in str(settings.get('notes',''))
 
 
+def pose_edge_risks(alpha):
+    """Measure long, opaque side contacts for the placement review, not a matte."""
+    if alpha is None:return {}
+    from itertools import groupby
+    risks={}
+    for side,x in (('left',0),('right',alpha.width-1)):
+        strip=alpha.crop((x,0,x+1,alpha.height)).tobytes()
+        longest=max((sum(1 for _ in span) for solid,span in groupby(strip,lambda p:p>=128) if solid),default=0)
+        if longest>alpha.height*.02:risks[side]=longest
+    return risks
+
+
 def validate_local(value,job,directory,thread):
     """Validate files/provenance before uploads; a model-written approval cannot replace bytes."""
     if not isinstance(value,dict) or not isinstance(value.get('quality_notes'),list):raise ValueError('감독 결과·품질 메모 형식이 잘못됐습니다.')
@@ -119,7 +138,7 @@ def validate_local(value,job,directory,thread):
         return value
     from PIL import Image
     from worker.codex_chat_images import verify_native_generation
-    assets=value.get('assets');seen=set();by_id={}
+    assets=value.get('assets');seen=set();by_id={};contacts={}
     if not isinstance(assets,list) or not 1<=len(assets)<=1000:raise ValueError('실제 원화 자산 목록이 필요합니다.')
     for a in assets:
         identity=str(uuid.UUID(a['id']));path=Path(a['path']).resolve()
@@ -132,6 +151,8 @@ def validate_local(value,job,directory,thread):
             if im.format!='PNG' or min(im.size)<64 or im.width*im.height>16_000_000:raise ValueError('PNG 크기·디코딩 오류')
             transparent=bool(alpha is not None and alpha.getextrema()[0]<255)
             if a['role']!='background' and not transparent:raise ValueError('인물·입·부품에 배경 픽셀이 포함돼 있습니다.')
+            if a['role']=='pose' and (risks:=pose_edge_risks(alpha)):
+                contacts[identity]=risks
             a.update(width=im.width,height=im.height,has_transparency=transparent,sha256=sha(path),native_event_id=native['native_event_id'],native_thread_id=a.get('native_thread_id') or thread)
     for a in assets:
         if a['role'] in ('mouth_closed','mouth_half','mouth_open','blink','part'):
@@ -165,6 +186,11 @@ def validate_local(value,job,directory,thread):
                     if part.get('role')!='part' or part.get('pose_asset_id')!=p.get('id'):raise ValueError('고립 동작 부품이 현재 포즈와 다릅니다.')
             speaking=[(i,r) for i,r in enumerate(job['input']['subtitles']) if r.get('scene_number')==int(number) and r.get('dialogue_speaker')==actor.get('speaker') and r.get('dialogue_kind') not in ('narration','thought','screen_only')]
             poses={actor.get('pose_asset_id'),*(c.get('pose_asset_id') for c in actor.get('cues',[]))}
+            for pose in sorted(poses):
+                for side,pixels in contacts.get(pose,{}).items():
+                    if (side=='left' and rect[0]>.001) or (side=='right' and sum(rect[::2])<.999):
+                        note=f"{number}씬 {actor['speaker']} 포즈 {pose}의 {side} 경계에 불투명 픽셀 {pixels}개가 이어집니다. 소품과 배경의 접합부를 실제 화면에서 확인하세요."
+                        if note not in value['quality_notes']:value['quality_notes'].append(note)
             if speaking:
                 for pose in poses:
                     roles={a['role'] for a in assets if a.get('pose_asset_id')==pose}

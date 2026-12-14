@@ -40,6 +40,14 @@ def attach_review_sources(context,scene,directory,fresh,*,acting_clock=True):
         authored=cue_time(c,lines);frame=math.floor(authored*fps+.5) if event_clock else math.ceil(authored*fps-1e-7)
         return {'pose_asset_id':c['pose_asset_id'],'subtitle_index':c['subtitle_index'],'phase':c.get('phase','start'),'offset_seconds':c.get('offset_seconds',0),'frame':frame,'at_seconds':frame/fps,'authored_seconds':authored}
     context['video_toon']['execution_clock']={'fps':fps,'policy':'nearest_frame' if event_clock else 'legacy_authored_layer_boundary','cues':[{'actor':a['speaker'],**execution(c)} for a in f['scene']['actors'] for c in a['cues']]}
+    # The compositor samples an automatic blink separately from acting cues.
+    # Bind its frame clock and eligible poses so a silent scene can be verified.
+    context['video_toon']['execution_clock']['blink']={
+        'policy':'Only the active pose with a reviewed blink layer. Independent of subtitle cues. Frame end excluded.',
+        'poses':[a['pose_asset_id'] for a in f['assets'] if a.get('role')=='blink'],
+        'frame_ranges':[[math.ceil((t+3.72)*fps),min(math.ceil((t+3.86)*fps),math.ceil(f['duration']*fps))]
+                        for t in range(0,math.ceil(f['duration']),4) if t+3.72<f['duration']]}
+    context['video_toon']['stage_camera']=(scene.get('prepared_direction') or {}).get('keys',[])
     context['video_toon_review_contract']=REVIEW_CONTRACT
     context['required_checks']=list(context.get('required_checks',[]))+['video_toon_source_identity','video_toon_isolation']+(['video_toon_acting_clock'] if acting_clock else [])
 

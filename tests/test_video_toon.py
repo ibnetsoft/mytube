@@ -99,6 +99,9 @@ def test_review_receives_actual_character_sources_and_frozen_cues_not_only_the_b
     assert any('pose' in label for label in ctx['image_labels'])
     assert any('mouth_open' in label for label in ctx['image_labels'])
     assert ctx['video_toon']['scene']['actors'][0]['cues']==scene['video_toon']['scene']['actors'][0]['cues']
+    blink=ctx['video_toon']['execution_clock']['blink']
+    assert blink['frame_ranges']==[[90,93]]
+    assert 'base' in blink['poses']
     assert 'video_toon_source_identity' in ctx['required_checks']
     assert ctx['video_toon_review_contract']==toon.REVIEW_CONTRACT
     times=toon.review_times(scene,24)

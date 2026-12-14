@@ -122,3 +122,14 @@ def test_match_reviewed_bytes_once_per_job_keep_pose_bindings(tmp_path,monkeypat
     path.write_bytes(b'changed')
     with pytest.raises(ValueError):worker.artwork_result(data,job,lambda:None)
     assert calls==[path]
+
+
+def test_pose_boundary_check_distinguishes_thread_from_cut_cloth():
+    from PIL import Image
+    alpha=Image.new('L',(64,200),0)
+    alpha.paste(255,(63,50,64,52))
+    alpha.paste(25,(0,0,1,200))
+    assert worker.pose_edge_risks(alpha)=={}
+    alpha.paste(255,(0,10,1,32))
+    alpha.paste(255,(63,110,64,141))
+    assert worker.pose_edge_risks(alpha)=={'left':22,'right':31}
