@@ -29,6 +29,7 @@ import requests
 import worker_config
 from adobe_tools import find_aerender, find_afterfx
 from ae_recovery import AeRecoveryError, continue_crash_recovery
+from ae_private_desktop import PrivateAdobeProcess, start_adobe
 from manga_ae_templates import template_for_scene, write_manga_jsx
 from manga_scene_qa import validate_scene_plan, validate_render
 from media_checkpoint import Checkpoint, fingerprint, valid_file, valid_mp4, verified_local_mp4
@@ -1573,11 +1574,12 @@ def _stop_command(process: subprocess.Popen[Any]) -> None:
 
 def _run_checked(command: list[str], *, timeout: int = 900) -> None:
     """Run aerender with a durable log while checking for AE recovery UI."""
-    log_path = Path(command[-1]).with_suffix(".aerender.log")
+    output = command[command.index('-output')+1] if '-output' in command else command[-1]
+    log_path = Path(output).with_suffix(".aerender.log")
     log_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     with log_path.open("wb") as log:
-        process = subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
+        process = start_adobe(command, ROOT, log, isolated=Path(command[0]).name.lower() == 'aerender.exe')
         recovery_clicks = 0
         last_recovery_check = 0.0
         try:
@@ -1587,7 +1589,7 @@ def _run_checked(command: list[str], *, timeout: int = 900) -> None:
                     raise AeWorkerError(
                         f"aerender timed out after {timeout}s; log={log_path}\n{_log_tail(log_path)}"
                     )
-                if now - last_recovery_check >= 5:
+                if not isinstance(process, PrivateAdobeProcess) and now - last_recovery_check >= 5:
                     last_recovery_check = now
                     if continue_crash_recovery():
                         recovery_clicks += 1
@@ -1600,7 +1602,8 @@ def _run_checked(command: list[str], *, timeout: int = 900) -> None:
                 except subprocess.TimeoutExpired:
                     pass
         except BaseException:
-            _stop_command(process)
+            if not isinstance(process, PrivateAdobeProcess):
+                _stop_command(process)
             raise
     if process.returncode != 0:
         raise AeWorkerError(
@@ -1661,10 +1664,9 @@ def _request_afterfx_close(process: subprocess.Popen[Any], *, timeout: float = 1
 
 
 def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, timeout: int = 240, isolated: bool = False) -> None:
-    """Dispatch sequential scene JSX to the existing shared AE session.
+    """Run isolated scene jobs privately, or forward an explicit shared session.
 
-    The worker lock serializes scripts; each script creates and saves a new
-    project. Keep the session open and accept launcher exit after forwarding.
+    Only the isolated instance owns its project and must exit before rendering.
     """
     # AE resolves -r against its own working directory/session, not Python's.
     # Relative job paths can launch successfully without ever running the JSX.
@@ -1680,30 +1682,23 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
     status_path.unlink(missing_ok=True)
     log_path = jsx_path.with_name("afterfx-launch.log")
     launch_path = jsx_path
-    startup = {}
     if isolated:
-        # A second JSX dispatch can be dropped by the existing GUI just after
-        # the base cut render. An owned session isolates this overlay pass.
+        # Never send an automated scene to an interactive editing session.
         launch_path = jsx_path.with_name('overlay-instance.jsx')
         launch_path.write_text(
             'try { $.evalFile(File(' + json.dumps(str(jsx_path), ensure_ascii=True) + ')); } '
             'catch (e) { var s = File(' + json.dumps(str(status_path), ensure_ascii=True) + '); '
             's.open("w"); s.write("error|" + e.toString()); s.close(); } '
-            'finally { app.scheduleTask("app.quit()", 1200, false); }',
+            'finally { try { if (app.project && app.project.file && '
+            'app.project.file.fsName === File(' + json.dumps(str(project_path), ensure_ascii=True) + ').fsName) '
+            '{ app.project.close(CloseOptions.SAVE_CHANGES); } } '
+            'finally { app.scheduleTask("app.quit()", 1200, false); } }',
             encoding='utf-8',
         )
-        if os.name == 'nt':
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            startupinfo.wShowWindow = 0
-            startup['startupinfo'] = startupinfo
     with log_path.open("wb") as log:
-        process = subprocess.Popen(
+        process = start_adobe(
             [str(candidate), *(['-m'] if isolated else []), "-r", str(launch_path)],
-            cwd=str(ROOT),
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            **startup,
+            ROOT, log, isolated=isolated,
         )
         deadline = time.monotonic() + timeout
         last_recovery_check = 0.0
@@ -1715,14 +1710,9 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
                     if status_text.startswith("error|"):
                         raise AeWorkerError(f"After Effects script failed: {status_text[:800]}")
                     if status_text.startswith("success|") and project_path.is_file():
-                        if isolated:
-                            try:
-                                process.wait(timeout=15)
-                            except subprocess.TimeoutExpired:
-                                _stop_command(process)
                         return
                 now = time.monotonic()
-                if now - last_recovery_check >= 5:
+                if not isinstance(process, PrivateAdobeProcess) and now - last_recovery_check >= 5:
                     last_recovery_check = now
                     if continue_crash_recovery():
                         recovery_clicks += 1
@@ -1730,7 +1720,8 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
                             raise AeRecoveryError(
                                 f"AE crash-recovery dialog did not clear after 3 attempts; log={log_path}"
                             )
-                if process.poll() not in (None, 0) and not status_path.exists():
+                exited = process.poll()
+                if exited is not None and (isolated or exited != 0) and not status_path.exists():
                     raise AeWorkerError(
                         f"After Effects command exited without a JSX status receipt "
                         f"(exit={process.returncode}, log={log_path}): {_log_tail(log_path, 1200)}"
@@ -1738,7 +1729,12 @@ def _run_afterfx_script(afterfx: Path, jsx_path: Path, project_path: Path, *, ti
                 time.sleep(1)
         finally:
             if isolated:
-                _stop_command(process)
+                try:
+                    process.wait(timeout=30)
+                except subprocess.TimeoutExpired as exc:
+                    raise AeWorkerError(
+                        f"After Effects 종료 확인 실패 (PID {process.pid}). 저장되지 않은 작업을 보호하기 위해 강제 종료하지 않았습니다. {log_path}"
+                    ) from exc
     raise AeWorkerError(
         f"After Effects timed out without a JSX status receipt for {project_path}; "
         f"log={log_path}: {_log_tail(log_path, 1200)}"

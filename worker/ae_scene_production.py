@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import uuid
 from pathlib import Path
@@ -207,7 +208,7 @@ def _render_native(prepared, directory, duration, *, only_frame=None):
         cue.get('geometry') for cue in (prepared['plan'].get('speech_bubbles') or {}).get('bubbles', [])) or any(
         s.get('face_expression') or s.get('face_expressions') or s.get('editor_face_motion')
         for s in (prepared['plan'].get('wuxia_runtime') or {}).get('states', []))
-    ae._run_afterfx_script(afterfx, jsx, project, timeout=240, **({'isolated': True} if editor_overlay else {}))
+    ae._run_afterfx_script(afterfx, jsx, project, timeout=240, isolated=(os.name == 'nt' or editor_overlay))
     render_args=[str(aerender), '-project', str(project), '-comp', 'ae_scene', '-output', str(native)]
     if only_frame is not None:
         if type(only_frame) is not int or not 0 <= only_frame < math.ceil(render_duration*prepared['fps']):
