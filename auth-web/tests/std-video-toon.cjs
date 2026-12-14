@@ -46,3 +46,23 @@ test('canvas matches AE with two-state speech, a listening hold and optional hal
  assert.deepEqual(sample(.3,0,false),['mouth_closed'])
  assert.deepEqual(sample(1.5,.16,false),['mouth_closed'])
 })
+
+test('a silent stage hand insert holds, accents both actors, and returns without moving actors',()=>{
+ const f=fixture(),scene=structuredClone(f.scene)
+ const action='손끝으로 매듭을 조인다.'
+ for(const [fps,left,right] of [[24,.15,.36],[30,.02,.62]]){
+   scene.actors=[left,right].map(x=>({rect:[x,.2,.3,.8],cues:[]}))
+   const frozen={scene,duration:7,lines:[]},before=structuredClone(frozen)
+   const {keys}=lib.silentHandCamera(frozen,action,fps)
+   assert.deepEqual(frozen,before)
+   assert.equal(keys[0].t,0);assert.equal(keys.at(-1).t,1)
+   assert.equal(keys[0].scale,1);assert.equal(keys.at(-1).scale,1)
+   assert(keys[2].scale>1&&keys[2].scale===keys[3].scale)
+   for(const [i,k] of keys.entries()){
+     assert(!i||k.t>keys[i-1].t)
+     assert(Math.min(k.x,k.y,1-k.x,1-k.y)*k.scale>=.5)
+   }
+   assert.equal(lib.silentHandCamera({...frozen,lines:[{}]},action,fps),undefined)
+   assert.equal(lib.silentHandCamera(frozen,'바다가 고요하다.',fps),undefined)
+ }
+})

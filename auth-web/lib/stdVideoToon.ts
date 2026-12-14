@@ -138,3 +138,26 @@ export function toonMouthLevel(pcm:Float32Array,rate:number,seconds:number):numb
     for(let i=from;i<end;i++)sum+=pcm[i]*pcm[i]
     const rms=Math.sqrt(sum/Math.max(1,end-from));return rms>.06?2:rms>.012?1:0
 }
+
+// Supervised silent hand actions have no dialogue cue to motivate a reaction cut.
+// Frame the whole stage once so isolated poses never slide against the background.
+export function silentHandCamera(f:FrozenToon, action:unknown, fps:number) {
+    if(f.scene.kind!=='stage'||f.lines.length||f.duration<4||![24,30].includes(fps)
+        ||typeof action!=='string'||!/(손끝|두 손|손이|손으로|매듭|바늘귀)/u.test(action))return
+    const actors=f.scene.actors
+    if(actors.length!==2||actors.some(a=>a.rect[3]<.68||a.rect[1]+a.rect[3]<.94||a.cues.length))return
+    const [left,right]=actors.map(a=>a.rect[0]+a.rect[2]/2).sort((a,b)=>a-b)
+    if(left<.14||right>.86||right-left<.14)return
+    const close=right-left<.32
+    const scale=close?1.94:1.26
+    const edge=.5/scale+.01
+    const x=Math.min(1-edge,Math.max(edge,(left+right)/2))
+    const y=close ? .60 : .535
+    const frames=Math.round(f.duration*fps)
+    const key=(frame:number,detail=false)=>({t:frame/frames,x:detail?x:.5,y:detail?y:.5,scale:detail?scale:1,rotation:0,opacity:100})
+    // Keep wide heads readable on a short push. A close hand insert cuts in
+    // on a single frame, then cuts back to the resulting state.
+    const first=Math.round(frames*.28),last=Math.round(frames*.72),move=close?1:Math.round(.42*fps)
+    return {direction:close?'두 사람의 손이 맞닿는 동작을 가까이 보여 준 뒤 전경으로 복귀':'두 인물 사이의 손동작을 짧게 강조하고 전경으로 복귀',
+        keys:[key(0),key(first),key(first+move,true),key(last,true),key(last+move),key(frames)]}
+}

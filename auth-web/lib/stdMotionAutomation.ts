@@ -37,7 +37,7 @@ import { bindSceneDirection, directedScene, firstPendingRecordedSceneDirection }
 import { horizontalWebtoon, webtoonInputs, readyWebtoonPlan } from './stdHorizontalWebtoon'
 import { reviewEnabled, reviewSoundCues } from './stdWebtoonReviewPlan'
 import type { SceneRecording } from './stdSceneRecording'
-import {toonEnabled,freezeToonScene,requireToonAsset,VIDEO_TOON_REVIEW} from './stdVideoToon'
+import {toonEnabled,freezeToonScene,silentHandCamera,requireToonAsset,VIDEO_TOON_REVIEW} from './stdVideoToon'
 import {materializeToonCards} from './stdVideoToonCards'
 
 export function nativeVideoEligible(asset:any) { const m=asset?.metadata||{};return !['repaired_source_clip','motion_source_repair'].includes(m.kind)&&!m.source_repair&&(['original_speed_no_freeze_no_loop_v1','original_speed_no_freeze_no_loop/v1'].includes(String(m.video_tail_policy||m.tail_policy))||!/(hold|freeze|loop)/i.test(String(m.video_tail_policy||m.tail_policy||''))) }
@@ -111,9 +111,12 @@ async function buildMotionAutomation(project:any,scenes:any[],assets:any[],userI
             const clock=recording?.clocks[n],start=clock?.start??(index===0?0:starts[index]),end=clock?.end??starts[index+1]??total
             const rows=project.project_payload.subtitles.map((r:any,i:number)=>({...r,start:timeline[i].start,end:timeline[i].end}))
             const video_toon=freezeToonScene(project,n,assets,rows,start,end)!
+            const structure=project.project_payload.structure
+            const camera=chatRun&&motion.aspect==='16:9'&&structure?.script_style==='story_animation_2d'
+                ?silentHandCamera(video_toon,structure.scenes?.find((s:any)=>s.scene_number===n)?.visual_action,motion.fps):undefined
             const source:any=video_toon.scene.kind==='stage'?{...requireToonAsset(assets,video_toon.scene.background_asset_id!,project.id,'background'),asset_type:'image'}:null
             return {number:n,title:scene.scene_title||'',text:scene.scene_text||'',start,end,source,source_kind:'image',preparation:null,creative_reference:null,video_toon,
-                prepared_direction:{source:'image',fit:'contain',direction:'검토된 캐릭터 자산과 확정 대사에 고정된 영상툰',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],effects:[],transition:'cut'}}
+                prepared_direction:{source:'image',fit:'contain',direction:'검토된 캐릭터 자산과 확정 대사에 고정된 영상툰',keys:[{t:0,x:.5,y:.5,scale:1,rotation:0,opacity:100},{t:1,x:.5,y:.5,scale:1,rotation:0,opacity:100}],...camera,effects:[],transition:'cut'}}
         }
         if(panelNumbers.has(n)){
             if(isFlowAllScenes(project))throw Error(`${n}번 씬은 전체 Flow 클립 모드입니다. 영상 소스를 선택해 주세요.`)
