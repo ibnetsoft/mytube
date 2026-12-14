@@ -263,11 +263,13 @@ def native_preparation(prepared):
 def renew_render_lease(save, stopped):
     """Retry only a heartbeat on transient transport loss, with the same token."""
     import requests
-    try:
-        save()
-    except (requests.ConnectionError,requests.Timeout):
-        if not stopped.wait(1):
+    for attempt in range(5):
+        try:
             save()
+            return
+        except (requests.ConnectionError,requests.Timeout):
+            if attempt==4:raise
+            if stopped.wait(min(4,2**attempt)):return
 
 
 def story_foley_gain(cue, source, subtitles, path):
@@ -940,10 +942,14 @@ def process_one(engine='ae', job_id=None):
     meta=rows[0]['metadata'];stopped=threading.Event();lost=threading.Event();lock=threading.Lock()
     from render_input_pins import RenderInputPins
     input_pins=RenderInputPins()
-    def save(**changes):
+    def save(*,_heartbeat_session=None,**changes):
         with lock:
             if lost.is_set():raise LeaseLost('Worker lease lost')
-            result=ae._request('POST',base+'/rest/v1/rpc/patch_std_motion_job',headers,json={'p_job_id':job['id'],'p_token':token,'p_patch':{**changes,'heartbeat_at':ae._now()}}).json()
+            transport={}
+            if _heartbeat_session is not None:
+                if stopped.is_set():return
+                transport={'_session':_heartbeat_session,'timeout':(5,10)}
+            result=ae._request('POST',base+'/rest/v1/rpc/patch_std_motion_job',headers,json={'p_job_id':job['id'],'p_token':token,'p_patch':{**changes,'heartbeat_at':ae._now()}},**transport).json()
             if not isinstance(result,dict):lost.set();raise LeaseLost('Worker lease lost')
             meta.update(result)
             return copy.deepcopy(meta)
@@ -957,12 +963,14 @@ def process_one(engine='ae', job_id=None):
         if project:assert_project(project[0],POSTPRODUCTION)
         if not project or project[0]['status'] in ('approved','canceled'):raise ProjectClosed('Project closed')
     def heartbeat():
-        while not stopped.wait(15):
-            try:renew_render_lease(save,stopped)
-            except Exception as exc:
-                print('Render heartbeat stopped:',job['id'],type(exc).__name__,flush=True)
-                lost.set()
-                return
+        import requests
+        with requests.Session() as session:
+            while not stopped.wait(15):
+                try:renew_render_lease(lambda:save(_heartbeat_session=session),stopped)
+                except Exception as exc:
+                    print('Render heartbeat stopped:',job['id'],type(exc).__name__,flush=True)
+                    lost.set()
+                    return
     thread=threading.Thread(target=heartbeat,daemon=True);thread.start()
     # Codex CLI only accepts inspected media inside this existing restricted attachment root.
     directory=worker_config.PROJECT_ROOT/'output'/'codex-local-console'/'motion-automation'/job['id'];directory.mkdir(parents=True,exist_ok=True)

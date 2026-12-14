@@ -149,6 +149,12 @@ def test_heartbeat_retries_only_transport_loss_and_observes_stop():
     transient=Mock(side_effect=[requests.exceptions.SSLError('transient'),{}])
     renew_render_lease(transient,stopped)
     assert transient.call_count==2
+    repeated=Mock(side_effect=[requests.exceptions.SSLError(),requests.Timeout(),{}])
+    renew_render_lease(repeated,stopped)
+    assert repeated.call_count==3
+    offline=Mock(side_effect=requests.Timeout())
+    with pytest.raises(requests.Timeout):renew_render_lease(offline,stopped)
+    assert offline.call_count==5
     lost=Mock(side_effect=LeaseLost('stale'))
     with pytest.raises(LeaseLost):renew_render_lease(lost,stopped)
     assert lost.call_count==1

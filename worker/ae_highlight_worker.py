@@ -168,9 +168,11 @@ def _supabase() -> tuple[str, dict[str, str]]:
 
 
 def _request(method: str, url: str, headers: dict[str, str], **kwargs: Any) -> requests.Response:
+    transport = kwargs.pop('_session', None) or requests
+    timeout = kwargs.pop('timeout', 60)
     for attempt in range(3):
         try:
-            response = requests.request(method, url, headers=headers, timeout=60, **kwargs)
+            response = transport.request(method, url, headers=headers, timeout=timeout, **kwargs)
             if response.status_code in (429, 502, 503, 504) and method.upper() in ('GET', 'PATCH') and attempt < 2:
                 time.sleep(2 ** attempt)
                 continue
