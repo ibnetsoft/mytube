@@ -6,7 +6,7 @@ export const VIDEO_TOON_ACTING = 'video_toon/v2'
 export const TOON_ROLES = ['background','pose','mouth_closed','mouth_half','mouth_open','blink','part'] as const
 export type ToonRole = typeof TOON_ROLES[number]
 export type ToonRect = [number,number,number,number]
-export type ToonCue = { subtitle_index:number; pose_asset_id:string; gesture_asset_id?:string; phase?:'start'|'end'; offset_seconds?:number; reason?:string }
+export type ToonCue = { subtitle_index:number|null; pose_asset_id:string; gesture_asset_id?:string; phase?:'start'|'end'|'scene_start'; offset_seconds?:number; reason?:string }
 export type ToonActor = { id:string; speaker:string; pose_asset_id:string; rect:ToonRect; cues:ToonCue[] }
 export type ToonMessage = { subtitle_index:number; side:'left'|'right'; speaker:string; text:string }
 export type ToonScene = { kind:'stage'|'messenger'; background_asset_id?:string; actors:ToonActor[]; messages:ToonMessage[]; title:string }
@@ -40,7 +40,10 @@ export function normalizeVideoToon(raw:any):VideoToonDraft {
             ids.add(a.id);const indexes=new Set<string>()
             const cues=a.cues.map((c:any)=>{
                 const phase=c.phase??'start',offset=c.offset_seconds??0,key=`${c.subtitle_index}:${phase}:${offset}`
-                if(!Number.isInteger(c.subtitle_index)||c.subtitle_index<0||indexes.has(key)||!text(c.pose_asset_id)||(c.gesture_asset_id!==undefined&&!text(c.gesture_asset_id))||!['start','end'].includes(phase)||typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>10||(c.reason!==undefined&&!text(c.reason,1000)))fail('연기 기준 대사·시작/끝·지연 시간을 확인하세요.')
+                const anchorOk=phase==='scene_start'
+                    ?c.subtitle_index===null&&offset>=0&&offset<=45
+                    :['start','end'].includes(phase)&&Number.isInteger(c.subtitle_index)&&c.subtitle_index>=0&&Math.abs(offset)<=10
+                if(!anchorOk||indexes.has(key)||!text(c.pose_asset_id)||(c.gesture_asset_id!==undefined&&!text(c.gesture_asset_id))||typeof offset!=='number'||!Number.isFinite(offset)||(c.reason!==undefined&&!text(c.reason,1000)))fail('씬 또는 대사 기준 시각과 연기 시간을 확인하세요.')
                 indexes.add(key);return {subtitle_index:c.subtitle_index,pose_asset_id:c.pose_asset_id,...(c.gesture_asset_id?{gesture_asset_id:c.gesture_asset_id}:{}),...(c.phase!==undefined?{phase}:{}),...(c.offset_seconds!==undefined?{offset_seconds:offset}:{}),...(c.reason?{reason:c.reason}:{})}
             })
             return {id:a.id,speaker:a.speaker.trim(),pose_asset_id:a.pose_asset_id,rect:[...a.rect] as ToonRect,cues}
@@ -65,7 +68,12 @@ export function validateToonScene(s:ToonScene,projectId:string,number:number,ass
     for(const actor of s.actors){
         const pose=asset(actor.pose_asset_id,'pose')
         if(pose.metadata.character!==actor.speaker)fail('캐릭터 이름과 자산의 화자가 다릅니다.')
-        for(const cue of actor.cues){line(cue.subtitle_index);const p=asset(cue.pose_asset_id,'pose');if(p.metadata.character!==actor.speaker)fail('다른 캐릭터의 표정을 연결할 수 없습니다.')
+        for(const cue of actor.cues){
+            if(cue.phase==='scene_start'){
+                if(cue.subtitle_index!==null)fail('씬 시작 기준에는 대사를 지정할 수 없습니다.')
+            }else if(cue.subtitle_index===null)fail('연기 기준 대사가 필요합니다.')
+            else line(cue.subtitle_index)
+            const p=asset(cue.pose_asset_id,'pose');if(p.metadata.character!==actor.speaker)fail('다른 캐릭터의 표정을 연결할 수 없습니다.')
             if(cue.gesture_asset_id){const part=asset(cue.gesture_asset_id,'part');if(part.metadata.pose_asset_id!==p.id||part.metadata.width!==p.metadata.width||part.metadata.height!==p.metadata.height||!Array.isArray(part.metadata.pivot)||part.metadata.pivot.length!==2||part.metadata.pivot.some((v:any)=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>1)||part.metadata.clean_underlay!==true)fail('동작 부품과 그 아래 복원된 포즈를 함께 준비하세요.')}
         }
     }
@@ -84,7 +92,7 @@ export function autoToonCues(scene:ToonScene,number:number,subtitles:any[],asset
     return {...scene,actors:scene.actors.map(actor=>{
         const base=assets.find(a=>a.id===actor.pose_asset_id),view=base?.metadata?.view
         const poses=assets.filter(a=>a.metadata?.kind==='video_toon_library'&&a.metadata.role==='pose'&&a.metadata.character===actor.speaker&&a.metadata.view===view&&a.metadata.review?.passed===true)
-        const preserved=actor.cues.filter(c=>c.reason||c.phase==='end'||Boolean(c.offset_seconds))
+        const preserved=actor.cues.filter(c=>c.reason||c.phase==='scene_start'||c.phase==='end'||Boolean(c.offset_seconds))
         const cues:ToonCue[]=lines.flatMap(({r,i})=>{const wanted=toonSpeaker(r)===actor.speaker?emotion(String(r.direction||'')):'listening',p=poses.find(p=>p.metadata.expression===wanted)||poses.find(p=>p.metadata.expression==='neutral')||base;return p?[{subtitle_index:i,pose_asset_id:p.id}]:[]}).filter(c=>!preserved.some(p=>p.subtitle_index===c.subtitle_index&&(p.phase||'start')==='start'&&!(p.offset_seconds||0)))
         cues.push(...preserved)
         return {...actor,cues}
@@ -94,8 +102,8 @@ export function autoToonCues(scene:ToonScene,number:number,subtitles:any[],asset
 export type FrozenToon = {contract:typeof VIDEO_TOON|typeof VIDEO_TOON_ACTING; fps?:number; scene:ToonScene; assets:any[]; lines:{index:number;start:number;end:number;speaker:string;text:string;kind:string}[]; duration:number}
 export function toonCueTime(c:ToonCue,lines:FrozenToon['lines'],fps?:number) {
     const line=lines.find(l=>l.index===c.subtitle_index)
-    if(!line)fail('연기 기준 대사가 바뀌었습니다.')
-    const at=line![c.phase==='end'?'end':'start']+(c.offset_seconds??0)
+    if(c.phase==='scene_start'?c.subtitle_index!==null:!line)fail('연기 기준 대사가 바뀌었습니다.')
+    const at=(c.phase==='scene_start'?0:line![c.phase==='end'?'end':'start'])+(c.offset_seconds??0)
     return fps?Math.round(at*fps)/fps:at
 }
 export function freezeToonScene(project:any,number:number,assets:any[],rows:any[],start:number,end:number):FrozenToon|null {
@@ -119,13 +127,13 @@ export function freezeToonScene(project:any,number:number,assets:any[],rows:any[
     const frozenAssets=[...used].map(id=>{const a=requireToonAsset(assets,id,project.id);return {id:a.id,...a.metadata}})
     const lines=rows.flatMap((r,index)=>Number(r.scene_number)===number?[{index,start:Math.max(0,r.start-start),end:Math.min(end-start,r.end-start),speaker:toonSpeaker(r),text:String(r.text||''),kind:String(r.dialogue_kind||'dialogue')}]:[])
     if(lines.some(r=>!Number.isFinite(r.start+r.end)||r.end<=r.start))fail('확정 대사 시간표를 확인하세요.')
-    const contract=s.actors.some(a=>a.cues.some(c=>c.phase==='end'||Boolean(c.offset_seconds)))?VIDEO_TOON_ACTING:VIDEO_TOON,fps=Number(project.project_payload?.render_settings?.motion?.fps)||24
+    const contract=s.actors.some(a=>a.cues.some(c=>c.phase==='scene_start'||c.phase==='end'||Boolean(c.offset_seconds)))?VIDEO_TOON_ACTING:VIDEO_TOON,fps=Number(project.project_payload?.render_settings?.motion?.fps)||24
     for(const a of s.actors){const frames=new Set<number>();for(const c of a.cues){const t=toonCueTime(c,lines,contract===VIDEO_TOON_ACTING?fps:undefined),frame=Math.round(t*fps);if(t<0||t>=end-start||frames.has(frame))fail('연기 시각이 씬 밖이거나 같은 프레임에 겹칩니다. 기준 대사와 지연을 확인하세요.');frames.add(frame)}}
     return {contract,...(contract===VIDEO_TOON_ACTING?{fps}:{}),scene:s,assets:frozenAssets,lines,duration:end-start}
 }
 
 export function toonActorAt(actor:ToonActor,f:FrozenToon,t:number) {
-    const cues=actor.cues.map(c=>({...c,line:f.lines.find(l=>l.index===c.subtitle_index)!,at:toonCueTime(c,f.lines,f.contract===VIDEO_TOON_ACTING?f.fps||24:undefined)})).sort((a,b)=>a.at-b.at)
+    const cues=actor.cues.map(c=>({...c,line:f.lines.find(l=>l.index===c.subtitle_index),at:toonCueTime(c,f.lines,f.contract===VIDEO_TOON_ACTING?f.fps||24:undefined)})).sort((a,b)=>a.at-b.at)
     const cue=cues.filter(c=>c.at<=t).at(-1),poseId=cue?.pose_asset_id||actor.pose_asset_id
     const related=(role:string)=>f.assets.find(a=>a.role===role&&a.pose_asset_id===poseId)
     const speaking=f.lines.some(l=>l.speaker===actor.speaker&&!['thought','screen_only','narration'].includes(l.kind)&&t>=l.start&&t<l.end)

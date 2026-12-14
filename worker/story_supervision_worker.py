@@ -57,8 +57,16 @@ pose_asset_id?,pivot?,clean_underlay?,review_notes,native_thread_id}],draft:{con
 enabled:true,scenes:{'1':{kind:'stage',title,background_asset_id,actors:[{id,speaker,
 pose_asset_id,rect:[x,y,w,h],cues:[{subtitle_index,pose_asset_id,gesture_asset_id?}]}],messages:[]}}},
 quality_notes:[]}. Asset roles: background,pose,mouth_closed,mouth_half,mouth_open,blink,part.
+For actions without a speech anchor use the actual draft actor cues, e.g.
+{subtitle_index:null,phase:"scene_start",offset_seconds:1.25,pose_asset_id:<contact UUID>,reason:<event>}.
+Use the initial pose before the cue. Set subsequent cues for the visible result or response.
+For props, bind their changing states to their own fixed actor and coordinate contact times
+with the hand. Verify contact pixels and screen positions in composed before/contact/after frames.
+Offsets are seconds from that scene's start, nonnegative, inside its time budget and at most 45s.
+No invented dialogue or dummy subtitle. Never leave selected states only in a separate shot plan.
+When a state cannot be used, exclude it and identify the missing action in quality_notes.
 Max 8 actors per scene, rect normalized and wholly inside frame. One background asset entry per
-scene. Use actual GLOBAL subtitle indexes for cues; same-character pose/view only. Provide
+scene. Use actual GLOBAL subtitle indexes for speech-relative cues; same-character pose/view only. Provide
 mouth_closed and mouth_open per speaking pose. Parts require parent pose with that part removed
 and genuinely reconstructed underlay, normalized pivot, same canvas. Coordinates/review are based
 on actual generated pixels. Paths remain inside output directory. native_thread_id is the actual
@@ -166,6 +174,8 @@ def validate_local(value,job,directory,thread):
     if set(scenes)!=expected:raise ValueError('모든 실제 씬의 구성이 필요합니다.')
     backgrounds=[a for a in assets if a['role']=='background']
     if len(backgrounds)!=len(expected) or {str(a.get('scene_number')) for a in backgrounds}!=expected:raise ValueError('씬별 배경 연결이 필요합니다.')
+    budgets={str(s.get('scene_number')):s.get('target_duration_seconds') for s in (job['input'].get('structure') or {}).get('scenes',[])}
+    fps=((job['input'].get('render_settings') or {}).get('motion') or {}).get('fps') or 24
     for number,scene in scenes.items():
         if scene.get('kind')!='stage' or scene.get('messages')!=[] or not isinstance(scene.get('title'),str) or len(scene['title'])>80 or not isinstance(scene.get('actors'),list) or not 1<=len(scene['actors'])<=8:raise ValueError('장면 종류·제목·등장인물 구성이 잘못됐습니다.')
         background=by_id.get(scene.get('background_asset_id'),{})
@@ -176,10 +186,18 @@ def validate_local(value,job,directory,thread):
             actor_ids.add(actor['id']);actor['speaker']=actor['speaker'].strip()
             p=by_id.get(actor.get('pose_asset_id'),{});rect=actor.get('rect');cues=actor.get('cues')
             if p.get('role')!='pose' or p.get('character')!=actor['speaker'] or not isinstance(rect,list) or len(rect)!=4 or any(type(v) not in (int,float) or not math.isfinite(v) for v in rect) or min(rect[:2])<0 or min(rect[2:])<=.01 or rect[0]+rect[2]>1.000001 or rect[1]+rect[3]>1.000001 or not isinstance(cues,list) or len(cues)>300:raise ValueError('실제 포즈·인물·배치 범위를 확인하세요.')
-            cue_ids=set()
+            cue_ids=set();scene_frames=set()
             for cue in cues:
                 i=cue.get('subtitle_index');p=by_id.get(cue.get('pose_asset_id'),{});phase=cue.get('phase','start');offset=cue.get('offset_seconds',0)
-                if type(i) is not int or not 0<=i<len(job['input']['subtitles']) or job['input']['subtitles'][i].get('scene_number')!=int(number) or phase not in ('start','end') or type(offset) not in (int,float) or not math.isfinite(offset) or abs(offset)>10 or (i,phase,offset) in cue_ids or p.get('role')!='pose' or p.get('character')!=actor['speaker']:raise ValueError('실제 대사·포즈·연기 시계 연결이 다릅니다.')
+                if type(offset) not in (int,float) or not math.isfinite(offset) or p.get('role')!='pose' or p.get('character')!=actor['speaker']:raise ValueError('실제 대사·포즈·연기 시계 연결이 다릅니다.')
+                if phase=='scene_start':
+                    if 'subtitle_index' not in cue or i is not None or not 0<=offset<=45:raise ValueError('씬 기준 시각에는 대사 번호 없이 0~45초를 지정하세요.')
+                    frame=math.floor(offset*fps+.5)
+                    budget=budgets.get(number)
+                    if frame in scene_frames or (budget is not None and frame/fps>=float(budget)):raise ValueError(f'{number}씬의 자세 변경이 같은 프레임에 겹치거나 씬을 벗어납니다.')
+                    scene_frames.add(frame)
+                elif type(i) is not int or not 0<=i<len(job['input']['subtitles']) or job['input']['subtitles'][i].get('scene_number')!=int(number) or phase not in ('start','end') or abs(offset)>10 or (i,phase,offset) in cue_ids:
+                    raise ValueError('실제 대사·포즈·연기 시계 연결이 다릅니다.')
                 cue_ids.add((i,phase,offset))
                 if cue.get('reason') is not None and (not isinstance(cue['reason'],str) or not 1<=len(cue['reason'].strip())<=1000):raise ValueError('연기 지시 근거를 확인하세요.')
                 if cue.get('gesture_asset_id'):
@@ -390,6 +408,8 @@ quality_notes:[]. Use actual subtitle indices, offsets in seconds relative to th
 the associated subtitle, duration .5..30, volume_db -60..0. Protect speech and silence.
 For nonverbal actions, ambience and silent cuts use anchor:"scene_start" with subtitle_index:null
 and offset_seconds >=0 from recordings[0].metadata.scene_timing_starts for the specific scene.
+Check the saved video_toon scene actors' scene_start cues. Align contact sounds to the actual
+contact pose offset, accounting for attack time, not to an arbitrary start of a silent shot.
 Check every time against the finalized clock and use this anchor only when that metadata exists.
 Use distinct short ASCII cue IDs. Select concrete nonmusical events and environment sounds.
 Do not pad every scene. No background music or music prompt.'''
@@ -400,7 +420,7 @@ Do not pad every scene. No background music or music prompt.'''
         prompt+='\nGuidance is in the read-only project '+str(workspace/'docs')+'. Write only to the current job directory. The current directory is the isolated job folder. Never change project files.'
         if job['kind']=='artwork':
             prompt+='\nUse built-in image_gen and inspect real pixel results. Use original generated PNGs and copy without re-encoding. Every background is an asset row for its specific scene. Reuse identical compatible assets by reference between cuts when the action permits. Plan consistent poses and contact states from the actual script before generation. No soundtrack, no other services. Preserve approved script and exact subtitle indices. Do not ask for a new approval. Use the supplied settings.'
-            prompt+='\nInspect prior-candidates.json if present. It lists reusable original native files and their actual native_thread_id. Use absolute paths for all assets. Read visual_action and target_duration_seconds from structure.scenes, cues use global zero-based subtitles. Only use visible speakers for mouth poses. Read the project worker/story_supervision_worker.py validate_local for schema. Write incremental working files in this directory.'
+            prompt+='\nInspect prior-candidates.json if present. It lists reusable original native files and their actual native_thread_id. Use absolute paths for all assets. Read visual_action and target_duration_seconds from structure.scenes. Use global zero-based indices for dialogue, scene_start and null subtitle_index for silent actions. Only use visible speakers for mouth poses. Read the project worker/story_supervision_worker.py validate_local for schema. Write incremental working files in this directory.'
         native_thread=None;receipt=directory/'local-result-source.json';file=directory/'local-result.json'
         reuse=False
         if receipt.is_file() and file.is_file():

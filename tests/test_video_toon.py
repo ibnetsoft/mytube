@@ -148,6 +148,24 @@ def test_end_and_delayed_reactions_require_updated_worker_and_actual_before_afte
     assert voice.read_bytes()==paths['bg'].with_name('voice.wav').read_bytes()
 
 
+def test_silent_pose_switch_prepares_and_reviews_real_scene_frames(tmp_path):
+    snap,scene,paths,voice=fixture(tmp_path)
+    f=scene['video_toon']
+    snap['subtitles']=[]
+    f.update(lines=[],contract=toon.ACTING_CONTRACT,fps=24)
+    actor=f['scene']['actors'][0]
+    actor['cues']=[dict(phase='scene_start',subtitle_index=None,offset_seconds=t,pose_asset_id=p)
+                   for t,p in [(1.25,'happy'),(1.75,'base')]]
+    runtime=toon.prepare(scene,snap,tmp_path/'runtime',lambda:None,lambda a,p:p.write_bytes(paths[a['id']].read_bytes()),voice)
+    assert [x['at_seconds'] for x in runtime['scene']['actors'][0]['cues']]==[30/24,42/24]
+    times=toon.review_times(scene,24)
+    assert all(i/24 in times for i in (29,30,31,41,42,43))
+    for offset in (-.001,1.26,5.999,True,float('nan')):
+        actor['cues'][1]['offset_seconds']=offset
+        with pytest.raises(ValueError):toon.validate(scene,snap)
+    actor['cues'][1].update(offset_seconds=1.75,subtitle_index=0)
+    with pytest.raises(ValueError):toon.validate(scene,snap)
+
 def test_review_extracts_actual_frame_index_and_pts_instead_of_ceil_seek_labels(tmp_path):
     import subprocess
     from ae_media_utils import ffmpeg

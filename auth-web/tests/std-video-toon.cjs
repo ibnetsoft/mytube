@@ -1,5 +1,31 @@
 const test=require('node:test'),assert=require('node:assert/strict'),load=require('./load-ts-module.cjs')
 const lib=load('lib/stdVideoToon.ts'),graphics=load('lib/stdVideoToonGraphics.ts')
+test('silent contact and return survive editing and share the AE frame clock without adding a speech row',()=>{
+ const f=fixture(),actor=f.scene.actors[0]
+ const cue=(pose_asset_id,offset_seconds)=>({subtitle_index:null,phase:'scene_start',offset_seconds,pose_asset_id})
+ actor.cues=[cue('happy',1.25),cue('base',1.75)]
+ assert.deepEqual(lib.autoToonCues(f.scene,1,[],f.assets).actors[0].cues,actor.cues)
+ const freeze=()=>lib.freezeToonScene(f.project,1,f.assets,[],37,44)
+ const snap=freeze()
+ assert.equal(snap.contract,lib.VIDEO_TOON_ACTING)
+ assert.deepEqual(snap.lines,[])
+ assert(snap.assets.some(a=>a.id==='happy'))
+ const at=frame=>lib.toonActorAt(snap.scene.actors[0],snap,frame/24)
+ assert.deepEqual([29,30,41,42].map(frame=>at(frame).poseId),['base','happy','happy','base'])
+ assert.equal(at(30).speaking,false)
+ for(const bad of [cue('base',-.001),cue('base',6.99),{...cue('base',1),subtitle_index:0},{...cue('base',2),phase:'end'}]){
+  actor.cues=[bad];assert.throws(freeze)
+ }
+ actor.cues=[cue('base',1.25),cue('happy',1.26)];assert.throws(freeze)
+ actor.cues=[cue('happy',1.25)]
+ f.assets.find(a=>a.id==='happy').metadata.character='이담'
+ assert.throws(freeze,/다른 캐릭터/)
+})
+test('a scene cue and a dialogue cue cannot silently replace one another on the same frame',()=>{
+ const f=fixture()
+ f.scene.actors[0].cues=[{subtitle_index:0,pose_asset_id:'happy',phase:'end'},{subtitle_index:null,phase:'scene_start',offset_seconds:1.01,pose_asset_id:'base'}]
+ assert.throws(()=>lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3),/겹칩니다/)
+})
 function asset(id,role,character='서연',extra={}){return {id,project_id:'p',status:'uploaded',asset_type:'other',metadata:{kind:'video_toon_library',role,character,expression:'neutral',view:'front',width:640,height:720,has_transparency:role!=='background',gcs_bucket:'b',gcs_path:id+'.png',sha256:'a'.repeat(64),review:{sha256:'a'.repeat(64),passed:true,observations:'실제 검토한 투명 경계와 포즈'},...extra}}}
 function fixture(){const assets=[asset('bg','background'),asset('base','pose'),asset('happy','pose','서연',{expression:'happy'}),asset('listener','pose','서연',{expression:'listening'}),...['mouth_closed','mouth_half','mouth_open','blink'].map(r=>asset(r,r,'서연',{pose_asset_id:'base'}))],rows=[{scene_number:1,text:'반가워.',dialogue_speaker:'서연',dialogue_kind:'dialogue',direction:'기쁘게',start:0,end:1},{scene_number:1,text:'무슨 일이야?',dialogue_speaker:'민준',dialogue_kind:'dialogue',start:1.17,end:3}],scene={kind:'stage',title:'대화',background_asset_id:'bg',actors:[{id:'a',speaker:'서연',pose_asset_id:'base',rect:[.04,.08,.42,.78],cues:[]}],messages:[]},project={id:'p',project_payload:{subtitles:rows,render_settings:{video_toon:{contract:lib.VIDEO_TOON,enabled:true,scenes:{1:scene}}}}};return {assets,rows,scene,project}}
 test('actual character and same-view existing expressions bind to dialogue, listeners keep the shared shot',()=>{const f=fixture(),s=lib.autoToonCues(f.scene,1,f.rows,f.assets);assert.deepEqual(s.actors[0].cues,[{subtitle_index:0,pose_asset_id:'happy'},{subtitle_index:1,pose_asset_id:'listener'}]);assert.deepEqual(s.actors[0].rect,f.scene.actors[0].rect)})

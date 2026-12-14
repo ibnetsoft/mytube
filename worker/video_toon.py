@@ -91,8 +91,14 @@ def review_times(scene,fps):
 
 def cue_time(cue,lines,fps=None):
     edge=cue.get('phase','start');offset=cue.get('offset_seconds',0)
-    if edge not in ('start','end') or type(offset) not in (int,float) or not math.isfinite(offset) or abs(offset)>10:raise ValueError('Invalid acting cue anchor')
-    at=lines[cue['subtitle_index']][edge]+offset
+    if type(offset) not in (int,float) or not math.isfinite(offset):raise ValueError('Invalid acting cue anchor')
+    if edge=='scene_start':
+        if cue.get('subtitle_index',False) is not None or not 0<=offset<=45:raise ValueError('Invalid scene-relative acting cue')
+        at=offset
+    else:
+        index=cue.get('subtitle_index')
+        if edge not in ('start','end') or type(index) is not int or index not in lines or abs(offset)>10:raise ValueError('Invalid acting cue anchor')
+        at=lines[index][edge]+offset
     return math.floor(at*fps+.5)/fps if fps else at
 
 
@@ -149,7 +155,7 @@ def validate(scene, snapshot):
         seen=set()
         for cue in actor.get('cues',[]):
             index=cue.get('subtitle_index');pose=asset(cue.get('pose_asset_id'),'pose')
-            if index not in lines or pose.get('character')!=actor['speaker']:raise ValueError('Invalid source-bound acting cue')
+            if pose.get('character')!=actor['speaker']:raise ValueError('Invalid source-bound acting cue')
             if f['contract']==CONTRACT and (cue.get('phase','start')!='start' or cue.get('offset_seconds',0)!=0):raise ValueError('Acting event clock requires video_toon/v2 worker acknowledgement')
             at=cue_time(cue,lines,snapshot['motion']['fps'] if f['contract']==ACTING_CONTRACT else None)
             frame=math.floor(at*snapshot['motion']['fps']+.5)

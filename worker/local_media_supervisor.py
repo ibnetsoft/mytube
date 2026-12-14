@@ -46,23 +46,54 @@ def singleton():
         except OSError: raise RuntimeError('Local media manager is already running')
         yield
 
-def pending_roles(*, scene_only=False):
+def pending_roles(*, scene_only=False, issues=None):
+    """Reuse TLS within a scan. Retry only these read probes, never a claim or write."""
+    import requests
+    roles,errors=[],[]
+    with requests.Session() as session:
+        _scan_queues(session,scene_only,roles,errors)
+    if errors:
+        if not roles:raise errors[0]
+        if issues is not None:issues.extend(type(error).__name__ for error in errors)
+    return roles
+
+def _scan_queues(session,scene_only,roles,errors):
     import requests
     base=(os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL') or '').rstrip('/')
     key=os.getenv('SUPABASE_SERVICE_ROLE_KEY','')
     if not base or not key: raise RuntimeError('Worker database connection is not configured')
     headers={'apikey':key,'Authorization':'Bearer '+key}
+    retries=2
+    throttled=False
+    def read(table,*,params=None,worker=None):
+        nonlocal retries,throttled
+        if throttled or len(errors)>=2:return []
+        url=base+'/rest/v1/'+table
+        for attempt in range(2):
+            try:
+                if table=='rpc/std_story_supervision_pending':
+                    response=session.post(url,headers=headers,json={'p_worker':worker},timeout=(5,15))
+                else:
+                    response=session.get(url,headers=headers,params=params,timeout=(5,15))
+                response.raise_for_status()
+                return response.json()
+            except (requests.ConnectionError,requests.Timeout,requests.HTTPError) as exc:
+                status=getattr(exc.response,'status_code',None)
+                if isinstance(exc,requests.HTTPError) and status not in (429,502,503,504):raise
+                if isinstance(exc,requests.exceptions.SSLError) and 'CERTIFICATE_VERIFY_FAILED' in str(exc):raise
+                if attempt or not retries or status==429:
+                    errors.append(exc)
+                    if status==429:throttled=True
+                    return []
+                retries-=1
+                time.sleep(.4)
     def exists(table,params):
-        response=requests.get(base+'/rest/v1/'+table,headers=headers,params={'select':'id','limit':'1',**params},timeout=(5,15))
-        response.raise_for_status();return bool(response.json())
+        return bool(read(table,params={'select':'id','limit':'1',**params}))
     from worker.workflow_roles import PREPARATION, POSTPRODUCTION, asset_query
     from ae_scene_preparation import claimable_filter as simple_filter
-    roles=[]
     from story_supervision_worker import worker_identity
     story_worker=worker_identity(Path(os.getenv('AIR_STORY_WORKSPACE',str(ROOT))))
-    pending=requests.post(base+'/rest/v1/rpc/std_story_supervision_pending',headers=headers,json={'p_worker':story_worker},timeout=(5,15))
-    pending.raise_for_status()
-    if pending.json():roles.append('story_supervision')
+    if read('rpc/std_story_supervision_pending',worker=story_worker):roles.append('story_supervision')
     if exists('std_project_assets',{'metadata->>kind':'eq.wuxia_scene_ae','status':'in.(uploaded,assigned)',
             'or':simple_filter(),'and':'(or(metadata->>retry_after.is.null,metadata->>retry_after.lte.'+now()+'))'}):
         roles.append('scene_ae')
@@ -83,12 +114,11 @@ def pending_roles(*, scene_only=False):
             'metadata->>kind':'eq.region_layer_package', 'metadata->>workflow_stage':'eq.postproduction',
             'or':simple_filter()})):
         roles.append('region')
-    response=requests.get(base+'/rest/v1/remote_render_queue',headers=headers,params={
+    rows=read('remote_render_queue',params={
         'select':'metadata->std_web_project_id','limit':'1000','render_mode':'eq.gcs_api',
-        'metadata->>std_web_project_id':'not.is.null','or':f"(status.eq.pending,and(status.eq.rendering,metadata->>pipeline_version.eq.2,updated_at.lt.{(datetime.now(timezone.utc)-__import__('datetime').timedelta(minutes=3)).isoformat()}))"},timeout=(5,15))
-    response.raise_for_status()
+        'metadata->>std_web_project_id':'not.is.null','or':f"(status.eq.pending,and(status.eq.rendering,metadata->>pipeline_version.eq.2,updated_at.lt.{(datetime.now(timezone.utc)-__import__('datetime').timedelta(minutes=3)).isoformat()}))"})
     import re
-    ids={row.get('std_web_project_id') for row in response.json() if re.fullmatch(r'[a-fA-F0-9-]{36}',str(row.get('std_web_project_id') or ''))}
+    ids={row.get('std_web_project_id') for row in rows if re.fullmatch(r'[a-fA-F0-9-]{36}',str(row.get('std_web_project_id') or ''))}
     if ids and exists('std_projects',{'id':'in.('+','.join(ids)+')','submitted_at':'not.is.null','status':'not.in.(approved,canceled,cancelled,completed,paid)'}):roles.append('render')
     return roles
 
@@ -166,7 +196,8 @@ class Supervisor:
         # Legacy topic/highlight discovery cannot bypass user submission.
         roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','scene_ae','motion_preview','motion2d','story_supervision')]
         available=[r for r in roles if time.monotonic()>=self.retry_after.get(r,0)]
-        if 'render' in available: return 'render'
+        # Keep final assembly prompt while allowing one preparation between renders.
+        if 'render' in available and self.last_role!='render':return 'render'
         return next((r for r in available if r!=self.last_role),available[0] if available else None)
     def execute(self,role):
         LOGS.mkdir(parents=True,exist_ok=True)
@@ -204,7 +235,8 @@ class Supervisor:
                 while not self.stop.is_set() and not (HOME/'stop').exists():
                     try:
                         scene_probe = self.queue is pending_roles and time.monotonic() < next_full_scan
-                        roles = self.queue(scene_only=True) if scene_probe else self.queue()
+                        issues=[]
+                        roles = self.queue(scene_only=scene_probe,issues=issues) if self.queue is pending_roles else self.queue()
                         role = self.choose(roles)
                         queue_failures = 0
                         delay = queue_poll_delay(self.poll, idle=not roles)
@@ -215,7 +247,9 @@ class Supervisor:
                                 next_full_scan = time.monotonic() + delay
                             delay = min(self.poll, 10, max(0, next_full_scan - time.monotonic()))
                         self.state.update(status='idle',pending_roles=roles,updated_at=now(),render_paused=(HOME/'pause-render').exists())
-                        self.state.pop('queue_error',None);write_state(self.state)
+                        if issues:self.state['queue_error']=issues[0]
+                        else:self.state.pop('queue_error',None)
+                        write_state(self.state)
                         if role:
                             busy=busy_processes()
                             if busy:self.state.update(status='resources_busy',busy_processes=busy);write_state(self.state)
@@ -223,7 +257,7 @@ class Supervisor:
                     except Exception as error:
                         queue_failures += 1
                         delay = queue_poll_delay(self.poll, failures=queue_failures)
-                        self.state.update(status='connection_error',queue_error=type(error).__name__,updated_at=now());write_state(self.state)
+                        self.state.update(status='connection_error',pending_roles=[],queue_error=type(error).__name__,updated_at=now());write_state(self.state)
                     if once:break
                     self.stop.wait(delay)
             finally:

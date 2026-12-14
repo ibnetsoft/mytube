@@ -26,10 +26,15 @@ export function toonPreparationInput(ctx:Awaited<ReturnType<typeof toonContext>>
     if(library.length>256)throw Error('연기 자산 범위를 나누어 준비해 주세요.')
     for(const asset of library)requireToonAsset(ctx.assets,asset.id,p.id)
     const rows=(p.project_payload?.subtitles||[]).flatMap((r:any,i:number)=>Number(r.scene_number)===number?[{...r,index:i}]:[])
-    if(!rows.length)throw Error('연결할 원본 대사가 필요합니다.')
+    const meta=ctx.scenes[index].metadata,structure=p.project_payload?.structure?.scenes
+    const script=Array.isArray(structure)?structure.find((s:any)=>Number(s.scene_number??s.number)===number):undefined
+    const action=[meta?.visual_action,meta?.ai_chat_source_scene?.visual_action,script?.visual_action].find(a=>typeof a==='string'&&a.trim())
+    const duration=Number(meta?.duration_seconds??script?.target_duration_seconds)
+    if(!rows.length&&!action&&!direction.trim())throw Error('대사가 없는 씬은 화면에 보일 동작을 적어 주세요.')
     const context=(s:any)=>({id:s.id,scene_number:s.scene_number,scene_text:s.scene_text,scene_title:s.scene_title,metadata:s.metadata||{},updated_at:s.updated_at})
     return {contract:TOON_PREPARATION,project_id:p.id,expected_updated_at:p.updated_at,number,scene,
         scene_context:context(ctx.scenes[index]),neighbors:ctx.scenes.slice(Math.max(0,index-1),index+2).map(context),
+        ...(!rows.length?{scene_action:action||direction.trim(),...(Number.isFinite(duration)&&duration>0?{scene_duration_seconds:duration}:{})}:{}),
         rows,direction,assets:library.map(a=>({id:a.id,...a.metadata}))}
 }
 export async function queueToonPreparation(ctx:Awaited<ReturnType<typeof toonContext>>,number:number,direction:string,expected:string,userId:string,sceneToolRequest?:{id:string;attempt:number;attempt_id:string;operation_id?:string}) {

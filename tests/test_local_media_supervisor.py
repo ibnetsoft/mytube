@@ -31,13 +31,17 @@ def test_no_overlapping_children_and_alternating_roles(isolated):
     assert 'ae_mouth_worker.py' in order[0][2]
     assert 'remote_drive_worker.py' in order[1][2]
 
-def test_three_failures_block_role_and_render_pause_is_preserved(isolated):
+def test_failed_role_waits_for_backoff_and_render_pause_is_preserved(isolated,monkeypatch):
     manager = media.Supervisor()
     manager.failures['ae'] = 3
+    monkeypatch.setattr(media.time,'monotonic',lambda:100)
+    manager.retry_after['ae']=190
     assert manager.choose(['ae','render']) == 'render'
     media.HOME.mkdir()
     (media.HOME/'pause-render').touch()
     assert manager.choose(['ae','render']) is None
+    monkeypatch.setattr(media.time,'monotonic',lambda:190)
+    assert manager.choose(['ae','render'])=='ae'
 
 def test_region_jobs_use_separate_serialized_worker(isolated):
     assert media.role_command('region')[2].endswith('ae_region_motion_worker.py')
@@ -97,33 +101,37 @@ def test_dashboard_preserves_last_snapshot_on_connection_failure(monkeypatch):
     assert failed['error'] == 'TimeoutError'
 
 
-def test_coordinate_role_does_not_import_ae_render_worker():
-    command = media.role_command('coordinates')
-    assert command[-2].endswith('ae_speaker_coordinates.py')
-    assert command[-1] == '--once'
+@pytest.mark.parametrize('role',['coordinates','video_tail','highlight'])
+def test_retired_or_preparation_roles_cannot_start_in_media_supervisor(role):
+    assert media.Supervisor().choose([role]) is None
+    with pytest.raises(ValueError):media.role_command(role)
 
 
 def test_all_role_commands_resolve_to_tracked_entrypoints():
-    for role in ['coordinates', 'ae', 'region', 'video_tail', 'render', 'highlight']:
-        assert Path(media.role_command(role)[2]).is_file(), role
+    for role in ['story_supervision','scene_ae','motion2d','motion_automation','motion_preview','webtoon','ae','region','render']:
+        entry=next(arg for arg in media.role_command(role) if arg.endswith('.py'))
+        assert Path(entry).is_file(), role
 
 
-def test_submitted_ae_waiting_project_is_polled_before_final_submission(monkeypatch):
+def test_render_queue_only_checks_submitted_unfinished_projects(monkeypatch):
     import requests
     monkeypatch.setenv('SUPABASE_URL', 'https://database.example')
     monkeypatch.setenv('SUPABASE_SERVICE_ROLE_KEY', 'fixture')
     calls = []
     class Response:
         def raise_for_status(self): pass
-        def json(self): return []
+        def __init__(self,rows):self.rows=rows
+        def json(self):return self.rows
     def get(url, **kwargs):
         calls.append((url, kwargs['params']))
-        return Response()
-    monkeypatch.setattr(requests, 'get', get)
+        return Response([{'std_web_project_id':'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'}] if url.endswith('/remote_render_queue') else [])
+    monkeypatch.setattr(requests.Session,'get',staticmethod(get))
+    monkeypatch.setattr(requests.Session,'post',lambda self,url,**kw: Response([]))
     assert media.pending_roles() == []
     project_filter = next(params for url, params in calls if url.endswith('/std_projects'))
-    assert project_filter['or'] == '(submitted_at.not.is.null,project_payload->ae_mouth->>enabled.eq.true)'
-    assert project_filter['status'] == 'not.in.(approved,canceled)'
+    assert project_filter['submitted_at']=='not.is.null'
+    assert project_filter['id']=='in.(aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)'
+    assert project_filter['status'] == 'not.in.(approved,canceled,cancelled,completed,paid)'
 
 
 def test_pending_mouth_job_selects_mouth_process_without_coordinate_prerequisite(monkeypatch, isolated):
@@ -140,7 +148,8 @@ def test_pending_mouth_job_selects_mouth_process_without_coordinate_prerequisite
             assert 'updated_at.lt.' in params['or']
             return Response([{'id': 'submitted-job'}])
         return Response([])
-    monkeypatch.setattr(requests, 'get', get)
+    monkeypatch.setattr(requests.Session,'get',staticmethod(get))
+    monkeypatch.setattr(requests.Session,'post',lambda self,url,**kw: Response([]))
     roles = media.pending_roles()
     assert roles == ['ae']
     assert media.Supervisor().choose(roles) == 'ae'
@@ -163,7 +172,8 @@ def test_post_submission_region_layer_job_is_polled(monkeypatch):
             assert params['workflow_project.submitted_at']=='not.is.null'
             return Response([{'id':'pending-layers'}])
         return Response([])
-    monkeypatch.setattr(requests,'get',get)
+    monkeypatch.setattr(requests.Session,'get',staticmethod(get))
+    monkeypatch.setattr(requests.Session,'post',lambda self,url,**kw: Response([]))
     assert media.pending_roles()==['region']
 
 

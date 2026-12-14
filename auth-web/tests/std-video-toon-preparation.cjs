@@ -1,4 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),load=require('./load-ts-module.cjs')
+test('silent preparation requires an action or direction and never fabricates a line',()=>{
+ const f=fixture(),input=direction=>f.api.toonPreparationInput(f.ctx,1,direction)
+ f.ctx.project.project_payload.subtitles=[]
+ assert.throws(()=>input('  '),/동작/)
+ assert.equal(input('소인을 찍는다').scene_action,'소인을 찍는다')
+ f.ctx.scenes[0].metadata={visual_action:'손을 뗀다',duration_seconds:7}
+ assert.deepEqual(input('').rows,[])
+ assert.equal(input('').scene_action,'손을 뗀다')
+ assert.equal(input('').scene_duration_seconds,7)
+})
 function fixture(){
  const lib=load('lib/stdVideoToon.ts'),assets=['background','pose'].map((role,i)=>({id:i?'base':'bg',project_id:'p',asset_type:'other',status:'uploaded',created_at:'1',metadata:{kind:'video_toon_library',role,character:i?'서연':'',view:'front',expression:'neutral',width:640,height:720,has_transparency:Boolean(i),gcs_bucket:'private',gcs_path:role+'.png',sha256:'a'.repeat(64),review:{passed:true,sha256:'a'.repeat(64),observations:'Actual synthetic source pixels'}}})),scene={kind:'stage',title:'테스트',background_asset_id:'bg',actors:[{id:'a',speaker:'서연',pose_asset_id:'base',rect:[0,0,1,1],cues:[]}],messages:[]}
  const ctx={project:{id:'p',employee_email:'owner@test',status:'in_progress',updated_at:'v1',project_payload:{subtitles:[{scene_number:1,text:'원문',start:0,end:2,dialogue_speaker:'서연'}],render_settings:{video_toon:{contract:'video_toon/v1',enabled:true,scenes:{1:scene}}}}},scenes:[{id:'s',scene_number:1,scene_text:'관찰한 연기',updated_at:'s1'}],assets},state={writes:[],race:false,save:null},out={}
