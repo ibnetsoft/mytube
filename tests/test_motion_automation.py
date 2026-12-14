@@ -120,3 +120,21 @@ def test_supervised_job_scope_keeps_normal_queue_guards(monkeypatch):
     assert seen['workflow_project.submitted_at']=='not.is.null'
     assert 'or' in seen and 'retry_after' in seen['and']
     with pytest.raises(ValueError):process_one('ae','not-a-uuid')
+
+
+def test_story_auto_foley_headroom_is_bounded_and_respects_speech_and_manual_mix(tmp_path):
+    import wave
+    from motion_automation_worker import story_foley_gain
+    path=tmp_path/'level.wav'
+    with wave.open(str(path),'wb') as f:
+        f.setparams((1,2,48000,0,'NONE','not compressed'))
+        f.writeframes(b'\x00\x02'*24000)
+    auto={'kind':'story_generated_sound','audio_role':'sfx'}
+    cue=dict(start=1,duration=.5,volume_db=-32)
+    rows=[dict(start=2,end=3)]
+    mixed=story_foley_gain(cue,auto,rows,path)
+    assert mixed['volume_db']==-14 and cue['volume_db']==-32
+    assert story_foley_gain(cue,{},rows,path)==cue
+    for change in [dict(start=1.5),dict(start=2.2),dict(user_override=True),dict(volume_db=-60)]:
+        manual={**cue,**change}
+        assert story_foley_gain(manual,auto,rows,path)==manual

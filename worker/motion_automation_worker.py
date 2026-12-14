@@ -260,6 +260,29 @@ def native_preparation(prepared):
     return {**prepared,'layers':layers}
 
 
+def story_foley_gain(cue, source, subtitles, path):
+    """Set headroom for auto-generated Foley in speech-free windows."""
+    import wave
+    import numpy as np
+    if source.get('kind')!='story_generated_sound' or source.get('audio_role')!='sfx' or cue.get('user_override'):
+        return cue
+    start=cue.get('start');duration=cue.get('duration');gain=cue.get('volume_db')
+    if not all(type(v) in (int,float) and math.isfinite(v) for v in (start,duration,gain)) or not -40<=gain<=-24:
+        return cue
+    if any(r['start']<start+duration+.08 and r['end']>start-.08 for r in subtitles):
+        return cue
+    with wave.open(str(path),'rb') as wav:
+        if wav.getsampwidth()!=2 or wav.getnchannels()!=1:return cue
+        samples=np.frombuffer(wav.readframes(int(wav.getframerate()*duration)),dtype='<i2')
+    peak=float(np.abs(samples.astype(np.int32)).max(initial=0))/32768
+    if peak<.01:return cue
+    # The defaults assume a near full-scale source. Keep the final peak below
+    # the requested ceiling, without boosting low-level room noise.
+    correction=min(18.,max(0.,-1.-20*math.log10(peak)))
+    if correction<.1:return cue
+    return {**cue,'volume_db':round(gain+correction,2),'source_gain_db':gain}
+
+
 def direct(runner,snapshot,scene,preview,waveform,audio_info,neighbors,prior,feedback=None):
     if scene.get('video_toon'):
         from video_toon import validate
@@ -1307,7 +1330,12 @@ def process_one(engine='ae', job_id=None):
                 if not library or '..' in library or library.startswith(('/', '\\')) or ':' in library:raise NeedsReview('Invalid effect library reference')
                 local=resolve_sfx_path(library)
             if not local:raise NeedsReview('효과음 원본을 작업 에셋으로 저장한 뒤 다시 제출해 주세요.')
+            if meta.get('chat_production_run_id') and snapshot.get('video_toon_review_contract'):
+                source=next((a.get('metadata',{}) for a in snapshot.get('sounds',[]) if a.get('id')==cue.get('asset_id')), {})
+                cue=story_foley_gain(cue,source,snapshot.get('subtitles',[]),local)
             cues.append({**cue,'path':str(local)})
+        if any('source_gain_db' in c for c in cues):
+            save(story_foley_mix=[{k:c[k] for k in ('id','source_gain_db','volume_db')} for c in cues if 'source_gain_db' in c])
         from worker.generated_sfx import ensure as ensure_generated_sfx
         if snapshot.get('sfx_generation_plan'):
             save(phase='sound_effects',progress='확정 효과음 프롬프트 생성·씬 연결')
