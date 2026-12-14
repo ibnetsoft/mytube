@@ -40,6 +40,21 @@ def decode(raw,clean):
  temp=clean.with_suffix('.decode.wav')
  run([ffmpeg(),'-y','-v','error','-i',str(raw),'-vn','-af','silenceremove=start_periods=1:start_duration=0.005:start_threshold=-50dB','-ac','1','-ar','48000','-c:a','pcm_s16le',str(temp)])
  with wave.open(str(temp),'rb') as wav:duration=wav.getnframes()/wav.getframerate()
+ if duration<.02:
+  # Fixed RMS trimming can erase an entire quiet ambience. Inspect the
+  # untrimmed mono track before retrying. Never regenerate or amplify silence.
+  import numpy as np
+  run([ffmpeg(),'-y','-v','error','-i',str(raw),'-vn','-ac','1','-ar','48000','-c:a','pcm_s16le',str(temp)])
+  with wave.open(str(temp),'rb') as wav:
+   count=wav.getnframes()
+   if not .02<=count/48000<=31:raise ValueError('Generated sound duration outside limits')
+   samples=np.frombuffer(wav.readframes(count),dtype='<i2').astype(float)/32768
+  peak=float(np.max(np.abs(samples)))
+  if peak<.001 or np.std(samples)<.0001:
+   raise ValueError('Generated sound is silent or below the usable noise floor')
+  gain=min(42,max(0,-6-20*math.log10(peak)))
+  run([ffmpeg(),'-y','-v','error','-i',str(raw),'-vn','-af',f'aformat=channel_layouts=mono,volume={gain:.2f}dB,silenceremove=start_periods=1:start_duration=0.005:start_threshold=-50dB','-ac','1','-ar','48000','-c:a','pcm_s16le',str(temp)])
+  with wave.open(str(temp),'rb') as wav:duration=wav.getnframes()/wav.getframerate()
  if not .02<=duration<=31:raise ValueError('Generated sound is silent, corrupt or outside duration limits')
  temp.replace(clean);return duration
 def ensure(plan,directory,*,ae=None,base=None,headers=None,fresh=None,existing=(),progress=None):
