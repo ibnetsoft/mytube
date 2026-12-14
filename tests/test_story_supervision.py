@@ -87,3 +87,18 @@ def test_reuse_in_progress_directory(tmp_path,monkeypatch):
     old.mkdir(parents=True)
     (old/'input.json').write_text('{}')
     assert worker.task_directory(tmp_path,job)==old
+
+
+def test_sound_cue_window_uses_selected_recording_even_without_speech():
+    from worker.story_supervision_sound import cue_window
+    source=dict(scenes=[dict(scene_number=n) for n in [1,2,3]],
+                subtitles=[dict(scene_number=1,text='테스트',start_num=1,end_num=2,id='a')],
+                recordings=[dict(metadata=dict(scene_timing_starts=[0,6,13],duration_seconds=20))])
+    cue=dict(scene_number=2,anchor='scene_start',subtitle_index=None,offset_seconds=2.25)
+    assert cue_window(cue,source)==(8.25,13,dict(anchor='scene_start',offset_seconds=2.25))
+    assert cue_window(dict(cue,scene_number=3),source)[:2]==(15.25,20)
+    assert cue_window(dict(scene_number=1,subtitle_index=0,offset_seconds=2),source)[:2]==(3,6)
+    for invalid in [dict(cue,offset_seconds=7),dict(cue,subtitle_index=0),dict(cue,anchor=None),
+                    dict(cue,offset_seconds=float('nan')),dict(cue,scene_number=0)]:
+        with pytest.raises(ValueError):cue_window(invalid,source)
+    with pytest.raises(ValueError):cue_window(cue,dict(source,recordings=[]))

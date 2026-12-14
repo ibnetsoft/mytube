@@ -228,6 +228,10 @@ JSX = r'''
         tr.property('ADBE Scale').setValue([k*100,k*100]);return l;
       }
       function hold(prop,t,v){prop.setValueAtTime(t,v);var i=prop.nearestKeyIndex(t);prop.setInterpolationTypeAtKey(i,KeyframeInterpolationType.HOLD,KeyframeInterpolationType.HOLD);}
+      function mouthIndex(speaking,level,hasHalf){
+        if(!speaking||!level)return 0;
+        return hasHalf?level:2;
+      }
       function related(p,role){for(var n=0;n<F.assets.length;n++)if(F.assets[n].pose_asset_id===p&&F.assets[n].role===role)return F.assets[n];return null;}
       function line(index){for(var n=0;n<F.lines.length;n++)if(F.lines[n].index===index)return F.lines[n];throw Error('Missing actual dialogue');}
       if(F.scene.kind==='messenger'){
@@ -245,11 +249,11 @@ JSX = r'''
             if(end<=begin)continue;
             add(actorComp,A[pose],actor.rect,begin,end);
             var mouths=[related(pose,'mouth_closed'),related(pose,'mouth_half'),related(pose,'mouth_open')];
-            for(var mo=0;mo<3;mo++)if(mouths[0]&&mouths[1]&&mouths[2]){
+            for(var mo=0;mo<3;mo++)if(mouths[0]&&mouths[2]&&mouths[mo]){
               var ml=add(actorComp,mouths[mo],actor.rect,begin,end),op=ml.property('ADBE Transform Group').property('ADBE Opacity'),last=-1;
               for(var sm=0;sm<F.samples.length;sm++){var t=F.samples[sm].at;if(t<begin||t>=end)continue;var speaking=false;
                 for(var li=0;li<F.lines.length;li++){var ln=F.lines[li];if(ln.speaker===actor.speaker&&ln.kind!=='thought'&&ln.kind!=='screen_only'&&ln.kind!=='narration'&&t>=ln.start&&t<ln.end)speaking=true;}
-                var val=(speaking?F.samples[sm].level:0)===mo?100:0;if(val!==last){hold(op,t,val);last=val;}
+                var val=mouthIndex(speaking,F.samples[sm].level,!!mouths[1])===mo?100:0;if(val!==last){hold(op,t,val);last=val;}
               }
             }
             var blink=related(pose,'blink');if(blink){var bl=add(actorComp,blink,actor.rect,begin,end),bo=bl.property('ADBE Transform Group').property('ADBE Opacity'),lastBlink=-1;

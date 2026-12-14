@@ -154,3 +154,17 @@ def test_review_extracts_actual_frame_index_and_pts_instead_of_ceil_seek_labels(
     assert proof['frame_index']==2 and abs(proof['pts_seconds']-2/24)<.000001
     last=toon.capture_frame(video,99,tmp_path/'last.png',24,6)
     assert last['frame_index']==5 and abs(last['pts_seconds']-5/24)<.000001
+
+
+def test_ae_mouth_levels_work_with_two_and_three_drawings():
+    import json,subprocess
+    start=toon.JSX.index('function mouthIndex(')
+    expression=toon.JSX[start:toon.JSX.index('function related(',start)]
+    assert 'if(mouths[0]&&mouths[2]&&mouths[mo])' in toon.JSX
+    program=expression+"""
+    const result=[]
+    for(const half of [false,true])for(const speaking of [false,true])
+        result.push([0,1,2].map(level=>mouthIndex(speaking,level,half)))
+    console.log(JSON.stringify(result))
+    """
+    assert json.loads(subprocess.check_output(['node','-e',program]))==[[0,0,0],[0,2,2],[0,0,0],[0,1,2]]
