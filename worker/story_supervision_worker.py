@@ -4,7 +4,8 @@ import argparse,hashlib,json,logging,math,os,shutil,socket,subprocess,sys,thread
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'worker'))
 import worker_config
-from worker.script_worker_store import ScriptStore
+import requests
+from worker.script_worker_store import ScriptStore,StoreUnavailable
 from worker.codex_chat_process import OwnedExecution,ChatCancelled
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -291,6 +292,25 @@ def worker_identity(workspace):
         return worker
     return 'integrated-'+hashlib.sha256((socket.gethostname()+str(Path(workspace).resolve())).encode()).hexdigest()[:24]
 
+def renew_supervision(store, body, stop):
+    """Only repeat this fenced, idempotent RPC on transient transport failures."""
+    for attempt in range(3):
+        if stop.is_set():
+            return False
+        try:
+            ok,_=store.request('POST','rpc/std_story_supervision_renew',body=body)
+            return ok is True
+        except StoreUnavailable as exc:
+            cause=exc.__cause__
+            status=getattr(getattr(cause,'response',None),'status_code',None)
+            if not (isinstance(cause,(requests.ConnectionError,requests.Timeout)) or
+                    status in (408,429,500,502,503,504)) or attempt==2:
+                raise
+            logging.warning('Supervision renewal interrupted (%s, %s), retry %d',
+                            body['p_id'],type(cause).__name__,attempt+1)
+            if stop.wait(1 << attempt):
+                return False
+
 def process_one():
     store=ScriptStore();workspace=Path(os.getenv('AIR_STORY_WORKSPACE',str(ROOT))).resolve()
     worker=worker_identity(workspace)
@@ -299,15 +319,29 @@ def process_one():
     if not job:return False
     directory=task_directory(workspace,job['id']);directory.mkdir(parents=True,exist_ok=True)
     owner=OwnedExecution();stop=threading.Event();lost=threading.Event()
+    # The server lease is 90 seconds. Never wait past it on a stalled request.
+    deadline=time.monotonic()+80
+    renewal_errors=[]
     def renew():
-        ok,_=store.request('POST','rpc/std_story_supervision_renew',body={'p_id':job['id'],'p_worker':worker,'p_lease':job['lease_token'],'p_process':owner.name})
-        if not ok:lost.set()
+        nonlocal deadline
+        started=time.monotonic()
+        ok=renew_supervision(store,{'p_id':job['id'],'p_worker':worker,'p_lease':job['lease_token'],'p_process':owner.name},stop)
+        if not ok or time.monotonic()>=deadline:
+            lost.set()
+        else:
+            deadline=started+80
     def fresh():
-        if lost.is_set():raise ChatCancelled()
+        if renewal_errors:
+            raise RuntimeError('감독 작업 권한 갱신 통신에 실패했습니다. 저장된 자료에서 재개합니다.') from renewal_errors[0]
+        if lost.is_set():raise ChatCancelled('감독 작업 권한 또는 원본이 변경되었습니다.')
+        if time.monotonic()>=deadline:raise TimeoutError('감독 작업 권한 갱신 기한이 지났습니다.')
     def monitor():
         while not stop.wait(5):
             try:renew()
-            except Exception:lost.set()
+            except Exception as exc:
+                renewal_errors.append(exc)
+                lost.set()
+            if lost.is_set():return
     thread=threading.Thread(target=monitor,daemon=True);thread.start()
     try:
         renew();fresh();save(directory/'input.json',job['input'])

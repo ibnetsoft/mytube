@@ -5,6 +5,43 @@ from worker import story_animation_guidance as guidance
 from worker import story_supervision_worker as worker
 from worker import local_media_supervisor as media
 
+@pytest.mark.parametrize('answer',[True, False])
+def test_renew_retries_interruption_but_never_refusal(answer):
+    from unittest.mock import Mock
+    store,stop=Mock(),Mock()
+    stop.is_set.return_value=stop.wait.return_value=False
+    body={'p_id':'job','p_lease':'lease'}
+    error=worker.StoreUnavailable()
+    error.__cause__=worker.requests.Timeout()
+    store.request.side_effect=[error,(answer,None)]
+    assert worker.renew_supervision(store,body,stop) is answer
+    assert store.request.call_count==2
+    assert all(call.args==('POST','rpc/std_story_supervision_renew') and call.kwargs['body']==body for call in store.request.call_args_list)
+    stop.wait.assert_called_once_with(1)
+
+@pytest.mark.parametrize('status,attempts',[(403,1),(503,3)])
+def test_renew_fails_closed(status,attempts):
+    from unittest.mock import Mock
+    store,stop=Mock(),Mock()
+    stop.is_set.return_value=stop.wait.return_value=False
+    error=worker.StoreUnavailable()
+    error.__cause__=worker.requests.HTTPError(response=Mock(status_code=status))
+    store.request.side_effect=error
+    with pytest.raises(worker.StoreUnavailable):
+        worker.renew_supervision(store,{'p_id':'job'},stop)
+    assert store.request.call_count==attempts
+
+def test_renew_stops_during_backoff():
+    from unittest.mock import Mock
+    store,stop=Mock(),Mock()
+    stop.is_set.return_value=False
+    stop.wait.return_value=True
+    error=worker.StoreUnavailable()
+    error.__cause__=worker.requests.ConnectionError()
+    store.request.side_effect=error
+    assert not worker.renew_supervision(store,{'p_id':'job'},stop)
+    assert store.request.call_count==1
+
 def test_profile_duration_and_roster():
     value={'characters':[{'name':'Fixture','gender':'unknown','role':'fixture','character_design':'distinct test design'}],
            'scenes':[{'target_duration_seconds':30},{'target_duration_seconds':30}]}
