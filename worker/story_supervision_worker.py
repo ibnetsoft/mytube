@@ -208,9 +208,17 @@ def upload(path,job,mime,fresh):
     return {'storage_provider':'gcs','gcs_bucket':bucket,'gcs_path':key,'sha256':checksum}
 
 def artwork_result(value,job,fresh):
-    assets=[]
+    assets=[];uploaded={}
     for a in value['assets']:
-        path=Path(a['path']);meta={**{k:v for k,v in a.items() if k not in ('path','id','scene_number','review_notes')},**upload(path,job,'image/png',fresh),'kind':'video_toon_library',
+        fresh()
+        path=Path(a['path'])
+        checksum=sha(path)
+        if checksum!=a['sha256']:raise ValueError('원화가 검토 후 변경됐습니다.')
+        if checksum not in uploaded:
+            storage=upload(path,job,'image/png',fresh)
+            if storage['sha256']!=checksum:raise ValueError('업로드한 원화가 검토본과 다릅니다.')
+            uploaded[checksum]=storage
+        meta={**{k:v for k,v in a.items() if k not in ('path','id','scene_number','review_notes')},**uploaded[checksum],'kind':'video_toon_library',
             'review':{'passed':True,'sha256':a['sha256'],'observations':a['review_notes'],'method':'native_image_output_review','reviewed_at':time.time()}}
         assets.append({'id':a['id'],'project_id':job['input']['project_id'],'scene_number':a.get('scene_number'),'asset_type':'other','file_name':path.name,'mime_type':'image/png','file_size':path.stat().st_size,'status':'uploaded','metadata':meta})
     return {'assets':assets,'draft':value['draft'],'quality_notes':value['quality_notes']}

@@ -102,3 +102,23 @@ def test_sound_cue_window_uses_selected_recording_even_without_speech():
                     dict(cue,offset_seconds=float('nan')),dict(cue,scene_number=0)]:
         with pytest.raises(ValueError):cue_window(invalid,source)
     with pytest.raises(ValueError):cue_window(cue,dict(source,recordings=[]))
+
+
+def test_match_reviewed_bytes_once_per_job_keep_pose_bindings(tmp_path,monkeypatch):
+    path=tmp_path/'patch.png'
+    path.write_bytes(b'technical fixture')
+    calls=[]
+    def upload(p,job,mime,fresh):
+        calls.append(p)
+        return {'sha256':worker.sha(p),'gcs_path':'test'}
+    monkeypatch.setattr(worker,'upload',upload)
+    assets=[dict(path=str(path),sha256=worker.sha(path),id=str(uuid.uuid4()),
+                 role='mouth_closed',pose_asset_id=str(uuid.uuid4()),review_notes='fixture') for _ in range(2)]
+    job={'input':{'project_id':'test'}}
+    data=dict(assets=assets,draft={},quality_notes=[])
+    result=worker.artwork_result(data,job,lambda:None)
+    assert calls==[path]
+    assert [a['metadata']['pose_asset_id'] for a in result['assets']]==[a['pose_asset_id'] for a in assets]
+    path.write_bytes(b'changed')
+    with pytest.raises(ValueError):worker.artwork_result(data,job,lambda:None)
+    assert calls==[path]
