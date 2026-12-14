@@ -171,3 +171,12 @@ def test_ae_mouth_levels_work_with_two_and_three_drawings():
     console.log(JSON.stringify(result))
     """
     assert json.loads(subprocess.check_output(['node','-e',program]))==[[0,0,0],[0,2,2],[0,0,0],[0,1,2]]
+
+
+def test_whisper_review_samples_actual_loud_frame_and_keeps_boundaries(tmp_path):
+    _,scene,_,_=fixture(tmp_path/'whisper')
+    f=scene['video_toon']
+    f['samples']=[dict(at=i/24,level=2 if i in [12,60] else 0) for i in range(144)]
+    scene['_video_toon_speech_samples']=toon.speech_samples(f,24)
+    assert scene['_video_toon_speech_samples']==[dict(index=0,frame=12,fps=24,level=2)]
+    assert .5 in toon.review_times(scene,24)

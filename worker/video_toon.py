@@ -47,6 +47,7 @@ def attach_review_sources(context,scene,directory,fresh,*,acting_clock=True):
         'poses':[a['pose_asset_id'] for a in f['assets'] if a.get('role')=='blink'],
         'frame_ranges':[[math.ceil((t+3.72)*fps),min(math.ceil((t+3.86)*fps),math.ceil(f['duration']*fps))]
                         for t in range(0,math.ceil(f['duration']),4) if t+3.72<f['duration']]}
+    context['video_toon']['execution_clock']['speech_samples']=scene.get('_video_toon_speech_samples',[])
     context['video_toon']['stage_camera']=(scene.get('prepared_direction') or {}).get('keys',[])
     context['video_toon_review_contract']=REVIEW_CONTRACT
     context['required_checks']=list(context.get('required_checks',[]))+['video_toon_source_identity','video_toon_isolation']+(['video_toon_acting_clock'] if acting_clock else [])
@@ -75,7 +76,8 @@ def retry_review_shape(runner,job_id,name,context,response):
 def review_times(scene,fps):
     f=scene.get('video_toon')
     if not f:return set()
-    times=set();lines={l['index']:l for l in f['lines']};speakers={a['speaker'] for a in f['scene']['actors']}
+    times={sample['frame']/fps for sample in scene.get('_video_toon_speech_samples',[]) if sample['fps']==fps}
+    lines={l['index']:l for l in f['lines']};speakers={a['speaker'] for a in f['scene']['actors']}
     for line in f['lines']:
         if f['scene']['kind']=='messenger' or line['speaker'] in speakers:
             times.update((line['start']-1/fps,line['start']+1/fps,(line['start']+line['end'])/2,line['end']+1/fps))
@@ -183,6 +185,20 @@ def mouth_level(pcm, rate, seconds):
     return 2 if rms>.06 else 1 if rms>.012 else 0
 
 
+def speech_samples(f,fps):
+    speakers={a['speaker'] for a in f['scene']['actors']}
+    targets=[]
+    for line in f['lines']:
+        if line['speaker'] not in speakers or line.get('kind') in ('narration','thought','screen_only'):continue
+        midpoint=(line['start']+line['end'])/2
+        candidates=[(i,s) for i,s in enumerate(f['samples'])
+                    if line['start']<=s['at']<line['end'] and s['level']>0]
+        if not candidates:continue
+        i,s=max(candidates,key=lambda x:(x[1]['level'],-abs(x[1]['at']-midpoint)))
+        targets.append(dict(index=line['index'],frame=i,fps=fps,level=s['level']))
+    return targets
+
+
 def prepare(scene,snapshot,directory,fresh,download,voice):
     from PIL import Image
     from ae_media_utils import ffmpeg
@@ -207,6 +223,9 @@ def prepare(scene,snapshot,directory,fresh,download,voice):
     pcm=np.frombuffer(raw,dtype='<f4')
     if abs(len(pcm)/16000-duration)>.12:raise ValueError('Final voice does not cover video-toon scene')
     f['samples']=[dict(at=i/fps,level=mouth_level(pcm,16000,i/fps)) for i in range(frames)]
+    # A whispered question can be quiet both at onset and midpoint. Include
+    # a frame actually assigned to an open mouth, without dropping boundary checks.
+    scene['_video_toon_speech_samples']=speech_samples(f,fps)
     f['renderer']=VERSION
     if f['contract']==ACTING_CONTRACT:
         lines={l['index']:l for l in f['lines']}
