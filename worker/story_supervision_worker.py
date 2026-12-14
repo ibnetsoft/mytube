@@ -292,24 +292,52 @@ def worker_identity(workspace):
         return worker
     return 'integrated-'+hashlib.sha256((socket.gethostname()+str(Path(workspace).resolve())).encode()).hexdigest()[:24]
 
-def renew_supervision(store, body, stop):
+def renew_supervision(store, body, stop, session=None):
     """Only repeat this fenced, idempotent RPC on transient transport failures."""
-    for attempt in range(3):
+    for attempt in range(5):
         if stop.is_set():
             return False
         try:
-            ok,_=store.request('POST','rpc/std_story_supervision_renew',body=body)
+            ok,_=store.request('POST','rpc/std_story_supervision_renew',body=body,
+                               session=session,timeout=(4,6))
             return ok is True
         except StoreUnavailable as exc:
             cause=exc.__cause__
             status=getattr(getattr(cause,'response',None),'status_code',None)
             if not (isinstance(cause,(requests.ConnectionError,requests.Timeout)) or
-                    status in (408,429,500,502,503,504)) or attempt==2:
+                    status in (408,429,500,502,503,504)) or attempt==4:
                 raise
             logging.warning('Supervision renewal interrupted (%s, %s), retry %d',
                             body['p_id'],type(cause).__name__,attempt+1)
-            if stop.wait(1 << attempt):
+            if stop.wait(min(4,1 << attempt)):
                 return False
+
+def prior_artwork(directory):
+    """Find exact copies from this job's earlier attempts. Validation still checks events."""
+    events=directory/'codex-events.jsonl'
+    if not events.is_file():return []
+    sessions=set()
+    with events.open(encoding='utf-8',errors='replace') as stream:
+        for line in stream:
+            if '"thread.started"' not in line:continue
+            try:
+                row=json.loads(line)
+                if isinstance(row,dict) and row.get('type')=='thread.started':
+                    sessions.add(str(uuid.UUID(str(row.get('thread_id')))))
+            except ValueError:continue
+    originals={}
+    home=Path(os.getenv('CODEX_HOME') or Path.home()/'.codex')/'generated_images'
+    for thread in sorted(sessions):
+        for file in (home/thread).glob('*.png'):
+            if file.is_file() and not file.is_symlink() and 0<file.stat().st_size<=4194304:
+                originals[sha(file)]=thread
+    result=[]
+    for file in sorted(directory.rglob('*.png')):
+        if not file.resolve().is_relative_to(directory.resolve()) or not file.is_file() or not 0<file.stat().st_size<=4194304:continue
+        digest=sha(file)
+        if digest in originals:
+            result.append(dict(path=str(file.resolve()),native_thread_id=originals[digest],sha256=digest))
+    return result
 
 def process_one():
     store=ScriptStore();workspace=Path(os.getenv('AIR_STORY_WORKSPACE',str(ROOT))).resolve()
@@ -322,10 +350,10 @@ def process_one():
     # The server lease is 90 seconds. Never wait past it on a stalled request.
     deadline=time.monotonic()+80
     renewal_errors=[]
-    def renew():
+    def renew(session=None):
         nonlocal deadline
         started=time.monotonic()
-        ok=renew_supervision(store,{'p_id':job['id'],'p_worker':worker,'p_lease':job['lease_token'],'p_process':owner.name},stop)
+        ok=renew_supervision(store,{'p_id':job['id'],'p_worker':worker,'p_lease':job['lease_token'],'p_process':owner.name},stop,session)
         if not ok or time.monotonic()>=deadline:
             lost.set()
         else:
@@ -336,12 +364,14 @@ def process_one():
         if lost.is_set():raise ChatCancelled('감독 작업 권한 또는 원본이 변경되었습니다.')
         if time.monotonic()>=deadline:raise TimeoutError('감독 작업 권한 갱신 기한이 지났습니다.')
     def monitor():
-        while not stop.wait(5):
-            try:renew()
-            except Exception as exc:
-                renewal_errors.append(exc)
-                lost.set()
-            if lost.is_set():return
+        # Reuse TLS only on this job's monitoring thread.
+        with requests.Session() as session:
+            while not stop.wait(5):
+                try:renew(session)
+                except Exception as exc:
+                    renewal_errors.append(exc)
+                    lost.set()
+                if lost.is_set():return
     thread=threading.Thread(target=monitor,daemon=True);thread.start()
     try:
         renew();fresh();save(directory/'input.json',job['input'])
@@ -378,6 +408,10 @@ Do not pad every scene. No background music or music prompt.'''
             reuse=prior.get('source_hash')==job['source_hash'] and prior.get('result_sha256')==sha(file)
             native_thread=prior.get('native_thread_id')
         if not reuse:
+            if job['kind']=='artwork':
+                candidates=prior_artwork(directory)
+                if candidates:save(directory/'prior-candidates.json',candidates)
+                fresh()
             prompt+='\nRead any failure.json and repair its concrete issue. Reuse existing valid generated files and native session records before generating replacements. Preserve earlier candidates.'
             native_thread=codex_execute(owner,command,prompt,directory,fresh)
         fresh()

@@ -16,10 +16,10 @@ def test_renew_retries_interruption_but_never_refusal(answer):
     store.request.side_effect=[error,(answer,None)]
     assert worker.renew_supervision(store,body,stop) is answer
     assert store.request.call_count==2
-    assert all(call.args==('POST','rpc/std_story_supervision_renew') and call.kwargs['body']==body for call in store.request.call_args_list)
+    assert all(call.args==('POST','rpc/std_story_supervision_renew') and call.kwargs['body']==body and call.kwargs['timeout']==(4,6) for call in store.request.call_args_list)
     stop.wait.assert_called_once_with(1)
 
-@pytest.mark.parametrize('status,attempts',[(403,1),(503,3)])
+@pytest.mark.parametrize('status,attempts',[(403,1),(503,5)])
 def test_renew_fails_closed(status,attempts):
     from unittest.mock import Mock
     store,stop=Mock(),Mock()
@@ -41,6 +41,22 @@ def test_renew_stops_during_backoff():
     store.request.side_effect=error
     assert not worker.renew_supervision(store,{'p_id':'job'},stop)
     assert store.request.call_count==1
+
+def test_prior_artwork_is_job_scoped_and_byte_exact(tmp_path,monkeypatch):
+    job=tmp_path/'job'
+    job.mkdir()
+    monkeypatch.setenv('CODEX_HOME',str(tmp_path))
+    thread=str(uuid.uuid4())
+    for name in (thread,str(uuid.uuid4())):
+        root=tmp_path/'generated_images'/name
+        root.mkdir(parents=True)
+        (root/'source.png').write_bytes(name.encode())
+        (job/(name+'.png')).write_bytes(name.encode())
+    (job/'preview.png').write_bytes(b'edited')
+    (job/'codex-events.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id=thread))+'\n{"type":"thread.started"',encoding='utf8')
+    candidate,=worker.prior_artwork(job)
+    assert candidate['native_thread_id']==thread
+    assert Path(candidate['path']).name==thread+'.png'
 
 def test_profile_duration_and_roster():
     value={'characters':[{'name':'Fixture','gender':'unknown','role':'fixture','character_design':'distinct test design'}],

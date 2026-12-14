@@ -36,7 +36,7 @@ class ScriptStore:
             self._history_cache.clear()
             self._history_inflight.clear()
 
-    def request(self, method, table, *, params=None, body=None, prefer='count=exact'):
+    def request(self, method, table, *, params=None, body=None, prefer='count=exact', session=None, timeout=15):
         url = (os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL') or '').rstrip('/')
         key = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '')
         if not url or not key:
@@ -50,9 +50,9 @@ class ScriptStore:
             attempts = 3 if retry_safe else 1
             for attempt in range(attempts):
                 try:
-                    response = requests.request(method, f'{url}/rest/v1/{table}', params=params,
+                    response = (session or requests).request(method, f'{url}/rest/v1/{table}', params=params,
                         json=body, headers={'apikey': key, 'Authorization': f'Bearer {key}',
-                                            'Prefer': prefer}, timeout=15)
+                                            'Prefer': prefer}, timeout=timeout)
                     break
                 except (requests.ConnectionError, requests.Timeout):
                     if attempt + 1 == attempts:
