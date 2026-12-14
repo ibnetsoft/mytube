@@ -499,3 +499,20 @@ def test_stage_request_preserves_korean_through_ascii_only_console(monkeypatch, 
     monkeypatch.setattr(runner_module.subprocess, 'run', fake_run)
     runner = runner_module.CodexStagedContentRunner(runner_module.CodexContentConfig('codex','',60))
     assert runner._stage('episode', '02_subtitle_translation_th', source, 'Translate each source block.') == {'blocks': []}
+
+
+def test_long_motion_review_avoids_windows_cmd_limit_without_losing_images(tmp_path):
+    from worker.codex_content_runner import windows_review_command
+    shim=tmp_path/'codex.CMD'
+    node=tmp_path/'node.exe'
+    script=tmp_path/'node_modules/@openai/codex/bin/codex.js'
+    script.parent.mkdir(parents=True)
+    script.touch()
+    node.touch()
+    shim.write_text(r'"%_prog%" "%dp0%\node_modules\@openai\codex\bin\codex.js" %*',encoding='utf8')
+    small=[str(shim),'exec','-']
+    assert windows_review_command(small)==small
+    long=small+['--image','long path/'+'x'*160+'.png']*50
+    assert windows_review_command(long)==[str(node),str(script),*long[1:]]
+    shim.write_text('custom wrapper',encoding='utf8')
+    assert windows_review_command(long)==long

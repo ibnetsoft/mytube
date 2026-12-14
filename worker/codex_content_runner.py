@@ -2579,6 +2579,20 @@ you have checked the package yourself.
         return package
 
 
+def windows_review_command(command):
+    """Keep the same npm Codex entry point above cmd.exe's argument budget."""
+    import shutil
+    launcher=Path(command[0])
+    if launcher.name.lower()!='codex.cmd' or len(subprocess.list2cmdline(command))<7400:
+        return command
+    entry=launcher.parent/'node_modules/@openai/codex/bin/codex.js'
+    node=launcher.with_name('node.exe')
+    executable=str(node) if node.is_file() else shutil.which('node.exe')
+    if executable and entry.is_file() and 'node_modules\\@openai\\codex\\bin\\codex.js' in launcher.read_text('utf8',errors='replace'):
+        return [executable,str(entry),*command[1:]]
+    return command
+
+
 class CodexStagedContentRunner:
     """Run the legacy plan → script → prompts → metadata dependency chain."""
 
@@ -2711,6 +2725,8 @@ class CodexStagedContentRunner:
                 if not resolved.is_relative_to(allowed) or not resolved.is_file():
                     raise CodexContentError('Invalid local character reference path')
                 command.extend(['--image', str(resolved)])
+            if inline_motion_review:
+                command=windows_review_command(command)
             prompt_path = response_path.with_suffix('.prompt.txt')
             prompt_path.write_text(prompt, encoding='utf-8')
             # Some CLI plugins keep inherited pipes open after Codex exits.
