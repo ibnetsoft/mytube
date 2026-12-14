@@ -10,7 +10,7 @@ import {minuteGenres,minuteStorySettings,type MinuteGenre} from '@/lib/stdMinute
 import {storyAnimationDefaults} from '@/lib/stdStoryAnimation'
 import {FULL_PRODUCTION_CONTRACT,productionStageLabels,validatedFullProductionSettings,type FullProductionSettings,type ProductionChannel,type ProductionPlan} from '@/lib/stdAiChatFullProduction'
 
-export function StdAiChatProductionPlans({message,open,onClose,api,story=false,onReveal}:{onReveal?:()=>void;message:string;open:boolean;story?:boolean;onClose:()=>void;api:(path:string,body?:any)=>Promise<any>}) {
+export function StdAiChatProductionPlans({message,open,onClose,api,story=false,onReveal,onDraftSaved}:{onDraftSaved?:(draft:string)=>void;onReveal?:()=>void;message:string;open:boolean;story?:boolean;onClose:()=>void;api:(path:string,body?:any)=>Promise<any>}) {
     const {ui}=useChatUi()
     const [plans,setPlans]=useState<ProductionPlan[]>([]),[channels,setChannels]=useState<ProductionChannel[]>([]),[error,setError]=useState(''),[copy,setCopy]=useState<ProductionPlan|null>(null),[refresh,setRefresh]=useState(0)
     const [startPlan,setStartPlan]=useState<ProductionPlan|null>(null),[starting,setStarting]=useState(false)
@@ -41,7 +41,7 @@ export function StdAiChatProductionPlans({message,open,onClose,api,story=false,o
         })
         return ()=>cancelAnimationFrame(frame)
     },[plans,reveal])
-    const saved=(plan:ProductionPlan)=>{onReveal?.();setReveal(plan.id);setPlans(old=>[plan,...old.filter(row=>row.id!==plan.id)].slice(0,10));setCopy(null);onClose();setError('')}
+    const saved=(plan:ProductionPlan)=>{if(!copy)onDraftSaved?.(message);onReveal?.();setReveal(plan.id);setPlans(old=>[plan,...old.filter(row=>row.id!==plan.id)].slice(0,10));setCopy(null);onClose();setError('')}
     const start=async()=>{
         if(!startPlan||startFlight.current)return
         startFlight.current=true;setStarting(true);setError('')
@@ -90,10 +90,15 @@ export function ProductionPlanSummary({settings}:{settings:FullProductionSetting
     </dl>
 }
 
-export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose,story=false}:{message:string;initial?:FullProductionSettings;story?:boolean;api:(path:string,body?:any)=>Promise<any>;onSaved:(plan:ProductionPlan)=>void;onClose:()=>void}) {
+export function StdAiChatProductionSetup({message:original,initial,api,onSaved,onClose,story=false}:{message:string;initial?:FullProductionSettings;story?:boolean;api:(path:string,body?:any)=>Promise<any>;onSaved:(plan:ProductionPlan)=>void;onClose:()=>void}) {
     const {locale,ui}=useChatUi()
+    const [request,setRequest]=useState<string|null>(null)
     const [offerMinute,setOfferMinute]=useState(!initial)
-    const [script,setScript]=useState<Record<string,string|number>>(()=>({...story?storyAnimationDefaults(message).script:{...scriptDefaults(),title:message.slice(0,200)},...initial?.script}))
+    const [script,setScript]=useState<Record<string,string|number>>(()=>({...story?storyAnimationDefaults(original).script:{...scriptDefaults(),title:original.slice(0,200)},...initial?.script}))
+    // A short topic doubles as the request until the user edits it separately.
+    // Never replace a longer brief with the 200-character title preview.
+    const linked=(initial?.script.title??original.slice(0,200))===original
+    const message=(request??(linked?String(script.title):original)).trim()
     const [voice,setVoice]=useState<FullProductionSettings['voice']>(()=>initial?.voice||(story?storyAnimationDefaults(message).voice:{strategy:'audition_select',notes:''}))
     const delivery:FullProductionSettings['delivery']={target:'render',channel_id:null,visibility:'private'}
     const [error,setError]=useState(''),[saving,setSaving]=useState(false),[review,setReview]=useState(false),[confirmed,setConfirmed]=useState(false)
@@ -133,9 +138,13 @@ export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose,st
     }}>
         <header className="flex shrink-0 items-center justify-between gap-3"><h2 ref={title} tabIndex={-1} id="production-setup-title" className="font-semibold outline-none">{ui(review?'전체 제작 설정 최종 확인':'전체 제작 설정')}</h2><button type="button" disabled={saving} onClick={onClose} aria-label={ui('설정 닫기')}>✕</button></header>
         <p className="mt-2 shrink-0 text-xs text-blue-200">{ui('새 프로젝트로 제작합니다. 현재 프로젝트의 편집은 보존합니다.')}</p>
-        <form className="mt-3 flex min-h-0 flex-1 flex-col" onSubmit={event=>{event.preventDefault();if(review){void save();return}try{validatedFullProductionSettings(settings);setError('');setReview(true)}catch(e){setError(e instanceof Error?e.message:'전체 제작 설정을 확인해 주세요.')}}}>
+        <form className="mt-3 flex min-h-0 flex-1 flex-col" onSubmit={event=>{event.preventDefault();if(review){void save();return}try{if(!message)throw Error(ui('제작 요청문을 입력해 주세요.'));validatedFullProductionSettings(settings);setError('');setReview(true)}catch(e){setError(e instanceof Error?e.message:'전체 제작 설정을 확인해 주세요.')}}}>
             <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-                <p className="whitespace-pre-wrap break-words rounded bg-slate-800 p-2 text-xs">{message}</p>
+                {review?<p className="whitespace-pre-wrap break-words rounded bg-slate-800 p-2 text-xs">{message}</p>:<div className="space-y-1 text-xs">
+                    <label className="block">{ui('제작 요청문')}<textarea required maxLength={12000} rows={3} value={request??(linked?String(script.title):original)} onChange={e=>setRequest(e.target.value)} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2"/></label>
+                    {request===null&&linked&&<p className="text-slate-300">{ui('제목을 바꾸면 요청문도 바뀝니다. 요청문을 직접 편집하면 따로 저장됩니다.')}</p>}
+                    {message!==original&&<button type="button" onClick={()=>setRequest(original)} className="text-blue-200 underline">{ui('원래 요청문 복원')}</button>}
+                </div>}
                 {review?<>
                     <ProductionPlanSummary settings={settings}/>
                     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving} onChange={e=>setConfirmed(e.target.checked)}/>{ui('위 설정과 허용할 제작 단계를 확인했습니다.')}</label>
