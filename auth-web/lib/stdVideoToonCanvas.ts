@@ -11,7 +11,7 @@ export function drawVideoToon(ctx:CanvasRenderingContext2D,f:FrozenToon,images:T
     if(f.scene.background_asset_id)draw(f.scene.background_asset_id,[0,0,1,1])
     for(const actor of f.scene.actors){
         const a=toonActorAt(actor,f,t);draw(a.poseId,actor.rect)
-        if(a.closed&&a.half&&a.open){const level=a.speaking&&pcm?toonMouthLevel(pcm,rate,audioStart+t):0;draw([a.closed,a.half,a.open][level].id,actor.rect)}
+        if(a.closed&&a.open){const level=a.speaking&&pcm?toonMouthLevel(pcm,rate,audioStart+t):0;draw([a.closed,a.half??a.open,a.open][level].id,actor.rect)}
         if(a.blink&&a.blinking)draw(a.blink.id,actor.rect)
         for(const part of f.assets.filter(p=>p.role==='part'&&p.pose_asset_id===a.poseId))draw(part.id,actor.rect,part.id===a.cue?.gesture_asset_id?a.angle:0,part.pivot)
     }

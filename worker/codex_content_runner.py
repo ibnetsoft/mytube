@@ -2595,6 +2595,11 @@ class CodexStagedContentRunner:
             task += '\n' + language_directive(output_language(context))
         source_summary = name == '02_topic_source_analysis'
         model = 'gpt-5.6-sol' if source_summary else (ASTRA_MODEL if name.startswith('02') else self.config.model)
+        inline_motion_review = os.name == 'nt' and (
+            name == 'motion_actual_output_review' or name.startswith('motion_final_review_')
+        )
+        if inline_motion_review and not model:
+            model = 'gpt-6.1-sol'
         reasoning = 'low' if source_summary else (
             'high' if name in {'02f_scene_visual_director', '02g_uploaded_video_scene_director', 'webtoon_review_direction'} else None
         )
@@ -2674,7 +2679,7 @@ class CodexStagedContentRunner:
                 command.extend(['-c', 'web_search="disabled"'])
             if name == '00_documentary_research':
                 command[1:1] = ['--search']
-            if inline_shorts or inline_translation or name in {'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', 'webtoon_review_direction'} or name.startswith(('bubble_layout_','video_toon_')):
+            if inline_shorts or inline_motion_review or inline_translation or name in {'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', 'webtoon_review_direction'} or name.startswith(('bubble_layout_','video_toon_')):
                 # These stages use the prompt and their explicit attachments. Do not start
                 # unrelated cloud connectors or plugin processes for this task.
                 command.extend(['--disable', 'apps', '--disable', 'plugins'])
@@ -2690,7 +2695,7 @@ class CodexStagedContentRunner:
                 for server, settings in configured_mcp.items():
                     if re.fullmatch(r'[A-Za-z0-9_-]+', server) and isinstance(settings, dict) and (settings.get('url') or settings.get('command')):
                         command.extend(['-c', f'mcp_servers.{server}.enabled=false'])
-            if inline_shorts:
+            if inline_shorts or inline_motion_review:
                 command.extend(['--disable', 'shell_tool'])
             if model:
                 command.extend(["--model", model])

@@ -11,7 +11,7 @@ export const supervisionHash=(v:any)=>createHash('sha256').update(JSON.stringify
 async function read(q:any){const r=await q;if(r.error)throw Error('자동 제작 감독 작업 저장소에 연결하지 못했습니다.');return r.data}
 export async function supervision(run:any,kind:SupervisionKind,project:any,extra:any={}) {
     const scenes=await read(db.from('std_project_scenes').select('scene_number,scene_text,metadata,updated_at').eq('project_id',project.id).order('scene_number').limit(1000))
-    const artwork=kind==='sound'?await read(db.from('std_project_assets').select('id,scene_number,metadata').eq('project_id',project.id).eq('metadata->>kind','video_toon_library').limit(1000)):[]
+    const artwork=kind==='sound'?await read(db.from('std_project_assets').select('id,scene_number,metadata').eq('project_id',project.id).eq('metadata->>kind','video_toon_library').order('id').limit(1000)):[]
     const input={contract:'story_supervision/v1',kind,project_id:project.id,project_revision:project.updated_at,
         speech_hash:voiceSpeechHash(project),settings:run.plan.settings,script:project.project_payload?.script,
         structure:project.project_payload?.structure,subtitles:project.project_payload?.subtitles||[],scenes,render_settings:project.project_payload?.render_settings,artwork,...extra}

@@ -166,7 +166,7 @@ export async function advanceVoiceAndRender(run:any,checkpoint:(patch:any)=>Prom
             const completed=project.progress_payload?.story_sound?.run_id===run.id
             if(!completed){
                 const result=await supervision(run,'sound',project,{recordings:[audio]})
-                if(!result)return checkpoint({detail:'Codex가 확정 시계에 맞춘 효과음·배경음악을 준비하고 있습니다.'})
+                if(!result)return checkpoint({detail:'확정된 장면과 대사 시간에 맞춰 음향을 준비하고 있습니다.'})
                 if(!await call('std_story_supervision_adopt_sound',{p_run:run.id,p_lease:run.lease_token,p_job:result.job_id,p_revision:project.updated_at}))throw Error('음향 채택 전 실행 권한이 바뀌었습니다.')
                 return checkpoint({detail:'씬 음향 준비·등록 완료 · 최종 렌더 준비'})
             }

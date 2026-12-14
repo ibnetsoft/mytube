@@ -28,3 +28,21 @@ test('dialogue relinking retains prepared states and delayed reactions instead o
  const linked=lib.autoToonCues(f.scene,1,f.rows,f.assets).actors[0].cues
  assert.ok(linked.includes(prepared));assert.ok(linked.includes(returned));assert.equal(linked.filter(c=>c.subtitle_index===1).length,1)
 })
+
+test('canvas matches AE with two-state speech, a listening hold and optional half-open drawing',()=>{
+ const {drawVideoToon}=load('lib/stdVideoToonCanvas.ts')
+ const f=fixture(),frozen=lib.freezeToonScene(f.project,1,f.assets,f.rows,0,3)
+ const images=new Map(frozen.assets.map(a=>[a.id,{id:a.id,width:640,height:720}]))
+ let visible=[]
+ const ctx={canvas:{width:1280,height:720},save(){},restore(){},translate(){},rotate(){},fillRect(){},drawImage(i){visible.push(i.id)}}
+ const sample=(t,volume,half)=>{
+   visible=[]
+   drawVideoToon(ctx,{...frozen,assets:frozen.assets.filter(a=>half||a.role!=='mouth_half')},images,t,new Float32Array(48000).fill(volume))
+   return visible.filter(id=>id.startsWith('mouth_'))
+ }
+ assert.deepEqual(sample(.3,.03,false),['mouth_open'])
+ assert.deepEqual(sample(.3,.03,true),['mouth_half'])
+ assert.deepEqual(sample(.3,.16,true),['mouth_open'])
+ assert.deepEqual(sample(.3,0,false),['mouth_closed'])
+ assert.deepEqual(sample(1.5,.16,false),['mouth_closed'])
+})
