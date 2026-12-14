@@ -1,3 +1,4 @@
+import {matchingFinishVersion} from './stdStoryFinishVersion'
 import {isFlowAllScenes} from './stdFlowAllScenes'
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {ProductionPlanError} from './stdAiChatProductionPlans'
@@ -39,6 +40,16 @@ async function selectedAudio(run:any,project:any){
     if(!audio||!assetMatchesContentRevision(project,audio)||!/^[a-f0-9]{64}$/.test(audio.metadata?.sha256||'')||!audio.metadata?.subtitle_timeline?.length)throw new ProductionPlanError('현재 대본에 연결된 확정 음성을 확인해 주세요.',409)
     return audio
 }
+async function finishVersions(run:any) {
+    if(run.state!=='completed'||!run.final_asset_id||run.cancel_requested)return []
+    const versions=await read(db.from('std_project_assets').select('id,project_id,metadata,asset_type,status,mime_type')
+        .eq('project_id',run.project_id).eq('metadata->>kind','story_finish_version')
+        .eq('metadata->>production_run_id',run.id).order('created_at',{ascending:false}).limit(5))
+    if(!versions?.length)return []
+    const master=await read(db.from('std_project_assets').select('metadata').eq('project_id',run.project_id).eq('id',run.final_asset_id).maybeSingle())
+    return versions.filter((asset:any)=>matchingFinishVersion(run,asset,master?.metadata))
+}
+
 export async function finishVoiceState(owner:string,id:string){
     const run=await ownedFinishRun(owner,id)
     const plan=await read(db.from('std_ai_chat_production_plans').select('settings').eq('id',run.plan_id).eq('owner_email',owner).maybeSingle())
@@ -46,7 +57,7 @@ export async function finishVoiceState(owner:string,id:string){
     const final=run.final_asset_id?await read(db.from('std_project_assets').select('review:metadata->review').eq('id',run.final_asset_id).eq('project_id',run.project_id).maybeSingle()):null
     const flowNotes=isFlowAllScenes(plan?.settings)?await read(db.from('std_project_assets').select('scene_number,notes:metadata->output_review->notes').eq('project_id',run.project_id).eq('mime_type',generationMime).eq('metadata->>production_run_id',run.id).eq('metadata->>state','ready').limit(1000)):[]
     const notes=await read(db.from('std_story_supervision_jobs').select('kind,notes:result->quality_notes').eq('run_id',run.id).eq('state','completed').order('created_at').limit(30))
-    return {phase:run.voice_phase,automatic:plan?.settings?.voice?.strategy==='codex_supervised',cast:cast.map((r:any)=>({role:r.role,label:r.label,sample_text:r.sample_text,selected_voice_id:r.selected_voice_id,selected_voice_name:r.selected_voice_name})),auditions,
+    return {versions:(await finishVersions(run).catch(()=>[])).map((a:any)=>({id:a.id,sha256:a.metadata.sha256})),phase:run.voice_phase,automatic:plan?.settings?.voice?.strategy==='codex_supervised',cast:cast.map((r:any)=>({role:r.role,label:r.label,sample_text:r.sample_text,selected_voice_id:r.selected_voice_id,selected_voice_name:r.selected_voice_name})),auditions,
         voice_asset_id:run.voice_asset_id,voice_sha256:run.voice_sha256,final_asset_id:run.final_asset_id,final_sha256:run.final_sha256,quality_notes:[...flowNotes.flatMap((n:any)=>(n.notes||[]).map((detail:string)=>({category:'flow',scene_number:n.scene_number,detail}))),...notes.flatMap((n:any)=>(n.notes||[]).map((v:any)=>typeof v==='string'?{category:n.kind,detail:v}:{category:n.kind,...v})),...(final?.review?.quality_notes||[])]}
 }
 export async function finishVoiceAction(owner:string,id:string,body:any){
@@ -206,7 +217,11 @@ export async function cancelFinishPending(run:any){
 export async function finishMedia(owner:string,id:string,assetId:string){
     const run=await ownedFinishRun(owner,id)
     const audition=await read(db.from('std_ai_chat_voice_auditions').select('id').eq('run_id',id).eq('asset_id',assetId).maybeSingle())
-    if(!audition&&![run.voice_asset_id,run.final_asset_id].includes(assetId))throw new ProductionPlanError('이 작업의 결과 파일을 찾지 못했습니다.',404)
+    if(!audition&&![run.voice_asset_id,run.final_asset_id].includes(assetId)){
+        const version=(await finishVersions(run)).find((a:any)=>a.id===assetId)
+        if(version)return {url:await createGcsSignedReadUrl({bucket:version.metadata.gcs_bucket,objectPath:version.metadata.gcs_path,expiresInMinutes:10}),sha256:version.metadata.sha256,mime_type:version.mime_type}
+        throw new ProductionPlanError('이 작업의 결과 파일을 찾지 못했습니다.',404)
+    }
     const asset=await read(db.from('std_project_assets').select('id,mime_type,metadata').eq('id',assetId).eq('project_id',run.project_id).maybeSingle())
     const m=asset?.metadata||{}
     if(!asset||!m.gcs_path||!m.sha256)throw new ProductionPlanError('저장된 결과 파일을 확인하지 못했습니다.',404)

@@ -138,3 +138,21 @@ def test_story_auto_foley_headroom_is_bounded_and_respects_speech_and_manual_mix
     for change in [dict(start=1.5),dict(start=2.2),dict(user_override=True),dict(volume_db=-60)]:
         manual={**cue,**change}
         assert story_foley_gain(manual,auto,rows,path)==manual
+
+
+def test_heartbeat_retries_only_transport_loss_and_observes_stop():
+    import requests
+    from unittest.mock import Mock
+    from motion_automation_worker import renew_render_lease,LeaseLost
+    stopped=Mock()
+    stopped.wait.return_value=False
+    transient=Mock(side_effect=[requests.exceptions.SSLError('transient'),{}])
+    renew_render_lease(transient,stopped)
+    assert transient.call_count==2
+    lost=Mock(side_effect=LeaseLost('stale'))
+    with pytest.raises(LeaseLost):renew_render_lease(lost,stopped)
+    assert lost.call_count==1
+    stopped.wait.return_value=True
+    aborted=Mock(side_effect=requests.Timeout())
+    renew_render_lease(aborted,stopped)
+    assert aborted.call_count==1

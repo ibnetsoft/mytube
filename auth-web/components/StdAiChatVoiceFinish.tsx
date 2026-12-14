@@ -35,6 +35,12 @@ export function StdAiChatVoiceFinish({run,api,onChanged}:{run:any;api:(path:stri
         {data?.voice_asset_id&&<><strong className="mt-2 block">{ui('완성 음성')}</strong><ResultMedia key={data.voice_asset_id} api={api} runId={run.id} assetId={data.voice_asset_id} label={ui('완성 음성')} onPlayed={()=>setPlayed(true)}/></>}
         {confirming&&<><p className="mt-2 text-slate-300">{ui('음성 수정은 씬 편집기에서 진행할 수 있습니다. 확인한 녹음과 타이밍을 유지해 최종 렌더합니다.')}</p><label className="mt-3 flex gap-2"><input type="checkbox" checked={reviewed} disabled={pending||!played} onChange={e=>setReviewed(e.target.checked)}/>{ui('완성 음성의 대사와 연기를 확인했습니다.')}</label><button type="button" disabled={pending||!played||!reviewed} onClick={()=>void action('review')} className="mt-2 rounded bg-blue-600 px-3 py-2 disabled:opacity-40">{ui('음성 확정·최종 렌더 시작')}</button></>}
         {run.stage==='voice'&&['waiting_input','failed'].includes(run.state)&&<button type="button" disabled={pending} onClick={()=>void action('refresh')} className="mt-2 block rounded border border-blue-400/30 px-2 py-1">{ui('현재 저장 음성 다시 불러오기')}</button>}
+        {run.state==='completed'&&data?.versions?.map((v:any,index:number)=>{
+            const label=ui('연출 보정본')+(data.versions.length>1?' '+(data.versions.length-index):'')
+            return <div key={v.id}><strong className="mt-3 block">{label}</strong>
+                <ResultMedia api={api} runId={run.id} assetId={v.id} label={label} video/>
+            </div>
+        })}
         {run.state==='completed'&&data?.final_asset_id&&<><strong className="mt-3 block">{ui('최종 영상')}</strong><ResultMedia key={data.final_asset_id} api={api} runId={run.id} assetId={data.final_asset_id} label={ui('최종 영상')} video/>{data.quality_notes?.length>0&&<details className="mt-2"><summary>{ui('출력 검토 메모')}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans">{data.quality_notes.map((n:any)=>ui([n.scene,n.category,n.detail||n.message||n.reason].filter(Boolean).join(' · '))).join('\n')}</pre></details>}</>}
         {error&&<p role="alert" className="mt-2 text-amber-200">{ui(error)}</p>}
     </section>
