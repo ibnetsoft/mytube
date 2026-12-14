@@ -13,3 +13,10 @@ assert.throws(()=>applyVoiceCast(same,selected.map(r=>({...r,selected_voice_id:'
 const validate=rt.load('stdAiChatFullProduction').validatedFullProductionSettings,settings={script:{...rt.load('stdAiChatProduction').scriptDefaults(),title:'Fixture',category:'Test'},voice:{strategy:'confirm_cast',notes:''},delivery:{target:'youtube',channel_id:18,visibility:'public'},allowed_stages:['script','images','voice','postproduction','render','youtube']}
 assert.throws(()=>validate(settings),/최종 영상 저장/)
 console.log('PASS: source-bound actual audition lines, confirmed gender, preference shortlist, explicit cast selection, preserved voices/text, timing-independent speech fence, upload exclusion')
+
+const unspecified={language:'ko',project_payload:{structure:{script_style:'story_animation_2d'},subtitles:[{text:'다시 보자.',scene_number:1,dialogue_speaker:'태린'}]}}
+const options=planVoiceAuditions(unspecified,catalog)[0]
+assert.equal(options.gender,'')
+assert.equal(options.candidates.length,3)
+assert(options.candidates.some(row=>row.voice_id==='male-1'))
+assert(options.candidates.some(row=>row.voice_id==='female-1'))

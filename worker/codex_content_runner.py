@@ -2605,6 +2605,11 @@ class CodexStagedContentRunner:
         work_dir.mkdir(parents=True, exist_ok=True)
         from worker.shorts_production import manual_stage_context
         shorts_context = manual_stage_context(job_id, context) if os.name == 'nt' else None
+        if shorts_context is None and os.name == 'nt' and job_id.startswith('manual-') and name.startswith('manual_1_'):
+            from worker.story_animation_guidance import script_step_input
+            shorts_context = script_step_input(context)
+            if shorts_context is not None and not model:
+                model = 'gpt-6.1-sol'
         inline_shorts = shorts_context is not None
         if inline_shorts: context = shorts_context
         # Changed instructions, rewritten text and QA feedback must never hit an old response.

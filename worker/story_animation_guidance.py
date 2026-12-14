@@ -37,3 +37,23 @@ def validate(value, request):
     names=[c['name'] for c in roster]
     if len(names)!=len(set(names)) or any(b.get('speaker') not in names for s in scenes for b in s.get('spoken_blocks',[]) if b.get('kind')=='dialogue'):
         raise ValueError('모든 대사 화자를 같은 고유 인물 이름에 연결하세요.')
+
+
+def script_step_input(context):
+    """Bound the Windows stdin payload for a confirmed 2D story's script and review."""
+    import hashlib
+    settings=context.get('confirmed_settings') or {}
+    if not applies(settings):
+        return None
+    data=dict(context,confirmed_settings=dict(settings))
+    guide=context.get('production_guidance','')
+    approved=context.get('approved_guidance','')
+    if data['confirmed_settings'].get('_approved_guidance') == approved:
+        data['confirmed_settings'].pop('_approved_guidance',None)
+    if guide:
+        data['production_guidance_sha256']=hashlib.sha256(guide.encode()).hexdigest()
+        data['approved_guidance']=approved.replace(guide,'[production_guidance]',1)
+        # This step writes the fictional script. Keep production, direction, completion,
+        # sound and voice rules. Exclude other series, delivery docs and incident logs.
+        data['production_guidance']=guide.partition('\n# 연출 수정 이력')[0]
+    return data

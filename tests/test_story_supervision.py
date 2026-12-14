@@ -54,7 +54,7 @@ def test_recovery_distinguishes_absent_windows_job_from_access_denied(tmp_path,m
     class Store:
         saved=None
         def request(self,method,table,**kw):
-            if method=='GET':return [{'id':'fixture','lease_token':'fixture','process_name':'owned-fixture'}],1
+            if method=='GET':return [{'id':'c11758b7-8c4c-40e2-918b-36a94af9c424','lease_token':'fixture','process_name':'owned-fixture'}],1
             self.saved=kw['body'];return True,None
     class Owner:
         handle=None
@@ -63,6 +63,27 @@ def test_recovery_distinguishes_absent_windows_job_from_access_denied(tmp_path,m
         def stop(self):return False
         def close(self):pass
     monkeypatch.setattr(worker,'OwnedExecution',Owner)
-    monkeypatch.setattr(worker,'os',SimpleNamespace(name='nt'))
+    monkeypatch.setattr(worker,'os',SimpleNamespace(name='nt',getenv=lambda key: None))
     store=Store();worker.recover(store,tmp_path,'fixture-worker')
     assert store.saved['p_stopped'] is confirmed
+
+
+def test_music_opt_out_preserves_effects():
+    payload={'settings':{'script':{'notes':'효과음 사용. 배경음악 없음. 음악 프롬프트 없음.'}}}
+    result=worker.validate_local({'music':{'prompt':'ignored'},'sfx':[{'id':'wind'}],'quality_notes':[]},
+                                {'kind':'sound','input':payload},None,None)
+    assert result['music'] is None and result['sfx']==[{'id':'wind'}]
+
+
+def test_reuse_in_progress_directory(tmp_path,monkeypatch):
+    import os
+    from types import SimpleNamespace
+    job='c11758b7-8c4c-40e2-918b-36a94af9c424'
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'local'))
+    monkeypatch.setattr(worker,'os',SimpleNamespace(name='nt',getenv=os.getenv,environ=os.environ))
+    isolated=worker.task_directory(tmp_path,job)
+    assert isolated==tmp_path/'local/AIRStudio/AIRWorker/state/story-execution'/job
+    old=tmp_path/'output/story-supervision'/job
+    old.mkdir(parents=True)
+    (old/'input.json').write_text('{}')
+    assert worker.task_directory(tmp_path,job)==old

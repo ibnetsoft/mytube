@@ -10,7 +10,7 @@ import {minuteGenres,minuteStorySettings,type MinuteGenre} from '@/lib/stdMinute
 import {storyAnimationDefaults} from '@/lib/stdStoryAnimation'
 import {FULL_PRODUCTION_CONTRACT,productionStageLabels,validatedFullProductionSettings,type FullProductionSettings,type ProductionChannel,type ProductionPlan} from '@/lib/stdAiChatFullProduction'
 
-export function StdAiChatProductionPlans({message,open,onClose,api,story=false}:{message:string;open:boolean;story?:boolean;onClose:()=>void;api:(path:string,body?:any)=>Promise<any>}) {
+export function StdAiChatProductionPlans({message,open,onClose,api,story=false,onReveal}:{onReveal?:()=>void;message:string;open:boolean;story?:boolean;onClose:()=>void;api:(path:string,body?:any)=>Promise<any>}) {
     const {ui}=useChatUi()
     const [plans,setPlans]=useState<ProductionPlan[]>([]),[channels,setChannels]=useState<ProductionChannel[]>([]),[error,setError]=useState(''),[copy,setCopy]=useState<ProductionPlan|null>(null),[refresh,setRefresh]=useState(0)
     const [startPlan,setStartPlan]=useState<ProductionPlan|null>(null),[starting,setStarting]=useState(false)
@@ -23,7 +23,25 @@ export function StdAiChatProductionPlans({message,open,onClose,api,story=false}:
         load();window.addEventListener('focus',load)
         return()=>{stopped=true;window.removeEventListener('focus',load)}
     },[api,refresh])
-    const saved=(plan:ProductionPlan)=>{setPlans(old=>[plan,...old.filter(row=>row.id!==plan.id)].slice(0,10));setCopy(null);onClose();setError('')}
+    const planList=useRef<HTMLDetailsElement>(null)
+    const [reveal,setReveal]=useState<string|null>(null)
+    useEffect(()=>{
+        if(!reveal||!planList.current)return
+        const root=planList.current
+        const card=Array.from(root.querySelectorAll<HTMLDetailsElement>('details[data-production-plan]'))
+            .find(el=>el.dataset.productionPlan===reveal)
+        if(!card)return
+        const frame=requestAnimationFrame(()=>{
+            root.open=true
+            card.open=true
+            const button=card.querySelector<HTMLButtonElement>('button[data-start-plan]')
+            button?.focus({preventScroll:true})
+            button?.scrollIntoView({block:'center',behavior:'instant'})
+            setReveal(null)
+        })
+        return ()=>cancelAnimationFrame(frame)
+    },[plans,reveal])
+    const saved=(plan:ProductionPlan)=>{onReveal?.();setReveal(plan.id);setPlans(old=>[plan,...old.filter(row=>row.id!==plan.id)].slice(0,10));setCopy(null);onClose();setError('')}
     const start=async()=>{
         if(!startPlan||startFlight.current)return
         startFlight.current=true;setStarting(true);setError('')
@@ -47,14 +65,14 @@ export function StdAiChatProductionPlans({message,open,onClose,api,story=false}:
         </div>}
         <StdAiChatProductionRuns api={api} refresh={refresh} plans={plans}/>
         {error&&<p role="alert" className="text-xs text-amber-200">{ui(error)} <button type="button" onClick={()=>setRefresh(n=>n+1)} className="underline">{ui('다시 불러오기')}</button></p>}
-        {plans.length>0&&<details className="rounded-xl border border-blue-400/30 bg-slate-900 p-3 text-xs" data-production-plans>
+        {plans.length>0&&<details ref={planList} className="rounded-xl border border-blue-400/30 bg-slate-900 p-3 text-xs" data-production-plans>
             <summary>{ui('전체 제작 설정')} · {ui('설정 저장됨')}</summary>
             <div className="mt-3 max-h-[50dvh] space-y-4 overflow-y-auto">{plans.map(plan=><details key={plan.id} className="border-t border-white/15 pt-2" data-production-plan={plan.id}>
                 <summary className="break-words">{String(plan.settings.script.title)}</summary>
                 <p className="my-2 whitespace-pre-wrap break-words text-slate-300">{plan.message}</p>
                 <ProductionPlanSummary settings={plan.settings}/>
                 <p className="mt-2 text-blue-200">{ui('설정이 저장되었습니다. 제작 시작을 눌러 실행할 수 있습니다.')}</p>
-                <button type="button" onClick={()=>{setError('');setStartPlan(plan)}} className="mr-2 mt-2 rounded bg-blue-600 px-2 py-1">{ui('제작 시작')}</button>
+                <button type="button" data-start-plan onClick={()=>{setError('');setStartPlan(plan)}} className="mr-2 mt-2 rounded bg-blue-600 px-2 py-1">{ui('제작 시작')}</button>
                 <button type="button" onClick={()=>setCopy(plan)} className="mt-2 rounded border border-blue-400/40 px-2 py-1">{ui('설정 복사·수정')}</button>
             </details>)}</div>
         </details>}

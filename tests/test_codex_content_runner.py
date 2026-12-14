@@ -228,7 +228,10 @@ def test_staged_runner_preserves_plan_script_media_dependency(monkeypatch, tmp_p
         if name == '02e_dialogue':
             return {'scenes': [{'scene_number': i, 'spans': []} for i in range(1, scene_count + 1)]}
         if name == '02j_v4_vocal_performance':
-            return {'scenes': [{'scene_number': i, 'cues': []} for i in range(1, scene_count + 1)]}
+            return {'scenes': [{'scene_number': i, 'cues': [{'tag': 'calm voice', 'before': text[:5],
+                     'occurrence': 1, 'reason': 'Quiet opening'}] if text.strip() else []}
+                    for i, scene in enumerate(context['scenes'], 1)
+                    for text in [scene.get('scene_text') or scene.get('narration') or '']]}
         if name == "02f_scene_visual_director":
             return {'topic_direction': {'genre': 'folktale', 'visual_language': 'illustrated_drama',
                     'reason': 'Restrained listening story', 'continuity_rules': ['Preserve screen direction']}, "scene_directions": [

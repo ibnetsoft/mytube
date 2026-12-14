@@ -118,7 +118,7 @@ export async function assembleStoredNarration(segments: Segment[], io: {
     const {audioBuffer,durations}=joined
     if(options.storyClock&&'speechTimeline' in joined){
         const timeline=joined.speechTimeline.map((t,index)=>({...t,text:segments[index].text,voice_id:segments[index].voiceId}))
-        return {audioBuffer,reused,generated,timeline,durationSeconds:joined.durationSeconds,sceneTimingStarts:storySceneStarts(options.storyClock,timeline,joined.durationSeconds)}
+        return {audioBuffer,reused,generated,timeline,durationSeconds:joined.durationSeconds,sceneTimingStarts:joined.actionStarts??storySceneStarts(options.storyClock,timeline,joined.durationSeconds)}
     }
     const timeline = durations.map((duration, index) => {
         const start = elapsed

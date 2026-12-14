@@ -1,3 +1,4 @@
+import {actionTiming,type StoryClock} from './stdStoryNarrationClock'
 import { execFile } from 'child_process'
 import { mkdtemp, writeFile, readFile, rm } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -8,7 +9,7 @@ const run=promisify(execFile), rate=44100
 const encoder=process.env.FFMPEG_PATH || ffmpeg
 
 /** Trim external quiet only. Internal pauses and source recordings stay intact. */
-export async function joinWithSpokenGap(clips:Buffer[], gapSeconds=.17,holds?:{leading:number;trailing:number;before:number[]}) {
+export async function joinWithSpokenGap(clips:Buffer[], gapSeconds=.17,holds?:Pick<StoryClock,'leading'|'trailing'|'before'>|StoryClock) {
     if(!encoder || !clips.length)throw Error('발화 간격을 구성할 음성이 없습니다.')
     const dir=await mkdtemp(path.join(tmpdir(),'air-spoken-gap-'))
     try {
@@ -30,19 +31,24 @@ export async function joinWithSpokenGap(clips:Buffer[], gapSeconds=.17,holds?:{l
         const joined:Buffer[]=[],speechTimeline:{start:number;end:number}[]=[]
         let elapsed=0
         const pad=(seconds:number)=>{const samples=Math.max(0,Math.round(seconds*rate));if(samples)joined.push(Buffer.alloc(samples*2));elapsed+=samples/rate;return samples/rate}
-        if(holds)pad(holds.leading-windows[0].lead)
+        const schedule=holds&&'numbers' in holds
+            ?actionTiming(holds,windows.map(w=>w.source_offset-w.source_onset),gapSeconds):undefined
+        if(holds)pad((schedule?.onsets[0]??holds.leading)-windows[0].lead)
         for(let i=0;i<parts.length;i++) {
             speechTimeline.push({start:elapsed+windows[i].lead,end:elapsed+parts[i].length/2/rate-windows[i].tail})
             joined.push(parts[i])
             elapsed+=parts[i].length/2/rate
             const desired=holds?.before[i+1]||gapSeconds
-            const gap=i<parts.length-1?pad(desired-windows[i].tail-windows[i+1].lead):0
+            const gap=i<parts.length-1?pad(schedule
+                ?schedule.onsets[i+1]-elapsed-windows[i+1].lead
+                :desired-windows[i].tail-windows[i+1].lead):0
             durations.push(parts[i].length/2/rate+gap)
         }
-        if(holds)pad(holds.trailing-windows.at(-1).tail)
+        if(schedule)pad(schedule.duration-elapsed)
+        else if(holds)pad(holds.trailing-windows.at(-1).tail)
         const source=path.join(dir,'joined.pcm'),output=path.join(dir,'narration.mp3')
         await writeFile(source,Buffer.concat(joined))
         await run(encoder,['-hide_banner','-loglevel','error','-nostdin','-y','-f','s16le','-ar',String(rate),'-ac','1','-i',source,'-c:a','libmp3lame','-b:a','128k','-write_xing','1',output],{timeout:60000})
-        return {audioBuffer:await readFile(output),durations,speechWindows:windows,gapSeconds,speechTimeline,durationSeconds:elapsed}
+        return {audioBuffer:await readFile(output),durations,speechWindows:windows,gapSeconds,speechTimeline,actionStarts:schedule?.starts,durationSeconds:Math.round(elapsed*rate)/rate}
     } finally { await rm(dir,{recursive:true,force:true}) }
 }
