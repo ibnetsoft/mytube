@@ -5,6 +5,9 @@ export const CHAT_LOCALE_KEY='air-ai-chat-locale'
 export function chatLocale(value:unknown):SupportedLocale{return ['ko','en','vi','th'].includes(String(value))?value as SupportedLocale:'ko'}
 // Interface text only. Authored messages, scripts, titles and media remain source-bound.
 export const CHAT_THAI:Record<string,string>={
+ '1분 2D 이야기':'เรื่องราว 2D ความยาว 1 นาที',
+ '장르를 고르면 위 주제로 1분 제작 설정을 보여 줍니다. 검토 후 수정할 수 있습니다.':'เลือกแนวเรื่องเพื่อดูการตั้งค่าวิดีโอ 1 นาทีจากหัวข้อด้านบน คุณตรวจสอบและแก้ไขได้',
+ '판타지 웹툰':'เว็บตูนแฟนตาซี','일상 드라마':'ละครชีวิตประจำวัน','미스터리':'เรื่องลึกลับ',
  'Flow 전체 씬 영상·자막·음향':'วิดีโอทุกฉากด้วย Flow · คำบรรยาย · เสียง',
  '전체 씬 영상 · Flow':'วิดีโอทุกฉาก · Flow','전체 씬 자동 적용':'ใช้กับทุกฉากอัตโนมัติ',
  '모든 씬을 Flow 영상클립으로 제작합니다. 확정 음성에 맞춘 5초·8초 클립을 순서대로 생성하고 검증 후 최종 조립합니다. 로그인된 Flow 작업 컴퓨터가 필요합니다.':'สร้างคลิปทุกฉากด้วย Flow ตามเสียงที่ยืนยันแล้ว สร้างคลิป 5 หรือ 8 วินาทีทีละฉาก ตรวจสอบก่อนประกอบวิดีโอ ต้องมีเครื่องที่เข้าสู่ระบบ Flow',

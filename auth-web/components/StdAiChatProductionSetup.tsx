@@ -6,6 +6,7 @@ import {useEffect,useRef,useState} from 'react'
 import {useChatUi} from './StdAiChatLocale'
 import {StdAiChatProductionRuns} from './StdAiChatProductionRuns'
 import {scriptDefaults,scriptFields,scriptOptionLabels} from '@/lib/stdAiChatProduction'
+import {minuteGenres,minuteStorySettings,type MinuteGenre} from '@/lib/stdMinuteStory'
 import {storyAnimationDefaults} from '@/lib/stdStoryAnimation'
 import {FULL_PRODUCTION_CONTRACT,productionStageLabels,validatedFullProductionSettings,type FullProductionSettings,type ProductionChannel,type ProductionPlan} from '@/lib/stdAiChatFullProduction'
 
@@ -73,6 +74,7 @@ export function ProductionPlanSummary({settings}:{settings:FullProductionSetting
 
 export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose,story=false}:{message:string;initial?:FullProductionSettings;story?:boolean;api:(path:string,body?:any)=>Promise<any>;onSaved:(plan:ProductionPlan)=>void;onClose:()=>void}) {
     const {locale,ui}=useChatUi()
+    const [offerMinute,setOfferMinute]=useState(!initial)
     const [script,setScript]=useState<Record<string,string|number>>(()=>({...story?storyAnimationDefaults(message).script:{...scriptDefaults(),title:message.slice(0,200)},...initial?.script}))
     const [voice,setVoice]=useState<FullProductionSettings['voice']>(()=>initial?.voice||(story?storyAnimationDefaults(message).voice:{strategy:'audition_select',notes:''}))
     const delivery:FullProductionSettings['delivery']={target:'render',channel_id:null,visibility:'private'}
@@ -89,6 +91,19 @@ export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose,st
             onSaved(result.plan)
         }catch(e){setError(e instanceof Error?e.message:'전체 제작 설정을 저장하지 못했습니다.')}
         finally{flight.current=false;setSaving(false)}
+    }
+    const previewMinute=(genre:MinuteGenre)=>{
+        try {
+            const proposed=minuteStorySettings(message,genre)
+            setScript(proposed.script)
+            setVoice(proposed.voice)
+            setOfferMinute(false)
+            setError('')
+            setConfirmed(false)
+            setReview(true)
+        } catch(e) {
+            setError(e instanceof Error?e.message:ui('전체 제작 설정을 확인해 주세요.'))
+        }
     }
     const edit=()=>{setReview(false);setConfirmed(false);setError('');saveId.current=crypto.randomUUID()}
     return <div ref={root} role="dialog" aria-modal="true" aria-labelledby="production-setup-title" className="fixed inset-0 z-50 flex flex-col bg-slate-950 p-4" onKeyDown={event=>{
@@ -107,12 +122,21 @@ export function StdAiChatProductionSetup({message,initial,api,onSaved,onClose,st
                     <ProductionPlanSummary settings={settings}/>
                     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving} onChange={e=>setConfirmed(e.target.checked)}/>{ui('위 설정과 허용할 제작 단계를 확인했습니다.')}</label>
                 </>:<>
+                    {offerMinute&&<section className="rounded-xl border border-sky-400/30 bg-sky-400/5 p-3" data-minute-story>
+                        <h3 className="text-sm font-semibold text-sky-100">{ui('1분 2D 이야기')}</h3>
+                        <p className="my-2 text-xs leading-5 text-slate-300">{ui('장르를 고르면 위 주제로 1분 제작 설정을 보여 줍니다. 검토 후 수정할 수 있습니다.')}</p>
+                        <div className="flex flex-wrap gap-2">
+                            {(Object.keys(minuteGenres) as MinuteGenre[]).map(key=><button key={key} type="button"
+                                className="min-h-10 rounded-lg border border-sky-300/30 bg-slate-900 px-3 text-sm hover:bg-sky-900 focus-visible:outline-sky-300"
+                                onClick={()=>previewMinute(key)}>{ui(minuteGenres[key].label)}</button>)}
+                        </div>
+                    </section>}
                     {script.script_style==='story_animation_2d'&&<p className="rounded-xl border border-lime-300/25 bg-lime-300/5 p-3 text-sm">주제 → 대본 → 인물·포즈 원화 → 성우 비교·선택 → 장면 연기·음향 → 최종 영상. 설정을 확인하고 시작하면 중간 선택은 Codex가 감독합니다.</p>}
                     {isFlowAllScenes(script)&&<p className="rounded border border-blue-400/30 p-2 text-xs">{ui('모든 씬을 Flow 영상클립으로 제작합니다. 확정 음성에 맞춘 5초·8초 클립을 순서대로 생성하고 검증 후 최종 조립합니다. 로그인된 Flow 작업 컴퓨터가 필요합니다.')}</p>}
-                    <fieldset disabled={saving} className="space-y-3"><legend className="mb-2 text-sm font-semibold">{ui('대본·이미지 제작 설정')}</legend>
+                    <fieldset onChange={()=>setOfferMinute(false)} disabled={saving} className="space-y-3"><legend className="mb-2 text-sm font-semibold">{ui('대본·이미지 제작 설정')}</legend>
                         {scriptFields.map(field=><label key={field.key} className="block text-xs">{ui(field.label)}{'options' in field?<select disabled={isFlowAllScenes(script)&&['parallax_mode','image_layer_mode','character_state_count'].includes(field.key)} value={script[field.key]} onChange={e=>setScript(old=>flowModeSettings({...old,[field.key]:typeof field.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2">{field.options.map(value=><option key={value} value={value}>{ui(scriptOptionLabels[String(value)]||value)}</option>)}</select>:<input disabled={isFlowAllScenes(script)&&['required_video_scene_count','image_layer_scene_start','image_layer_scene_end','character_state_scene_start','character_state_scene_end'].includes(field.key)} autoFocus={field.key==='title'} type={typeof field.value==='number'?'number':'text'} min={'min' in field?field.min:undefined} max={'max' in field?field.max:undefined} maxLength={field.key==='notes'?4000:field.key==='youtube_url'?2048:200} value={script[field.key]} required={!['notes','youtube_url'].includes(field.key)} onChange={e=>setScript(old=>flowModeSettings({...old,[field.key]:typeof field.value==='number'?Number(e.target.value):e.target.value}))} className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2"/>}</label>)}
                     </fieldset>
-                    <fieldset disabled={saving} className="space-y-3 border-t border-white/15 pt-3"><legend className="text-sm font-semibold">{ui('음성 제작')}</legend>
+                    <fieldset onChange={()=>setOfferMinute(false)} disabled={saving} className="space-y-3 border-t border-white/15 pt-3"><legend className="text-sm font-semibold">{ui('음성 제작')}</legend>
                         <label className="block text-xs">{ui('음성 선택 방식')}<select value={voice.strategy} onChange={e=>setVoice(old=>({...old,strategy:e.target.value as typeof voice.strategy}))} className="mt-1 block w-full rounded bg-slate-900 p-2"><option value="codex_supervised">{ui('Codex 감독 · 자동 비교·선택·검토')}</option><option value="audition_select">{ui('캐릭터별 실제 음성 비교 후 선택')}</option><option value="confirm_cast">{ui('음성 후보 확인 후 제작')}</option></select></label>
                         <label className="block text-xs">{ui('음성 요청')}<textarea value={voice.notes} maxLength={2000} rows={2} onChange={e=>setVoice(old=>({...old,notes:e.target.value}))} placeholder={ui('선호하는 목소리·기존 성우·발음 요청(선택)')} className="mt-1 block w-full rounded bg-slate-900 p-2"/></label>
                     </fieldset>
