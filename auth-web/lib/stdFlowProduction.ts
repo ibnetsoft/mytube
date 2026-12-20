@@ -4,43 +4,56 @@ import {lipSyncSceneStarts,recordedSceneClockEnd} from './stdRecordedSceneClock'
 import {scenePanelSource} from './stdScenePanelSource'
 import {generationMime,submitPromptRequest} from './stdSceneVideoRequests'
 import {assetMatchesContentRevision} from './stdContentIdentity'
+import {isShoppingAutomation} from './stdShoppingSettings'
+import {shortsSelectedVideoScenes,shortsVideoPromptForScene} from './stdShortsProduction'
 
 async function read(query:any){const r=await query;if(r.error)throw Error('Flow 제작 상태를 확인하지 못했습니다.');return r.data}
 /** Called after voice lock, one durable queue boundary per invocation. */
 export async function advanceFlowClips(run:any,project:any,audio:any):Promise<string|null> {
-    if(!isFlowAllScenes(run.plan.settings))return null
+    const shopping=isShoppingAutomation(run.plan.settings)
+    if(!shopping&&!isFlowAllScenes(run.plan.settings))return null
     const scenes=await read(db.from('std_project_scenes').select('*').eq('project_id',project.id).order('scene_number').limit(1000))
     if(!scenes.length||scenes.length!==run.scene_count)throw Error('전체 Flow 씬 목록이 변경되었습니다.')
     const starts=lipSyncSceneStarts(project,scenes,audio,true),end=recordedSceneClockEnd(audio,true)
     starts[0]=0
     // Validate every finalized interval before paying for the first clip.
     const lengths=scenes.map((_:any,i:number)=>(starts[i+1]??end)-starts[i])
-    const durations=lengths.map((s:number,i:number)=>flowSceneDuration(s,scenes[i].scene_number))
+    const selected=shopping?shortsSelectedVideoScenes(project):null
+    if(shopping&&selected===null)throw Error('쇼핑쇼츠의 선택 영상 계획을 확인하세요.')
+    const durations=lengths.map((s:number,i:number)=>shopping?8:flowSceneDuration(s,scenes[i].scene_number))
     for(let i=0;i<scenes.length;i++) {
         const scene=scenes[i],number=scene.scene_number
+        if(shopping&&!selected!.includes(number))continue
         const assets=await read(db.from('std_project_assets').select('*').eq('project_id',project.id).eq('scene_number',number)
             .in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100))
         const job=assets.find((a:any)=>a.mime_type===generationMime&&a.metadata?.production_run_id===run.id)
+        let retryOf:string|null=null
         if(job){
             const m=job.metadata
             if(m.input.scene_revision!==scene.updated_at)throw Error(`${number}번 씬이 Flow 접수 후 변경되었습니다. 원본과 생성 기록을 확인해 주세요.`)
-            if(['failed','stale','cancelled'].includes(m.state))throw Error(`${number}번 씬 Flow: ${m.error||m.state}`)
+            if(['failed','stale','cancelled'].includes(m.state)){
+                const after=run.voice_review?.shopping_retry_after||''
+                const count=assets.filter((a:any)=>a.mime_type===generationMime&&a.metadata?.production_run_id===run.id&&(!after||Date.parse(a.created_at)>Date.parse(after))).length
+                if(shopping&&m.state==='failed'&&count<3)retryOf=job.id
+                else throw Error(`${number}번 씬 Flow: ${m.error||m.state}`)
+            }
             if(m.state==='ready'){
                 const clip=assets.find((a:any)=>a.id===m.clip_id&&a.asset_type==='video'&&a.metadata?.provider==='flow'&&a.metadata?.generation_job_id===job.id&&assetMatchesContentRevision(project,a))
                 if(!clip||clip.metadata?.sha256!==m.registration_readback?.sha256)throw Error(`${number}번 씬 Flow 결과의 파일·등록 연결을 확인해 주세요.`)
-                if(Number(m.input.scene_duration)+.04<lengths[i])throw Error(`${number}번 씬의 확정 길이가 생성 클립보다 길어졌습니다. 씬 구성을 확인해 주세요.`)
+                if(!shopping&&Number(m.input.scene_duration)+.04<lengths[i])throw Error(`${number}번 씬의 확정 길이가 생성 클립보다 길어졌습니다. 씬 구성을 확인해 주세요.`)
                 continue
             }
-            return `전체 씬 Flow 영상 ${i+1}/${scenes.length} · ${m.phase||'대기'}`
+            if(!retryOf)return `${shopping?'쇼핑쇼츠 선택':'전체 씬'} Flow 영상 ${i+1}/${scenes.length} · ${m.phase||'대기'}`
         }
         const source=scenePanelSource(project,scene,assets)
         if(!source)throw Error(`${number}번 씬의 검토된 원화를 확인해 주세요.`)
         const response=await submitPromptRequest(new Request('https://studio.airing.work/api/std/projects/'+project.id+'/scene-video',{
-            method:'POST',body:JSON.stringify({scene_number:number,image_url:source.url,duration:durations[i],scene_seconds:lengths[i],aspect:'16:9',camera:'fixed',
-                instructions:'전체 씬 Flow 제작. 현재 씬의 대본·원화와 앞뒤 연속성을 지키고, 고정 카메라에서 짧고 읽기 쉬운 손짓·시선·표정 연기를 구성하세요. 캐릭터 이동·달리기·정지화면 반복 없이 씬 길이를 채우고 생성 음성은 제외하세요.',existing_prompt:scene.video_prompt||''})
+            method:'POST',body:JSON.stringify({scene_number:number,image_url:source.url,...(retryOf?{retry_of:retryOf}:{}),duration:durations[i],scene_seconds:shopping?Math.min(8,lengths[i]):lengths[i],aspect:shopping?'9:16':'16:9',camera:'fixed',
+                instructions:shopping?'쇼핑쇼츠 선택 영상. 현재 상품·모델 원본을 보존하고 승인된 짧은 제자리 동작만 수행하세요. 고정 카메라, 얼굴·상품 디테일 보호, 무음. 상품 기능·착용 효과를 창작하지 마세요.':'전체 씬 Flow 제작. 현재 씬의 대본·원화와 앞뒤 연속성을 지키고, 고정 카메라에서 짧고 읽기 쉬운 손짓·시선·표정 연기를 구성하세요. 캐릭터 이동·달리기·정지화면 반복 없이 씬 길이를 채우고 생성 음성은 제외하세요.',existing_prompt:shopping?shortsVideoPromptForScene(project,number):scene.video_prompt||''})
         }),{params:{projectId:project.id}},true,{context:{project,scene,owner:run.owner_email,userId:project.user_id},project,assets,batchId:run.id,productionRun:run})
         const result=await response.json()
         if(!response.ok||!result.job)throw Error(result.error||`${number}번 씬 Flow 접수 실패`)
+        if(shopping&&result.job.batch_id!==run.id)throw Error(`${number}번 씬에 다른 영상 생성 작업이 있습니다. 현재 작업을 보존했습니다.`)
         return `전체 씬 Flow 영상 ${i+1}/${scenes.length} · 생성 요청 접수`
     }
     return null

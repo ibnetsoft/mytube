@@ -928,7 +928,7 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
     return resolved
 }
 
-export async function enqueueStdProjectRender(projectId: string, automatic?: { jobId: string; taskId: string }) {
+export async function enqueueStdProjectRender(projectId: string, automatic?: { jobId: string; taskId: string; shoppingRunId?: string }) {
     const { project, scenes, assets } = (automatic && await frozenRenderBundle(projectId, automatic.jobId)) || await loadBundle(projectId)
     if(hasAmbientLoops(project)||hasWuxiaMouths(project))throw new Error('보조 움직임·입모양은 통합워커의 AE 제출 경로에서 제작해 주세요. 일반 슬라이드 렌더로 생략하지 않습니다.')
     const engineError=productionEngineError(project)
@@ -1003,7 +1003,7 @@ export async function enqueueStdProjectRender(projectId: string, automatic?: { j
     const metadata = {
         final_renderer:renderConfig.final_renderer,
         final_renderer_profile:renderConfig.final_renderer_contract?.profile,
-        ...(automatic ? { ae_mouth_job_id: automatic.jobId } : {}),
+        ...(automatic ? { ae_mouth_job_id: automatic.jobId,...(automatic.shoppingRunId?{shopping_production_run_id:automatic.shoppingRunId}:{}) } : {}),
         ...(project.project_payload?.submission_pipeline_version === 2 ? { pipeline_version: 2, pipeline_run_id: project.progress_payload?.pipeline_run_id } : {}),
         queue_scope: 'remote_render',
         worker_platform: 'korea_render_pc',

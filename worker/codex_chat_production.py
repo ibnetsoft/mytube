@@ -24,10 +24,13 @@ def script(request, root):
     if request['receipt'].get('confirmed') is not True:raise ValueError('Settings confirmation required')
     settings={**settings,'mode':'new','settings_confirmed':True,'manual_stages':True,
               'generate_publish_package':False,'generate_bgm_prompt':False,'web_brief':{'ai_chat_request':request['message'],'source':'ai_chat'}}
+    from worker.shopping_automatic import settings_for, complete_plans, CONTRACT as SHOPPING
+    automatic=(settings.get('shopping') or {}).get('contract')==SHOPPING
+    if automatic:settings=settings_for(settings,request['message'])
     for key in ('image_layer_scene_start','image_layer_scene_end','character_state_scene_start','character_state_scene_end'):
         if not settings.get(key):settings[key]=None
     parsed=StartRequest.model_validate(settings)
-    identity=uuid.uuid5(uuid.UUID(request['id']),str(request['attempt'])).hex
+    identity=uuid.uuid5(uuid.UUID(request['id']),'shopping-plan' if automatic else str(request['attempt'])).hex
     directory=root/'output/codex-local-console'/identity
     directory.mkdir(parents=True,exist_ok=True)
     worker=os.getenv('AIR_SCRIPT_WORKER_ID') or hashlib.sha256((socket.gethostname()+str(root)).encode()).hexdigest()[:24]
@@ -36,6 +39,12 @@ def script(request, root):
     bundle={'job':{'id':identity,'worker_id':worker,'mode':'new','title':parsed.title,'status':'running','stage':'대본 생성 시작',
                    'created_at':now,'updated_at':now,'published':False,'ai_chat_request_id':request['id'],'ai_chat_attempt':request['attempt'],
                    'ai_chat_owner':request['owner_email']},'request':parsed.model_dump(),'source':{},'candidate':{},'references':[]}
+    resumed=None
+    if automatic and (directory/'candidate.json').is_file() and (directory/'request.json').is_file():
+        previous=json.loads((directory/'request.json').read_text(encoding='utf-8'))
+        if (previous.get('web_brief') or {}).get('shopping_automation')!=settings['shopping']:raise ValueError('자동 쇼핑쇼츠의 확정 설정이 바뀌었습니다.')
+        resumed=json.loads((directory/'candidate.json').read_text(encoding='utf-8'))
+        bundle['request']=previous;bundle['candidate']=resumed
     def save(stage=None):
         if stage:bundle['job'].update(stage=stage,updated_at=time.time())
         revision=store.save(bundle);bundle['job']['storage_revision']=revision
@@ -45,7 +54,15 @@ def script(request, root):
         if stage:emit({'type':'production.stage','detail':stage})
     save('대본워커 · 확정 설정으로 대본 생성')
     try:
-        candidate=produce(identity,parsed.model_dump(),None,directory,lambda stage:save(stage))
+        effective=bundle['request'] if resumed else parsed.model_dump()
+        candidate=resumed or produce(identity,effective,None,directory,lambda stage:save(stage))
+        if automatic:
+            def checkpoint_candidate(value):
+                bundle['candidate']=value
+                bundle['request']=effective
+                save('쇼핑쇼츠 · 생성·독립 검토를 마친 기획 단계 저장')
+            candidate=complete_plans(candidate,effective,identity,lambda stage:save(stage),checkpoint_candidate)
+            bundle['request']=effective
         script_text=candidate.get('action_script') or candidate.get('script')
         if not isinstance(script_text,str) or not script_text.strip():raise ValueError('Generated script is empty')
         if parsed.production_mode == 'flow_all_scenes':
@@ -53,8 +70,10 @@ def script(request, root):
             # only after the confirmed script exists; no sentinel or schema change.
             bundle['request']['required_video_scene_count'] = len(candidate['structure']['scenes'])
         bundle['candidate']=candidate
+        # Legacy chat supervisor's source receipt uses this status. Automatic
+        # stage approvals are source-bound in the workflow, not a user wait gate.
         bundle['job'].update(status='awaiting_approval',candidate_hash=digest(candidate),manual_workflow=state_summary(candidate['manual_workflow']))
-        save('대본 초안 저장·검토 완료 · 다음 단계는 별도 요청')
+        save('쇼핑쇼츠 대본·제작 지침 저장 완료 · 이미지 제작 연결' if automatic else '대본 초안 저장·검토 완료 · 다음 단계는 별도 요청')
         (directory/'candidate.md').write_text(script_text,encoding='utf-8')
         result={'contract':'ai_chat_script_result/v1','request_id':request['id'],'attempt':request['attempt'],
                 'job_id':identity,'script':script_text,'quality_notes':candidate.get('quality_notes',[]),'sha256':hashlib.sha256(script_text.encode()).hexdigest()}

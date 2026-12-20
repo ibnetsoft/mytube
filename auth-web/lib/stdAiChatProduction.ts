@@ -1,4 +1,5 @@
 import {isFlowAllScenes} from './stdFlowAllScenes'
+import {validatedShoppingSettings} from './stdShoppingSettings'
 
 // Explicit effective settings sent unchanged to the local script worker.
 export const scriptFields = [
@@ -27,8 +28,9 @@ export const scriptFields = [
 export const scriptOptionLabels:Record<string,string>={flow_all_scenes:'전체 씬 영상 · Flow',standard:'기본 영상',moving_comic:'모션 웹툰',story:'이야기',story_animation_2d:'2D 이야기 자동 제작',japanese_historical_documentary:'일본 역사 다큐',japanese_domestic_drama:'일본 생활극',ko:'한국어',en:'영어',ja:'일본어',es:'스페인어',auto:'자동',japanese_folktale:'일본 야담',vertical_webtoon_speed:'세로 웹툰',selective:'선택 씬',all_scenes:'모든 씬',hybrid:'선택 레이어',full_psd:'전체 레이어'}
 export const scriptDefaults = () => Object.fromEntries(scriptFields.map(f=>[f.key,f.value])) as Record<string,string|number>
 export function validatedScriptSettings(value:any) {
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==scriptFields.length)throw Error('모든 제작 설정을 확인해 주세요.')
- const result:Record<string,string|number>={}
+ const shopping=value?.shopping?validatedShoppingSettings(value.shopping):null
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==scriptFields.length+(shopping?1:0))throw Error('모든 제작 설정을 확인해 주세요.')
+ const result:Record<string,any>={}
  for(const f of scriptFields){
   const v=value[f.key]
   if(typeof v!==typeof f.value||typeof v==='string'&&(v.length>(f.key==='notes'?4000:f.key==='youtube_url'?2048:200)||!v.trim()&&!['notes','youtube_url'].includes(f.key)))throw Error(f.label+'을 확인해 주세요.')
@@ -42,5 +44,9 @@ export function validatedScriptSettings(value:any) {
  if(result.production_mode!=='standard'&&result.character_state_count)throw Error('상태 레이어는 기본 제작에서 사용하세요.')
  if(Boolean(result.image_layer_scene_start)!==Boolean(result.image_layer_scene_end)||Number(result.image_layer_scene_start)>Number(result.image_layer_scene_end))throw Error('레이어 범위를 확인해 주세요.')
  if(result.character_state_count&&(!result.character_state_scene_start||!result.character_state_scene_end||Number(result.character_state_scene_start)>Number(result.character_state_scene_end)))throw Error('상태 레이어 범위를 확인해 주세요.')
+ if(shopping){
+  if(result.production_mode!=='standard'||result.script_style!=='story'||result.language!=='ko'||result.required_video_scene_count!==0||result.parallax_mode!=='selective'||result.image_layer_mode!=='hybrid'||result.character_state_count!==0)throw Error('쇼핑쇼츠는 기본 제작·한국어·레이어 분리 없음으로 시작하세요.')
+  result.shopping=shopping
+ }
  return result
 }

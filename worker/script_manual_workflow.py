@@ -166,6 +166,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
                 workflow['shopping_product_analysis'] = analyze_product(url, runner, identity, notify,
                     provided_details=details, shopping_production=request['web_brief'].get('shopping_production'),
                     shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'))
+            from worker.shopping_automatic import prepare_media
+            prepare_media(workflow['shopping_product_analysis'],request,runner,identity)
             apply(request, workflow['shopping_product_analysis'])
             if request.get('_shopping_reviewed_product_views'):
                 from worker.shopping_asset_library import bind_product_views
@@ -183,6 +185,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
         context['shopping_product_analysis'] = copy.deepcopy(workflow['shopping_product_analysis'])
         from worker.shopping_asset_library import stage_context
         context.update(stage_context(workflow['shopping_product_analysis']))
+        media=workflow['shopping_product_analysis'].get('automatic_media')
+        if media:context['_local_image_paths']=media['referenced_image_paths']
         current=workflow['stages'][index].get('output') if index<len(workflow['stages']) else None
         if current:
             context['current_step_output']=copy.deepcopy(current)
@@ -213,6 +217,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
     if index == 0 and story_animation(request): shopping_task += '\n' + STORY_TASK
     from worker.flow_all_scenes import task_for
     step_task = task_for(index, request, TASKS[index])
+    if (request.get('web_brief') or {}).get('shopping_automation'):
+        step_task+='\nAutomatic shopping scope: use the confirmed creative constraints in web_brief. No further user stage approval is expected. For step 5 return zero SFX cues (no music/SFX requested). Do not invent measurements, benefits, reviews, discounts or before/after effects. The output remains a plan until real media generation.'
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
         f'manual_{index+1}_{workflow["revision"]}',context,step_task + stage_task(index, request) + shopping_task,validate_generated)
     if index == 0:

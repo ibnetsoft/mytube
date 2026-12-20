@@ -5,6 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
 import ShoppingShortsPlanner from './ShoppingShortsPlanner'
+import ShoppingShortsStudio from './ShoppingShortsStudio'
 import { SHORTS_STRUCTURES } from '@/lib/stdShortsProduction'
 
 const imageStyles = [
@@ -79,7 +80,8 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             <div><h2 className="font-semibold">2D 밈 애니메이션</h2><p className="mt-1 text-sm text-gray-400">캐릭터 연기·표정·자막을 음악 박자에 맞춰 편집하고 영상 파일로 출력합니다.</p></div>
             <Link href="/std/meme-animation" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-slate-950">밈 애니메이션 만들기 ↗</Link>
         </div>
-        <TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
+        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option></select></label>
+        {shopping?<ShoppingShortsStudio headers={headers} locale={locale}/>:<><TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
             const form = topicForm.current
             const url = form?.elements.namedItem('youtube_url') as HTMLInputElement | null
             const title = form?.elements.namedItem('title') as HTMLInputElement | null
@@ -111,7 +113,6 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             finally { inFlight.current = false; setBusy(false) }
         }}>
             <fieldset disabled={busy} className="space-y-5">
-                <label className="block">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option></select></label>
                 {shopping && <ShoppingShortsPlanner headers={headers} locale={locale} busy={busy}/>}
                 {shorts && <div className="grid gap-4 rounded-lg border border-cyan-500/30 p-4 sm:grid-cols-2">
                     <label>{ui('목표 길이 (초)')}<input aria-label="쇼츠 목표 길이" name="target_seconds" type="number" min={10} max={180} step={1} defaultValue={60} required className={input}/></label>
@@ -208,7 +209,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                 {!shopping && <details><summary className="cursor-pointer text-gray-300">{ui('참고 자막·영상 요약 직접 입력 (선택)')}</summary><textarea name="transcript" maxLength={40000} rows={6} className={input} placeholder={ui('유튜브 자막을 가져오지 못하는 경우 사용할 자료를 입력하세요.')} /><p className="mt-2 text-gray-400">{ui('URL을 입력하면 승인 후 자막을 수집합니다. 직접 입력한 자료가 있으면 이를 우선 사용합니다.')}</p></details>}
                 <button disabled={busy || reading} className="rounded-lg bg-indigo-500 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? ui('등록 중…') : reading ? ui('이미지 읽는 중…') : ui('토픽 등록 · 승인 요청')}</button>
             </fieldset>
-        </form>
+        </form></>}
         <div className="rounded-xl border border-white/10 p-5"><div className="flex justify-between items-center"><h2 className="text-lg font-semibold">{ui('내 등록 토픽')}</h2><button type="button" onClick={() => void load()} className="text-indigo-300">{ui('새로고침')}</button></div>
             {!items.length && <p className="py-6 text-gray-400">{loading ? ui('불러오는 중…') : ui('등록한 토픽이 없습니다.')}</p>}
             {items.map(item => <article key={item.id} className="border-t border-white/10 py-4 mt-3"><div className="flex justify-between gap-3"><strong>{item.title}</strong><span className="text-indigo-300">{ui(statuses[item.job_status || item.status] || item.status)}</span></div><p className="mt-1 text-gray-500">{new Date(item.created_at).toLocaleString(locale)} · {ui('AE 씬 전달 방식')}: {ui('GCS 업로드')}</p>{item.content_type === 'shopping_shorts' && <><p className="mt-2 break-all text-xs text-cyan-200">{ui('쇼핑 쇼츠')} · {item.product_url}</p>{item.job_stage && <p className="mt-1 text-xs text-gray-400">{item.job_stage}</p>}{item.job_error && ['failed','interrupted'].includes(item.job_status || '') && <p className="mt-2 whitespace-pre-wrap text-sm text-red-300">{item.job_error}</p>}</>}{item.review_note && <p className="mt-2 whitespace-pre-wrap">{ui('검토 의견')}: {item.review_note}</p>}</article>)}

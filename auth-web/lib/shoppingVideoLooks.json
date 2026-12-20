@@ -1,0 +1,8 @@
+{
+  "clean_studio":{"label":"깔끔한 스튜디오","direction":"Neutral studio lighting and a clean background. Preserve the exact product colors, shape, seams and markings; keep the product prominent."},
+  "minimal_premium":{"label":"미니멀 프리미엄","direction":"Restrained neutral palette, generous clear space and selective close product details. Preserve original product appearance; keep all copy editable."},
+  "cinematic_luxury":{"label":"시네마틱 럭셔리","direction":"Controlled cinematic lighting and deliberate framing. Preserve product color and material identity; do not invent metallic finishes, logos or product features."},
+  "natural_lifestyle":{"label":"내추럴 라이프스타일","direction":"Source-supported everyday use or wearing context with natural light. Preserve product proportions and identity. Do not fabricate a usage test or an observed result."},
+  "bold_colorful":{"label":"대담하고 컬러풀","direction":"Bold surrounding color blocks and clear visual rhythm. Keep actual product colors unchanged and keep essential product details and faces clear."},
+  "futuristic_tech":{"label":"미래형 테크","direction":"Precise clean technical presentation and editable sourced-spec graphics. Do not invent screens, ports, performance figures or functions."}
+}

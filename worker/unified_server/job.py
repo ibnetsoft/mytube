@@ -18,6 +18,8 @@ def director_needs_engine_slot(mode,fast_patch=False,queued_scene_tools=False):
 def main(file):
     payload=json.loads(Path(file).read_text(encoding='utf-8'));record=payload['record'];directory=Path(payload['directory']).resolve()
     if Path(file).resolve().parent!=directory:raise ValueError('Invalid per-attempt directory')
+    from worker.shopping_runtime_bridge import route
+    if route(file,payload):return
     stop=threading.Event()
     def watch():
         while not stop.wait(.25):

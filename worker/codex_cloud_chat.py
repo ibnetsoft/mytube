@@ -194,8 +194,13 @@ class CloudExecutor(LocalChat):
                 from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
+                source=script_source(self)
+                for path in (source or {}).get('shopping_handoff',{}).get('referenced_image_paths',[]):
+                    resolved=Path(path).resolve()
+                    if not resolved.is_relative_to((self.workspace/'output/codex-local-console').resolve()) or not resolved.is_file():raise ValueError('검수된 쇼핑 원본 파일 범위가 다릅니다.')
+                    command[-1:-1]=['--image',str(resolved)]
                 failed=False;native_calls=set()
-                for event in self.stream(command,image_prompt(self.record,directory,script_source(self))):
+                for event in self.stream(command,image_prompt(self.record,directory,source)):
                     self.check_cancel()
                     if event.get('type')=='thread.started':self.task['_production_thread_id']=event.get('thread_id');self.save()
                     if event.get('type') in ('turn.failed','error'):failed=True

@@ -1,8 +1,9 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript')
 function load(name,mocks={}){
  const file=path.resolve('lib',name+'.ts'),out={}
- new Function('exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:1,target:9}}).outputText)(out,id=>{
+ new Function('exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText)(out,id=>{
   if(id in mocks)return mocks[id]
+  if(id.endsWith('.json'))return JSON.parse(fs.readFileSync(path.resolve('lib',id),'utf8'))
   if(id.startsWith('./'))return load(id.slice(2),mocks)
   throw Error(id)
  });return out
