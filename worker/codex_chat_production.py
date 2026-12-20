@@ -78,9 +78,10 @@ def script(request, root):
         result={'contract':'ai_chat_script_result/v1','request_id':request['id'],'attempt':request['attempt'],
                 'job_id':identity,'script':script_text,'quality_notes':candidate.get('quality_notes',[]),'sha256':hashlib.sha256(script_text.encode()).hexdigest()}
         emit({'type':'production.result','result':result})
-    except Exception:
+    except Exception as exc:
         bundle['job']['status']='failed'
         save('대본 실행 또는 검증 실패 · 같은 요청으로 재시도 가능')
+        if automatic:emit({'type':'production.error','detail':str(exc)[:1000] or '쇼핑쇼츠 대본·원본 확인에 실패했습니다.'})
         raise
 
 

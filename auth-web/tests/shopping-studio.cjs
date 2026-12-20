@@ -45,3 +45,18 @@ test('MP4 validation refuses absent audio, wrong aspect and truncated containers
     assert.equal(shoppingMp4Info(movie(1080,1920)).duration_seconds,30)
     assert.throws(()=>shoppingMp4Info(movie(1920,1080)));assert.throws(()=>shoppingMp4Info(movie(1080,1920,false)));assert.throws(()=>shoppingMp4Info(movie(1080,1920).subarray(0,-2)))
 })
+
+test('shopping start rejects an unregistered profile before saving or generating',async()=>{
+    let profile=null,saved=0,started=0,lookedUp
+    class PlanError extends Error{constructor(message,status){super(message);this.status=status}}
+    const mocks={'./stdAiChatProduction':load('lib/stdAiChatProduction.ts'),'./stdAiChatFullProduction':{FULL_PRODUCTION_CONTRACT:'ai_chat_full_production_settings/v1'},
+        './stdShoppingSettings':settings,'./stdAiChatProductionPlans':{ProductionPlanError:PlanError,saveProductionPlan:async()=>{saved++;return{plan:{id:'fixture',settings_sha256:'a'.repeat(64)}}}},
+        './supabaseAdmin':{supabaseAdmin:{from(table){assert.equal(table,'profiles');return{select(){return this},eq(key,value){assert.equal(key,'email');lookedUp=value;return this},maybeSingle:async()=>({data:profile})}},rpc:async(name)=>{assert.equal(name,'std_shopping_production_start');started++;return{data:{id:'fixture-run'}}}}}}
+    const out={},code=ts.transpileModule(fs.readFileSync('lib/stdShoppingProduction.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText
+    new Function('exports','require',code)(out,id=>mocks[id]||require(id))
+    await assert.rejects(()=>out.startShoppingProduction('fixture@example.invalid',{confirmed:true,settings:base()}),e=>e.status===403)
+    assert.equal(saved,0);assert.equal(started,0);assert.equal(lookedUp,'fixture@example.invalid')
+    profile={id:'registered-fixture'}
+    assert.equal((await out.startShoppingProduction('fixture@example.invalid',{confirmed:true,settings:base()})).started,true)
+    assert.equal(saved,1);assert.equal(started,1)
+})

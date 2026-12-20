@@ -59,6 +59,16 @@ def test_script_dispatch_publishes_only_after_remote_script_matches(tmp_path,mon
     assert any(x['p_progress'].get('detail')=='Fixture script stage' for x in store.publications)
 
 
+def test_shopping_source_failure_preserves_actual_recoverable_reason(tmp_path,monkeypatch):
+    row=record();row.update(mode='script_generate',receipt={'confirmed':True,'settings':{}})
+    store=Store(row);executor=CloudExecutor(row,tmp_path,'script-fixture',store)
+    def stream(*args):
+        yield {'type':'production.error','detail':'상품 원본 페이지를 읽을 수 없습니다: fixture source unavailable'}
+    monkeypatch.setattr(executor,'stream',stream);executor.execute()
+    assert executor.task['state']=='failed'
+    assert 'fixture source unavailable' in executor.task['detail']
+
+
 def test_script_remote_mismatch_cannot_complete(tmp_path,monkeypatch):
     row=record();row.update(mode='script_generate')
     class Scripts(Store):

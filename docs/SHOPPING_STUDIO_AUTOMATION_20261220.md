@@ -71,10 +71,10 @@ trigger. No existing project payload was migrated.
 
 ## Evidence and limits
 
-- Web regression suite: **57 passed** (new form/settings, duplicate click/stable
+- Web regression suite: **58 passed** (new form/settings, duplicate click/stable
   retry ID, actual PNG/MP4 fixture finish, legacy Shorts, longform, Flow policy,
   output formats, source protection and cover/editor behavior).
-- Python suite: **99 passed** (source evidence, all five reviews/repair/resume,
+- Python suite: **100 passed** (source evidence, all five reviews/repair/resume,
   native image/source checks, portrait framing and normal-request exclusion).
 - Durable generic production state-machine fixture passed.
 - Production DB tests execute newly inserted disposable fixtures in one
@@ -86,10 +86,33 @@ trigger. No existing project payload was migrated.
 - `tests/fixtures/shopping-container.mp4` is an 18KB synthetic navy/tone container
   fixture, not generated shopping content. Its real MP4 and separately rendered
   portrait PNG files exercise byte checks without generation providers.
-- No new product script/project was started for this feature test. These checks
-  do not claim a newly generated real-product video, actual voice listening,
+- A disposable `.example.invalid` owner/API fixture verified plan/run creation,
+  source dispatch and the fresh shopping runtime bridge. Its intentionally
+  unavailable `shop.example.com` source failed at page collection before model
+  generation; the fixture run was cancelled and retained as a separate audit.
+  This exposed a generic error label, now replaced by the source-bound child
+  error event. No real-product script/project was generated in this feature QA.
+  New shopping starts now also check that a real owned profile exists before
+  saving the plan or calling generation; project registration needs that profile.
+  These checks do not claim a newly generated real-product video, actual voice listening,
   perceptual final-film approval, or delivery of new media to #3456/#3448.
 - Product pages requiring authentication or unavailable necessary product views
   produce a recoverable source error; missing product details are not invented.
 
-Production build/deployment and live UI observations are recorded after release.
+## Release observations
+
+`npm run build` passed. Commit `1ccc5923` deployed to production as
+`dpl_8rNLM41r18nrNq78FdzfonUNNkKX`, READY, with `studio.airing.work` assigned.
+Authenticated local HTTP checks returned 401 for an invalid session, 200 for
+the owner's list and 400 for an unconfirmed start, without a real-product run.
+The follow-up commits add the profile/source-error guards and this audit.
+
+The signed-in operational AIR page was read through native Chrome accessibility;
+its visible build was `1ccc5923` and existing #3456 completion indicators remained.
+The Chrome connector reported the separate Scrnli screenshot-editor extension
+page. Native tab activation reached AIR, but a Windows Node.js network-permission
+dialog (`PickerHost.exe`) covered input. The owned local QA Node server was
+stopped; no security setting/permission was accepted or changed. The dialog
+remained, so live shopping-mode switching/visual layout inspection must not be
+reported as completed. Component/layout tests and build evidence are separate
+from this remaining interactive verification.

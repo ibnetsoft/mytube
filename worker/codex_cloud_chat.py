@@ -182,6 +182,7 @@ class CloudExecutor(LocalChat):
                 for event in self.stream(command,json.dumps(self.record,ensure_ascii=False)):
                     self.check_cancel()
                     if event.get('type')=='production.stage':self.phase(identity,'working',str(event['detail'])[:500])
+                    if event.get('type')=='production.error':raise ValueError(str(event.get('detail') or '쇼핑쇼츠 대본·원본 확인에 실패했습니다.')[:1000])
                     if event.get('type')=='production.result':result=event.get('result')
                 finish_owned();self.check_cancel()
                 if not result or result.get('request_id')!=identity or result.get('attempt')!=attempt or not result.get('script'):raise ValueError('대본 생성 결과를 확인하지 못했습니다.')

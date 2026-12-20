@@ -73,7 +73,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
         finally { setReading(false) }
     }
     return <section lang={locale} className="mx-auto w-full max-w-5xl space-y-6 select-text">
-        <div><h1 className="text-2xl font-semibold">{ui('토픽 등록')}</h1><p className="mt-2 text-gray-400">{ui('이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
+        <div><h1 className="text-2xl font-semibold">{ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-red-300">{ui(error)}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-500/10 p-3 text-emerald-300">{notice}</p>}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-300/25 bg-amber-300/5 p-5">

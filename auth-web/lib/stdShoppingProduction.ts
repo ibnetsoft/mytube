@@ -15,6 +15,11 @@ export function shoppingProductionPlan(body:any) {
 }
 export async function startShoppingProduction(owner:string,body:any) {
     if(body?.confirmed!==true)throw new ProductionPlanError('표시된 제작 설정을 확인하고 제작 시작을 눌러 주세요.')
+    // Registration needs a real owned profile. Fail before generating or billing
+    // sources for an account whose project could never be registered.
+    const profile=await db.from('profiles').select('id').eq('email',owner).maybeSingle()
+    if(profile.error)throw new ProductionPlanError('제작 계정 정보를 확인하지 못했습니다.',503)
+    if(!profile.data)throw new ProductionPlanError('등록된 제작 계정으로 로그인한 뒤 시작하세요.',403)
     const {plan}=await saveProductionPlan(owner,shoppingProductionPlan(body))
     const result=await db.rpc('std_shopping_production_start',{p_owner:owner,p_plan:plan.id,p_hash:plan.settings_sha256})
     if(result.error)throw new ProductionPlanError('쇼핑쇼츠 제작 요청을 연결하지 못했습니다. 같은 요청으로 재시도하세요.',503)
