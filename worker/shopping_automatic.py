@@ -106,7 +106,10 @@ def prepare_media(report, request, runner, identity):
             locator=locations.get(image.get('id')) if catalog and isinstance(image,dict) else None
             if locator and locator.get('sha256')!=image.get('sha256'):
                 raise RuntimeError('상품 사진 갱신 경로의 원본 해시가 다릅니다.')
-            fetched=fetch_product_image(locator['url'] if locator else url)
+            from worker.commerce_product_source import stored_original
+            fetched=stored_original(image,catalog,owner_verified=bool(locator)) if catalog else None
+            if fetched is None:
+                fetched=fetch_product_image(locator['url'] if locator else url)
             raw=fetched['raw']; sha=hashlib.sha256(raw).hexdigest()
             if isinstance(image,dict) and image.get('sha256') and sha != image['sha256']:
                 raise RuntimeError('상품 원본 사진의 선언 해시와 실제 파일이 다릅니다.')

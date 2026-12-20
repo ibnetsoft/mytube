@@ -30,6 +30,40 @@ def input_fingerprint(value):
     return hashlib.sha256(json.dumps(validated_brief(value), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def stored_original(image, brief, owner_verified=False):
+    """Read our unchanged private upload after its browser URL expires.
+
+    The caller has just resolved the owner-scoped catalog locator. Do not turn
+    arbitrary seller URLs or asset IDs into privileged storage reads.
+    """
+    import os
+    import re
+    from urllib.parse import urlsplit
+    from uuid import UUID
+    if not owner_verified or not isinstance(image, dict):
+        return None
+    sha=image.get('sha256','')
+    if not re.fullmatch('[a-f0-9]{64}',sha) or image.get('id')!='upload-'+sha:
+        return None
+    connection=str(brief.get('connection_id',''))
+    try:
+        if str(UUID(connection))!=connection:return None
+    except ValueError:
+        return None
+    mime=image.get('mime_type');extension={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}.get(mime)
+    if not extension:return None
+    bucket=os.getenv('GCS_BUCKET_NAME') or 'air-studio-prod'
+    path=f'commerce-sources/{connection}/{sha}.{extension}'
+    url=urlsplit(image.get('url',''))
+    if url.scheme!='https' or url.netloc!='storage.googleapis.com' or url.path!='/'+bucket+'/'+path:
+        return None
+    from worker.cowork_scene_assets import _download_gcs_bytes
+    raw=_download_gcs_bytes(bucket,path)
+    if len(raw)>4*1024*1024 or hashlib.sha256(raw).hexdigest()!=sha:
+        raise ProductSourceError('저장된 상품 원본 사진의 해시·용량이 다릅니다.')
+    return {'raw':raw,'source':{'content_type':mime,'acquisition':'owner_scoped_private_catalog_original','sha256':sha}}
+
+
 def analyze_product(value, runner, identity, notify, shopping_production=None, shopping_asset_selection=None, target_seconds=None, source_dir=None, image_count=None):
     from worker.shopping_product_analysis import CONTRACT as REPORT_CONTRACT
     from worker.shopping_shorts_plan import recommend

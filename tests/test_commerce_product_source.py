@@ -93,3 +93,24 @@ class CatalogSourceTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_expired_uploaded_photo_uses_only_verified_owned_storage_path(monkeypatch):
+    from worker import cowork_scene_assets
+    raw=b'fixture original bytes';sha=hashlib.sha256(raw).hexdigest();b=brief()
+    path='commerce-sources/'+b['connection_id']+'/'+sha+'.png'
+    image={'id':'upload-'+sha,'sha256':sha,'mime_type':'image/png','url':'https://storage.googleapis.com/air-studio-prod/'+path+'?X-Goog-Expires=1&expired=true'}
+    calls=[]
+    monkeypatch.setenv('GCS_BUCKET_NAME','air-studio-prod')
+    monkeypatch.setattr(cowork_scene_assets,'_download_gcs_bytes',lambda bucket,key:(calls.append((bucket,key)) or raw))
+    assert source.stored_original(image,b,True)['raw']==raw
+    assert calls==[('air-studio-prod',path)]
+    calls.clear()
+    assert source.stored_original(image,b,False) is None
+    assert source.stored_original(image,{**b,'connection_id':'33333333-3333-4333-a333-333333333333'},True) is None
+    assert source.stored_original({**image,'url':image['url'].replace('air-studio-prod','another-bucket')},b,True) is None
+    assert source.stored_original({**image,'id':'external-photo'},b,True) is None
+    assert calls==[]
+    monkeypatch.setattr(cowork_scene_assets,'_download_gcs_bytes',lambda *args:b'changed bytes')
+    import pytest
+    with pytest.raises(ValueError):source.stored_original(image,b,True)
