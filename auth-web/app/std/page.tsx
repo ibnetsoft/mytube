@@ -80,6 +80,7 @@ import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
 import { localizedProjectTitle, localizedTopicTitle, topicSourceTitle } from '@/lib/stdTopicTitle'
 import { sceneAePreviewClip, sceneClipTailStyle, playScenePreviewNarration, isWorkerSceneVideo, sceneVideoAssets, loadScenePreviewVideo, syncScenePreviewPlayback } from '@/lib/stdSceneVideo'
+import {productVisualPlan} from '@/lib/shoppingProductVisuals'
 import { downloadStdFile } from '@/lib/stdFileDownload'
 import { audioAssetRole, backgroundVolume, backgroundWindow, backgroundPlaybackWindow, backgroundEnvelope } from '@/lib/stdAudioMix'
 import { isCurrentMediaScope, assetBelongsToProject } from '@/lib/stdMediaScope'
@@ -3773,15 +3774,17 @@ export default function StdPortalPage() {
     }
 
     const getSavedNarrationAudioUrl = async () => {
-        if (localSubtitles.some((item: any) => isVoiceStudioVoice(item?.voice_id))) return null
+        const sourceShopping=Boolean(productVisualPlan(selectedProject?.project))
+        if (!sourceShopping&&localSubtitles.some((item: any) => isVoiceStudioVoice(item?.voice_id))) return null
         const projectId = String(selectedProject?.project?.id || '').trim()
         const asset = (selectedProject?.assets || []).find((item: any) =>
             String(item?.asset_type || '').toLowerCase() === 'audio'
             && ['uploaded', 'assigned'].includes(String(item?.status || ''))
+            && (!sourceShopping||item.id===selectedProject?.project?.progress_payload?.tts_asset_id)
         )
         const assetId = String(asset?.id || '').trim()
         if (!projectId || !assetId || Number(asset?.metadata?.tts_speed ?? 1) !== Number(ttsSpeed)) return null
-        const aligned = alignedNarrationSubtitles(localSubtitles, asset.metadata?.subtitle_timeline, selectedVoice)
+        const aligned = alignedNarrationSubtitles(localSubtitles, asset.metadata?.subtitle_timeline, selectedVoice,sourceShopping)
         if (!aligned) return null
 
         if (vrewFinalNarrationAudioRef.current?.assetId === assetId) {
@@ -3819,6 +3822,7 @@ export default function StdPortalPage() {
     })
 
     const getOrCreateVrewSegmentAudioUrl = async (subtitle: any, index: number, signal?: AbortSignal, cacheOnly = true) => {
+        if(productVisualPlan(selectedProject?.project))cacheOnly=true
         if (signal?.aborted) throw signal.reason
         const text = String(subtitle?.text || '').trim()
         const voiceId = String(subtitle?.voice_id || selectedVoice || '').trim()
@@ -3914,6 +3918,7 @@ export default function StdPortalPage() {
     }
 
     const prefetchVrewSegment = (index: number) => {
+        if(productVisualPlan(selectedProject?.project))return
         const hasSavedNarration = (selectedProject?.assets || []).some((asset: any) =>
             String(asset?.asset_type || '').toLowerCase() === 'audio'
             && ['uploaded', 'assigned'].includes(String(asset?.status || ''))
@@ -3937,6 +3942,7 @@ export default function StdPortalPage() {
 
     const playVrewSegmentsFrom = async (startIndex: number) => {
         if (!localSubtitles.length) return
+        const sourceShopping=Boolean(productVisualPlan(selectedProject?.project))
         const cancelToken = vrewPlaybackCancelRef.current + 1
         vrewPlaybackCancelRef.current = cancelToken
         setIsPlayingPreview(true)
@@ -3951,13 +3957,13 @@ export default function StdPortalPage() {
         if (vrewPlaybackCancelRef.current !== cancelToken) return
         if (savedNarrationUrl) {
             const asset = (selectedProject?.assets || []).find((item: any) => item.id === vrewFinalNarrationAudioRef.current?.assetId)
-            const playbackSubtitles = alignedNarrationSubtitles(localSubtitles, asset?.metadata?.subtitle_timeline, selectedVoice)
+            const playbackSubtitles = alignedNarrationSubtitles(localSubtitles, asset?.metadata?.subtitle_timeline, selectedVoice,sourceShopping)
             if (!playbackSubtitles) throw new Error('음성과 일치하는 자막 시간표를 찾지 못했습니다.')
             const startSubtitle = playbackSubtitles[Math.max(0, startIndex)]
             const startTime = Number(startSubtitle?.start_num ?? startSubtitle?.start_time ?? 0) || 0
             setMessage('저장된 최종 TTS로 자막 미리듣기 재생 중...')
 
-            const normalizations = await prepareSpeechPlayback(speechContext, savedNarrationUrl, playbackSubtitles)
+            const normalizations = sourceShopping?playbackSubtitles.map(()=>1):await prepareSpeechPlayback(speechContext, savedNarrationUrl, playbackSubtitles)
             if (vrewPlaybackCancelRef.current !== cancelToken) return
             const playedNarration = await new Promise<boolean>((resolve, reject) => {
                 const audio = new Audio(savedNarrationUrl)
@@ -4046,6 +4052,8 @@ export default function StdPortalPage() {
             }
             if (playedNarration) return
         }
+
+        if(sourceShopping)throw new Error('선택된 최종 녹음을 불러오지 못했습니다. 새 음성은 생성하지 않았습니다. 최종 MP4에서 재생을 확인하세요.')
 
         for (let index = Math.max(0, startIndex); index < localSubtitles.length; index += 1) {
             if (vrewPlaybackCancelRef.current !== cancelToken) return
@@ -11653,6 +11661,7 @@ export default function StdPortalPage() {
                                             </div></div>)}
                                     {sceneClipTarget?.projectId===selectedProject.project.id && <StdSceneClipDialog locale={currentLocale} key={sceneClipTarget.projectId+':'+sceneClipTarget.number}
                                         project={selectedProject.project} sceneNumber={sceneClipTarget.number} sceneTitle={selectedProject.scenes.find(s=>Number(s.scene_number)===sceneClipTarget.number)?.scene_title}
+                                        currentVideoAssetId={productVisualPlan(selectedProject.project)?selectedProject.scenes.find(s=>Number(s.scene_number)===sceneClipTarget.number)?.metadata?.video_asset_id:undefined}
                                         silentDuration={sceneClipTarget.silentDuration} subtitles={localSubtitles} headers={authedJsonHeaders} wuxia={wuxiaMode} completedDelivery={Boolean(selectedProject.final_scene_delivery)}
                                         onStateClips={(clipPayload,assets,updatedAt)=>setSelectedProject(prev=>prev?.project.id===sceneClipTarget.projectId?{...prev,assets,project:{...prev.project,updated_at:updatedAt,project_payload:{...prev.project.project_payload,...clipPayload}}}:prev)}
                                         onUpload={file=>uploadAsset({scene_number:sceneClipTarget.number},'video',file)}

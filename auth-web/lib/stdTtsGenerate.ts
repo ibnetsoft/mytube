@@ -1,5 +1,6 @@
 import { changeMp3Tempo } from '@/lib/stdNarrationMp3'
 import {storyNarrationClock} from './stdStoryNarrationClock'
+import {productVisualPlan} from './shoppingProductVisuals'
 import {assertChatTtsActive} from './stdAiChatTtsGuard'
 import { preserveAudioAnchors } from '@/lib/stdAudioAnchors'
 import { normalizeVoicePerformance, performanceTextForChunk, elevenLabsVoiceSettings, VoicePerformance } from '@/lib/stdVoicePerformance'
@@ -824,7 +825,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
             }
         }
         if (segmentPreview) {
-            if (body?.cache_only) return NextResponse.json({ success: false, code: 'audio_not_cached', error: '저장된 구간 음성이 없습니다.' }, { status: 404 })
+            if (body?.cache_only||(fastSegmentPreview&&productVisualPlan(project))) return NextResponse.json({ success: false, code: 'audio_not_cached', error: '저장된 구간 음성이 없습니다.' }, { status: 404 })
             const claimPath = `std/${project.id}/tts/claims/${segmentCacheKey}.json`
             const forceClaim = Boolean(body?.force_claim || body?.force_regenerate)
             const requestId = randomUUID()
