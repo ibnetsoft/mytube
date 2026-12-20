@@ -37,11 +37,13 @@ def _contains(text, word):
 
 
 def recommend(product, raw=None):
+    from worker.shopping_asset_library import LIBRARY, infer_kind, infer_gender
     chosen = selection(raw)
     ranked = []
     for category in CATALOG['categories']:
+        keywords=category['keywords']+sum(LIBRARY['garment_keywords'].values(),[]) if category['id']=='fashion' else category['keywords']
         matches = [f for f in product['evidence'] if f['field'] in ('name', 'category', 'description', 'specification', 'provided_detail')
-                   and any(_contains(f['value'], word) for word in category['keywords'])]
+                   and any(_contains(f['value'], word) for word in keywords)]
         ranked.append({**category, 'score': sum(4 if f['field'] in ('name', 'category') else 1 for f in matches),
                        'evidence_ids': [f['id'] for f in matches]})
     ranked.sort(key=lambda c: -c['score'])
@@ -66,7 +68,7 @@ def recommend(product, raw=None):
         reasons.append('상세 정보가 부족해 효능·성능·사용 결과를 추정하지 않는 구성을 추천합니다.')
     if not product['images']:
         reasons.append('상품 이미지 자료가 없어 설명 그래픽 중심으로 추천합니다.')
-    return {'contract': CONTRACT, 'product_name': product['name'], 'category': category,
+    return {'contract': CONTRACT, 'product_name': product['name'], 'category': category, 'apparel_kind':infer_kind(product) if category['id']=='fashion' else None,'apparel_model_gender':infer_gender(product) if category['id']=='fashion' else None,
         'recommended': {'format': recommended_format, 'visual_style': recommended_visual}, 'selection': chosen,
         'format': fmt, 'format_label': CATALOG['formats'][fmt]['label'], 'visual_style': visual,
         'visual_label': CATALOG['visual_styles'][visual]['label'], 'structure': CATALOG['formats'][fmt]['structure'],
@@ -83,6 +85,9 @@ def apply(request, report):
     expected = selection((request.get('web_brief') or {}).get('shopping_production'))
     if expected != plan['selection']:
         raise ValueError('쇼핑 영상 설정이 바뀌었습니다. 대본 단계부터 다시 확인하세요.')
+    from worker.shopping_asset_library import selection_changed
+    if selection_changed(report,(request.get('web_brief') or {}).get('shopping_asset_selection')):
+        raise ValueError('쇼핑 모델·착장 템플릿이 바뀌었습니다. 대본 단계부터 다시 확인하세요.')
     profile = request.get('shorts_production')
     if profile:
         request['shorts_production'] = {**profile, 'structure': plan['structure']}
@@ -91,4 +96,6 @@ def apply(request, report):
 
 def stage_task(report):
     plan = report.get('shopping_video_plan')
-    return '\n' + DIRECTIVE + '\n' + json.dumps(plan, ensure_ascii=False) if plan else ''
+    from worker.shopping_asset_library import DIRECTIVE as ASSET_DIRECTIVE
+    assets=report.get('shopping_asset_plan')
+    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')) if plan else ''

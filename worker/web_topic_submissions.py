@@ -87,7 +87,8 @@ def prepare_brief(request, output, runner, notify):
         try:
             report = analyze_product(data.get('product_url', ''), runner, request['web_topic_id'], notify,
                 source_dir=Path(output) / 'shopping-product-source',
-                provided_details=provided_details(data), shopping_production=data.get('shopping_production'))
+                provided_details=provided_details(data), shopping_production=data.get('shopping_production'),
+                shopping_asset_selection=data.get('shopping_asset_selection'),target_seconds=(request.get('shorts_production') or {}).get('target_seconds'))
         except ProductSourceError as exc:
             raise BriefPreparationError(str(exc)) from exc
         request['shopping_product_analysis'] = report

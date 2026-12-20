@@ -133,6 +133,7 @@ def generate(index, request, workflow, identity, notify, runner=None):
     from worker.shopping_product_analysis import applies as shopping, analyze_product, input_fingerprint, DIRECTIVE, CONTRACT
     if shopping(request):
         from worker.shopping_shorts_plan import provided_details, apply, selection
+        from worker.shopping_asset_library import selection_changed
         from worker.public_product_source import public_url, ProductSourceError
         from worker.web_topic_submissions import BriefPreparationError
         try:
@@ -142,11 +143,13 @@ def generate(index, request, workflow, identity, notify, runner=None):
             expected_selection = selection(request['web_brief'].get('shopping_production'))
             changed_plan = (saved['shopping_video_plan']['selection'] != expected_selection if saved.get('shopping_video_plan')
                             else expected_selection != selection())
-            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != input_fingerprint(url, details) or changed_plan:
+            changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection'))
+            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != input_fingerprint(url, details) or changed_plan or changed_assets:
                 if index != 0:
                     raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')
                 workflow['shopping_product_analysis'] = analyze_product(url, runner, identity, notify,
-                    provided_details=details, shopping_production=request['web_brief'].get('shopping_production'))
+                    provided_details=details, shopping_production=request['web_brief'].get('shopping_production'),
+                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'))
             apply(request, workflow['shopping_product_analysis'])
         except ProductSourceError as exc:
             raise BriefPreparationError(str(exc)) from exc
@@ -158,6 +161,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
              'approved_guidance':workflow.get('approved_guidance',''),'current_revision':workflow['revision'],'user_notes':workflow.get('feedback',''),'scene_image_prompt_drafts':workflow.get('scene_image_prompts',{}),'recorded_quality_findings':workflow.get('quality_control',{})}
     if shopping(request):
         context['shopping_product_analysis'] = copy.deepcopy(workflow['shopping_product_analysis'])
+        from worker.shopping_asset_library import stage_context
+        context.update(stage_context(workflow['shopping_product_analysis']))
     if index == 0:
         context['allowed_audio_tags'] = list(TAGS)
     from worker.shorts_production import planning, stage_task, validate_script, validate_image_handoff

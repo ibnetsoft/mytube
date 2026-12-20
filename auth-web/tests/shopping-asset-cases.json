@@ -1,0 +1,9 @@
+[
+  {"name":"여성 코튼 셔츠","description":"출근할 때 재킷과 매치합니다.","kind":"tops","gender":"female"},
+  {"name":"남성 싱글 재킷","description":"면 티셔츠와 코디합니다.","kind":"outerwear","gender":"male"},
+  {"name":"Women's sweatshirt","description":"Neutral color","kind":"tops","gender":"female"},
+  {"name":"Men's jacket","description":"Front button closure","kind":"outerwear","gender":"male"},
+  {"name":"유니섹스 후드티","description":"상품 앞면과 소매를 확인하세요.","kind":"tops","gender":null},
+  {"name":"상의 아우터 세트","description":"세트 구성을 확인하세요.","kind":null,"gender":null},
+  {"name":"외장 SSD","description":"재킷 주머니에 넣을 수 있는 USB-C 저장 장치","kind":null,"gender":null}
+]

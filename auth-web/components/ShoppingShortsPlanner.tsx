@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SHOPPING_CATALOG, type ShoppingPlan } from '@/lib/shoppingShorts'
 import { topicUiText } from '@/lib/topicUiText'
+import ShoppingAssetLibrary from './ShoppingAssetLibrary'
 
 const missingLabels: Record<string,string> = { product_page:'판매페이지 확인',description:'상품 상세 설명',specifications:'구체적인 사양',images:'상품 이미지',product_details:'상품별 상세 정보',reviewed_usage_material:'검수한 실제 사용 자료',same_condition_before_after_evidence:'동일 조건의 실제 전후 비교 자료' }
 export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Record<string,string>;locale:string;busy:boolean}) {
@@ -42,6 +43,7 @@ export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Rec
             <label>{ui('쇼핑 영상 구성')}<select aria-label={ui('쇼핑 영상 구성')} name="shopping_format" value={format} onChange={e=>setFormat(e.target.value)} className={input}><option value="auto">{ui('상품에 맞춰 자동 추천')}</option>{Object.entries(formats).map(([key,value])=><option key={key} value={key}>{ui(value.label)}</option>)}</select></label>
             <label>{ui('상품 화면 스타일')}<select aria-label={ui('상품 화면 스타일')} name="shopping_visual_style" value={visual} onChange={e=>setVisual(e.target.value)} className={input}><option value="auto">{ui('상품에 맞춰 자동 추천')}</option>{Object.entries(visuals).map(([key,value])=><option key={key} value={key}>{ui(value.label)}</option>)}</select></label>
         </div>
+        <ShoppingAssetLibrary locale={locale} disabled={busy||analyzing} inferredKind={result?.plan.apparel_kind||null} inferredGender={result?.plan.apparel_model_gender||null} seed={url.trim()}/>
         <input type="hidden" name="shopping_structure" value={formats[selectedFormat].structure}/>
         {result&&<div role="status" className="space-y-3 rounded-lg bg-cyan-950/30 p-4 text-sm">
             {result.source.acquisition==='user_submission_only'&&<p className="text-amber-200">{ui('판매페이지를 읽지 못해 직접 입력한 상품 설명으로 추천했습니다. 페이지 검증 결과가 아닙니다.')}</p>}

@@ -5,6 +5,7 @@ import { shortsSubmissionSettings } from './stdShortsProduction'
 import type { OutputFormat } from './stdOutputFormat'
 import type { ShortsProduction } from './stdShortsProduction'
 import { shoppingSelection, type ShoppingSelection } from './shoppingShorts'
+import { normalizeShoppingAssets, resolveShoppingAssets, type ShoppingAssetSelection } from './shoppingAssetLibrary'
 export type TopicSubmission = {
     title: string; youtube_url: string; story: string; character_notes: string;
     requirements: string; category: string; duration_minutes: number;
@@ -12,7 +13,7 @@ export type TopicSubmission = {
     script_style: string; production_mode: string; ae_scene_delivery: 'gcs'; transcript: string; historical_source_notes: string;
     character_images: { name: string; data: string }[];
     output_format?: OutputFormat; shorts_production?: ShortsProduction; duration_seconds?: number;
-    content_type?: 'shopping_shorts'; product_url?: string; product_details?: string; shopping_production?: ShoppingSelection;
+    content_type?: 'shopping_shorts'; product_url?: string; product_details?: string; shopping_production?: ShoppingSelection; shopping_asset_selection?: ShoppingAssetSelection;
 }
 
 export function validateTopicSubmission(input: any): TopicSubmission {
@@ -43,6 +44,8 @@ export function validateTopicSubmission(input: any): TopicSubmission {
     const shopping = content_type === 'shopping_shorts'
     if (!shopping && input.shopping_production != null) throw new Error('쇼핑 영상 구성은 쇼핑 쇼츠에서 선택하세요.')
     const shopping_production = shopping ? shoppingSelection(input.shopping_production) : undefined
+    if (!shopping && input.shopping_asset_selection != null) throw new Error('쇼핑 모델·템플릿은 쇼핑 쇼츠에서 선택하세요.')
+    const shopping_asset_selection=shopping ? normalizeShoppingAssets(input.shopping_asset_selection) : undefined
     if (shopping && !shorts) throw new Error('쇼핑 쇼츠는 쇼츠 · 세로 9:16으로 등록하세요.')
     const product_url = text('product_url', 2048, shopping)
     if (product_url) {
@@ -52,6 +55,7 @@ export function validateTopicSubmission(input: any): TopicSubmission {
             if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error()
         } catch { throw new Error('올바른 쇼핑몰 상품 페이지 URL을 입력하세요.') }
     }
+    if (shopping_asset_selection) resolveShoppingAssets(shopping_asset_selection,null,product_url)
     const duration_minutes = shorts ? Math.ceil(output.duration_seconds! / 60) : Number(input.duration_minutes)
     if (!Number.isInteger(duration_minutes) || duration_minutes < 1 || duration_minutes > 60) throw new Error('분량은 1~60분입니다.')
     const input_language = input.input_language == null ? 'ko' : text('input_language', 2, true)
@@ -89,5 +93,5 @@ export function validateTopicSubmission(input: any): TopicSubmission {
         setting_country: domestic || documentary || folktale ? '일본' : text('setting_country', 80, true), era_region: domestic ? '현대 일본 · 도쿄 근교 주거지역' : documentary && ['', '현대', '현대 지방 소도시'].includes(text('era_region', 120)) ? '주제 인물의 실제 생존 시대·지역' : text('era_region', 120, true),
         historical_source_notes: documentary ? text('historical_source_notes', 12000) : '',
         image_style, transcript: text('transcript', 40000), character_images, ...output,
-        ...(shopping ? { content_type: 'shopping_shorts' as const, product_url, product_details:text('product_details',12000), shopping_production } : {}) }
+        ...(shopping ? { content_type: 'shopping_shorts' as const, product_url, product_details:text('product_details',12000), shopping_production, ...(shopping_asset_selection ? {shopping_asset_selection} : {}) } : {}) }
 }

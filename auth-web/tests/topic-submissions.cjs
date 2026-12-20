@@ -6,7 +6,7 @@ const compile = file => ts.transpileModule(fs.readFileSync(file, 'utf8'), { comp
 const nv = {}
 new Function('exports', compile(path.join(__dirname, '../lib/stdNonverbal.ts')))(nv)
 const lib = {}
-new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : ['./stdShortsProduction','./shoppingShorts'].includes(name) ? require('./load-ts-module.cjs')(path.join(__dirname,'../lib',name+'.ts')) : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
+new Function('exports', 'require', compile(path.join(__dirname, '../lib/topicSubmission.ts')))(lib, name => name === './stdNonverbal' ? nv : ['./stdShortsProduction','./shoppingShorts','./shoppingAssetLibrary'].includes(name) ? require('./load-ts-module.cjs')(path.join(__dirname,'../lib',name+'.ts')) : require('node:module').createRequire(path.join(__dirname, '../lib/topicSubmission.ts'))(name))
 const valid = { title: '토픽', story: '줄거리', category: '이야기', duration_minutes: 15, language: 'ko', production_mode: 'standard', setting_country: '한국', era_region: '현대', image_style: '실사' }
 const shopping = { ...valid, content_type: 'shopping_shorts', product_url: 'https://shop.example.com/products/123?option=blue&ref=test',
     output_format: { version: 1, mode: 'shorts', aspect_ratio: '9:16' }, shorts_production: { version: 1, target_seconds: 35, structure: 'problem_solution' } }
@@ -67,6 +67,13 @@ const call = body => route.POST(new Request('https://test.invalid', { method: 'P
     assert.equal((await call(shopping)).status, 201)
     assert.equal(insertedRows.at(-1).request_data.product_url, shopping.product_url)
     assert.equal(insertedRows.at(-1).request_data.content_type, 'shopping_shorts')
+    assert.equal('shopping_asset_selection' in insertedRows.at(-1).request_data,false)
+    const assets={...require('./load-ts-module.cjs')(path.join(__dirname,'../lib/shoppingAssetLibrary.ts')).defaultAssetSelection(),mode:'outerwear',model_id:'sa-m55-01',template_id:'outerwear-styling-v1',background_id:'office-minimal'}
+    assert.equal((await call({...shopping,shopping_asset_selection:assets})).status,201)
+    assert.deepEqual(insertedRows.at(-1).request_data.shopping_asset_selection,assets)
+    assert.equal((await call({...valid,shopping_asset_selection:assets})).status,400)
+    assert.equal((await call({...shopping,shopping_asset_selection:{...assets,model_id:'https://arbitrary.invalid/image.jpg'}})).status,400)
+    assert.equal((await call({...shopping,shopping_asset_selection:{...assets,model_id:'auto',preferences:{gender:'female',age_band:'20s',body_type:'athletic',style:'office'}}})).status,400)
     getRows = [{ id: 'one', title: '토픽', status: 'pending', job_id: null, review_note: '', created_at: '2026-09-26', request_data: { ae_scene_delivery: 'gcs', character_images: [{ data: 'private-base64' }] } }]
     const listed = await route.GET(new Request('https://test.invalid'))
     assert.equal(listed.body.items[0].ae_scene_delivery, 'gcs')

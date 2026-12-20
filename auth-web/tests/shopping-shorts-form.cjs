@@ -55,11 +55,13 @@ test('shopping Shorts replaces the generic structure with its dedicated product 
 test('the real form submits the shopping URL and portrait plan and resets to longform after success', async () => {
     const f = form(), product_url = 'https://shop.example.com/products/123?ref=test&color=blue'
     f.mode('shopping_shorts')
-    const { fake } = await f.submit({ ...fields, product_url, shopping_structure:'problem_solution',shopping_format:'auto',shopping_visual_style:'auto' })
+    const assets={...load('lib/shoppingAssetLibrary.ts').defaultAssetSelection(),mode:'tops',model_id:'sa-f35-01',template_id:'tops-detail-v1',background_id:'living-warm'}
+    const { fake } = await f.submit({ ...fields, product_url, shopping_structure:'problem_solution',shopping_format:'auto',shopping_visual_style:'auto',shopping_asset_selection:JSON.stringify(assets) })
     assert.equal(f.requests.length, 1)
     const { payload, url, headers } = f.requests[0]
     assert.equal(url, '/api/std/topic-submissions'); assert(headers['Idempotency-Key'])
     assert.equal(payload.content_type, 'shopping_shorts'); assert.equal(payload.product_url, product_url)
+    assert.deepEqual(payload.shopping_asset_selection,assets)
     assert.equal(payload.duration_seconds, 35); assert.equal(payload.output_format.aspect_ratio, '9:16')
     assert.equal(payload.story, fields.story); assert.equal(fake.resetCalled, true)
     assert.equal(f.nodes().find(n => n.props?.['aria-label'] === '토픽 영상 모드').props.value, 'longform')
@@ -69,7 +71,7 @@ test('ordinary Shorts and longform submissions retain their previous payloads', 
         const f = form(); f.mode(mode)
         await f.submit({ ...fields, duration_minutes: '15' })
         const payload = f.requests[0].payload
-        assert.equal('product_url' in payload, false); assert.equal('content_type' in payload, false)
+        assert.equal('product_url' in payload, false); assert.equal('content_type' in payload, false);assert.equal('shopping_asset_selection' in payload,false)
         if (mode === 'shorts') assert.equal(payload.duration_seconds, 35)
         else { assert.equal(payload.duration_minutes, 15); assert.equal('output_format' in payload, false) }
     }

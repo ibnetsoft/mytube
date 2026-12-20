@@ -4,7 +4,7 @@ function harness(){
  const slots=[],requests=[];let cursor=0,tree
  const react={useState(value){const i=cursor++;if(!(i in slots))slots[i]=value;return[slots[i],v=>slots[i]=v]},useRef(value){const i=cursor++;if(!(i in slots))slots[i]={current:value};return slots[i]},useEffect(){}}
  const out={};new Function('exports','require','fetch',ts.transpileModule(fs.readFileSync('components/ShoppingShortsPlanner.tsx','utf8'),{compilerOptions:{module:1,target:9,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText)(out,id=>{
-  if(id==='react')return react;if(id==='react/jsx-runtime')return require(id);if(id.endsWith('shoppingShorts'))return planner;if(id.endsWith('topicUiText'))return{topicUiText:(_locale,text)=>text};throw Error(id)
+  if(id==='react')return react;if(id==='react/jsx-runtime')return require(id);if(id.endsWith('shoppingShorts'))return planner;if(id.endsWith('ShoppingAssetLibrary'))return{__esModule:true,default:()=>null};if(id.endsWith('topicUiText'))return{topicUiText:(_locale,text)=>text};throw Error(id)
  },(url,options)=>new Promise(resolve=>requests.push({url,options,resolve})))
  const descendants=node=>!node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(descendants)]
  const render=()=>{cursor=0;tree=out.default({headers:{Authorization:'fixture-only'},locale:'ko',busy:false});return tree}

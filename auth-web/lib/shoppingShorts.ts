@@ -1,4 +1,5 @@
 import catalog from './shoppingShortsCatalog.json'
+import { inferApparelGender, inferApparelKind, SHOPPING_ASSET_LIBRARY, shoppingAssetsForProject } from './shoppingAssetLibrary'
 
 export const SHOPPING_CATALOG = catalog
 export type ShoppingSelection = { version: 1; format: string; visual_style: string }
@@ -21,7 +22,8 @@ function contains(text: string, word: string) {
 export function recommendShopping(product: ShoppingProduct, raw?: unknown) {
     const selection = shoppingSelection(raw)
     const ranked = catalog.categories.map(category => {
-        const matches = product.evidence.filter(f => ['name', 'category', 'description', 'specification', 'provided_detail'].includes(f.field) && category.keywords.some(w => contains(f.value, w)))
+        const keywords=category.id==='fashion' ? [...category.keywords,...Object.values(SHOPPING_ASSET_LIBRARY.garment_keywords).flat()] : category.keywords
+        const matches = product.evidence.filter(f => ['name', 'category', 'description', 'specification', 'provided_detail'].includes(f.field) && keywords.some(w => contains(f.value, w)))
         const score = matches.reduce((sum, f) => sum + (['name', 'category'].includes(f.field) ? 4 : 1), 0)
         return { ...category, score, evidence_ids: matches.map(f => f.id) }
     }).sort((a, b) => b.score - a.score)
@@ -38,7 +40,7 @@ export function recommendShopping(product: ShoppingProduct, raw?: unknown) {
     if (['demonstration', 'before_after'].includes(format) || ['hands_demo', 'lifestyle'].includes(visual)) missing.push('reviewed_usage_material')
     if (format === 'before_after') missing.push('same_condition_before_after_evidence')
     return {
-        contract: 'shopping_shorts_plan/v1', product_name: product.name, category,
+        contract: 'shopping_shorts_plan/v1', product_name: product.name, category, apparel_kind: category.id==='fashion' ? inferApparelKind(product) : null, apparel_model_gender: category.id==='fashion' ? inferApparelGender(product) : null,
         recommended: { format: recommendedFormat, visual_style: recommendedVisual }, selection,
         format, format_label: formats[format].label, visual_style: visual, visual_label: visuals[visual].label,
         structure: formats[format].structure, beats: formats[format].beats, visual_direction: visuals[visual].direction,
@@ -55,5 +57,7 @@ export function shoppingCompositionForProject(project: any): string {
     const payload = project?.project_payload || project || {}
     const plan = (payload.structure || project?.pregenerated_structure || {}).shopping_video_plan
     if (plan?.contract !== 'shopping_shorts_plan/v1' || !Object.hasOwn(visuals, plan.visual_style)) return ''
-    return `[Shopping product composition]\n${visuals[plan.visual_style].direction} Use the product as the focal subject. Preserve confirmed image art style and product identity. Product-page facts are seller claims, not verified tests. Never fabricate performance, endorsements or before/after results. A generated illustration is not real usage evidence.`
+    const assets=shoppingAssetsForProject(project)
+    const wearing=assets ? `\n[Selected shopping references] Model ${assets.model.name}: ${assets.model.reference.path} SHA256 ${assets.model.reference.sha256}; background ${assets.background.reference.path} SHA256 ${assets.background.reference.sha256}. Attach the actual reviewed model reference and actual reviewed product photos before generating a wearing image. Keep this face/body, replace only wardrobe with the exact product option. Template: ${assets.template.label}. The reference gray T-shirt and template preview garments are NOT the sales product. Missing garment details must remain unknown; do not generate an unreviewed product try-on as a fallback.` : ''
+    return `[Shopping product composition]\n${visuals[plan.visual_style].direction} Use the product as the focal subject. Preserve confirmed image art style and product identity. Product-page facts are seller claims, not verified tests. Never fabricate performance, endorsements or before/after results. A generated illustration is not real usage evidence.${wearing}`
 }

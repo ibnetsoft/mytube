@@ -92,11 +92,14 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             event.preventDefault(); if (inFlight.current || reading) return
             const form = event.currentTarget
             const data = Object.fromEntries(new FormData(form).entries()); delete data.images
+            let shoppingAssets
+            try { shoppingAssets=shopping&&data.shopping_asset_selection ? JSON.parse(String(data.shopping_asset_selection)) : undefined }
+            catch { setError('쇼핑 모델·착장 템플릿 선택을 확인하세요.'); return }
             const body = JSON.stringify({ ...data, language: documentary ? 'ja' : data.language,
                 production_mode: documentary ? 'standard' : data.production_mode,
                 ae_scene_delivery: 'gcs', input_language: locale, duration_minutes: Number(data.duration_minutes), character_images: images,
                 ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:shopping ? data.shopping_structure : data.shorts_structure} } : {}),
-                ...(shopping ? { content_type: 'shopping_shorts', shopping_production:{version:1,format:data.shopping_format,visual_style:data.shopping_visual_style} } : {}) })
+                ...(shopping ? { content_type: 'shopping_shorts', shopping_production:{version:1,format:data.shopping_format,visual_style:data.shopping_visual_style}, ...(shoppingAssets ? {shopping_asset_selection:shoppingAssets} : {}) } : {}) })
             if (submission.current.body !== body) submission.current = { key: crypto.randomUUID(), body }
             inFlight.current = true; setBusy(true); setError(''); setNotice('')
             try {

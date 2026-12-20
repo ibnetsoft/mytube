@@ -1,0 +1,663 @@
+{
+  "contract": "shopping_asset_library/v1",
+  "version": 1,
+  "created_on": "2026-12-20",
+  "models": [
+    {
+      "id": "sa-f20-01",
+      "name": "서아",
+      "gender": "female",
+      "age_band": "20s",
+      "body_type": "slender",
+      "styles": [
+        "casual",
+        "minimal"
+      ],
+      "identity_description": "a completely original fictional Korean adult woman about 26 years old, a slender everyday build with natural proportions, an oval face with a softly angular jaw, dark straight eyebrow line, calm brown eyes, and a short straight black bob with a side part",
+      "reference": {
+        "path": "/shopping-library/v1/sa-f20-01.webp",
+        "sha256": "5968d1925850c2f5fe9b3b2dc846ab8ef76ed0416a84a7af26f6e8e555e40782",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "1d23a0756b42b9e814950ba7afc8bbbc2ec5079d4cef4f8932e6ccabb5da2138"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-f20-02",
+      "name": "지안",
+      "gender": "female",
+      "age_band": "20s",
+      "body_type": "fuller",
+      "styles": [
+        "casual",
+        "sporty"
+      ],
+      "identity_description": "an original fictional Korean adult woman about 28, a fuller plus-size everyday build, a distinctly round face with full cheeks, a broad softly rounded nose, wide-set brown eyes, a small cupid-bow mouth, warm medium skin, shoulder-length wavy dark hair",
+      "reference": {
+        "path": "/shopping-library/v1/sa-f20-02.webp",
+        "sha256": "b1989807f12159ccb40cd1168b81eee30b7b0ab8dcf652a55340b2a4517d4b7f",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "4e692932f4007ba165f828275b1d0deddbaffd5fc340b67e35b63ffc9f093c93"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-f35-01",
+      "name": "유나",
+      "gender": "female",
+      "age_band": "30_40s",
+      "body_type": "regular",
+      "styles": [
+        "office",
+        "minimal"
+      ],
+      "identity_description": "an original fictional Korean adult woman about 37, an average everyday build, a noticeably long oval face, defined cheekbones, a straight wider nose, narrow softly smiling brown eyes, a broader mouth, medium warm olive skin, long straight dark hair tied low",
+      "reference": {
+        "path": "/shopping-library/v1/sa-f35-01.webp",
+        "sha256": "f8ef4dad42672848804bcf5d5b89d688504fddb6c57faab2dbda15ede1adff54",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "0aff821fac65f63399685a3c5b9810d871e12ac785c493479391ee0e91022940"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-f35-02",
+      "name": "은서",
+      "gender": "female",
+      "age_band": "30_40s",
+      "body_type": "athletic",
+      "styles": [
+        "sporty",
+        "classic"
+      ],
+      "identity_description": "an original fictional Korean adult woman about 43, an athletic everyday build with strong natural shoulders, a square jaw and broad forehead, short straight nose, deep-set slightly hooded eyes, thin naturally asymmetrical lips, medium-deep warm skin, short cropped dark hair",
+      "reference": {
+        "path": "/shopping-library/v1/sa-f35-02.webp",
+        "sha256": "37ece518213145dca125211de81f9d0e546bdade01f093149309a073d8c4ac13",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "5f90fb660f24c617afd989d9b00e45419dcd46d7075e1c6584169a5d0136fe92"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-f55-01",
+      "name": "수연",
+      "gender": "female",
+      "age_band": "50_60s",
+      "body_type": "regular",
+      "styles": [
+        "classic",
+        "office"
+      ],
+      "identity_description": "an original fictional Korean adult woman about 56, an average everyday build, a broad oval face with a defined chin, gently hooded almond eyes, a long rounded nose, visible natural laugh lines and fine age wrinkles, light-medium skin, a tidy chin-length dark bob with clear silver streaks",
+      "reference": {
+        "path": "/shopping-library/v1/sa-f55-01.webp",
+        "sha256": "3325d2ac4e8f7e16349863edc40654d84e7da007f67cfb9d50c35910cfc514ce",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "29370250bdfd8b4ccdbfd2ffde6f5c94a8ac0083d20560331df4b7a586ef255c"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-f55-02",
+      "name": "미정",
+      "gender": "female",
+      "age_band": "50_60s",
+      "body_type": "fuller",
+      "styles": [
+        "classic",
+        "casual"
+      ],
+      "identity_description": "an original fictional Korean adult woman about 63, a fuller plus-size everyday build, a wide round face with a short broad chin, small expressive deep brown eyes, a short broad nose, fuller lips, natural age spots and mature facial texture, warm medium skin and short softly curled silver-gray hair",
+      "reference": {
+        "path": "/shopping-library/v1/sa-f55-02.webp",
+        "sha256": "9da060c14ecfbf9e8bb68f1bf8c18a2a14cebb5cd91b29e941239757d887db01",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "fe7ccb165a1bb83338d552f381b0abdb51886f0930f4b0798f3bd31f94dc7a75"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-m20-01",
+      "name": "도윤",
+      "gender": "male",
+      "age_band": "20s",
+      "body_type": "slender",
+      "styles": [
+        "casual",
+        "minimal"
+      ],
+      "identity_description": "an original fictional Korean adult man about 25, a slender everyday build, a long diamond-shaped face with a pointed chin, straight narrow nose, deep brown monolid eyes, fuller lower lip, medium-light neutral skin, clean-shaven, straight dark hair with a short soft fringe",
+      "reference": {
+        "path": "/shopping-library/v1/sa-m20-01.webp",
+        "sha256": "8dc59eb7c3976f43c6be1a551aae405996d4d754a1217ef1a7f2bbe223a0eeb0",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "d12a4c3644b834d3cb704c464dd379bb68b57cfda6428af64bd293f65a155d0f"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-m20-02",
+      "name": "준서",
+      "gender": "male",
+      "age_band": "20s",
+      "body_type": "athletic",
+      "styles": [
+        "sporty",
+        "casual"
+      ],
+      "identity_description": "an original fictional Korean adult man about 28, an athletic natural build with broad shoulders, a square broad jaw and thick eyebrows, a broad straight nose, wide-set brown eyes and a wide mouth, medium warm skin, short dark slightly curly hair, clean-shaven",
+      "reference": {
+        "path": "/shopping-library/v1/sa-m20-02.webp",
+        "sha256": "4ab5d02ca66d8d4891262a9419132dbdf0f41f1b7e679e17e9c7baab6005af84",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "add54d5336b8f5fb21835b673656f47e2fda232ab0aac709ab4820be58a128cd"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-m35-01",
+      "name": "현우",
+      "gender": "male",
+      "age_band": "30_40s",
+      "body_type": "regular",
+      "styles": [
+        "office",
+        "classic"
+      ],
+      "identity_description": "an original fictional Korean adult man about 38, an average everyday build, a narrow rectangular face, high forehead, a long prominent bridge and rounded nose tip, slightly hooded narrow brown eyes and thin lips, light-medium skin, neat side-parted dark hair, clean-shaven",
+      "reference": {
+        "path": "/shopping-library/v1/sa-m35-01.webp",
+        "sha256": "296542c976d25b781ac43e71dca4d92b4b0ab62b5374f2e32ccc845be44018ed",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "d0c2c40fad36669fb6affbb0d92c6b7bd5cb3ffaee944cc2c8e0db2dd491d721"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-m35-02",
+      "name": "지호",
+      "gender": "male",
+      "age_band": "30_40s",
+      "body_type": "fuller",
+      "styles": [
+        "casual",
+        "office"
+      ],
+      "identity_description": "an original fictional Korean adult man about 44, a fuller stocky everyday build, a wide rounded face with full cheeks, a short broad nose, rounder warm brown eyes and a full lower lip, medium warm tan skin, close cropped black hair with a widow peak, clean-shaven",
+      "reference": {
+        "path": "/shopping-library/v1/sa-m35-02.webp",
+        "sha256": "28733f9930b561676dc08e968c7e09f282d6d11f0e8977109337c8d6332d23bb",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "2bf78564b5f0e61bc93a1fa954e04d98712fc6d0c8fa64951b8fe1d95515313a"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-m55-01",
+      "name": "성민",
+      "gender": "male",
+      "age_band": "50_60s",
+      "body_type": "regular",
+      "styles": [
+        "classic",
+        "office"
+      ],
+      "identity_description": "an original fictional Korean adult man about 56, an average everyday build, an elongated face with a strong narrow jaw, deep-set brown eyes, prominent slightly curved nose and thin mouth, natural forehead creases and laugh lines, medium tan skin, short salt-and-pepper hair with a receding hairline, clean-shaven",
+      "reference": {
+        "path": "/shopping-library/v1/sa-m55-01.webp",
+        "sha256": "bbda83e702aa6547701e3026b8c1d351e9bb1dd3326894df9e7987dde28a2ce5",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "d1aa8c753f85ebda184844b44d83566f778c7214ebac5fd5b2d9db1c2600d875"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    },
+    {
+      "id": "sa-m55-02",
+      "name": "태호",
+      "gender": "male",
+      "age_band": "50_60s",
+      "body_type": "fuller",
+      "styles": [
+        "classic",
+        "casual"
+      ],
+      "identity_description": "an original fictional Korean adult man about 64, a broad fuller stocky everyday build, a broad rounded square face, expressive hooded brown eyes, a wide rounded nose and a wide gentle mouth, authentic mature skin with age spots and deep laugh lines, light-medium warm skin, thick silver-gray side-swept hair, clean-shaven",
+      "reference": {
+        "path": "/shopping-library/v1/sa-m55-02.webp",
+        "sha256": "6af74a4cac54711cb5a4b6383c26bf6703b1322632d1fa015d20febc08c3ecb2",
+        "width": 940,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "416ba4b630a5f7e060f9145a73ddecd50d3a6a66f389212ca5f614b796a2f044"
+      },
+      "status": "ready",
+      "pose": "front_neutral_standing",
+      "wardrobe_scope": "neutral_reference_only",
+      "review": {
+        "status": "approved_reference",
+        "reviewed_on": "2026-12-20",
+        "scope": "source_face_identity_body_anatomy_hands_feet_and_framing",
+        "product_fit_verified": false
+      }
+    }
+  ],
+  "backgrounds": [
+    {
+      "id": "studio-neutral",
+      "label": "뉴트럴 스튜디오",
+      "description": "an empty warm off-white seamless cyclorama studio with a matte off-white floor and soft diffuse frontal daylight, gentle grounding shadow transition, unobstructed central standing area, a realistic editorial fashion photography background",
+      "reference": {
+        "path": "/shopping-library/v1/studio-neutral.webp",
+        "sha256": "6abefcf5f022f2d7bf634ffa1f034e25f77de3e883b99d81d09bac7b5f6bb03a",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "59f344f77edeed8d740d8d831aa9f613d2f63ad94634dccaa4d038fab470d2d0"
+      },
+      "status": "ready",
+      "review_scope": "empty_scene_central_clearance_no_people"
+    },
+    {
+      "id": "living-warm",
+      "label": "따뜻한 실내",
+      "description": "an empty contemporary Korean apartment dressing/living area, pale warm beige plaster wall, light oak floor, subtle linen curtain at the far left edge and one low simple oak bench at the far right edge, uncluttered large central standing area, soft window daylight, realistic premium but ordinary home interior",
+      "reference": {
+        "path": "/shopping-library/v1/living-warm.webp",
+        "sha256": "57da222e20387a415a96d3ac0df2398c699d9aa84f805f96f5efc6b8edeb3481",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "5178aa054ec4aec3a6d5045ad2952af5f729f512ea882c5163a18da9942371d9"
+      },
+      "status": "ready",
+      "review_scope": "empty_scene_central_clearance_no_people"
+    },
+    {
+      "id": "office-minimal",
+      "label": "미니멀 오피스",
+      "description": "an empty minimal contemporary office lounge, warm light-gray wall with subtle vertical architectural lines, matte neutral floor, a simple wooden side desk only at far right edge, uncluttered large central standing space, soft balanced daylight, realistic modern professional interior",
+      "reference": {
+        "path": "/shopping-library/v1/office-minimal.webp",
+        "sha256": "7f4aab5756e1268819b3e8d0302071a3ba3224eb2b651298b0f7090680b4cc88",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "25a94eaee6b7ae30ab96717203298706576ab355427256cb69d48e77f8f288cc"
+      },
+      "status": "ready",
+      "review_scope": "empty_scene_central_clearance_no_people"
+    }
+  ],
+  "templates": [
+    {
+      "id": "tops-essential-v1",
+      "label": "상의 · 기본 착장형",
+      "garment_kind": "tops",
+      "description": "정면 착장과 실제 상품 디테일로 쓰임새를 짧게 소개합니다.",
+      "required_product_views": [
+        "front",
+        "detail"
+      ],
+      "shots": [
+        {
+          "id": "hook",
+          "label": "정면 착장으로 시작",
+          "role": "on_model_front",
+          "weight": 0.2,
+          "direction": "Use the selected adult model in a stationary front-facing full or medium shot wearing the exact reviewed product, keeping hands and hem readable."
+        },
+        {
+          "id": "core",
+          "label": "목선·소재 디테일",
+          "role": "product_detail",
+          "weight": 0.55,
+          "direction": "Show actual reviewed neckline and material details from the product source. Do not generate unobserved texture."
+        },
+        {
+          "id": "payoff",
+          "label": "코디와 선택 포인트 정리",
+          "role": "on_model_front",
+          "weight": 0.25,
+          "direction": "Return to the same reviewed model and garment state, with a brief gaze change or small readable gesture only. Keep all copy editable."
+        }
+      ],
+      "preview": {
+        "path": "/shopping-library/v1/demo-tops.webp",
+        "sha256": "15d5f779943739ac0f53af4e401a6ecaa36db612874154d0e47005ac3c44c8e7",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "bf5c53e12eceda250e364780474b3d1c6f2f6d882fd096b35f083c5c9f56216c"
+      },
+      "version": 1,
+      "status": "ready",
+      "format": "styling",
+      "visual_style": "lifestyle",
+      "structure": "explain",
+      "preview_scope": "synthetic_example_not_sales_product"
+    },
+    {
+      "id": "tops-detail-v1",
+      "label": "상의 · 디테일 설명형",
+      "garment_kind": "tops",
+      "description": "전체 실루엣과 목선·소매·봉제를 근거 자료에 맞춰 설명합니다.",
+      "required_product_views": [
+        "front",
+        "neckline",
+        "sleeve_detail"
+      ],
+      "shots": [
+        {
+          "id": "hook",
+          "label": "상의 전체 실루엣",
+          "role": "on_model_front",
+          "weight": 0.2,
+          "direction": "Stationary front medium shot on the selected model. Product silhouette is source-bound, not a claim of measured fit."
+        },
+        {
+          "id": "neckline",
+          "label": "목선·봉제 확인",
+          "role": "product_detail",
+          "weight": 0.3,
+          "direction": "Use the actual neckline/seam source image. Do not invent stitching or labels."
+        },
+        {
+          "id": "sleeve",
+          "label": "소매·원단 확인",
+          "role": "product_detail",
+          "weight": 0.3,
+          "direction": "Use the actual sleeve and fabric-detail source. Keep hand anatomy and the garment edge coherent."
+        },
+        {
+          "id": "payoff",
+          "label": "착장으로 마무리",
+          "role": "on_model_front",
+          "weight": 0.2,
+          "direction": "Same face/body and exact garment option; a motivated cut back to the established front view."
+        }
+      ],
+      "preview": {
+        "path": "/shopping-library/v1/demo-tops.webp",
+        "sha256": "15d5f779943739ac0f53af4e401a6ecaa36db612874154d0e47005ac3c44c8e7",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "bf5c53e12eceda250e364780474b3d1c6f2f6d882fd096b35f083c5c9f56216c"
+      },
+      "version": 1,
+      "status": "ready",
+      "format": "styling",
+      "visual_style": "lifestyle",
+      "structure": "explain",
+      "preview_scope": "synthetic_example_not_sales_product"
+    },
+    {
+      "id": "outerwear-styling-v1",
+      "label": "아우터 · 코디 소개형",
+      "garment_kind": "outerwear",
+      "description": "정면 착장과 여밈 디테일, 안에 입을 옷의 조합을 보여줍니다.",
+      "required_product_views": [
+        "front",
+        "closure_detail"
+      ],
+      "shots": [
+        {
+          "id": "hook",
+          "label": "아우터 정면 착장",
+          "role": "on_model_front",
+          "weight": 0.2,
+          "direction": "Front-facing stationary model wearing the exact outerwear. Preserve the source-supported open/closed state and layer order."
+        },
+        {
+          "id": "core",
+          "label": "여밈·카라 디테일",
+          "role": "product_detail",
+          "weight": 0.5,
+          "direction": "Use actual button/zipper/lapel source images. Do not invent hidden lining, back details or opening motions."
+        },
+        {
+          "id": "payoff",
+          "label": "레이어링과 코디 정리",
+          "role": "on_model_front",
+          "weight": 0.3,
+          "direction": "Same model, outerwear and confirmed under-layer, with a brief small hand or gaze action. No walking or sliding person across the scenery."
+        }
+      ],
+      "preview": {
+        "path": "/shopping-library/v1/demo-outerwear.webp",
+        "sha256": "8b415ba168b0fccd080d7caedcca4f8680cdbcebcbcd2197abc2724f8ac335ff",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "ce07c8486a6a0078390c6f45b38e65a04f98ea04be08e152df1af4399a12c9df"
+      },
+      "version": 1,
+      "status": "ready",
+      "format": "styling",
+      "visual_style": "lifestyle",
+      "structure": "explain",
+      "preview_scope": "synthetic_example_not_sales_product"
+    },
+    {
+      "id": "outerwear-detail-v1",
+      "label": "아우터 · 구조·디테일형",
+      "garment_kind": "outerwear",
+      "description": "전체 형태, 카라·여밈·포켓을 실제 사진으로 나눠 설명합니다.",
+      "required_product_views": [
+        "front",
+        "closure_detail",
+        "pocket_detail"
+      ],
+      "shots": [
+        {
+          "id": "hook",
+          "label": "전체 형태 소개",
+          "role": "on_model_front",
+          "weight": 0.2,
+          "direction": "Establish the selected adult model and exact front silhouette. Keep proportions and original outerwear length."
+        },
+        {
+          "id": "closure",
+          "label": "카라·단추·지퍼",
+          "role": "product_detail",
+          "weight": 0.3,
+          "direction": "Use actual reviewed closure details, retaining button count, spacing, zipper and lapel geometry."
+        },
+        {
+          "id": "pocket",
+          "label": "포켓·봉제 구조",
+          "role": "product_detail",
+          "weight": 0.3,
+          "direction": "Use actual pocket/seam source; do not infer unseen construction or functional performance."
+        },
+        {
+          "id": "payoff",
+          "label": "정면 착장과 확인 사항",
+          "role": "on_model_front",
+          "weight": 0.2,
+          "direction": "Return to the same established front state. Keep text editable and avoid unsupported warmth/waterproofness or size claims."
+        }
+      ],
+      "preview": {
+        "path": "/shopping-library/v1/demo-outerwear.webp",
+        "sha256": "8b415ba168b0fccd080d7caedcca4f8680cdbcebcbcd2197abc2724f8ac335ff",
+        "width": 941,
+        "height": 1672,
+        "mime_type": "image/webp",
+        "source_png_sha256": "ce07c8486a6a0078390c6f45b38e65a04f98ea04be08e152df1af4399a12c9df"
+      },
+      "version": 1,
+      "status": "ready",
+      "format": "styling",
+      "visual_style": "lifestyle",
+      "structure": "explain",
+      "preview_scope": "synthetic_example_not_sales_product"
+    }
+  ],
+  "garment_keywords": {
+    "tops": [
+      "상의",
+      "티셔츠",
+      "블라우스",
+      "맨투맨",
+      "후드티",
+      "hoodie",
+      "니트",
+      "스웨터",
+      "셔츠",
+      "t-shirt",
+      "tshirt",
+      "shirt",
+      "blouse",
+      "sweater",
+      "sweatshirt",
+      "トップス",
+      "ブラウス"
+    ],
+    "outerwear": [
+      "아우터",
+      "재킷",
+      "자켓",
+      "블레이저",
+      "코트",
+      "패딩",
+      "점퍼",
+      "가디건",
+      "outerwear",
+      "jacket",
+      "blazer",
+      "coat",
+      "parka",
+      "cardigan",
+      "ジャケット",
+      "コート"
+    ]
+  },
+  "product_view_labels": {
+    "front": "정면 상품 사진",
+    "detail": "소재·봉제 디테일",
+    "neckline": "목선·카라 사진",
+    "sleeve_detail": "소매·원단 디테일",
+    "closure_detail": "단추·지퍼·카라 사진",
+    "pocket_detail": "포켓·봉제 사진"
+  },
+  "safeguards": [
+    "기준 모델의 기본 복장과 템플릿 예시 의상은 판매 상품이 아닙니다.",
+    "실제 상품·색상·옵션 사진을 확인한 뒤 착장 이미지를 제작합니다.",
+    "모델의 얼굴·체형은 유지하고 의류만 정확한 상품으로 교체합니다.",
+    "상품 색상·프린트·목선·단추·포켓·소매를 원본과 대조합니다.",
+    "가상 착장은 시각적 연출 예시이며 실제 사이즈·핏·효능 검증을 뜻하지 않습니다.",
+    "자료가 없는 후면·안감·원단·성능은 만들지 않습니다."
+  ]
+}

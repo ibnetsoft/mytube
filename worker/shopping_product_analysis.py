@@ -189,7 +189,7 @@ def extract_product(html, final_url):
             'image_only_details_not_extracted', 'images_not_downloaded_or_pixel_reviewed']}
 
 
-def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=None, provided_details='', shopping_production=None):
+def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=None, provided_details='', shopping_production=None, shopping_asset_selection=None, target_seconds=None):
     if runner is None:
         raise ProductSourceError('상품 분석 실행기가 준비되지 않았습니다.')
     notify('상품 상세 페이지 수집')
@@ -270,6 +270,10 @@ def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=
         'shopping_video_plan': video_plan, 'input_fingerprint': input_fingerprint(url, provided_details),
         'analysis_fingerprint': hashlib.sha256(json.dumps(
             [page['source']['sha256'], product, selected, video_plan], sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
+    from worker.shopping_asset_library import bind_report
+    bind_report(report,shopping_asset_selection,url,target_seconds)
+    if shopping_asset_selection is not None:
+        report['analysis_fingerprint']=hashlib.sha256(json.dumps([report['analysis_fingerprint'],report['shopping_asset_selection'],report.get('shopping_asset_plan')],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     record(report)
     return report
 
@@ -286,4 +290,7 @@ def attach(package, report):
         if report.get('shopping_video_plan'):
             package['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])
             package['structure']['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])
+        if report.get('shopping_asset_plan'):
+            package['shopping_asset_plan']=copy.deepcopy(report['shopping_asset_plan'])
+            package['structure']['shopping_asset_plan']=copy.deepcopy(report['shopping_asset_plan'])
     return package
