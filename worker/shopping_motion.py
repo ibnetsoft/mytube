@@ -109,6 +109,7 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
     eye_strength=np.ones(motion_frames,dtype=float)
     blink_frames=[]
     eye_observations=None
+    source_geometry=None
     if manifest.get('exclude_unrequested_blinks') is True:
         from worker.shopping_face_landmarks import video_eye_observations
         baseline=manifest.get('landmark_proposal',{}).get('eye_openness')
@@ -117,6 +118,13 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
         if len(measured)!=motion_frames:raise ValueError('Incomplete actual donor eye review')
         # Brief source-eye blends around excluded lids do not retime the donor.
         eye_strength,blink_frames=blink_motion_weights(baseline,measured)
+        if manifest.get('motion_texture')=='approved_source':
+            from worker.shopping_face_landmarks import eye_candidates
+            normalized=directory/'approved-source-720.png'
+            Image.fromarray(source_rgb).save(normalized)
+            source_geometry=eye_candidates(normalized)
+            if not source_geometry or len(source_geometry.get('relative_irises',[]))!=2:
+                raise ValueError('Source-bound pupil basis is required')
     regions=manifest.get('tracking_rois')
     if not isinstance(regions,list) or len(regions)!=2:
         raise ValueError('Two reviewed eye tracking ROIs required')
@@ -154,6 +162,21 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
             full_gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
             aligned=source_rgb.copy();frame_tracks=[]
             for eye,(crop,template,tracking_mask,part) in enumerate(trackers):
+                if manifest.get('motion_texture')=='approved_source':
+                    if source_geometry is None or eye_observations is None:
+                        raise ValueError('Source-bound pupil trajectories required')
+                    observation=eye_observations[number]
+                    delta=np.zeros(2)
+                    if observation:
+                        relative=np.asarray(observation['relative_irises'][eye])-np.asarray(source_geometry['relative_irises'][eye])
+                        axis=np.asarray(source_geometry['eye_axes'][eye]);perpendicular=np.array([-axis[1],axis[0]])
+                        delta=np.clip(relative[0]*axis+relative[1]*perpendicular,[-.75,-.35],[.75,.35])
+                    gaze_offsets[eye]=gaze_offsets[eye]*.6+delta*.4
+                    movement=np.eye(2,3,dtype=np.float32);movement[:,2]=gaze_offsets[eye]
+                    shifted=cv2.warpAffine(source_rgb,movement,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
+                    aligned[part]=shifted[part]
+                    frame_tracks.append({'eye':eye,'method':'source_relative_iris_landmarks','observation_available':observation is not None,'source_offset':gaze_offsets[eye].tolist()})
+                    continue
                 x,y,w,h=crop
                 gray=cv2.cvtColor(rgb[y:y+h,x:x+w],cv2.COLOR_RGB2GRAY).astype(np.float32)/255
                 if previous_gray is None:
@@ -182,20 +205,7 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
                     state.update(points=moved,initial=initial)
                     correlation=state['initial_correlation']
                 local=cv2.warpAffine(rgb,transform,(width,height),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)
-                if manifest.get('motion_texture')=='approved_source':
-                    centers=manifest.get('landmark_proposal',{}).get('iris_centers')
-                    if not centers or eye_observations is None:raise ValueError('Source-bound pupil trajectories required')
-                    observation=eye_observations[number]
-                    delta=(np.asarray(observation['iris_centers'][eye])-transform[:,2]-np.asarray(centers[eye])) if observation else np.zeros(2)
-                    delta=np.clip(delta,[-.75,-.35],[.75,.35])
-                    gaze_offsets[eye]=gaze_offsets[eye]*.6+delta*.4
-                    movement=np.eye(2,3,dtype=np.float32);movement[:,2]=gaze_offsets[eye]
-                    # Only original ocular texture moves. Generated iris colors,
-                    # glints and geometry never become replacement face pixels.
-                    shifted=cv2.warpAffine(source_rgb,movement,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
-                    aligned[part]=shifted[part]
-                else:
-                    aligned[part]=source_eye_palette(local[part],source_rgb[part]) if manifest.get('match_source_eye_palette') is True else local[part]
+                aligned[part]=source_eye_palette(local[part],source_rgb[part]) if manifest.get('match_source_eye_palette') is True else local[part]
                 frame_tracks.append({'eye':eye,'initial_correlation':float(correlation),'tracked_context_points':len(tracked[eye]['points']),'transform':transform.tolist()})
             # A four-frame entry blends the first actual donor aperture; nothing outside it moves.
             rendered=composite(source_rgb,aligned,alpha,min(1,number/4)*eye_strength[number])

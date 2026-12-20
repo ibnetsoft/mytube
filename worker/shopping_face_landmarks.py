@@ -8,6 +8,21 @@ MODEL_SHA = '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff'
 MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
 ROOT=Path(__file__).resolve().parents[1]
 
+def eye_geometry(points,width,height):
+    """Pupil offsets in each eye's own basis remove head travel/scale/rotation."""
+    import math
+    eyes=[]
+    for left,right,iris in ((33,133,468),(263,362,473)):
+        a,b=sorted([[points[i].x*width,points[i].y*height] for i in (left,right)])
+        center=[(a[0]+b[0])/2,(a[1]+b[1])/2]
+        axis=[b[0]-a[0],b[1]-a[1]];length2=sum(v*v for v in axis)
+        if not math.isfinite(length2) or length2<4:raise ValueError('Eye axis cannot be measured safely')
+        offset=[points[iris].x*width-center[0],points[iris].y*height-center[1]]
+        relative=[sum(offset[i]*axis[i] for i in (0,1))/length2,(-offset[0]*axis[1]+offset[1]*axis[0])/length2]
+        eyes.append((center[0],axis,relative))
+    eyes.sort(key=lambda e:e[0])
+    return {'eye_axes':[e[1] for e in eyes],'relative_irises':[e[2] for e in eyes]}
+
 
 def _run(source, frames=None):
     executable=ROOT/'_dev/shopping-landmarks-runtime/Scripts/python.exe'
@@ -54,7 +69,7 @@ def detect(source, frames=None):
                     result=detector.detect(image)
                     if len(result.face_landmarks)==1:
                         points=result.face_landmarks[0]
-                        values.append({'openness':openness(points),'iris_centers':irises(points,image.width,image.height)})
+                        values.append({'openness':openness(points),'iris_centers':irises(points,image.width,image.height),**eye_geometry(points,image.width,image.height)})
                     else:values.append(None)
         finally:cap.release()
         return values
@@ -67,6 +82,7 @@ def detect(source, frames=None):
     polygons=[[[points[i].x*image.width,points[i].y*image.height] for i in loop] for loop in loops]
     polygons.sort(key=lambda p:sum(x for x,y in p)/len(p))
     return {'polygons':polygons,'eye_openness':openness(points),'iris_centers':irises(points,image.width,image.height),
+            **eye_geometry(points,image.width,image.height),
             'model_sha256':MODEL_SHA,'runtime':'mediapipe-0.10.32-isolated','approval':False}
 
 
