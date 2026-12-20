@@ -32,6 +32,10 @@ if (Test-Path -LiteralPath $shoppingState) {
     }
 }
 New-Item -ItemType Directory -Path $shoppingLogs -Force | Out-Null
+if (!(Test-Path -LiteralPath (Join-Path $shoppingRoot '.runtime/flow/runtime.json'))) {
+    & $shoppingPython (Join-Path $shoppingRoot 'scripts/prepare_flow_runtime.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Shopping Flow browser runtime preparation failed.' }
+}
 & $shoppingPython (Join-Path $shoppingRoot 'scripts/prepare_shopping_motion_runtime.py')
 if ($LASTEXITCODE -ne 0) { throw 'Shopping landmark runtime preparation failed.' }
 $shoppingProcess = Start-Process -FilePath $shoppingPython -ArgumentList $shoppingArguments -WorkingDirectory $shoppingRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $shoppingLogs 'stdout.log') -RedirectStandardError (Join-Path $shoppingLogs 'stderr.log') -PassThru

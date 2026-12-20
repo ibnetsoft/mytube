@@ -92,3 +92,12 @@ def test_image_parent_with_multiple_images_is_not_activated():
     image.parent=lambda:card
     with pytest.raises(RuntimeError,match='no public accessibility action'):activate(image)
     action.assert_not_called();image.click_input.assert_not_called()
+
+
+def test_native_configuration_selects_requested_portrait_ratio():
+    from worker.flow_native_ui import ChromeFlow
+    names=[]
+    ui=SimpleNamespace(matches=lambda *a:True,click=lambda name,*a:names.append(name),
+        one=lambda *a:SimpleNamespace(iface_range_value=SimpleNamespace(SetValue=lambda value:None)),text=lambda:'8초')
+    ChromeFlow.configure(ui,{'aspect':'9:16','model':'fixture','seconds':8})
+    assert '9:16' in names and '16:9' not in names

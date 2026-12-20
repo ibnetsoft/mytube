@@ -12,8 +12,9 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
     from worker.scene_video_generation import VideoNeedsAttention
     from scripts.flow_video_playwright import job_lock
     root=Path(PROJECT_ROOT);source=Path(source);directory=Path(directory)
-    if spec['aspect']!='16:9' or spec['duration'] not in (5,8) or reference_paths:
-        raise VideoNeedsAttention('전체 씬 Flow 자동 실행은 검토된 첫 프레임 한 장·16:9·5초 또는8초 입력이 필요합니다.')
+    portrait=spec['aspect']=='9:16' and (spec.get('shopping_motion_policy') or {}).get('prepare_from_current_source') is True
+    if spec['aspect']!='16:9' and not portrait or spec['duration'] not in (5,8) or reference_paths:
+        raise VideoNeedsAttention('Flow 자동 실행은 검토된 첫 프레임 한 장·기존 가로형 또는 의류 쇼핑 세로형·5초 또는8초 입력이 필요합니다.')
     if not current():raise VideoNeedsAttention('작업 임대 또는 씬 버전이 변경되어 실행하지 않았습니다.')
     source_sha=hashlib.sha256(source.read_bytes()).hexdigest()
     if source_sha!=spec['source']['sha256']:raise VideoNeedsAttention('현재 원화 파일이 확정 입력과 다릅니다.')
@@ -40,7 +41,8 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
             if not intent.exists():_write(intent,{'job_id':job_id,'input_hash':identity,'execution_contract':CONTRACT})
             job={'contract':CONTRACT,'job_id':job_id,'input_hash':identity,'project_name':'AIR-'+job_id,
                  'source_file':str(source.resolve()),'source_sha256':source_sha,'prompt':prompt,
-                 'aspect':spec['aspect'],'seconds':spec['duration'],'candidates':1,'model':'Omni 1.2 Flash'}
+                 'aspect':spec['aspect'],'seconds':spec['duration'],'candidates':1,'model':'Omni 1.2 Flash',
+                 **({'shopping_portrait':True} if portrait else {})}
             job_file=directory/'flow-native-job.json'
             if job_file.exists() and _read(job_file)!=job:raise VideoNeedsAttention('고정 Flow 실행 입력이 변경되었습니다.')
             _write(job_file,job)

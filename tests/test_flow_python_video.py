@@ -147,3 +147,10 @@ def test_fresh_empty_project_uploads_before_asset_listbox_exists(tmp_path):
             driver.attach_source(page,source)
             assert page.get_by_role('button',name='이미지 소재',exact=True).count()==1
         finally:browser.close()
+
+
+def test_portrait_driver_requires_explicit_shopping_scope(job):
+    path,value=job;value['aspect']='9:16';path.write_text(json.dumps(value),encoding='utf-8')
+    with pytest.raises(ValueError):driver.source_job(path)
+    value['shopping_portrait']=True;path.write_text(json.dumps(value),encoding='utf-8')
+    assert driver.source_job(path)[0]['aspect']=='9:16'

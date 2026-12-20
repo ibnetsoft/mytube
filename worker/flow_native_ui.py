@@ -123,7 +123,7 @@ class ChromeFlow:
 
     def configure(self,job):
         if not self.matches('동영상','RadioButton'):self.click('설정 트리거')
-        for name in ('동영상','프레임','16:9','720p','x1'):self.click(name,'RadioButton')
+        for name in ('동영상','프레임',job.get('aspect','16:9'),'720p','x1'):self.click(name,'RadioButton')
         self.click('모델 제품군 선택')
         self.click(job['model'],'MenuItem')
         slider=wait(lambda:self.one('길이','Slider'))
@@ -177,7 +177,7 @@ def generate(job_file,directory,timeout=600):
     from worker.flow_download_ui import desktop_available
     if not desktop_available():raise RuntimeError('Interactive Windows desktop is unavailable; preserve this job for recovery')
     job=json.loads(job_file.read_text(encoding='utf-8'))
-    if (job.get('contract')!='flow_chrome_python/v1' or job.get('aspect')!='16:9' or job.get('seconds') not in (5,8)
+    if (job.get('contract')!='flow_chrome_python/v1' or not (job.get('aspect')=='16:9' or job.get('aspect')=='9:16' and job.get('shopping_portrait') is True) or job.get('seconds') not in (5,8)
             or job.get('candidates')!=1 or not re.fullmatch(r'[a-f0-9-]{36}',str(job.get('job_id','')))
             or not re.fullmatch(r'[a-f0-9]{64}',str(job.get('input_hash','')))):
         raise ValueError('An explicit supported all-scene Flow request is required')

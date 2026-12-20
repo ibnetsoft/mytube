@@ -27,7 +27,7 @@ def fixture(tmp_path,monkeypatch):
 
 
 def simulate(directory,command,foreign=False):
-    job=json.loads((directory/'flow-native-job.json').read_text())
+    job=json.loads((directory/'flow-native-job.json').read_text(encoding='utf-8'))
     if 'worker.flow_native_ui' in command:
         receipt={'state':'generated','job_id':JOB,'input_hash':job['input_hash'],'source_sha256':job['source_sha256'],
                  'project_url':PROJECT,'media_url':MEDIA if not foreign else 'https://example.invalid/edit'}
@@ -49,7 +49,7 @@ def test_all_scene_dispatch_uses_native_chrome_and_completed_download(fixture,mo
     assert 'worker.flow_native_ui' in commands[0]
     assert '--completed-job' in commands[1] and '--job' not in commands[1]
     assert commands[1][0]==str(d/'pinned-python')
-    completed=json.loads((d/'flow-completed-job.json').read_text())
+    completed=json.loads((d/'flow-completed-job.json').read_text(encoding='utf-8'))
     assert completed['media_url']==MEDIA and completed['seconds']==5
     assert completed['source_sha256']==spec['source']['sha256']
     commands.clear()
@@ -109,7 +109,7 @@ def test_unsubmitted_accessibility_failure_selects_existing_authorized_pinned_ui
     run=Mock();monkeypatch.setattr(flow,'_run',run)
     assert automatic.flow_video(JOB,spec,'fixture',source,d,lambda:True,save)==d/'fixture-pinned-result.mp4'
     assert call.call_args.args[0]['source_sha256']==spec['source']['sha256']
-    assert json.loads((d/'flow-execution-route.json').read_text())['native_submission_started'] is False
+    assert json.loads((d/'flow-execution-route.json').read_text(encoding='utf-8'))['native_submission_started'] is False
     run.assert_not_called()
 
 
@@ -132,7 +132,7 @@ def test_pinned_public_ui_binds_the_real_download_and_never_retries_paid_failure
     job={'contract':automatic.CONTRACT,'job_id':JOB,'input_hash':'a'*64,'project_name':'fixture',
          'source_file':str(source),'source_sha256':spec['source']['sha256'],'prompt':'fixture','aspect':'16:9','seconds':5,'model':'fixture'}
     def execute(command,*a,**kw):
-        commands.append(command);work=Path(command[command.index('--output')+1]);request=json.loads((work/'job.json').read_text())
+        commands.append(command);work=Path(command[command.index('--output')+1]);request=json.loads((work/'job.json').read_text(encoding='utf-8'))
         data={'input_sha256':hashlib.sha256(json.dumps(request,sort_keys=True,ensure_ascii=False).encode()).hexdigest(),
               'status':'provider_failed' if failed else 'downloaded_and_verified','submission_intent_at':1,'project_url':PROJECT,'media_url':MEDIA}
         if not failed:
@@ -143,7 +143,7 @@ def test_pinned_public_ui_binds_the_real_download_and_never_retries_paid_failure
     monkeypatch.setattr(flow,'_run',execute)
     assert pinned.flow_video(job,spec,d,d,d/'pinned-python',d/'runtime.json',lambda:True,save)==d/'flow-original.mp4'
     assert '--retry-confirmed-failure' not in commands[0]
-    assert json.loads((d/'flow-download.json').read_text())['source_sha256']==spec['source']['sha256']
+    assert json.loads((d/'flow-download.json').read_text(encoding='utf-8'))['source_sha256']==spec['source']['sha256']
     failed=True
     with pytest.raises(VideoNeedsAttention,match='실제 생성 실패'):
         pinned.flow_video(job,spec,d,d,d/'pinned-python',d/'runtime.json',lambda:True,save)
@@ -170,7 +170,7 @@ def test_native_submitted_recovery_never_configures_or_clicks_generate(fixture,m
     monkeypatch.setattr(native,'ChromeFlow',UI)
     monkeypatch.setattr('worker.flow_download_ui.desktop_available',lambda:True)
     assert native.generate(job_file,d)['media_url']==MEDIA
-    state=json.loads((d/'flow-native-state.json').read_text())
+    state=json.loads((d/'flow-native-state.json').read_text(encoding='utf-8'))
     assert state['submitted_at']==2 and state['submission_intent_at']==1
 
 
@@ -189,3 +189,17 @@ def test_cleanup_never_closes_a_window_with_user_tabs_or_other_page():
     ui.matches=lambda *args:[SimpleNamespace(get_value=lambda:'')]
     ui.url=lambda:MEDIA;ui.desktop=SimpleNamespace(windows=lambda **kw:[])
     assert ui.close_owned(MEDIA) and closed==[7]
+
+
+def test_portrait_is_allowed_only_for_explicit_source_bound_shopping(fixture,monkeypatch):
+    d,source,spec,saved,save=fixture;spec['aspect']='9:16'
+    calls=[]
+    def execute(command,*args,**kwargs):calls.append(command);simulate(d,command)
+    monkeypatch.setattr(flow,'_run',execute)
+    with pytest.raises(VideoNeedsAttention):automatic.flow_video(JOB,spec,'fixture',source,d,lambda:True,save)
+    assert calls==[]
+    spec['shopping_motion_policy']={'prepare_from_current_source':True}
+    automatic.flow_video(JOB,spec,'fixture',source,d,lambda:True,save)
+    job=json.loads((d/'flow-native-job.json').read_text(encoding='utf-8'))
+    assert job['aspect']=='9:16' and job['shopping_portrait'] is True
+    assert len(calls)==2

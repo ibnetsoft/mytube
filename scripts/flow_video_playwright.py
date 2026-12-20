@@ -53,8 +53,8 @@ def source_job(path):
             raise ValueError('A dedicated project name is required')
     elif not is_flow(job.get('flow_project_url','')) or not re.fullmatch(r'/project/[a-f0-9-]{36}',urlparse(job['flow_project_url']).path):
         raise ValueError('Use the observed dedicated Flow project URL')
-    if job.get('aspect')!='16:9' or not isinstance(job.get('seconds'),int) or not 3<=job['seconds']<=15:
-        raise ValueError('This tested adapter supports 3-15 second 16:9 videos')
+    if not (job.get('aspect')=='16:9' or job.get('aspect')=='9:16' and job.get('shopping_portrait') is True) or not isinstance(job.get('seconds'),int) or not 3<=job['seconds']<=15:
+        raise ValueError('Use 3-15 second landscape or explicitly scoped shopping portrait videos')
     if not isinstance(job.get('scene_number'),int) or job['scene_number']<1 or not str(job.get('prompt') or '').strip():
         raise ValueError('The scene and its actual prompt are required')
     source=Path(job['source_file']).resolve()
@@ -186,7 +186,7 @@ def configure(page,job):
     if fixed_veo and job['seconds']!=8:
         raise ValueError('The observed Veo 3.1 - Lite public UI supports fixed8second720p output')
     page.get_by_role('button',name='설정 트리거',exact=True).click()
-    for name in ('동영상','프레임','16:9','x1'):
+    for name in ('동영상','프레임',job['aspect'],'x1'):
         choice=page.get_by_role('radio',name=name,exact=True)
         choice.click()
         expect(choice).to_have_attribute('aria-checked','true')

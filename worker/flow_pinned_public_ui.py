@@ -19,7 +19,7 @@ def flow_video(job,spec,directory,root,python,runtime,current,save):
     request={'contract':'flow_python_video/v1','job_id':job['job_id'],'outer_input_hash':job['input_hash'],
              'project_name':job['project_name'],'source_file':job['source_file'],'source_sha256':job['source_sha256'],
              'prompt':job['prompt'],'aspect':job['aspect'],'seconds':job['seconds'],'candidates':1,
-             'model':job['model'],'scene_number':number}
+             'model':job['model'],'scene_number':number,**({'shopping_portrait':True} if job.get('shopping_portrait') is True else {})}
     if native.get('project_url'):request['flow_project_url']=native['project_url']
     else:request['create_project']=True
     job_file=work/'job.json'
