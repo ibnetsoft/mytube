@@ -1,4 +1,5 @@
 # Build & runtime artifacts
+/.runtime/
 /build/
 /dist/
 /release/

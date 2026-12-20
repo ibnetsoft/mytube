@@ -114,3 +114,5 @@ rebuild_*_log.txt
 /artifacts/unified-server/
 /_dev/shopping-motion-runtime/
 /_dev/shopping-landmarks-runtime/
+# Owner-scoped runtime state, local QA and credentials are never published.
+/.runtime/

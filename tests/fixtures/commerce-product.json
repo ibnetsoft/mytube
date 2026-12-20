@@ -1,0 +1,17 @@
+{
+  "contract": "commerce_product/v1",
+  "external_id": "qa-top-001",
+  "name": "QA 코튼 반소매 티셔츠",
+  "brand": "QA",
+  "category": "의류 상의",
+  "description": "면 소재 반소매 티셔츠. 라운드넥과 검은색 옵션의 외형을 소개합니다.",
+  "facts": [{"id":"material","field":"material","value":"면","source":"판매자 상품 규격"}],
+  "variants": [
+    {"id":"black-m","sku":"QA-BLK-M","options":[{"name":"color","value":"BLACK"},{"name":"size","value":"M"}],"price":"19000","currency":"KRW","stock":12},
+    {"id":"white-m","sku":"QA-WHT-M","options":[{"name":"color","value":"WHITE"},{"name":"size","value":"M"}],"price":"19000","currency":"KRW","stock":8}
+  ],
+  "assets": [
+    {"id":"black-front-v1","url":"https://shop.example.com/black.png","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mime_type":"image/png","variant_ids":["black-m"],"role":"front"},
+    {"id":"white-front-v1","url":"https://shop.example.com/white.png","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mime_type":"image/png","variant_ids":["white-m"],"role":"front"}
+  ]
+}

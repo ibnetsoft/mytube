@@ -26,7 +26,7 @@ def script(request, root):
               'generate_publish_package':False,'generate_bgm_prompt':False,'web_brief':{'ai_chat_request':request['message'],'source':'ai_chat'}}
     from worker.shopping_automatic import settings_for, complete_plans, CONTRACT as SHOPPING
     automatic=(settings.get('shopping') or {}).get('contract')==SHOPPING
-    if automatic:settings=settings_for(settings,request['message'])
+    if automatic:settings=settings_for(settings,request['message'],owner=request['owner_email'])
     for key in ('image_layer_scene_start','image_layer_scene_end','character_state_scene_start','character_state_scene_end'):
         if not settings.get(key):settings[key]=None
     parsed=StartRequest.model_validate(settings)

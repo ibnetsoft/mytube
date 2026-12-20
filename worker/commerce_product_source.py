@@ -1,0 +1,87 @@
+"""Frozen catalog input for the opt-in shopping pipeline; never scrape a dummy URL."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+from worker.public_product_source import ProductSourceError, public_url
+
+CONTRACT = 'commerce_product_brief/v1'
+
+
+def validated_brief(value):
+    if not isinstance(value, dict) or value.get('contract') != CONTRACT:
+        raise ProductSourceError('상품 연동 원본 계약을 확인하세요.')
+    if type(value.get('product_revision')) is not int or value['product_revision'] < 1:
+        raise ProductSourceError('상품 연동 버전을 확인하세요.')
+    product = value.get('product') or {}
+    variant = next((v for v in product.get('variants', []) if v.get('id') == value.get('variant_id')), None)
+    images = [a for a in product.get('assets', []) if value.get('variant_id') in a.get('variant_ids', [])]
+    if product.get('contract') != 'commerce_product/v1' or not product.get('name') or not variant or not images or len(images) > 32:
+        raise ProductSourceError('선택 상품·옵션·원본 사진을 확인하세요.')
+    for image in images:
+        import re
+        if not re.fullmatch('[a-f0-9]{64}', image.get('sha256', '')):
+            raise ProductSourceError('상품 원본 사진 해시를 확인하세요.')
+        public_url(image.get('url', ''))
+    return value
+
+
+def input_fingerprint(value):
+    return hashlib.sha256(json.dumps(validated_brief(value), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def analyze_product(value, runner, identity, notify, shopping_production=None, shopping_asset_selection=None, target_seconds=None, source_dir=None):
+    from worker.shopping_product_analysis import CONTRACT as REPORT_CONTRACT
+    from worker.shopping_shorts_plan import recommend
+    from worker.shopping_asset_library import bind_report
+    brief = validated_brief(copy.deepcopy(value))
+    catalog = brief['product']
+    variant = next(v for v in catalog['variants'] if v['id'] == brief['variant_id'])
+    fingerprint = input_fingerprint(brief)
+    evidence = []
+    def fact(field, content, origin):
+        if content:
+            evidence.append({'id': 'catalog-' + str(len(evidence)+1), 'field': field,
+                             'value': str(content), 'source': 'seller_catalog:' + origin})
+    for key in ('name', 'brand', 'category', 'description'):
+        fact(key, catalog.get(key), key)
+    for f in catalog.get('facts', []):
+        # A catalog assertion remains seller-provided evidence, never an
+        # independently tested benefit, review, price or medical claim.
+        if f['field'] not in ('price', 'stock', 'availability', 'review', 'rating'):
+            fact(f['field'], f['value'], f['id'] + ':' + f['source'])
+    for option in variant.get('options', []):
+        fact('specification', option['name'] + ': ' + option['value'], 'variant:' + variant['id'])
+    allowed = [f for f in evidence if f['field'] in ('description', 'specification', 'material', 'color', 'size', 'weight', 'width', 'height', 'depth', 'model', 'provided_detail')]
+    if not allowed:
+        raise ProductSourceError('상품 특징의 근거가 부족합니다. 상품 설명·규격을 보완하세요.')
+    images = [{**a, 'source': 'seller_catalog:asset:' + a['id'], 'review_status': 'hash_declared_not_pixel_reviewed'}
+              for a in catalog['assets'] if variant['id'] in a['variant_ids']]
+    options = {o['name']: o['value'] for o in variant['options']}
+    selected = {'variant_id': variant['id'], 'sku': variant['sku'], 'options': options}
+    color = next((o['value'] for o in variant['options'] if o['name'].lower() in ('color', 'colour', '색상', '색')), None)
+    if color:
+        selected['color_code'] = color
+    product = {'name': catalog['name'], 'description': catalog.get('description', ''), 'evidence': evidence,
+               'images': images, 'offers': [], 'details': {}, 'selected_options': selected,
+               'unknown_fields': [], 'extraction_method': 'seller_catalog_snapshot',
+               'limitations': ['seller_provided_not_independently_verified', 'source_photos_require_hash_and_pixel_review']}
+    notify('확정 상품·옵션·원본 사진 자료 확인')
+    plan = recommend(product, shopping_production)
+    report = {'contract': REPORT_CONTRACT, 'status': 'partial', 'product': product,
+              'source': {'acquisition': 'seller_catalog_snapshot', 'connection_id': brief['connection_id'],
+                         'product_id': brief['product_id'], 'product_revision': brief['product_revision'],
+                         'variant_id': brief['variant_id'], 'sha256': fingerprint, 'sha256_scope': 'frozen_catalog_brief'},
+              'selling_points': copy.deepcopy(allowed[:5]), 'hook_structure': 'feature_focus',
+              'shopping_video_plan': plan, 'input_fingerprint': fingerprint}
+    # Catalog revision, stock and refreshed URLs must not recast an unchanged
+    # product campaign. The source fingerprint still binds the exact revision.
+    model_seed = ':'.join((brief['connection_id'], brief['product_id'], brief['variant_id']))
+    bind_report(report, shopping_asset_selection, model_seed, target_seconds)
+    report['analysis_fingerprint'] = hashlib.sha256(json.dumps(report, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    root = Path(source_dir) if source_dir else Path(__file__).resolve().parents[1] / 'output/shopping-product-sources'
+    archive = root / ('catalog-' + fingerprint)
+    archive.mkdir(parents=True, exist_ok=True)
+    (archive / 'catalog.json').write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding='utf-8')
+    (archive / 'analysis.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    return report

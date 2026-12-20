@@ -5,6 +5,7 @@ import {SHOPPING_CATALOG} from '@/lib/shoppingShorts'
 import {defaultAssetSelection} from '@/lib/shoppingAssetLibrary'
 import {SHOPPING_AUTOMATION_CONTRACT,SHOPPING_LOOKS,automaticShoppingDuration,shoppingSettingsSummary,type ShoppingVideoSettings} from '@/lib/stdShoppingSettings'
 import ShoppingAssetLibrary from './ShoppingAssetLibrary'
+import CommerceShoppingConnections from './CommerceShoppingConnections'
 
 type Run={id:string;plan_id:string;state:string;stage:string;revision:number;title:string;detail:string;project_id:string|null;video_url:string|null;quality_notes:string[]}
 const stages=[['script','상품 분석·대본'],['images','이미지'],['voice','음성·자막'],['postproduction','영상·커버'],['render','최종 MP4'],['done','완료']]
@@ -78,6 +79,7 @@ export default function ShoppingShortsStudio({headers,locale='ko'}:{headers:Reco
             </form>
         </div>
         {error&&<p role="alert" className="rounded-xl bg-red-500/10 p-4 text-sm text-red-300">{error}</p>}{notice&&<p role="status" className="rounded-xl bg-emerald-500/10 p-4 text-sm text-emerald-200">{notice}</p>}
+        <CommerceShoppingConnections headers={headers}/>
         <section aria-label="내 쇼핑쇼츠 제작" className="rounded-2xl border border-white/10 p-5"><div className="flex items-center justify-between"><h3 className="font-semibold">내 쇼핑쇼츠 제작</h3><button type="button" onClick={()=>void refresh()} className="text-sm text-violet-300">새로고침</button></div>
             {!runs.length&&<p className="py-5 text-sm text-gray-500">상품 URL을 입력하고 첫 쇼핑쇼츠를 만들어보세요.</p>}
             {runs.map(run=><article key={run.id} className="mt-5 space-y-3 border-t border-white/10 pt-5"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{run.title}</strong><span className="text-xs text-violet-200">{stateLabels[run.state]||run.state}</span></div><div className="flex flex-wrap gap-2">{stages.map(([key,label],i)=><span key={key} className={`rounded-full px-2 py-1 text-[10px] ${stages.findIndex(s=>s[0]===(run.stage==='registration'?'script':run.stage))>=i?'bg-violet-500/20 text-violet-200':'bg-white/5 text-gray-500'}`}>{label}</span>)}</div><p className="break-words text-xs text-gray-400">{run.detail}</p>

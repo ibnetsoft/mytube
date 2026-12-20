@@ -1,12 +1,13 @@
 import looks from './shoppingVideoLooks.json'
 import {SHOPPING_CATALOG,shoppingSelection} from './shoppingShorts'
 import {defaultAssetSelection,normalizeShoppingAssets} from './shoppingAssetLibrary'
+import {validatedCommerceBrief,type CommerceBrief} from './commerceCatalog'
 
 export const SHOPPING_AUTOMATION_CONTRACT='shopping_video_settings/v1'
 export const SHOPPING_LOOKS=looks
 export type ShoppingVideoSettings={contract:typeof SHOPPING_AUTOMATION_CONTRACT;product_url:string;audience:string;selling_points:string;product_details:string;
     format:string;visual_style:string;look:keyof typeof looks;length_mode:'auto'|'fixed';target_seconds:number;assets:ReturnType<typeof defaultAssetSelection>;
-    paid_voice_review:false;music:'none'}
+    paid_voice_review:false;music:'none';product_source?:CommerceBrief}
 export function isShoppingAutomation(value:any):boolean {
     return value?.shopping?.contract===SHOPPING_AUTOMATION_CONTRACT||value?.script?.shopping?.contract===SHOPPING_AUTOMATION_CONTRACT
 }
@@ -17,8 +18,9 @@ export function automaticShoppingDuration(sellingPoints:string) {
 export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
     if(!value||value.contract!==SHOPPING_AUTOMATION_CONTRACT)throw Error('쇼핑쇼츠 제작 설정을 확인하세요.')
     const text=(key:string,max:number,required=false)=>{const v=value[key]??'';if(typeof v!=='string'||v.length>max||(required&&!v.trim()))throw Error('쇼핑쇼츠 '+key+' 입력을 확인하세요.');return v.trim()}
-    const product_url=text('product_url',2048,true)
-    try{const url=new URL(product_url),host=url.hostname.toLowerCase(),ip=host.split('.').map(Number)
+    const product_source=value.product_source===undefined?undefined:validatedCommerceBrief(value.product_source)
+    const product_url=text('product_url',2048,!product_source)
+    if(!product_source)try{const url=new URL(product_url),host=url.hostname.toLowerCase(),ip=host.split('.').map(Number)
         if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||!host.includes('.')||host.endsWith('.local')||host.endsWith('.localhost')
             ||ip.length===4&&ip.every(Number.isInteger)&&(ip[0]===0||ip[0]===10||ip[0]===127||ip[0]>=224||ip[0]===169&&ip[1]===254||ip[0]===192&&ip[1]===168||ip[0]===172&&ip[1]>=16&&ip[1]<=31||ip[0]===100&&ip[1]>=64&&ip[1]<=127))throw Error()
     }catch{throw Error('공개 쇼핑몰 상품 페이지 URL을 입력하세요.')}
@@ -29,7 +31,7 @@ export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
     if(!Number.isInteger(target_seconds)||target_seconds<10||target_seconds>180)throw Error('쇼핑쇼츠 길이는 10~180초입니다.')
     if(value.paid_voice_review!==false||value.music!=='none')throw Error('이번 자동 제작은 유료 음성 검수·배경음악 없이 진행합니다.')
     return {contract:SHOPPING_AUTOMATION_CONTRACT,product_url,audience,selling_points,product_details,format:selection.format,visual_style:selection.visual_style,
-        look:value.look,length_mode:value.length_mode,target_seconds,assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:'none'}
+        look:value.look,length_mode:value.length_mode,target_seconds,assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:'none',...(product_source?{product_source}: {})}
 }
 export function shoppingSettingsSummary(settings:ShoppingVideoSettings) {
     return {url:settings.product_url,audience:settings.audience||'상품에 맞춰 구성',selling_points:settings.selling_points||'판매페이지의 확인된 정보에서 선택',

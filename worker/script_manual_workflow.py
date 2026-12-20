@@ -153,17 +153,23 @@ def generate(index, request, workflow, identity, notify, runner=None):
         from worker.public_product_source import public_url, ProductSourceError
         from worker.web_topic_submissions import BriefPreparationError
         try:
-            url = public_url(request['web_brief'].get('product_url', ''))
-            details = provided_details(request['web_brief'])
+            catalog = request['web_brief'].get('commerce_product')
+            if catalog:
+                from worker.commerce_product_source import input_fingerprint as catalog_fingerprint, analyze_product as analyze_catalog
+            url = '' if catalog else public_url(request['web_brief'].get('product_url', ''))
+            details = '' if catalog else provided_details(request['web_brief'])
+            fingerprint = catalog_fingerprint(catalog) if catalog else input_fingerprint(url, details)
             saved = workflow.get('shopping_product_analysis') or {}
             expected_selection = selection(request['web_brief'].get('shopping_production'))
             changed_plan = (saved['shopping_video_plan']['selection'] != expected_selection if saved.get('shopping_video_plan')
                             else expected_selection != selection())
             changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection'))
-            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != input_fingerprint(url, details) or changed_plan or changed_assets:
+            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != fingerprint or changed_plan or changed_assets:
                 if index != 0:
                     raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')
-                workflow['shopping_product_analysis'] = analyze_product(url, runner, identity, notify,
+                workflow['shopping_product_analysis'] = analyze_catalog(catalog, runner, identity, notify,
+                    shopping_production=request['web_brief'].get('shopping_production'),
+                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds')) if catalog else analyze_product(url, runner, identity, notify,
                     provided_details=details, shopping_production=request['web_brief'].get('shopping_production'),
                     shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'))
             from worker.shopping_automatic import prepare_media
