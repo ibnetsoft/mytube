@@ -15,6 +15,7 @@ import {scenePanelSource} from './stdScenePanelSource'
 import {storageSourceForAsset} from './stdSceneMedia'
 import {enqueueStdProjectRender} from './stdRenderQueue'
 import {shoppingHash,shoppingId,shoppingMp4Info,shoppingSource} from './stdShoppingMedia'
+import {cancelledShoppingRenderCanResume} from './stdShoppingRenderRecovery'
 
 async function read(q:any){const r=await q;if(r.error)throw new Error('쇼핑쇼츠 제작 기록을 저장하지 못했습니다.');return r.data}
 const call=(name:string,args:any)=>read(db.rpc(name,args))
@@ -122,6 +123,13 @@ export async function advanceShoppingFinish(run:any,checkpoint:(p:any)=>Promise<
         return checkpoint({detail:'세로형 최종 MP4 렌더 접수 완료'})
     }
     if(queue.metadata?.std_web_project_id!==project.id||queue.metadata?.ae_mouth_job_id!==job.id)throw Error('출력 작업의 원본 연결이 다릅니다.')
+    if(cancelledShoppingRenderCanResume(run,queue)){
+        const active=await read(db.from('std_ai_chat_production_runs').select('id').eq('id',run.id).eq('lease_token',run.lease_token).eq('cancel_requested',false).eq('state','running').maybeSingle())
+        if(!active)throw new ProductionPlanError('출력 복구 전에 제작 상태가 변경되었습니다.',409)
+        await read(db.from('remote_render_queue').update({status:'pending',error_message:null,message:'저장된 원본으로 출력 복구',progress:0,metadata:{...queue.metadata,shopping_auto_retries:0},updated_at:new Date().toISOString()})
+            .eq('id',queue.id).eq('status','cancelled').eq('updated_at',queue.updated_at))
+        return checkpoint({detail:'저장된 원본·음성·커버로 최종 출력 복구'})
+    }
     if(queue.status==='failed'&&Number(queue.metadata?.shopping_auto_retries||0)<2){
         const active=await read(db.from('std_ai_chat_production_runs').select('id').eq('id',run.id).eq('lease_token',run.lease_token).eq('cancel_requested',false).maybeSingle())
         if(!active)throw new ProductionPlanError('출력 재시도 전에 제작 상태가 변경되었습니다.',409)
