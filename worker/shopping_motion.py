@@ -57,6 +57,38 @@ def composite(source, donor, alpha, strength=1):
     return result
 
 
+def blink_motion_weights(baseline, measured):
+    """Keep source eyes during unrequested closure/unknown tracking, at the same clock."""
+    import numpy as np
+    if (not isinstance(baseline,list) or len(baseline)!=2
+            or any(not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0 for v in baseline)):
+        raise ValueError('Source-bound eye openness required for blink exclusion')
+    weights=np.ones(len(measured),dtype=float);excluded=[]
+    for index,value in enumerate(measured):
+        if value is not None and (not isinstance(value,list) or len(value)!=2
+                or any(not isinstance(v,(int,float)) or not math.isfinite(v) or v<0 for v in value)):
+            raise ValueError('Invalid actual donor eye openness')
+        if value is None or any(value[eye]<baseline[eye]*.65 for eye in range(2)):
+            excluded.append(index)
+            weights[max(0,index-2):min(len(measured),index+3)]=0
+    return np.convolve(np.pad(weights,(2,2),mode='edge'),np.ones(5)/5,mode='valid'),excluded
+
+
+def source_eye_palette(donor, source):
+    """Match each reviewed eye's channel CDF to the original ocular pixels.
+
+    Donor motion must not introduce a new white highlight or iris palette.
+    """
+    import numpy as np
+    result=donor.copy()
+    for channel in range(3):
+        values,indices,counts=np.unique(donor[:,channel],return_inverse=True,return_counts=True)
+        target,target_counts=np.unique(source[:,channel],return_counts=True)
+        mapped=np.interp(np.cumsum(counts)/counts.sum(),np.cumsum(target_counts)/target_counts.sum(),target)
+        result[:,channel]=np.rint(mapped[indices]).astype(np.uint8)
+    return result
+
+
 def protect_video(source, donor, directory, manifest, duration, ffmpeg):
     import cv2
     import numpy as np
@@ -74,6 +106,17 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
     if not 1<=motion_frames<=frames or frames>240:
         raise ValueError('Invalid reviewed motion window')
     hold_frames=frames-motion_frames
+    eye_strength=np.ones(motion_frames,dtype=float)
+    blink_frames=[]
+    eye_observations=None
+    if manifest.get('exclude_unrequested_blinks') is True:
+        from worker.shopping_face_landmarks import video_eye_observations
+        baseline=manifest.get('landmark_proposal',{}).get('eye_openness')
+        eye_observations=video_eye_observations(donor,motion_frames)
+        measured=[value['openness'] if value else None for value in eye_observations]
+        if len(measured)!=motion_frames:raise ValueError('Incomplete actual donor eye review')
+        # Brief source-eye blends around excluded lids do not retime the donor.
+        eye_strength,blink_frames=blink_motion_weights(baseline,measured)
     regions=manifest.get('tracking_rois')
     if not isinstance(regions,list) or len(regions)!=2:
         raise ValueError('Two reviewed eye tracking ROIs required')
@@ -86,13 +129,18 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
         cv2.fillPoly(part,[np.rint(manifest['polygons'][index]).astype(np.int32)],255)
         if np.any(part) and int(part.sum()) != int(part[y:y+h,x:x+w].sum()):raise ValueError('Tracking ROI does not contain its reviewed eye')
         template=cv2.cvtColor(source_rgb[y:y+h,x:x+w],cv2.COLOR_RGB2GRAY).astype(np.float32)/255
-        tracking_mask=255-cv2.dilate(part[y:y+h,x:x+w],np.ones((5,5),np.uint8))
+        context_eye=part.copy()
+        landmark_eyes=manifest.get('landmark_proposal',{}).get('polygons')
+        if isinstance(landmark_eyes,list) and len(landmark_eyes)==2:
+            cv2.fillPoly(context_eye,[np.rint(landmark_eyes[index]).astype(np.int32)],255)
+        tracking_mask=255-cv2.dilate(context_eye[y:y+h,x:x+w],np.ones((5,5),np.uint8))
         trackers.append((crop,template,tracking_mask,part>0))
     target=directory/'protected-motion.mp4'
+    temporary=directory/'protected-motion.pending.mp4'
     command=[str(ffmpeg),'-v','error','-y','-f','rawvideo','-pixel_format','rgb24','-video_size',f'{width}x{height}',
-             '-framerate',str(fps),'-i','pipe:0','-an','-c:v','libx264','-crf','0','-pix_fmt','yuv420p','-movflags','+faststart',str(target)]
+             '-framerate',str(fps),'-i','pipe:0','-an','-c:v','libx264','-crf','0','-pix_fmt','yuv420p','-movflags','+faststart',str(temporary)]
     process=subprocess.Popen(command,stdin=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    cap=cv2.VideoCapture(str(donor));tracks=[];previous_gray=None;tracked=[]
+    cap=cv2.VideoCapture(str(donor));tracks=[];previous_gray=None;tracked=[];gaze_offsets=[np.zeros(2),np.zeros(2)]
     if abs(cap.get(cv2.CAP_PROP_FPS)-fps)>.05:
         cap.release();process.terminate();process.wait(timeout=15)
         raise ValueError('Reviewed small motion must retain its original 24fps speed')
@@ -134,10 +182,23 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
                     state.update(points=moved,initial=initial)
                     correlation=state['initial_correlation']
                 local=cv2.warpAffine(rgb,transform,(width,height),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REFLECT)
-                aligned[part]=local[part]
+                if manifest.get('motion_texture')=='approved_source':
+                    centers=manifest.get('landmark_proposal',{}).get('iris_centers')
+                    if not centers or eye_observations is None:raise ValueError('Source-bound pupil trajectories required')
+                    observation=eye_observations[number]
+                    delta=(np.asarray(observation['iris_centers'][eye])-transform[:,2]-np.asarray(centers[eye])) if observation else np.zeros(2)
+                    delta=np.clip(delta,[-.75,-.35],[.75,.35])
+                    gaze_offsets[eye]=gaze_offsets[eye]*.6+delta*.4
+                    movement=np.eye(2,3,dtype=np.float32);movement[:,2]=gaze_offsets[eye]
+                    # Only original ocular texture moves. Generated iris colors,
+                    # glints and geometry never become replacement face pixels.
+                    shifted=cv2.warpAffine(source_rgb,movement,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
+                    aligned[part]=shifted[part]
+                else:
+                    aligned[part]=source_eye_palette(local[part],source_rgb[part]) if manifest.get('match_source_eye_palette') is True else local[part]
                 frame_tracks.append({'eye':eye,'initial_correlation':float(correlation),'tracked_context_points':len(tracked[eye]['points']),'transform':transform.tolist()})
             # A four-frame entry blends the first actual donor aperture; nothing outside it moves.
-            rendered=composite(source_rgb,aligned,alpha,min(1,number/4))
+            rendered=composite(source_rgb,aligned,alpha,min(1,number/4)*eye_strength[number])
             process.stdin.write(rendered.tobytes())
             if number in (0,12,24,36,48,motion_frames-1):Image.fromarray(rendered).save(directory/f'review-frame-{number:03d}.png')
             tracks.append({'frame':number,'eyes':frame_tracks})
@@ -145,6 +206,7 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
         process.stdin.close()
         error=process.stderr.read().decode('utf-8',errors='replace')
         if process.wait(timeout=60):raise RuntimeError(error[-1500:])
+        temporary.replace(target)
     except BaseException:
         if process.poll() is None:process.terminate();process.wait(timeout=15)
         raise
@@ -156,7 +218,13 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
     report={'contract':CONTRACT,'source_sha256':sha(source),'donor_sha256':sha(donor),'output_sha256':sha(target),
         'manifest':manifest,'frames':frames,'fps':fps,'duration':frames/fps,'actual_motion_frames':motion_frames,
         'start_hold_frames':hold_frames,'changed_area_pixels':int((alpha>0).sum()),'protected_pixels_exact_before_encoding':True,
-        'background_garment_face_outside_eyes':'fixed approved source pixels','raw_motion_preserved':True,'audio_tracks':0,
+        'background_garment_face_outside_eyes':'fixed approved source pixels',
+        'raw_motion_preserved':not bool(blink_frames) and manifest.get('motion_texture')!='approved_source',
+        'motion_speed_preserved':True,'excluded_donor_blink_frames':blink_frames,'audio_tracks':0,
+        'source_eye_palette_matched':manifest.get('match_source_eye_palette') is True and manifest.get('motion_texture')!='approved_source',
+        'original_eye_texture_reused':manifest.get('motion_texture')=='approved_source',
+        'generated_eye_pixels_used':manifest.get('motion_texture')!='approved_source',
+        'motion_texture':manifest.get('motion_texture','generated_apertures'),'gaze_offset_limit_pixels':[.75,.35] if manifest.get('motion_texture')=='approved_source' else None,
         'tracking':tracks,'visual_output_reviewed':False}
     (directory/'preservation-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     return target,report

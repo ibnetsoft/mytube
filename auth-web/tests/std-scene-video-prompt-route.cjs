@@ -131,6 +131,22 @@ test('Flow refuses unsupported length and unowned, duplicate, or excessive refer
  }
 })
 
+test('fresh apparel Shorts requests prepare eyes without source masks in both prompt and generation paths',async()=>{
+ for(const generate of [false,true]) {
+  const f=fixture()
+  f.state.project.project_payload={render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}},structure:{shopping_asset_plan:{contract:'shopping_asset_plan/v1',garment_kind:'tops'}}}
+  f.body.aspect='9:16';f.body.instructions='Only a small eye gaze return; keep the model and garment fixed.'
+  assert.equal((await (generate?f.generate():f.request('POST'))).status,202)
+  const input=f.state.jobs[0].metadata.input
+  assert.equal(input.shopping_motion_preservation,null)
+  assert.equal(input.shopping_motion_policy.prepare_from_current_source,true)
+  assert.equal(input.source.sha256,sha)
+  assert.equal(f.state.image.metadata.shopping_motion_preservation,undefined)
+ }
+ const f=fixture();await f.generate()
+ assert.equal(Object.hasOwn(f.state.jobs[0].metadata.input,'shopping_motion_policy'),false)
+})
+
 
 test('internal full production enqueues only under its current owned lease and stops cancellation',async()=>{
  const f=fixture(),run={id:'run',owner_email:f.state.project.employee_email,project_id:projectId,lease_token:'lease',state:'running',stage:'postproduction',cancel_requested:false,plan:{settings:{script:{production_mode:'flow_all_scenes'}}}};f.state.runs.push(run);f.state.auth=false

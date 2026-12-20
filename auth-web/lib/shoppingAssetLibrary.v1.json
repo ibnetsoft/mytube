@@ -429,7 +429,7 @@
           "label": "코디와 선택 포인트 정리",
           "role": "on_model_front",
           "weight": 0.25,
-          "direction": "Return to the same reviewed model and garment state, with a brief gaze change or small readable gesture only. Keep all copy editable."
+          "direction": "Return to the same reviewed model and garment state, with a brief eyes-only gaze change. Keep the head, face outline, hands, body and garment completely fixed; no blink or cloth motion. Keep all copy editable."
         }
       ],
       "preview": {
@@ -531,7 +531,7 @@
           "label": "레이어링과 코디 정리",
           "role": "on_model_front",
           "weight": 0.3,
-          "direction": "Same model, outerwear and confirmed under-layer, with a brief small hand or gaze action. No walking or sliding person across the scenery."
+          "direction": "Same model, outerwear and confirmed under-layer, with a brief eyes-only gaze change. Keep the head, face outline, hands, body and garment completely fixed; no blink or cloth motion. No walking or sliding person across the scenery."
         }
       ],
       "preview": {

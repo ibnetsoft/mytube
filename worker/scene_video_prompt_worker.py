@@ -92,6 +92,8 @@ def write_prompt(runner, job_id, spec, path, reference_paths=()):
         'For shopping_motion_policy preserve actual product seams, neckline, hems, color and fabric folds. Do not introduce head/body breathing '
         'or cloth simulation for an eyes-only action. A second full-body end-frame is not a geometry lock. If a source-bound protected-eye manifest '
         'is supplied, describe only its authorized small gaze action; other face/body/product pixels will come from the fixed source. '
+        'Complete that gaze during the FIRST motion_seconds (default 2.5s) of the generated source, at natural speed, '
+        'starting immediately, then hold. No blink: lids and facial geometry remain fixed. '
         'Prompt planning is not anatomy approval or generated-output validation. A coherent cropped figure with hands outside the frame '
         'is not by itself a reason to refuse prompt writing. Describe only the visible motion and, when suitable, forearms/hands entering '
         'the frame to fold across the visible chest. Never assert an observed hidden hand position, unseen joint configuration or exact '
@@ -127,14 +129,14 @@ def download_source(spec, directory):
     return path
 
 
-def process_one(store, runner=None, downloader=None, generation=False, provider=None, _desktop_locked=False):
+def process_one(store, runner=None, downloader=None, generation=False, provider=None, _desktop_locked=False, apparel_only=False):
     if generation and provider=='flow' and not _desktop_locked:
         from worker.ae_mouth_runtime import instance_lock
         from worker_config import STATE_DIR
         mutex=instance_lock(STATE_DIR/'scene-video-flow-desktop.lock')
         try:mutex.__enter__()
         except OSError:return False  # Waiting for this desktop must not consume a job attempt.
-        try:return process_one(store,runner,downloader,generation,provider,True)
+        try:return process_one(store,runner,downloader,generation,provider,True,apparel_only)
         finally:mutex.__exit__(None,None,None)
     from worker.scene_video_generation import VideoNeedsAttention
     mime = (FLOW_GENERATION_MIME if provider=='flow' else GENERATION_MIME) if generation else MIME
@@ -142,8 +144,9 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     stale = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
     # Discover IDs using only small scalar columns. Expand JSON only for these
     # bounded IDs, never scan/decompress unrelated multi-megabyte AE payloads.
+    scope = {'metadata->input->shopping_motion_policy->>prepare_from_current_source':'eq.true'} if apparel_only else {}
     pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': 'eq.' + mime,
-        'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20})
+        'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20, **scope})
     if not pending:
         return False
     ids = [str(item['id']) for item in pending]
@@ -154,6 +157,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
         'or': f'(metadata->>state.eq.queued,and(metadata->>state.eq.processing,updated_at.lt.{stale}))',
         'order': 'created_at.asc', 'limit': 20})
     row = next((row for row in rows if row.get('metadata', {}).get('kind') == kind
+                and (not apparel_only or row['metadata'].get('input',{}).get('shopping_motion_policy',{}).get('prepare_from_current_source') is True)
                 and float(row['metadata'].get('next_attempt_at') or 0) <= time.time()), None)
     if not row:
         return False
@@ -273,9 +277,10 @@ def main():
     parser.add_argument('--loop', action='store_true')
     parser.add_argument('--script-root', default=str(worker_config.PROJECT_ROOT))
     parser.add_argument('--provider',choices=['flow','gemini'],default='flow')
+    parser.add_argument('--apparel-only',action='store_true')
     args = parser.parse_args()
     store = ScriptStore()
-    name='scene-video-flow' if args.provider=='flow' else 'scene-video-prompts'
+    name='scene-video-shopping-flow' if args.apparel_only else 'scene-video-flow' if args.provider=='flow' else 'scene-video-prompts'
     state = Path(worker_config.PROJECT_ROOT) / f'output/codex-local-console/{name}/worker.json'
     with instance_lock(worker_config.STATE_DIR / (name+'.lock')), Heartbeat(state, str(uuid.uuid4())) as heartbeat:
         if args.provider=='flow':heartbeat.update(execution_contract='flow_chrome_python/v1',source_root=str(Path(__file__).resolve().parents[1]))
@@ -294,7 +299,7 @@ def main():
                 active, _ = store.request('GET', 'script_worker_jobs', params={'select': 'id', 'worker_id': 'eq.' + worker_id, 'status': 'eq.running', 'limit': 1})
                 if not active:
                     heartbeat.update(status='checking_queue', last_error=None)
-                    if not process_one(store,generation=True,provider=args.provider) and args.provider!='flow':process_one(store)
+                    if not process_one(store,generation=True,provider=args.provider,apparel_only=args.apparel_only) and args.provider!='flow' and not args.apparel_only:process_one(store)
                     heartbeat.update(status='idle', last_success_at=now())
                 else:
                     heartbeat.update(status='waiting_for_script')

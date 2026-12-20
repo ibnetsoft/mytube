@@ -9,6 +9,16 @@ from worker import scene_video_prompt_worker as worker
 
 
 class SceneVideoGenerationTests(unittest.TestCase):
+    def test_apparel_mask_preparation_precedes_provider_and_never_falls_back_after_failure(self):
+        job={'id':'job','project_id':'project','scene_number':2}
+        meta={'input':{'provider':'flow','shopping_motion_policy':{'prepare_from_current_source':True}},'result':{'prompt':'gaze'}}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('worker.shopping_motion_planning.prepare_preservation',side_effect=ValueError('uncertain eye mask')), \
+                patch('worker.flow_scene_video.flow_video') as provider:
+            with self.assertRaisesRegex(video.VideoNeedsAttention,'uncertain eye mask'):
+                video.generate_and_register(object(),object(),job,meta,Path(directory)/'source.png',lambda **_:None,lambda:True)
+            provider.assert_not_called()
+
     def test_registration_requires_database_readback_before_marking_ready(self):
         from types import SimpleNamespace
         job={'id':'job','project_id':'project','scene_number':2}

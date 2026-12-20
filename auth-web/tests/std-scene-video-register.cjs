@@ -36,6 +36,17 @@ test('a newer user clip is preserved; retrying the same generation remains idemp
  }}finally{if(previous===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=previous}
 })
 
+test('apparel registration requires face and product checks even with ordinary quality notes',async()=>{
+ const old=process.env.SUPABASE_SERVICE_ROLE_KEY;process.env.SUPABASE_SERVICE_ROLE_KEY='worker-test-secret'
+ try{for(const check of [null,'face_geometry_passed','product_details_passed']){
+  const f=fixture();f.state.job.metadata.input.shopping_motion_policy={contract:'shopping_motion_policy/v1'}
+  Object.assign(f.body.review,{face_geometry_passed:true,product_details_passed:true})
+  if(check)f.body.review[check]=false
+  assert.equal((await f.request()).status,check?422:200)
+  assert.equal(f.state.inserts.length,check?0:1)
+ }}finally{if(old===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=old}
+})
+
 test('Flow ordinary deviations are preserved truthfully, while unsafe identity/anatomy never registers',async()=>{
  const old=process.env.SUPABASE_SERVICE_ROLE_KEY;process.env.SUPABASE_SERVICE_ROLE_KEY='worker-test-secret'
  try{

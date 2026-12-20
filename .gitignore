@@ -112,3 +112,5 @@ rebuild_*_log.txt
 /.wallet_key
 /.qa-runtime/
 /artifacts/unified-server/
+/_dev/shopping-motion-runtime/
+/_dev/shopping-landmarks-runtime/

@@ -2617,7 +2617,7 @@ class CodexStagedContentRunner:
         reasoning = 'low' if source_summary else (
             'high' if name in {'02f_scene_visual_director', '02g_uploaded_video_scene_director', 'webtoon_review_direction'} else None
         )
-        if name in {'02_scene_video_prompt','02_scene_video_output_review'} and context.get('execution_contract')=='flow_chrome_python/v1':
+        if name in {'02_scene_video_prompt','02_scene_video_output_review','02_shopping_motion_plan','02_shopping_motion_mask_review'} and context.get('execution_contract')=='flow_chrome_python/v1':
             from worker.flow_model_catalog import resolve
             model,reasoning=resolve(self.config)
         work_dir = OUTPUT_DIR / "codex_stage_requests"
@@ -2634,13 +2634,13 @@ class CodexStagedContentRunner:
         # Changed instructions, rewritten text and QA feedback must never hit an old response.
         cache_key = [SENIOR_PROFILE, "astra-dialogue-v1", model, context, task]
         inline_visual = (name.startswith(('03_ae_mouth', 'motion_final_review_', 'bubble_layout_', 'video_toon_'))
-                         or name in {'04_automatic_ae_review', 'motion_actual_output_review', 'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', 'webtoon_review_direction'})
+                         or name in {'04_automatic_ae_review', 'motion_actual_output_review', 'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review', 'webtoon_review_direction'})
         inline_translation = name.startswith('02_subtitle_translation')
         inline_shopping = name == '02_shopping_product_analysis' and job_id.startswith('shopping-')
         if inline_visual or inline_translation or inline_shorts or inline_shopping:
             cache_key.append("inline-utf8-visual-v1")
         if inline_shopping: cache_key.append('shopping-inline-evidence/v1')
-        if name in {'02_scene_video_prompt', '02_scene_video_output_review'}:
+        if name in {'02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review'}:
             cache_key.append('attached-artwork-no-tools/v1')
         if reasoning:
             cache_key.append({'reasoning_effort': reasoning})
@@ -2689,7 +2689,7 @@ class CodexStagedContentRunner:
                        "Apply legacy_stage_directives and legacy_quality_contract when actually supplied in the context; absent legacy fields impose no additional requirements. "
                        + reference_rule + task + retry + " Return JSON only. Do not create or save media files or modify repository files.")
             command = [self.config.executable, "exec", "--ephemeral", "--sandbox", "read-only", "--color", "never", "-C", str(PROJECT_ROOT), "--output-last-message", str(response_path)]
-            if name in {'02_scene_video_prompt', '02_scene_video_output_review', 'webtoon_review_direction'}:
+            if name in {'02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review', 'webtoon_review_direction'}:
                 # Remote creative notes must not become local file, browser or
                 # computer actions. The source pixels are explicit --image inputs.
                 for feature in ('shell_tool', 'view_image', 'computer_use', 'browser_use', 'browser_use_external', 'in_app_browser', 'image_generation', 'multi_agent'):
@@ -2697,7 +2697,7 @@ class CodexStagedContentRunner:
                 command.extend(['-c', 'web_search="disabled"'])
             if name == '00_documentary_research':
                 command[1:1] = ['--search']
-            if inline_shorts or inline_motion_review or inline_translation or inline_shopping or name in {'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', 'webtoon_review_direction'} or name.startswith(('bubble_layout_','video_toon_')):
+            if inline_shorts or inline_motion_review or inline_translation or inline_shopping or name in {'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review', 'webtoon_review_direction'} or name.startswith(('bubble_layout_','video_toon_')):
                 # These stages use the prompt and their explicit attachments. Do not start
                 # unrelated cloud connectors or plugin processes for this task.
                 command.extend(['--disable', 'apps', '--disable', 'plugins'])

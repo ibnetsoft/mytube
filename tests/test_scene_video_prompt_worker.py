@@ -46,6 +46,12 @@ class Store:
 
 
 class VideoPromptWorkerTests(unittest.TestCase):
+    def test_apparel_consumer_does_not_claim_existing_longform_or_legacy_jobs(self):
+        store=Store();store.row['metadata']['kind']='scene_video_generation'
+        self.assertFalse(worker.process_one(store,generation=True,provider='flow',_desktop_locked=True,apparel_only=True))
+        self.assertEqual(store.writes,[])
+        self.assertEqual(store.row['metadata']['state'],'queued')
+
     def test_real_attachment_and_guidance_are_passed_to_cli_stage(self):
         class Runner:
             def _stage(self, identity, stage, context, task):

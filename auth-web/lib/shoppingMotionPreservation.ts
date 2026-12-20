@@ -1,11 +1,13 @@
 import { shoppingAssetsForProject } from './shoppingAssetLibrary'
 import { createHash } from 'crypto'
+import { outputFormatForProject } from './stdOutputFormat'
 
 export function shoppingMotionPolicy(project:any) {
-    if (!shoppingAssetsForProject(project)) return null
+    if (!shoppingAssetsForProject(project) || outputFormatForProject(project).mode!=='shorts') return null
     return { contract:'shopping_motion_policy/v1', preferred_motion:'reviewed_eye_apertures_only',
         protect:['face_geometry','garment_color','neckline','shoulder_seams','sleeve_hems','fabric_folds','hands','background'],
-        require_product_review:true }
+        require_product_review:true, motion_texture:'approved_source', preparation_contract:'shopping_motion_preparation/v1',
+        prepare_from_current_source:true }
 }
 
 /** The source image's reviewed mask is frozen with that exact image, never a later pose. */

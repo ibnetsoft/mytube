@@ -19,6 +19,7 @@ DIRECTIVE = ('[Shopping asset library] Use the frozen shopping_asset_plan for se
     'At SCRIPT PLANNING time, retain the requested model-wearing composition and mark missing views as required source preparation. Do not replace the whole realistic clothing showcase with generic cards/diagrams merely because production review is a later stage. '
     'Each template shot becomes a source-bound scene/cut with hook/core/payoff and a planned share of the confirmed duration. '
     'Use fixed-camera readable shots, brief local hand/gaze changes and motivated cuts; no walking cycles, sliding figures or a rectangle carrying background pixels. '
+    'For new default tops/outerwear video cuts choose a brief eyes-only gaze change with two visible open eyes; keep head, hands, body and garment fixed. The motion worker prepares and separately reviews source-bound eye apertures before generation. Preserve explicit user requests for different actions and route them to full-motion review; never silently replace them. '
     'Visual fitting is illustrative, not proof of size or performance. Plan preparation is not actual try-on generation or approval. ')
 
 

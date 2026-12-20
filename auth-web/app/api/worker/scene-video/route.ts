@@ -37,6 +37,8 @@ export async function POST(req:Request){
         if(replacements.error)throw Error('현재 씬 영상 버전을 확인하지 못했습니다.')
         if((replacements.data||[]).some((asset:any)=>asset.metadata?.generation_job_id!==leasedJobId))return reply({error:'생성 중 사용자가 씬 영상을 교체했습니다. 새 결과는 기존 요청에 보존하며 현재 영상을 덮어쓰지 않습니다.'},409)
         const video=body.video,review=body.review
+        if(input.shopping_motion_policy && (review?.face_geometry_passed!==true||review?.product_details_passed!==true))
+            return reply({error:'의류 영상의 얼굴과 상품 디테일 검토를 확인하세요.'},422)
         const ordinaryQualityNotes=input.provider==='flow'&&input.quality_policy==='anatomy_identity_required_quality_notes_allowed/v1'
             &&review?.disposition==='usable_with_quality_notes'&&review.anatomy_passed===true&&review.identity_passed===true
             &&Array.isArray(review.notes)&&review.notes.length>0&&review.notes.length<=30&&review.notes.every((n:unknown)=>typeof n==='string'&&n.trim().length>0&&n.length<=3000)

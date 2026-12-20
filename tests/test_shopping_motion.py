@@ -7,6 +7,24 @@ import pytest
 from worker.shopping_motion import reviewed_mask, composite
 from worker.audio_quality_review import qualifies_as_audio_review
 
+def test_unrequested_blink_and_unknown_face_use_source_eyes_without_retiming():
+    from worker.shopping_motion import blink_motion_weights
+    values=[[.3,.3] for _ in range(24)]
+    values[10]=[.05,.05];values[18]=None
+    weights,excluded=blink_motion_weights([.3,.3],values)
+    assert len(weights)==24
+    assert weights[0]==1 and weights[10]==0 and weights[18]==0
+    assert excluded==[10,18]
+    assert np.all((weights>=0)&(weights<=1))
+    with pytest.raises(ValueError):blink_motion_weights([float('nan'),.3],values)
+
+def test_generated_white_glints_cannot_replace_the_source_eye_palette():
+    from worker.shopping_motion import source_eye_palette
+    source=np.array([[20,15,10],[80,65,50],[120,100,90]],dtype=np.uint8)
+    donor=np.array([[0,0,0],[150,140,120],[255,255,255]],dtype=np.uint8)
+    result=source_eye_palette(donor,source)
+    assert np.array_equal(result,source)
+
 def manifest():
     return {'contract':'shopping_protected_eyes/v1','source_sha256':'a'*64,'pixel_reviewed':True,
         'moving_part':'eye_apertures','canvas':[720,1280],
