@@ -29,7 +29,7 @@
 
 ## 실제 웹 실행 경로
 
-`auth-web/components/ShoppingShortsStudio.tsx` → `CommerceShoppingConnections.tsx` → `DomesticMarketPanel.tsx`.
+`auth-web/app/std/page.tsx`의 `topic_submissions` 메뉴 → `TopicSubmissionPanel.tsx`의 `shopping_shorts` 모드 → `ShoppingShortsStudio.tsx` → `CommerceShoppingConnections.tsx` → `DomesticMarketPanel.tsx`.
 
 쇼핑쇼츠의 **국내 마켓 상품관리 · 쇼핑쇼츠**를 열어 **국내 판매 상품관리 열기**를 선택한다. 저장한 상품을 선택해 판매자 계정·마켓 카테고리·옵션명·고시·배송을 지정한다. **선택 마켓 등록 요약 확인**에서 실제 SKU별 원화 가격·재고·누락 항목을 보고 **판매글 등록 시작**을 누르면 전송 대기열에 접수한다. 기존 상품/영상 제작 설정과 데이터는 재사용하되 음성·영상 제작을 상품 게시 부수 효과로 시작하지 않는다.
 
@@ -78,4 +78,6 @@ API 기본 주소는 `/api/commerce/domestic/`다. AIR 로그인 세션만 허�
 
 실제 저장소 QA 상품은 `b949db5c-c738-4b70-8951-6ebd82d2175c`, `[QA 미게시] 국내 마켓 등록 검증용 티셔츠`다. 이 상품에서 4개 마켓 초안의 저장·재조회를 확인했고, 계정·필수 자료 누락 시 등록 요청이 차단됐다. 실제 DB의 버전 비교에서 오래된 쓰기가 거절됐고 익명 클라이언트의 레코드 접근도 거절됐다. 실제 마켓 생성 POST·외부 계정 제출·음성 생성은 0회다. 기존 #3457 프로젝트 수정 시각·선택 음원·최종 MP4 포인터가 동일함을 재조회했다. `.runtime/domestic-markets/database.json`은 비공개 실행 영수증이다.
 
-운영 배포·화면 결과는 후속 기록으로 덧붙인다. 가상 전송 테스트는 실제 마켓에 판매글이 올라갔다는 근거가 아니다.
+운영 웹 `studio.airing.work`에 코드 `ea8ed254b2ba86fc4df55159a439fda424201b67`를 배포했다. Vercel `dpl_4R7MPw39hmvjv1Sa41KTR4u9MsfR` READY와 실제 같은 빌드를 확인했다. 기존 로그인 Chrome에서 토픽 등록 → 쇼핑쇼츠 → 국내 상품관리 → QA 상품을 열었다. 네이버·G마켓·11번가·쿠팡 4개 카드, 상품명·배송·고시·옵션 폼, 4개 마켓 선택, 운영 서버가 반환한 SKU `QA-DOMESTIC-BLACK-M`·19000 KRW·재고12의 등록 요약을 직접 확인했다. 누락 항목과 G마켓/11번가 승인·명세 필요 상태가 보였고 **선택한 4개 마켓에 판매글 등록 시작**은 비활성화였다. 새 계정 키 입력·판매글 전송·음성 미리듣기는 하지 않았다.
+
+로컬 발급 세션으로 시도한 별도 생산 HTTP 검사는 401로 거절돼 인증된 API 검사 성공으로 사용하지 않았다. 실제 인증된 확인 근거는 기존 로그인 유저웹의 화면과 서버 응답, 서버 측 저장소 QA다. 마지막 문구 보정에서 기존 영상 업로드 제외 안내와 국내 마켓 판매글 실제 전송을 분리했다. 가상 전송 테스트나 등록 요약은 실제 마켓에 판매글이 올라갔다는 근거가 아니다.

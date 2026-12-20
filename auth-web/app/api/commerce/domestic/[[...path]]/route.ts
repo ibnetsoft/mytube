@@ -19,7 +19,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){
         else if(path==='reconcile'&&b)result=await service.reconcile(p,b)
         else return Response.json({error:'국내 마켓 경로를 확인하세요.'},{status:404,headers})
         return Response.json(result,{headers})
-    }catch(e:any){const safe=e.status||e.name!=='DomesticTransportError'&&!/supabase|fetch|credential|secret|key|token/i.test(e.message||'');return Response.json({error:safe?e.message:'마켓 API 연결·승인·허용 IP를 확인하세요.',...(e.name==='DomesticTransportError'?{code:e.code}:{})},{status:e.status||400,headers})}
+    }catch(e:any){const safe=e.status||e.name!=='DomesticTransportError'&&/^[가-힣]/.test(e.message||'');return Response.json({error:safe?e.message:'마켓 API 연결·승인·허용 IP를 확인하세요.',...(e.name==='DomesticTransportError'?{code:e.code}:{})},{status:e.status||400,headers})}
 }
 export const GET=handle
 export const POST=handle
