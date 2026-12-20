@@ -8,9 +8,11 @@ import { shoppingCompositionForProject } from '@/lib/shoppingShorts'
 
 export default function StdShortsCoverEditor({project,scenes,headers,onSaved}:{project:any;scenes:any[];headers:Record<string,string>;onSaved:(value:any)=>void}) {
     const saved=project.project_payload?.shorts_cover_design
+    const plan=project.project_payload?.structure?.shopping_video_plan
+    const headlineY=plan?.contract==='shopping_shorts_plan/v1'&&plan.category?.id==='fashion'?82:20
     const [base,setBase]=useState<string|null>(saved?.revision||null)
     const [background,setBackground]=useState(saved?.background_url||scenes.find(s=>s.image_url)?.image_url||'')
-    const [layers,setLayers]=useState<ThumbnailLayer[]>(saved?.text_layers||[{id:'headline',text:project.project_payload?.thumbnail_hook_texts?.[0]||project.title||'',fontSize:32,fontFamily:'GmarketSansBold',color:'#ffffff',strokeColor:'#000000',strokeWidth:3,x:50,y:20}])
+    const [layers,setLayers]=useState<ThumbnailLayer[]>(saved?.text_layers||[{id:'headline',text:project.project_payload?.thumbnail_hook_texts?.[0]||project.title||'',fontSize:32,fontFamily:'GmarketSansBold',color:'#ffffff',strokeColor:'#000000',strokeWidth:3,x:50,y:headlineY}])
     const [frame,setFrame]=useState<CoverFrame>({fit:saved?.fit||'cover',focus_x:saved?.focus_x??.5,focus_y:saved?.focus_y??.5})
     const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('')
     const objectUrl=useRef(''),alive=useRef(true)
