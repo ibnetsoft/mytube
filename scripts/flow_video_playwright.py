@@ -247,6 +247,16 @@ def attach_source(page,source):
     complete_frame_selection(page)
 
 
+def projects_home(page):
+    create=page.get_by_role('button',name='새 프로젝트',exact=True)
+    if not create.is_visible():
+        page.get_by_role('tab',name='프로젝트',exact=True).wait_for(state='visible',timeout=45000)
+        skip=page.get_by_role('button',name='Skip',exact=True)
+        if skip.is_visible():skip.click()
+        page.get_by_role('tab',name='프로젝트',exact=True).click()
+    create.wait_for(state='visible',timeout=45000)
+
+
 def generate_download(page,job_file,directory,timeout=600,retry_confirmed_failure=False):
     from playwright.sync_api import expect
     job,source,fingerprint=source_job(job_file)
@@ -264,7 +274,7 @@ def generate_download(page,job_file,directory,timeout=600,retry_confirmed_failur
         if state.get('project_creation_intent_at'):
             raise ValueError('Project creation acknowledgement is uncertain; inspect the existing project instead of creating another')
         page.goto('https://flow.google.com/',timeout=60000)
-        page.get_by_role('button',name='새 프로젝트',exact=True).wait_for(state='visible',timeout=45000)
+        projects_home(page)
         state['project_creation_intent_at']=time.time();write_json(state_file,state)
         page.get_by_role('button',name='새 프로젝트',exact=True).click()
         page.wait_for_url(re.compile(r'https://flow\.google\.com/project/[a-f0-9-]{36}$'),timeout=30000)
@@ -446,7 +456,7 @@ def main():
                 raise
             if args.check_connection:
                 page.get_by_role('button',name=re.compile(r'^Google 계정:')).wait_for(state='visible',timeout=45000)
-                page.get_by_role('button',name='새 프로젝트',exact=True).wait_for(state='visible',timeout=45000)
+                projects_home(page)
                 observe(page,args.output)
                 emit(state='ready_for_generation',url=page.url,signed_in=True,created_project=False,submitted=False)
                 return

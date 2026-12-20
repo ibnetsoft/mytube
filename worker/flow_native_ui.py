@@ -62,9 +62,9 @@ class ChromeFlow:
         def find():
             for w in self.desktop.windows(class_name='Chrome_WidgetWin_1'):
                 if 'Google Flow' not in w.window_text():continue
-                if w.is_minimized():continue
                 bars=[e for e in w.descendants(control_type='Edit') if e.element_info.name in ('주소창 및 검색창','Address and search bar')]
                 if len(bars)==1 and self.normalize(bars[0].get_value())==url:
+                    if w.is_minimized():w.restore()
                     self.window=w;return w
         if not find():
             locations=[Path(os.environ.get(k,''))/'Google/Chrome/Application/chrome.exe' for k in ('PROGRAMFILES','PROGRAMFILES(X86)','LOCALAPPDATA')]
@@ -76,7 +76,13 @@ class ChromeFlow:
             wait(find,45)
         self.window.set_focus()
         wait(lambda:self.document(),45)
-        wait(lambda:self.matches('계정 세부정보','Button') or self.matches('새 프로젝트','Button') or self.matches('미디어 다운로드','Button'),45)
+        wait(lambda:self.matches('계정 세부정보','Button') or self.matches('새 프로젝트','Button') or self.matches('미디어 다운로드','Button') or self.matches('프로젝트','TabItem'),45)
+        # The redesigned homepage defaults to Quick Flows. Enter the public
+        # projects tab before looking for its unchanged New Project control.
+        if url.rstrip('/')=='https://flow.google.com' and not self.matches('새 프로젝트','Button'):
+            if self.matches('Skip','Button'):self.click('Skip')
+            self.click('프로젝트','TabItem')
+            wait(lambda:self.matches('새 프로젝트','Button'),45)
 
     @staticmethod
     def normalize(value):return 'https://'+value.removeprefix('https://').rstrip('/')
