@@ -74,13 +74,12 @@ def review(files, directory, workspace, fresh, acoustic_review=False, language=N
                         answer=actual.json()['choices'][0]['message']['content']
                         if not isinstance(answer,str) or not answer.strip():raise RuntimeError('실제 오디오 모델 검토가 비어 있습니다.')
                         response={'source_sha256':source_sha,'input_sha256':checksum,'start':start,'end':start+count/rate,'method':'actual_waveform_local_qwen','model':model.name,'model_sha256':model_sha,'cache_prompt':False,'observations':answer}
-                        if acoustic_review:
-                            from worker.audio_quality_review import qualifies_as_audio_review
-                            try:structured=json.loads(answer.strip().removeprefix('```json').removesuffix('```').strip())
-                            except (ValueError,TypeError):structured={}
-                            response.update(actual_audio_review=structured,qualified_audio_observations=qualifies_as_audio_review(structured,count/rate),human_listening=False,prompt_fingerprint=recipe,prompt=prompt)
                         record.write_text(json.dumps(response,ensure_ascii=False,indent=2),encoding='utf-8')
                     if response.get('input_sha256')!=checksum or response.get('source_sha256')!=source_sha:raise ValueError('실제 오디오 검토 캐시의 원본이 다릅니다.')
+                    if acoustic_review:
+                        from worker.audio_quality_review import validate_acoustic_response
+                        response=validate_acoustic_response(response,count/rate)
+                        response.update(prompt_fingerprint=recipe,prompt=prompt)
                     reports.append(response)
         (directory/'audio-inputs.json').write_text(json.dumps(reports,ensure_ascii=False,indent=2),encoding='utf-8')
         return reports

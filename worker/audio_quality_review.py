@@ -1,4 +1,5 @@
 """Explicit actual-audio review; transcription alone is never a listening pass."""
+import json
 
 PROMPT = '''You are reviewing an ACTUAL attached audio recording, not a script. Analyze the complete audio from the first audible sound to the last. No expected transcript is supplied. Do not search or infer visual content. First transcribe what you actually hear in its original language, with approximate time intervals and uncertain syllables. Then review the actual pronunciation, accent, intonation, breaths, pace, sentence endings, joins, cutoffs, clicks and noise. Identify specific audible words/events and their approximate times; generic praise is not evidence. Separate required retakes, optional stylistic improvements and sections worth preserving. State uncertainty. Do not invent exact milliseconds. Return JSON only with keys: heard_language, transcript (array of {start,end,text,uncertainty}), observations (array of {start,end,aspect,heard_words,observation,retake_required,severity}), overall_retake_required (boolean), limitations (array of strings). Observations and limitations in Korean. If you cannot perceive the audio, return heard_language="unknown", empty arrays, overall_retake_required=false and explicitly state that failure in limitations. Never pretend to have heard an absent recording.'''
 
@@ -32,3 +33,10 @@ def acoustic_review_prompt(duration, language=None):
         'or clipped/noisy syllables. Transcription alone or generic praise is not a voice-quality review. '
         'Do not invent defects to fill entries. Uncertain observations and unknown are valid. Keep each observation under 40 words. '
         'The audio must actually support every observation; do not infer a picture. No script or expected delivery is supplied.')
+
+def validate_acoustic_response(response,duration):
+    try:
+        structured=json.loads(str(response.get('observations','')).strip().removeprefix('```json').removesuffix('```').strip())
+    except (ValueError,TypeError):structured={}
+    return {**response,'actual_audio_review':structured,'qualified_audio_observations':qualifies_as_audio_review(structured,duration),
+        'human_listening':False}

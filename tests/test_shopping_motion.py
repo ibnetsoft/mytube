@@ -48,3 +48,11 @@ def test_apparel_details_cannot_be_waived_with_generic_identity_approval_or_qual
     assert required_visual_identity_passed(spec,review) is False
     assert required_visual_identity_passed(spec,{**review,'face_geometry_passed':True,'product_details_passed':False}) is False
     assert required_visual_identity_passed(spec,{**review,'face_geometry_passed':True,'product_details_passed':True}) is True
+
+def test_cached_praise_is_revalidated_instead_of_reusing_an_old_approval_flag():
+    from worker.audio_quality_review import validate_acoustic_response
+    raw={'observations':'{"heard_language":"Korean","transcript":[],"observations":[]}', 'qualified_audio_observations':True}
+    checked=validate_acoustic_response(raw,25.7)
+    assert checked['qualified_audio_observations'] is False
+    assert raw['qualified_audio_observations'] is True
+    assert checked['observations']==raw['observations']
