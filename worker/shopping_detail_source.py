@@ -6,6 +6,16 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 
+def detail_runner():
+    # The standalone image executor has no legacy worker search path, unlike
+    # script production. Keep this compatibility setup inside the isolated job.
+    import sys
+    worker_dir=str(Path(__file__).resolve().parent)
+    if worker_dir not in sys.path:sys.path.insert(0,worker_dir)
+    from worker.codex_content_runner import CodexStagedContentRunner
+    return CodexStagedContentRunner()
+
+
 def crop_box(value, size):
     box=value.get('box') or {}
     if any(type(box.get(k)) is not int for k in ('x','y','width','height')):
@@ -40,8 +50,7 @@ def prepare_detail(executor, source, directory, runner=None):
         raise ValueError('상품·옵션에 묶인 실제 원본 검수가 다릅니다.')
     with Image.open(io.BytesIO(raw)) as image:image.load();size=image.size
     if runner is None:
-        from worker.codex_content_runner import CodexStagedContentRunner
-        runner=CodexStagedContentRunner()
+        runner=detail_runner()
     from worker.generation_validation import validated_stage
     context={'image_prompt':handoff['image_prompt'],'source_size':size,'source_sha256':sha,'_local_image_paths':[str(path)]}
     feedback=None
