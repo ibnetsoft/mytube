@@ -72,6 +72,29 @@ def test_delivery_registers_exactly_once_and_preserves_truthful_asset_state(tmp_
     assert store.rows[0]['assigned_at'] is None
 
 
+def test_shopping_delivery_reserves_only_the_approved_submission_owner(tmp_path):
+    identity = 'a' * 32
+    submission = {'id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'owner_email': 'Owner@Example.test',
+                  'status': 'approved', 'job_id': identity}
+    class ShoppingStore(Store):
+        def request(self, method, table, **kwargs):
+            if table == 'user_topic_submissions':
+                assert method == 'GET' and kwargs['params']['limit'] == 1
+                return [copy.deepcopy(submission)], 1
+            return super().request(method, table, **kwargs)
+    req = {**request(), 'web_topic_id': submission['id'], 'web_brief': {'content_type': 'shopping_shorts'}}
+    store = ShoppingStore()
+    publish_topic(identity, candidate(), req, store, tmp_path)
+    assert store.rows[0]['assigned_employee_email'] == 'owner@example.test'
+    assert store.rows[0]['assigned_at'] is None and store.rows[0]['status'] == 'pending'
+    for patch in [{'status': 'cancelled'}, {'job_id': 'b' * 32}]:
+        original = copy.deepcopy(submission)
+        submission.update(patch)
+        with pytest.raises(ValueError, match='소유자'):
+            publish_topic(identity, candidate(), req, ShoppingStore(), tmp_path / 'blocked')
+        submission.update(original)
+
+
 def test_scene_translations_are_preserved_on_registration(tmp_path):
     store = Store()
     package = candidate()

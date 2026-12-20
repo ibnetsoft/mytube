@@ -7,9 +7,9 @@ import {videoBatchUi} from '@/lib/stdSceneVideoBatchCopy'
 import type {VideoBatch,VideoBatchInput} from '@/lib/stdSceneVideoBatchState'
 
 type Target={scene_number:number;scene_seconds?:number;instructions?:string;retry_of?:string|null}
-type Props={projectId:string;selected:Target[];headers:Record<string,string>;locale:SupportedLocale;disabled?:boolean}
+type Props={projectId:string;selected:Target[];headers:Record<string,string>;locale:SupportedLocale;disabled?:boolean;aspect?:'16:9'|'9:16'}
 type Source={scene_number:number;title:string;image_url:string;error:string}
-function Artwork({url,headers,label,onError}:{url:string;headers:Record<string,string>;label:string;onError:()=>void}){
+function Artwork({url,headers,label,onError,aspect}:{url:string;headers:Record<string,string>;label:string;onError:()=>void;aspect:string}){
     const [src,setSrc]=useState(''),headerKey=JSON.stringify(headers),error=useRef(onError);error.current=onError
     useEffect(()=>{
         const controller=new AbortController();let blob=''
@@ -26,13 +26,14 @@ function Artwork({url,headers,label,onError}:{url:string;headers:Record<string,s
         }).catch(()=>{if(!controller.signal.aborted)error.current()})
         return()=>{controller.abort();if(blob)URL.revokeObjectURL(blob)}
     },[url,headerKey])
-    return src?<img className="aspect-video w-28 rounded-lg bg-black object-contain sm:w-40" src={src} alt={label} onError={()=>error.current()}/>:<div className="aspect-video w-28 rounded-lg bg-black/40 sm:w-40"/>
+    const style={aspectRatio:aspect.replace(':',' / ')}
+    return src?<img style={style} className="w-28 rounded-lg bg-black object-contain sm:w-40" src={src} alt={label} onError={()=>error.current()}/>:<div style={style} className="w-28 rounded-lg bg-black/40 sm:w-40"/>
 }
 export function StdSceneVideoBatchDialog({targets,initial,onClose,...props}:Omit<Props,'selected'|'disabled'>&{targets:Target[];initial?:Partial<VideoBatchInput>;onClose:()=>void}){
     const t=videoBatchUi(props.locale),id=useId(),dialog=useRef<HTMLDialogElement>(null),busy=useRef(false)
     const [sources,setSources]=useState<Source[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0)
     const [common,setCommon]=useState(initial?.common_instructions||''),[notes,setNotes]=useState<Record<number,string>>(()=>Object.fromEntries(targets.map(s=>[s.scene_number,s.instructions||''])))
-    const [duration,setDuration]=useState(initial?.duration||5),[aspect,setAspect]=useState(initial?.aspect||'16:9'),[camera,setCamera]=useState(initial?.camera||'fixed'),[submitting,setSubmitting]=useState(false)
+    const [duration,setDuration]=useState(initial?.duration||5),[aspect,setAspect]=useState(initial?.aspect||props.aspect||'16:9'),[camera,setCamera]=useState(initial?.camera||'fixed'),[submitting,setSubmitting]=useState(false)
     const [previewErrors,setPreviewErrors]=useState<number[]>([])
     const batchId=useRef(crypto.randomUUID()),headerKey=JSON.stringify(props.headers),numberKey=targets.map(s=>s.scene_number).join(',')
     useEffect(()=>{dialog.current?.showModal();return()=>dialog.current?.close()},[])
@@ -71,7 +72,7 @@ export function StdSceneVideoBatchDialog({targets,initial,onClose,...props}:Omit
             <div className="space-y-3">{sources.map(source=>{
                 const failure=source.error||(previewErrors.includes(source.scene_number)?t('sourceError'):'')
                 return <section key={source.scene_number} aria-label={t('scene',{scene:source.scene_number})} className="flex flex-col gap-3 rounded-xl border border-white/10 p-3 sm:flex-row">
-                    {source.image_url&&!failure&&<Artwork url={source.image_url} headers={props.headers} label={t('scene',{scene:source.scene_number})} onError={()=>setPreviewErrors(prev=>prev.includes(source.scene_number)?prev:[...prev,source.scene_number])}/>}
+                    {source.image_url&&!failure&&<Artwork aspect={aspect} url={source.image_url} headers={props.headers} label={t('scene',{scene:source.scene_number})} onError={()=>setPreviewErrors(prev=>prev.includes(source.scene_number)?prev:[...prev,source.scene_number])}/>}
                     <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{t('scene',{scene:source.scene_number})} · {source.title}</h3><span className={`text-xs ${failure?'text-amber-300':'text-emerald-300'}`}>{t(failure?'excluded':'eligible')}</span></div>
                         {failure?<p className="text-sm text-amber-200">{failure}</p>:<textarea aria-label={t('individual',{scene:source.scene_number})} maxLength={500} rows={2} value={notes[source.scene_number]||''} disabled={submitting} onChange={e=>setNotes(prev=>({...prev,[source.scene_number]:e.target.value}))} className={field} placeholder={t('optional')}/>}
                     </div></section>

@@ -330,6 +330,9 @@ type Topic = {
     category_name: string
     language: string
     duration_minutes?: number | null
+    duration_seconds?: number | null
+    image_style?: string | null
+    required_video_scene_count?: number
     recommended_duration_minutes?: number | null
     assigned_duration_minutes: number | null
     estimated_payout: number | null
@@ -10443,11 +10446,13 @@ export default function StdPortalPage() {
                                                 )}
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
                                                 <StdSceneVideoBatchControl key={selectedProject.project.id} projectId={selectedProject.project.id} locale={currentLocale} headers={authedUploadHeaders}
+                                                    aspect={outputFormatForProject(selectedProject.project).aspect_ratio}
                                                     disabled={!canEditWuxiaClip(selectedProject.project.status,Boolean(selectedProject.final_scene_delivery))}
                                                     selected={selectedSubtitleSceneNumbers.map(number=>{
                                                         const group=displayedSubtitleSceneGroups.find(group=>Number(group.scene_number)===number)
                                                         const scene=selectedProject.scenes.find((s:any)=>Number(s.scene_number)===number)
-                                                        return {scene_number:number,scene_seconds:sceneEditorSeconds(scene,number,Math.max(0,Number(group?.end_num||0)-Number(group?.start_num||0)))}
+                                                        return {scene_number:number,scene_seconds:sceneEditorSeconds(scene,number,Math.max(0,Number(group?.end_num||0)-Number(group?.start_num||0))),
+                                                            ...(shortsVideoPromptForScene(selectedProject.project,number) ? {instructions:'저장된 현재 씬 영상 프롬프트의 작은 동작을 그대로 구현하세요. 원화의 얼굴·상품·배경과 고정 카메라를 유지하고 소리를 생성하지 마세요.'} : {})}
                                                     })}/>
                                                 {selectedSubtitleBlockIndexes.length >= 2 && (
                                                     renderVoicePicker(
@@ -12543,7 +12548,7 @@ export default function StdPortalPage() {
                                             <div className="mt-3 pt-2.5 border-t border-white/5">
                                                 <div className="flex items-center justify-between text-[11px] text-gray-400 font-mono">
                                                     <span className="flex items-center gap-1">
-                                                        <span>⏱️</span> {topicUi('{count}분 영상', { count: topic.assigned_duration_minutes || 15 })}
+                                                        <span>⏱️</span> {topic.duration_seconds ? topicUi('{count}초 쇼츠', { count: topic.duration_seconds }) : topicUi('{count}분 영상', { count: topic.assigned_duration_minutes || 15 })}
                                                     </span>
                                                     <span className="text-cyan-400">{topicUi('{count}개 씬', { count: topic.scene_count || DEFAULT_15_MINUTE_SCENE_COUNT })}</span>
                                                 </div>
@@ -12578,7 +12583,7 @@ export default function StdPortalPage() {
                                                     {topicUi('정산 수당')}: {formatTopicPayoutDetail(selectedTopicForModal)}
                                                 </span>
                                                 <span className="text-xs font-bold px-2.5 py-1 bg-blue-500/20 text-blue-300 rounded-full border border-blue-500/30">
-                                                    {topicUi('{count}분 롱폼', { count: selectedTopicForModal.assigned_duration_minutes || 15 })}
+                                                    {selectedTopicForModal.duration_seconds ? topicUi('{count}초 쇼츠', { count: selectedTopicForModal.duration_seconds }) : topicUi('{count}분 롱폼', { count: selectedTopicForModal.assigned_duration_minutes || 15 })}
                                                 </span>
                                             </div>
                                             <h3 className="text-lg font-bold text-white pt-2 leading-snug">
@@ -12602,13 +12607,13 @@ export default function StdPortalPage() {
                                                     <span className="font-bold text-emerald-400">{topicUi('총 {count}개 씬 구조', { count: selectedTopicForModal.scene_count || DEFAULT_15_MINUTE_SCENE_COUNT })}</span>
                                                 </div>
                                                 <div className="bg-[#1c2027] p-2.5 rounded-xl border border-white/5 space-y-0.5">
-                                                    <span className="text-gray-400 block">⚡ {topicUi('초반 1분 훅')}</span>
-                                                    <span className="font-bold text-orange-400">{topicUi('1~12씬 5초 비디오')}</span>
+                                                    <span className="text-gray-400 block">⚡ {topicUi(selectedTopicForModal.duration_seconds ? '선택 영상' : '초반 1분 훅')}</span>
+                                                    <span className="font-bold text-orange-400">{selectedTopicForModal.duration_seconds ? topicUi('{count}개 씬', { count: selectedTopicForModal.required_video_scene_count || 0 }) : topicUi('1~12씬 5초 비디오')}</span>
                                                 </div>
                                                 <div className="bg-[#1c2027] p-2.5 rounded-xl border border-white/5 space-y-0.5 col-span-2 sm:col-span-1">
                                                     <span className="text-gray-400 block">🎨 {topicUi('추천 화풍')}</span>
                                                     <span className="font-bold text-purple-400">
-                                                        {selectedTopicForModal.image_style === 'jidaigeki_cel'
+                                                        {selectedTopicForModal.duration_seconds && selectedTopicForModal.image_style === 'realistic' ? topicUi('AI 실사') : selectedTopicForModal.image_style === 'jidaigeki_cel'
                                                             ? topicUi('정통 시대극 셀화')
                                                             : topicUi('Cinematic / Ghibli')}
                                                     </span>

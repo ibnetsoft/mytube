@@ -6,6 +6,7 @@ import {scenePanelSource} from '@/lib/stdScenePanelSource'
 import {sceneVideoSourceProject,withSceneVideoSourceReviews} from '@/lib/stdSceneVideoSource'
 import {canEditWuxiaClip} from '@/lib/stdWuxiaClips'
 import {submitPromptRequest} from '@/lib/stdSceneVideoRequests'
+import {shortsVideoPromptForScene} from '@/lib/stdShortsProduction'
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const mime='application/vnd.air.scene-video-batch+json'
@@ -77,7 +78,8 @@ export async function submitVideoBatch(req:Request,id:string){
             const instructions=[input.common_instructions,item.instructions].filter(Boolean).join('\n\n')
             if(row.error||!instructions){results.push({scene_number:item.scene_number,error:row.error||'공통 요청 또는 씬별 요청을 입력하세요.'})}
             else{
-                const request=new Request(req.url,{method:'POST',headers:req.headers,body:JSON.stringify({...item,instructions,duration:input.duration,aspect:input.aspect,camera:input.camera})})
+                const request=new Request(req.url,{method:'POST',headers:req.headers,body:JSON.stringify({...item,instructions,duration:input.duration,aspect:input.aspect,camera:input.camera,
+                    existing_prompt:shortsVideoPromptForScene(row.project,item.scene_number)})})
                 const response=await submitPromptRequest(request,{params:{projectId:id}},true,{context:{project:ctx.project,scene:row.scene,owner:ctx.owner,userId:ctx.userId},project:row.project,assets:row.images,batchId:body.batch_id})
                 const data=await response.json()
                 results.push(data.job?{scene_number:item.scene_number,job_id:data.job.id}:{scene_number:item.scene_number,error:data.error||'이 씬의 요청을 확인하지 못했습니다.'})

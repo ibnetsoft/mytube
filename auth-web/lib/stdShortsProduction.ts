@@ -74,6 +74,17 @@ export function shortsSpokenScript(project:any): string | null {
     if (saved && normalize(saved)!==normalize(document)) return null
     return scenes.map((s:any)=>s.spoken_blocks.map((b:any)=>b.kind==='dialogue'?`${b.speaker}: ${b.text}`:b.text).join('\n')).join('\n\n')
 }
+/** A first recording may precede opening/saving the subtitle editor. Use only
+ * exact source blocks and their real recording intervals, never planned times. */
+export function recordedManualShortsSubtitles(project:any,timeline:any[]):any[] | null {
+    if(shortsSpokenScript(project)===null||!Array.isArray(timeline)||!timeline.length)return null
+    const scenes=project.project_payload?.structure?.scenes||[]
+    const blocks=scenes.flatMap((s:any,i:number)=>s.spoken_blocks.map((b:any)=>({...b,scene_number:Number(s.scene_number||s.scene_order||i+1)})))
+    if(blocks.length!==timeline.length||blocks.some((b:any,i:number)=>String(b.text).trim()!==String(timeline[i].text).trim()))return null
+    return blocks.map((b:any,i:number)=>({id:`recorded-${b.scene_number}-${i+1}`,scene_number:b.scene_number,text:b.text,
+        voice_id:timeline[i].voice_id,dialogue_kind:b.kind==='dialogue'?'dialogue':'narration',speaker:b.speaker||'',
+        is_hook_zone:shortsSelectedVideoScenes(project)?.includes(b.scene_number)===true}))
+}
 export function shortsProductionForProject(project: any): ShortsProduction | null {
     if (!isShortsProject(project)) return null
     const payload = project?.project_payload || {}

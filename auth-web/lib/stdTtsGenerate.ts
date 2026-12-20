@@ -14,7 +14,7 @@ import { completedScriptTtsProgress } from '@/lib/stdTtsCompletion'
 import { createHash, randomUUID } from 'crypto'
 import { segmentAudioKey, legacySegmentMatches, persistSegmentAudio, persistTtsAudio } from '@/lib/stdSegmentAudioCache'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { shortsSelectedVideoScenes, shortsRenderSettingsForNewTopic } from '@/lib/stdShortsProduction'
+import { shortsSelectedVideoScenes, shortsRenderSettingsForNewTopic, shortsSpokenScript, recordedManualShortsSubtitles } from '@/lib/stdShortsProduction'
 import { requireStdUser } from '@/lib/stdWeb'
 import {
     driveFileLink, downloadStdDriveFile,
@@ -527,6 +527,7 @@ async function generateGoogleFreeMp3(text: string, lang: string = 'ko') {
 function buildTtsText(project: any, scenes: any[], overrideText?: string) {
     const raw = String(
         overrideText
+        || shortsSpokenScript(project)
         || project.project_payload?.script
         || project.project_payload?.longform_script
         || ''
@@ -1134,7 +1135,9 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
         }
         const audioUrl = `/api/std/projects/${encodeURIComponent(project.id)}/assets/file?assetId=${encodeURIComponent(asset.id)}`
         project.project_payload = preserveAudioAnchors(project.project_payload, project.project_payload)
-        const syncedSubtitles = applyRecordedSubtitleTiming(project.project_payload?.subtitles || [], subtitleTimeline || [])
+        const savedSubtitles = project.project_payload?.subtitles || []
+        const subtitleRows = savedSubtitles.length ? savedSubtitles : recordedManualShortsSubtitles(project, subtitleTimeline || []) || []
+        const syncedSubtitles = applyRecordedSubtitleTiming(subtitleRows, subtitleTimeline || [])
         const nextState = {
             progress_payload: {
                 ...completedScriptTtsProgress(project.progress_payload || {}, text, buildTtsText(project, scenes)),

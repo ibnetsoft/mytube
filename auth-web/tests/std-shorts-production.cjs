@@ -11,6 +11,18 @@ test('manual shorts narration excludes directing text and preserves a later web 
  p.project_payload.structure.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'}
  assert.equal(shorts.shortsSpokenScript(p),null);assert.equal(load('lib/stdPolicy.ts').isStdImageFirstProject(p),false)
 })
+
+test('first manual shorts recording binds exact spoken blocks to actual times without an editor save',()=>{
+ const scenes=[{scene_id:'S1',title:'Start',visual_action:'Standing still',scene_number:1,spoken_blocks:[{kind:'narration',speaker:'내레이터',text:'실제 발화입니다.'}]}]
+ const p={project_payload:{structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes}}}
+ const timeline=[{text:'실제 발화입니다.',voice_id:'voice',start:0,end:2.7}]
+ const rows=shorts.recordedManualShortsSubtitles(p,timeline)
+ assert.equal(rows[0].scene_number,1);assert.equal(rows[0].text,timeline[0].text);assert.equal(rows[0].voice_id,'voice')
+ assert.equal(shorts.recordedManualShortsSubtitles(p,[{...timeline[0],text:'다른 문장'}]),null)
+ p.project_payload.script='사용자가 수정한 대본';assert.equal(shorts.recordedManualShortsSubtitles(p,timeline),null)
+ delete p.project_payload.script;p.project_payload.structure.render_settings.output_format={version:1,mode:'longform',aspect_ratio:'16:9'}
+ assert.equal(shorts.recordedManualShortsSubtitles(p,timeline),null)
+})
 test('narration-only manual shorts skip the legacy opening-video AE pass, retaining explicit work',()=>{
  const postwork=load('lib/stdSubmittedVideoPostwork.ts')
  const p={project_payload:{structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[]},subtitles:[{text:'설명',dialogue_kind:'narration'}]}}

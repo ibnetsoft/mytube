@@ -36,6 +36,8 @@ function fixture(){
   '@/lib/stdContentIdentity':{assetContentIdentity:()=>({project_id:projectId})},
   '@/lib/stdWuxiaClips':{canEditWuxiaClip:status=>status==='in_progress',wuxiaClipStates:()=>[]},
   '@/lib/stdWuxiaPresentation':{isWuxiaMovingtoon:()=>false},
+  '@/lib/stdShortsProduction':load('lib/stdShortsProduction.ts'),
+  './stdFlowAllScenes':load('lib/stdFlowAllScenes.ts'),
  }
  function compile(file){const out={};new Function('exports','require',ts.transpile(fs.readFileSync(file,'utf8'),{module:1,target:9}))(out,id=>modules[id]||require(id));return out}
  const requests=compile('lib/stdSceneVideoRequests.ts');modules['@/lib/stdSceneVideoRequests']=requests
@@ -48,6 +50,15 @@ test('batch preflight reads selected projection once and never queues generation
  const f=fixture();const r=await f.preview();assert.equal(r.status,200);const data=await r.json()
  assert.equal(data.scenes.length,3);assert.equal(data.scenes[0].image_url,'/api/std/assets/gcs-file?bucket=fixture&path=7.png');assert(data.scenes[2].error)
  assert.equal(f.state.rpcReads,1);assert.equal(f.state.writes,0)
+})
+
+test('manual portrait shorts preserve the selected cut prompt in the actual frozen generation request',async()=>{
+ const f=fixture(),prompt='Fixed camera, identical model and black garment. One small gaze return; no speech, captions, music or audio.'
+ f.project.project_payload={structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}},scenes:[{scene_id:'payoff',scene_number:7}],manual_image_prompts:{cuts:[{cut_id:'end',scene_id:'payoff'}]},manual_video_directions:{selections:[{cut_id:'end',selected:true,video_prompt:prompt}]}}}
+ f.body.aspect='9:16';f.body.scenes=f.body.scenes.slice(0,1)
+ assert.equal((await f.post()).status,202)
+ const job=f.state.assets.find(a=>a.metadata?.kind==='scene_video_generation')
+ assert.equal(job.metadata.input.aspect,'9:16');assert.equal(job.metadata.input.existing_prompt,prompt)
 })
 test('one batch freezes each exact source, isolates failure, and repeated acceptance is idempotent',async()=>{
  const f=fixture(),before=JSON.stringify(f.scenes);assert.equal((await f.post()).status,202)

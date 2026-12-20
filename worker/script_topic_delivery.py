@@ -319,6 +319,13 @@ def topic_row(identity, package, request):
 
 
 def publish_topic(identity, package, request, store, directory):
+    owner=''
+    if (request.get('web_brief') or {}).get('content_type')=='shopping_shorts' and request.get('web_topic_id'):
+        from worker.web_topic_submissions import submission_id
+        rows,_=store.request('GET','user_topic_submissions',params={'select':'id,owner_email,status,job_id','id':'eq.'+submission_id(request['web_topic_id']),'limit':1})
+        if len(rows)!=1 or rows[0]['status']!='approved' or rows[0]['job_id']!=identity:
+            raise ValueError('쇼핑 토픽의 승인·소유자 연결이 바뀌었습니다.')
+        owner=rows[0]['owner_email'].strip().lower()
     if hasattr(store, 'get'):
         source = store.get(identity)
         if source['job'].get('status') == 'canceled' or source.get('request', {}).get('mode') != 'new':
@@ -330,6 +337,7 @@ def publish_topic(identity, package, request, store, directory):
     if len(rows) > 1:
         raise ValueError('Duplicate source-job topics require repair; never modify another topic')
     row = topic_row(identity, package, request)
+    if owner:row['assigned_employee_email']=owner
     if not web_readiness(row, directory)['ready']:
         raise ValueError('Active web topic readiness contract rejected package')
     acknowledged = False

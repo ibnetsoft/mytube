@@ -16,6 +16,7 @@ import { imageStyleLabelForPrompt, resolveCategoryImageStyle } from './categoryI
 import { STD_REQUIRED_CLIP_SCENE_END, isStdVideoPromptScene, stdRequiredVideoSceneCount } from './stdPolicy'
 import { savedStdVisualStepStatus } from './stdVisualStepStatus'
 import { shortsVideoPromptForScene, shortsSpokenScript, shortsSelectedVideoScenes } from './stdShortsProduction'
+import { outputFormatForTopic } from './stdOutputFormat'
 
 const getAuthClient = () => createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -386,6 +387,9 @@ export function normalizeTopicSummary(topic: any) {
     const categoryImageStyle = resolveCategoryImageStyle(category.name || topic.category_name, category.default_image_style)
     const estimatedPayout = calculateLongformPayoutByScenes(sceneCount)
     const requiredVideoSceneCount = stdRequiredVideoSceneCount(topic)
+    const outputFormat = outputFormatForTopic(topic)
+    const shopping = outputFormat.mode === 'shorts' && structure.shopping_video_plan?.contract === 'shopping_shorts_plan/v1'
+    const targetSeconds = Number(structure.shorts_production?.target_seconds)
     return {
         id: topic.id,
         topic: firstText(topic.generated_title, topic.topic),
@@ -395,7 +399,9 @@ export function normalizeTopicSummary(topic: any) {
         topic_th: firstText(topic.topic_th),
         title_translations: topic.title_translations || topic.progress_payload?.title_translations
             || structure?.title_translations || topic.publish_metadata?.title_translations || {},
-        category_name: category.name || topic.category_name || '옛날이야기',
+        category_name: shopping ? '쇼핑 쇼츠' : category.name || topic.category_name || '옛날이야기',
+        output_format: outputFormat,
+        duration_seconds: outputFormat.mode === 'shorts' && targetSeconds > 0 ? targetSeconds : null,
         category_id: topic.category_id,
         language: topic.language || category.language || 'ko',
         assigned_duration_minutes: topic.assigned_duration_minutes || topic.recommended_duration_minutes || inferredDurationMinutes,
