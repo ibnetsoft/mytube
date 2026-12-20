@@ -20,12 +20,13 @@ def cancellable_request(send, fresh, owner):
     if not ok:raise value
     return value
 
-def review(files, directory, workspace, fresh):
+def review(files, directory, workspace, fresh, acoustic_review=False, language=None):
     from worker.ae_media_utils import ffmpeg
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     runtime=Path(os.getenv('AIR_STORY_AUDIO_RUNTIME',str(Path(workspace)/'_dev/audio-qc-native-runtime')))
     executable=next((runtime/'bin').rglob('llama-server.exe'),None)
-    model=runtime/'Qwen2.5-Omni-3B-Q4_K_M.gguf';projection=runtime/'mmproj-Qwen2.5-Omni-3B-Q8_0.gguf'
+    model=(runtime/'omni7b/Qwen2.5-Omni-7B-Q4_K_M.gguf') if acoustic_review else runtime/'Qwen2.5-Omni-3B-Q4_K_M.gguf'
+    projection=(runtime/'omni7b/mmproj-Qwen2.5-Omni-7B-Q8_0.gguf') if acoustic_review else runtime/'mmproj-Qwen2.5-Omni-3B-Q8_0.gguf'
     if not executable or not model.is_file() or not projection.is_file():raise RuntimeError('실제 오디오 검토 런타임이 없습니다. AIR_STORY_AUDIO_RUNTIME의 Qwen 음성 모델과 실행 파일을 확인하세요.')
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     key=secrets.token_hex(24);base=f'http://127.0.0.1:{port}'
@@ -58,15 +59,26 @@ def review(files, directory, workspace, fresh):
                     wav.setpos(start*rate);samples=wav.readframes(count)
                     chunk=directory/f'{source_sha}-{start:04d}.wav'
                     with wave.open(str(chunk),'wb') as out:out.setnchannels(1);out.setsampwidth(2);out.setframerate(rate);out.writeframes(samples)
-                    checksum=sha(chunk);record=directory/(checksum+'.json')
+                    prompt='Describe only the ACTUAL audible speech, tone, articulation, abrupt cutoffs, overlaps and masking. Identify concrete time-relative observations and uncertainty. Do not infer words, character suitability or visual events from supplied text. General praise is not evidence.'
+                    if acoustic_review:
+                        from worker.audio_quality_review import acoustic_review_prompt
+                        prompt=acoustic_review_prompt(count/rate,language)
+                    recipe=hashlib.sha256((model_sha+prompt).encode()).hexdigest()
+                    checksum=sha(chunk);record=directory/(checksum+('-acoustic7b-'+recipe[:12] if acoustic_review else '')+'.json')
                     if record.is_file():response=json.loads(record.read_text(encoding='utf-8'))
                     else:
-                        prompt='Describe only the ACTUAL audible speech, tone, articulation, abrupt cutoffs, overlaps and masking. Identify concrete time-relative observations and uncertainty. Do not infer words, character suitability or visual events from supplied text. General praise is not evidence.'
-                        payload={'messages':[{'role':'system','content':'Review actual recorded audio. Unknown or uncertain is valid.'},{'role':'user','content':[{'type':'input_audio','input_audio':{'data':base64.b64encode(chunk.read_bytes()).decode(),'format':'wav'}},{'type':'text','text':prompt}]}],'temperature':0,'max_tokens':420,'stream':False,'cache_prompt':False}
+                        content=[{'type':'input_audio','input_audio':{'data':base64.b64encode(chunk.read_bytes()).decode(),'format':'wav'}},{'type':'text','text':prompt}]
+                        if acoustic_review:content.reverse()
+                        payload={'messages':[{'role':'system','content':'Review actual recorded audio. Unknown or uncertain is valid.'},{'role':'user','content':content}],'temperature':0,'max_tokens':2200 if acoustic_review else 420,'stream':False,'cache_prompt':False}
                         actual=cancellable_request(lambda:requests.post(base+'/v1/chat/completions',headers={'Authorization':'Bearer '+key},json=payload,timeout=600),fresh,owner);actual.raise_for_status()
                         answer=actual.json()['choices'][0]['message']['content']
                         if not isinstance(answer,str) or not answer.strip():raise RuntimeError('실제 오디오 모델 검토가 비어 있습니다.')
                         response={'source_sha256':source_sha,'input_sha256':checksum,'start':start,'end':start+count/rate,'method':'actual_waveform_local_qwen','model':model.name,'model_sha256':model_sha,'cache_prompt':False,'observations':answer}
+                        if acoustic_review:
+                            from worker.audio_quality_review import qualifies_as_audio_review
+                            try:structured=json.loads(answer.strip().removeprefix('```json').removesuffix('```').strip())
+                            except (ValueError,TypeError):structured={}
+                            response.update(actual_audio_review=structured,qualified_audio_observations=qualifies_as_audio_review(structured,count/rate),human_listening=False,prompt_fingerprint=recipe,prompt=prompt)
                         record.write_text(json.dumps(response,ensure_ascii=False,indent=2),encoding='utf-8')
                     if response.get('input_sha256')!=checksum or response.get('source_sha256')!=source_sha:raise ValueError('실제 오디오 검토 캐시의 원본이 다릅니다.')
                     reports.append(response)

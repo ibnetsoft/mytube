@@ -37,6 +37,7 @@ function fixture() {
         }
     }
     const modules = {
+        './shoppingMotionPreservation':require('./load-ts-module.cjs')('lib/shoppingMotionPreservation.ts'),
         './stdFlowAllScenes': require('./load-ts-module.cjs')('lib/stdFlowAllScenes.ts'),
         '@/lib/stdSceneVideoSource': {sceneVideoSourceProject:p=>p,withSceneVideoSourceReviews:p=>p},
         'next/server': { NextResponse: Response },

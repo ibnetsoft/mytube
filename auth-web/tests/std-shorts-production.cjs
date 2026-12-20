@@ -1,6 +1,16 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),sharp=require('sharp')
 const load=require('./load-ts-module.cjs'), shorts=load('lib/stdShortsProduction.ts'), format=load('lib/stdOutputFormat.ts')
 const vertical={version:1,mode:'shorts',aspect_ratio:'9:16'},plan={version:1,target_seconds:35,structure:'problem_solution'}
+
+test('manual Shorts show full recording availability without inventing auditions or accepting changed local speech',()=>{
+ const rows=[{id:'r1',text:'목선을 확인하세요.',start:0,end:2}]
+ const p={project_payload:{structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[{scene_number:1,title:'목선',visual_action:'목선',spoken_blocks:[{kind:'narration',text:rows[0].text}]}]},subtitles:rows},progress_payload:{tts_asset_id:'recorded',tts_completed:true}}
+ assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,'recorded-url'),true)
+ assert.equal(shorts.manualShortsRecordedRowsAvailable(p,[{...rows[0],text:'새 문장'}],'recorded-url'),false)
+ assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,''),false)
+ assert.equal(shorts.manualShortsRecordedRowsAvailable({...p,progress_payload:{...p.progress_payload,script_changed_requires_audio_regeneration:true}},rows,'recorded-url'),false)
+ assert.equal(shorts.manualShortsRecordedRowsAvailable({project_payload:{},progress_payload:p.progress_payload},rows,'recorded-url'),false)
+})
 test('manual shorts narration excludes directing text and preserves a later web edit',()=>{
  const scenes=[{scene_id:'S1',title:'시작',visual_action:'손이 펜을 가리킨다.',scene_text:'하나부터 시작해요.',spoken_blocks:[{kind:'narration',text:'하나부터 시작해요.'}],target_duration_seconds:3}]
  const structure={manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes}

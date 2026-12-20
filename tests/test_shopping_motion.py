@@ -1,0 +1,50 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+import pytest
+from worker.shopping_motion import reviewed_mask, composite
+from worker.audio_quality_review import qualifies_as_audio_review
+
+def manifest():
+    return {'contract':'shopping_protected_eyes/v1','source_sha256':'a'*64,'pixel_reviewed':True,
+        'moving_part':'eye_apertures','canvas':[720,1280],
+        'polygons':[[[315,169],[335,169],[340,174],[320,175]],[[385,169],[405,169],[410,174],[390,175]]]}
+
+def test_fixed_garment_background_and_face_pixels_survive_every_donor_change():
+    m=manifest();alpha=reviewed_mask(m,'a'*64,720,1280)
+    rng=np.random.default_rng(12);source=rng.integers(0,256,(1280,720,3),dtype=np.uint8)
+    for amount in (0,.25,1):
+        donor=rng.integers(0,256,source.shape,dtype=np.uint8)
+        result=composite(source,donor,alpha,amount)
+        assert np.array_equal(result[alpha==0],source[alpha==0])
+        assert np.array_equal(result[300:1100],source[300:1100])
+        if amount==1:assert np.any(result[alpha>0]!=source[alpha>0])
+
+@pytest.mark.parametrize('change',[{'source_sha256':'b'*64},{'pixel_reviewed':False},{'moving_part':'loose_rectangle'},
+    {'polygons':[[[0,0],[719,0],[719,1279],[0,1279]]]*2}])
+def test_unreviewed_wrong_source_or_loose_rectangles_are_rejected(change):
+    m=manifest();m.update(change)
+    with pytest.raises(ValueError):reviewed_mask(m,'a'*64,720,1280)
+
+def test_transcript_only_generic_praise_or_no_audio_cannot_be_a_voice_quality_pass():
+    assert not qualifies_as_audio_review({'heard_language':'Korean','transcript':[{'text':'목선'}],'observations':[]})
+    assert not qualifies_as_audio_review({'heard_language':'unknown','transcript':[],'observations':[]})
+    concrete={'heard_language':'Korean','transcript':[{'text':'목선'}], 'observations':[
+        {'start':i,'end':i+1,'aspect':aspect,'heard_words':'목선','observation':'소리의 구체적 관찰','retake_required':False} for i,aspect in enumerate(['발음','억양','호흡'])]}
+    assert qualifies_as_audio_review(concrete)
+    assert not qualifies_as_audio_review(concrete,1)
+    generic=copy.deepcopy(concrete)
+    for item in generic['observations']:item.update(start=0,end=25)
+    assert not qualifies_as_audio_review(generic)
+
+def test_apparel_details_cannot_be_waived_with_generic_identity_approval_or_quality_notes():
+    from worker.scene_video_generation import required_visual_identity_passed
+    review={'anatomy_passed':True,'identity_passed':True,'notes':['fabric changed']}
+    assert required_visual_identity_passed({},review) is True
+    assert required_visual_identity_passed({'shopping_motion_policy':{}},review) is True
+    spec={'shopping_motion_policy':{'contract':'shopping_motion_policy/v1'}}
+    assert required_visual_identity_passed(spec,review) is False
+    assert required_visual_identity_passed(spec,{**review,'face_geometry_passed':True,'product_details_passed':False}) is False
+    assert required_visual_identity_passed(spec,{**review,'face_geometry_passed':True,'product_details_passed':True}) is True

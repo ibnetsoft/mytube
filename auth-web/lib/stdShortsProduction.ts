@@ -85,6 +85,16 @@ export function recordedManualShortsSubtitles(project:any,timeline:any[]):any[] 
         voice_id:timeline[i].voice_id,dialogue_kind:b.kind==='dialogue'?'dialogue':'narration',speaker:b.speaker||'',
         is_hook_zone:shortsSelectedVideoScenes(project)?.includes(b.scene_number)===true}))
 }
+/** A full recording can exist before per-line audition cache files. Availability
+ * does not claim voice quality or that edited local rows match that recording. */
+export function manualShortsRecordedRowsAvailable(project:any,rows:any[],audioUrl:string):boolean {
+    const progress=project?.progress_payload||{}
+    if (!audioUrl||!progress.tts_asset_id||progress.tts_completed!==true||progress.script_changed_requires_audio_regeneration
+        ||shortsSpokenScript(project)===null||!rows.length)return false
+    const saved=project.project_payload?.subtitles||[]
+    return rows.every(row=>saved.some((s:any)=>s.id===row.id&&String(s.text)===String(row.text)
+        &&Number(s.start)===Number(row.start)&&Number(s.end)===Number(row.end)))
+}
 export function shortsProductionForProject(project: any): ShortsProduction | null {
     if (!isShortsProject(project)) return null
     const payload = project?.project_payload || {}

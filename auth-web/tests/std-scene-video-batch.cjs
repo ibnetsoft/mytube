@@ -26,6 +26,7 @@ function fixture(){
   const q={select:()=>q,eq:(k,v)=>{filters.push([k,v]);return q},in:(k,v)=>{filters.push([k,v,'in']);return q},or:()=>q,order:()=>q,limit:n=>{limit=n;return q},insert:v=>{mode='insert';value=v;return q},update:v=>{mode='update';value=v;return q},maybeSingle:async()=>{const r=execute();return{...r,data:Array.isArray(r.data)?r.data[0]||null:r.data}},single:async()=>execute(),then:(a,b)=>Promise.resolve(execute()).then(a,b)};return q
  }
  const modules={
+  './shoppingMotionPreservation':require('./load-ts-module.cjs')('lib/shoppingMotionPreservation.ts'),
   'next/server':{NextResponse:{json:(v,o)=>Response.json(v,o)}},
   '@/lib/stdWeb':{requireStdUser:async()=>state.auth?{ok:true,requester:{email:state.email,user:{id:'owner'}}}:{ok:false,response:Response.json({}, {status:401})}},
   '@/lib/supabaseAdmin':{supabaseAdmin:{from,rpc:async(name,args)=>{state.rpcReads++;assert.equal(name,'std_scene_ae_project');return{data:args.p_owner===project.employee_email?project:null,error:null}}}},

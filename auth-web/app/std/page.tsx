@@ -101,7 +101,7 @@ import { outputFormatForProject, outputDimensions, type OutputFormat } from '@/l
 import StdOutputFormatControl from '@/components/StdOutputFormatControl'
 import StdShortsProductionPanel from '@/components/StdShortsProductionPanel'
 import StdShortsCoverEditor from '@/components/StdShortsCoverEditor'
-import { imagePromptForOutput, shortsVideoPromptForScene, shortsSpokenScript, shortsSelectedVideoScenes } from '@/lib/stdShortsProduction'
+import { imagePromptForOutput, shortsVideoPromptForScene, shortsSpokenScript, shortsSelectedVideoScenes, manualShortsRecordedRowsAvailable } from '@/lib/stdShortsProduction'
 import { charactersFromPayload } from '@/lib/stdCharacterProtection'
 import { subtitleSpeaker, assignSpeakerVoice, confirmSubtitleSpeaker, normalizeSpeakerGender } from '@/lib/stdSpeakerAssignment'
 import StdCharacterReferences from '@/components/StdCharacterReferences'
@@ -10700,6 +10700,8 @@ export default function StdPortalPage() {
                                                     ? ui("재생성 필요")
                                                     : segmentStatus === 'error'
                                                     ? ui("오류")
+                                                    : manualShortsRecordedRowsAvailable(selectedProject?.project,group.subtitles,audioResultUrl)
+                                                    ? ui("전체 녹음 연결됨")
                                                     : ui("음성 생성 전")
                                                 return (
                                                     <div

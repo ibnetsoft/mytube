@@ -1,3 +1,4 @@
+import { shoppingMotionManifest, shoppingMotionPolicy } from './shoppingMotionPreservation'
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { requireStdUser } from '@/lib/stdWeb'
@@ -157,6 +158,8 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             scene_text: String(ctx.scene.scene_text || '').slice(0, 8000),
             source: { id: source.image.id, bucket: ref.gcsBucket, path: ref.gcsPath, sha256 },
             ...(generate ? { provider:'flow',references,
+                ...(shoppingMotionPolicy(project.data) ? {shopping_motion_policy:shoppingMotionPolicy(project.data),
+                    shopping_motion_preservation:shoppingMotionManifest(project.data,source.image,instructions,existing)} : {}),
                 ...(prepared?.productionRun&&isFlowAllScenes(prepared.productionRun.plan?.settings)?{execution_contract:'flow_chrome_python/v1'}:{}),
                 quality_policy:'anatomy_identity_required_quality_notes_allowed/v1',content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
                 state_asset_id: state?.asset_id || null, scene_duration: Number.isFinite(body.scene_seconds)&&body.scene_seconds>0&&body.scene_seconds<3600
