@@ -5,7 +5,7 @@ import {scenePanelSource} from '@/lib/stdScenePanelSource'
 import {storageSourceForAsset} from '@/lib/stdSceneMedia'
 import {downloadGcsObjectViaSignedUrl,getGcsObjectMetadata} from '@/lib/gcsStorage'
 import {validWuxiaClip,WUXIA_CLIP,canEditWuxiaClip} from '@/lib/stdWuxiaClips'
-import {generationMime,legacyGenerationMime} from '@/lib/stdSceneVideoRequests'
+import {generationMimes} from '@/lib/stdSceneVideoRequests'
 import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
 export const dynamic='force-dynamic'
 export const maxDuration=60
@@ -16,7 +16,7 @@ export async function POST(req:Request){
     try{
         const body=await req.json()
         if(!/^[a-f0-9-]{36}$/i.test(body.job_id||''))return reply({error:'Invalid job'},400)
-        const job=await db.from('std_project_assets').select('id,project_id,scene_number,created_at,metadata').eq('id',body.job_id).in('mime_type',[generationMime,legacyGenerationMime]).maybeSingle()
+        const job=await db.from('std_project_assets').select('id,project_id,scene_number,created_at,metadata').eq('id',body.job_id).in('mime_type',generationMimes).maybeSingle()
         const m=job.data?.metadata
         if(job.error||!job.data||!m||m.state!=='processing'||m.worker_token!==body.worker_token)return reply({error:'영상 작업 임대를 확인하세요.'},409)
         const input=m.input,number=job.data.scene_number,projectId=job.data.project_id,leasedJobId=job.data.id
