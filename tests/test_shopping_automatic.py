@@ -137,3 +137,12 @@ def test_explicit_apparel_count_preserves_library_sources_and_clock(count):
     assets.bind_report(legacy,chosen,'fixture',30)
     assert len(legacy['shopping_asset_plan']['planned_shots'])==3
     assert 'shopping_shot_scope' not in legacy
+
+
+def test_detail_handoff_excludes_source_model_face_fragments_without_changing_other_shots():
+    from worker.codex_chat_images import shopping_handoff
+    plan={'planned_shots':[{'scene_id':'detail','role':'product_detail'},{'scene_id':'hero','role':'on_model_front'}]}
+    detail=shopping_handoff({'scene_id':'detail','image_prompt':'Source neckline'},['original.png'],plan)
+    assert 'lips, chin, jaw' in detail['image_prompt'] and detail['referenced_image_paths']==['original.png']
+    assert shopping_handoff({'scene_id':'hero','image_prompt':'Approved model'},['model.png'],plan)['image_prompt']=='Approved model'
+    assert shopping_handoff({'scene_id':'manual','image_prompt':'Legacy'},[],{})['image_prompt']=='Legacy'

@@ -5,6 +5,14 @@ from pathlib import Path
 from PIL import Image
 
 
+def shopping_handoff(handoff, paths, plan):
+    prompt=handoff['image_prompt']
+    shot=next((s for s in plan.get('planned_shots',[]) if s.get('scene_id')==handoff.get('scene_id')),{})
+    if shot.get('role')=='product_detail':
+        prompt+='\nPRODUCT-ONLY DETAIL FRAMING: show the source-visible garment feature as one portrait detail shot. Exclude EVERY face fragment, including lips, chin, jaw, nose, eyes and hair, even when the seller source photograph contains them. Frame the neckline with only the minimum lower neck needed, below the chin. Do not copy the seller model face or imply it is the selected synthetic model. Preserve the visible garment color, neckline, shoulder seam and sleeve stitching; do not invent hidden views or microscopic fabric structure.'
+    return {'image_prompt':prompt,'referenced_image_paths':paths,'shot_role':shot.get('role')}
+
+
 def image_prompt(record, directory, source=None):
     manifest=directory/'image-result.json'
     shopping=(source or {}).get('shopping_handoff')
@@ -122,5 +130,5 @@ def script_source(executor):
         handoff=next((s for s in handoffs if s.get('scene_number')==number),None)
         paths=(brief.get('shopping_media') or {}).get('referenced_image_paths') or []
         if not handoff or not handoff.get('image_prompt') or not paths:raise ValueError('검수된 상품·모델과 현재 씬 이미지 지침이 필요합니다.')
-        result['shopping_handoff']={'image_prompt':handoff['image_prompt'],'referenced_image_paths':paths}
+        result['shopping_handoff']=shopping_handoff(handoff,paths,bundle['request'].get('shopping_asset_plan') or {})
     return result
