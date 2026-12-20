@@ -5,12 +5,14 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto')
 const rt=require('./std_web_runtime.cjs'),{supabaseAdmin:db}=rt.load('supabaseAdmin')
 const base=process.argv[2],enqueue=process.argv.includes('--enqueue')
+const managementBase=process.argv.find(x=>x.startsWith('--management-base='))?.slice('--management-base='.length)
+if(managementBase&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(managementBase))throw Error('Management fixture server must be local')
 if(!base||enqueue&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Use a local isolated server for queue fixtures')
 const dir=path.join(rt.root,'.runtime/commerce-qa');fs.mkdirSync(dir,{recursive:true})
-const audit={base,checks:[],connections:[],products:[],requests:[],plans:[],models_called:false}
+const audit={base,management_base:managementBase||base,checks:[],connections:[],products:[],requests:[],plans:[],models_called:false}
 const session={},connections=[]
 function check(ok,message){assert(ok,message);audit.checks.push(message)}
-async function api(p,token,body,status=200){const r=await fetch(base+'/api/commerce/v1/'+p,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});let data;try{data=await r.json()}catch{throw Error('Non-JSON HTTP '+r.status)}check(r.status===status,p+' HTTP '+status);return data}
+async function api(p,token,body,status=200){const target=managementBase&&p==='connections'&&token===session.token?managementBase:base;const r=await fetch(target+'/api/commerce/v1/'+p,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});let data;try{data=await r.json()}catch{throw Error('Non-JSON HTTP '+r.status)}check(r.status===status,p+' HTTP '+status+' (actual '+r.status+')');return data}
 async function saveAudit(){fs.writeFileSync(path.join(dir,enqueue?'http-local.json':'http-production.json'),JSON.stringify(audit,null,2))}
 ;(async()=>{
  try{
