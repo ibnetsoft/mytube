@@ -143,4 +143,7 @@ def script_source(executor):
             prepare_imagegen_arguments(plan,views,'Verify source-only product detail handoff.')
             result['shopping_handoff']['detail_source']=views['detail']
             result['shopping_handoff']['product_fingerprint']=plan['product_fingerprint']
+        else:
+            from worker.shopping_wearing_source import bind_wearing_source
+            bind_wearing_source(executor,result,bundle,handoff)
     return result

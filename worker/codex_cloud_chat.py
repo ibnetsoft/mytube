@@ -196,7 +196,13 @@ class CloudExecutor(LocalChat):
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 source=script_source(self)
-                if (source or {}).get('shopping_handoff',{}).get('shot_role')=='product_detail':
+                if (source or {}).get('shopping_handoff',{}).get('exact_wearing_reuse') is True:
+                    from worker.shopping_wearing_source import prepare_reuse
+                    from worker.codex_chat_images import register_verified_image
+                    path,info=prepare_reuse(self,source,directory)
+                    finish_owned();self.check_cancel()
+                    result=register_verified_image(self,path,info)
+                elif (source or {}).get('shopping_handoff',{}).get('shot_role')=='product_detail':
                     from worker.shopping_detail_source import prepare_detail
                     from worker.codex_chat_images import register_verified_image
                     path,info=prepare_detail(self,source,directory)
@@ -222,7 +228,7 @@ class CloudExecutor(LocalChat):
                     native=verify_native_generation(self.task.get('_production_thread_id'),manifest.get('sha256'))
                     self.task['_native_image_receipt']=native;self.save()
                     result=register_image(self,directory)
-                reply=('원본 상품 상세 구도·실제 파일 검증·저장소 등록을 확인했습니다. 새 AI 생성이 아닌 원본 크롭 이미지입니다.' if result.get('generation_tool')=='source_photo_crop' else '이미지 생성·파일 검증·저장소 등록을 확인했습니다. 새 이미지 후보를 아래에서 확인할 수 있습니다.')
+                reply=('원본 상세/착장 자산·실제 파일 검증·저장소 등록을 확인했습니다. 새 AI 생성이 아닌 원본 활용 이미지입니다.' if result.get('generation_tool') in ('source_photo_crop','reviewed_asset_reuse') else '이미지 생성·파일 검증·저장소 등록을 확인했습니다. 새 이미지 후보를 아래에서 확인할 수 있습니다.')
             self.check_cancel()
             self.phase(identity,'completed','대본 초안 저장 완료' if self.record['mode']=='script_generate' else '새 이미지 후보 등록 완료',result=result,reply=reply,_reply_attempt=attempt,finished_at=time.time(),_execution_stopped=True)
         finally:
