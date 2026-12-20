@@ -196,26 +196,33 @@ class CloudExecutor(LocalChat):
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 source=script_source(self)
-                for path in (source or {}).get('shopping_handoff',{}).get('referenced_image_paths',[]):
-                    resolved=Path(path).resolve()
-                    if not resolved.is_relative_to((self.workspace/'output/codex-local-console').resolve()) or not resolved.is_file():raise ValueError('검수된 쇼핑 원본 파일 범위가 다릅니다.')
-                    command[-1:-1]=['--image',str(resolved)]
-                failed=False;native_calls=set()
-                for event in self.stream(command,image_prompt(self.record,directory,source)):
-                    self.check_cancel()
-                    if event.get('type')=='thread.started':self.task['_production_thread_id']=event.get('thread_id');self.save()
-                    if event.get('type') in ('turn.failed','error'):failed=True
-                    item=event.get('item') or {}
-                    if item.get('type')=='image_generation' and event.get('type')=='item.completed':native_calls.add(item.get('id'))
-                    if event.get('type')=='item.started' and item.get('type')=='image_generation':self.phase(identity,'working','기본 이미지 도구에서 생성 중입니다.')
-                finish_owned()
-                if failed:raise ValueError('기본 이미지 생성 실행에 실패했습니다.')
-                # The native event stream is independent evidence, not a model-written receipt.
-                manifest=json.loads((directory/'image-result.json').read_text(encoding='utf-8'))
-                native=verify_native_generation(self.task.get('_production_thread_id'),manifest.get('sha256'))
-                self.task['_native_image_receipt']=native;self.save()
-                result=register_image(self,directory)
-                reply='이미지 생성·파일 검증·저장소 등록을 확인했습니다. 새 이미지 후보를 아래에서 확인할 수 있습니다.'
+                if (source or {}).get('shopping_handoff',{}).get('shot_role')=='product_detail':
+                    from worker.shopping_detail_source import prepare_detail
+                    from worker.codex_chat_images import register_verified_image
+                    path,info=prepare_detail(self,source,directory)
+                    finish_owned();self.check_cancel()
+                    result=register_verified_image(self,path,info)
+                else:
+                    for path in (source or {}).get('shopping_handoff',{}).get('referenced_image_paths',[]):
+                        resolved=Path(path).resolve()
+                        if not resolved.is_relative_to((self.workspace/'output/codex-local-console').resolve()) or not resolved.is_file():raise ValueError('검수된 쇼핑 원본 파일 범위가 다릅니다.')
+                        command[-1:-1]=['--image',str(resolved)]
+                    failed=False;native_calls=set()
+                    for event in self.stream(command,image_prompt(self.record,directory,source)):
+                        self.check_cancel()
+                        if event.get('type')=='thread.started':self.task['_production_thread_id']=event.get('thread_id');self.save()
+                        if event.get('type') in ('turn.failed','error'):failed=True
+                        item=event.get('item') or {}
+                        if item.get('type')=='image_generation' and event.get('type')=='item.completed':native_calls.add(item.get('id'))
+                        if event.get('type')=='item.started' and item.get('type')=='image_generation':self.phase(identity,'working','기본 이미지 도구에서 생성 중입니다.')
+                    finish_owned()
+                    if failed:raise ValueError('기본 이미지 생성 실행에 실패했습니다.')
+                    # The native event stream is independent evidence, not a model-written receipt.
+                    manifest=json.loads((directory/'image-result.json').read_text(encoding='utf-8'))
+                    native=verify_native_generation(self.task.get('_production_thread_id'),manifest.get('sha256'))
+                    self.task['_native_image_receipt']=native;self.save()
+                    result=register_image(self,directory)
+                reply=('원본 상품 상세 구도·실제 파일 검증·저장소 등록을 확인했습니다. 새 AI 생성이 아닌 원본 크롭 이미지입니다.' if result.get('generation_tool')=='source_photo_crop' else '이미지 생성·파일 검증·저장소 등록을 확인했습니다. 새 이미지 후보를 아래에서 확인할 수 있습니다.')
             self.check_cancel()
             self.phase(identity,'completed','대본 초안 저장 완료' if self.record['mode']=='script_generate' else '새 이미지 후보 등록 완료',result=result,reply=reply,_reply_attempt=attempt,finished_at=time.time(),_execution_stopped=True)
         finally:

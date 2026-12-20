@@ -45,11 +45,16 @@ def validate_image(manifest, record, directory):
 
 
 def register_image(executor, directory):
+    executor.check_cancel()
+    path,info=validate_image(directory/'image-result.json',executor.record,directory)
+    path,info=shopping_portrait_file(path,info,executor.record,directory)
+    return register_verified_image(executor,path,info)
+
+
+def register_verified_image(executor,path,info):
     from worker.cowork_scene_assets import _upload_gcs_file,_download_gcs_bytes
     record=executor.record
     executor.check_cancel()
-    path,info=validate_image(directory/'image-result.json',record,directory)
-    path,info=shopping_portrait_file(path,info,record,directory)
     executor.phase(record['id'],'reviewing','실제 이미지 디코딩·SHA 확인 후 저장소에 등록하고 있습니다.')
     extension={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'}[info['mime_type']]
     object_path=f"ai-chat/{record['id']}/{record['attempt']}/{info['sha256']}"+extension
@@ -130,5 +135,12 @@ def script_source(executor):
         handoff=next((s for s in handoffs if s.get('scene_number')==number),None)
         paths=(brief.get('shopping_media') or {}).get('referenced_image_paths') or []
         if not handoff or not handoff.get('image_prompt') or not paths:raise ValueError('검수된 상품·모델과 현재 씬 이미지 지침이 필요합니다.')
-        result['shopping_handoff']=shopping_handoff(handoff,paths,bundle['request'].get('shopping_asset_plan') or {})
+        plan=bundle['request'].get('shopping_asset_plan') or {}
+        result['shopping_handoff']=shopping_handoff(handoff,paths,plan)
+        if result['shopping_handoff']['shot_role']=='product_detail':
+            from worker.shopping_asset_library import prepare_imagegen_arguments
+            views=(brief.get('shopping_media') or {}).get('product_views') or {}
+            prepare_imagegen_arguments(plan,views,'Verify source-only product detail handoff.')
+            result['shopping_handoff']['detail_source']=views['detail']
+            result['shopping_handoff']['product_fingerprint']=plan['product_fingerprint']
     return result
