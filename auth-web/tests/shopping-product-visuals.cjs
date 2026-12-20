@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),load=require('./load-ts-module.cjs');
-const {productVisualPlan,productVideoForScene}=load('lib/shoppingProductVisuals.ts'),{shortsSelectedVideoScenes}=load('lib/stdShortsProduction.ts');
+const {productVisualPlan,productVideoForScene,productScreenLabels}=load('lib/shoppingProductVisuals.ts'),{shortsSelectedVideoScenes}=load('lib/stdShortsProduction.ts');
 const {validatedShoppingSettings,SHOPPING_AUTOMATION_CONTRACT}=load('lib/stdShoppingSettings.ts');
 const {defaultAssetSelection}=load('lib/shoppingAssetLibrary.ts');
 const base={contract:SHOPPING_AUTOMATION_CONTRACT,product_url:'https://shop.example.com/item',format:'auto',visual_style:'auto',look:'clean_studio',length_mode:'fixed',target_seconds:30,assets:defaultAssetSelection(),paid_voice_review:false,music:'none'};
@@ -14,4 +14,9 @@ test('all source motion cuts participate in rendering; AI count does not turn ot
  const p=project();assert.deepEqual(shortsSelectedVideoScenes(p),[1,2,3]);assert.equal(productVideoForScene(p,1).engine,'flow');assert.equal(productVideoForScene(p,2).engine,'source_photo_motion');
  assert.equal(productVisualPlan(project('longform')),null);assert.equal(productVisualPlan({}),null);
  const invalid=project();invalid.project_payload.structure.shopping_product_visual_plan.shots[1].scene_number=1;assert.throws(()=>productVisualPlan(invalid));
+});
+test('editable product labels use the recorded scene clock without becoming speech',()=>{
+ const p=project();p.project_payload.structure.scenes=[{scene_number:1,screen_text:['상품 원본 사진']},{scene_number:2},{scene_number:3,screen_text:['09 BLACK · M','판매페이지 원본 사진']}];
+ const scenes=[1,2,3].map(n=>({scene_number:n}));assert.deepEqual(productScreenLabels(p,scenes,[0,3.718005,8.172336],23.03898),[{start:0,end:3.718005,text:'상품 원본 사진'},{start:8.172336,end:23.03898,text:'09 BLACK · M\n판매페이지 원본 사진'}]);
+ assert.deepEqual(productScreenLabels(project('longform'),scenes,[0,4,8],12),[]);
 });

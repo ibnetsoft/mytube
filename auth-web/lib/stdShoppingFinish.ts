@@ -148,7 +148,9 @@ export async function advanceShoppingFinish(run:any,checkpoint:(p:any)=>Promise<
     const expected=Math.max(...audio.metadata.subtitle_timeline.map((r:any)=>Number(r.end??r.end_num)||0))
     if(Math.abs(info.duration_seconds-expected)>1)throw Error('완료 영상과 실제 자막·음성 길이가 다릅니다.')
     const sourceNotes=assets.flatMap((a:any)=>{const notes=a.metadata?.quality_notes||a.metadata?.output_review?.notes;return (Array.isArray(notes)?notes:[]).filter((n:any)=>typeof n==='string').map((detail:string)=>`${a.scene_number||'자료'}: ${detail}`)}).slice(0,30)
-    const finalId=shoppingId(run.id,'final-mp4'),review={method:'stored_mp4_container_and_source_identity_checks',final_voice_sha256:run.voice_sha256,perceptual_voice_review:'not_performed',paid_voice_review:false,quality_notes:[...sourceNotes,'상품 착장·연출은 AI 시각화이며 실제 착용·성능 보증이 아닙니다.','유료 음성 검수 제외. 발음·억양은 청취 승인하지 않았습니다.']}
+    const visualPlan=productVisualPlan(project),aiCuts=visualPlan?.shots.filter((s:any)=>s.ai_video).length||0
+    const visualNote=visualPlan?`판매페이지 원본 사진 연출 ${visualPlan.shots.length-aiCuts}컷 · AI 생성 영상 ${aiCuts}컷. 원본 사진 연출은 상품의 실제 동작·착용 시험을 뜻하지 않습니다.`:'상품 착장·연출은 AI 시각화이며 실제 착용·성능 보증이 아닙니다.'
+    const finalId=shoppingId(run.id,'final-mp4'),review={method:'stored_mp4_container_and_source_identity_checks',final_voice_sha256:run.voice_sha256,perceptual_voice_review:'not_performed',paid_voice_review:false,quality_notes:[...sourceNotes,visualNote,'유료 음성 검수 제외. 발음·억양은 청취 승인하지 않았습니다.']}
     const accepted=await call('std_shopping_adopt_final',{p_run:run.id,p_lease:run.lease_token,p_project_revision:project.updated_at,p_final:{id:finalId,asset_type:'video',file_name:'shopping-shorts.mp4',mime_type:'video/mp4',file_size:bytes.length,
         metadata:{kind:'motion_final',job_id:job.id,production_run_id:run.id,remote_render_queue_id:queue.id,sha256:sha,gcs_bucket:bucket,gcs_path:path,storage_provider:'gcs',content_identity:projectContentIdentity(project),...info,review}}})
     if(!accepted)throw new ProductionPlanError('최종 영상 채택 전에 제작 상태가 변경되었습니다.',409)

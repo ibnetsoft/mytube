@@ -29,7 +29,7 @@ import { submissionStorageRequest } from './stdSubmissionStorage'
 import { frozenRenderBundle } from './stdSubmissionPipeline'
 import { supabaseAdmin } from './supabaseAdmin'
 import { isStdRequiredVideoScene, isStdVideoPromptScene } from './stdPolicy'
-import {productVisualPlan} from './shoppingProductVisuals'
+import {productVisualPlan,productScreenLabels} from './shoppingProductVisuals'
 import { nextStdRenderVersion, normalizeStdRenderHistory } from './stdRenderVersion'
 import { resolveGeneratedSceneStorage, type GeneratedSceneStorage } from './stdGeneratedSceneStorage'
 import {
@@ -617,7 +617,7 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         subtitles:portraitCaptions?.rows||subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, ...portraitCaptions?.settings, ...(productVisualPlan(project)?{shopping_product_frame_clock:'source_photo_motion/v1'}:{}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
+        render_settings: { ...renderSettings, ...portraitCaptions?.settings, ...(productVisualPlan(project)?{shopping_product_frame_clock:'source_photo_motion/v1',shopping_product_labels:productScreenLabels(project,scenes,imageTimingStarts||[],Number(narrationIdentity?.duration_seconds||Math.max(0,...subtitles.map((r:any)=>Number(r.end_num??r.end)||0))))}:{}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
         image_effects: scenes.map((scene: any) => sceneMotion(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')),
@@ -879,7 +879,7 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
         subtitles:portraitCaptions?.rows||subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, ...portraitCaptions?.settings, ...(productVisualPlan(project)?{shopping_product_frame_clock:'source_photo_motion/v1'}:{}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
+        render_settings: { ...renderSettings, ...portraitCaptions?.settings, ...(productVisualPlan(project)?{shopping_product_frame_clock:'source_photo_motion/v1',shopping_product_labels:productScreenLabels(project,scenes,imageTimingStarts||[],Number(narrationIdentity?.duration_seconds||Math.max(0,...subtitles.map((r:any)=>Number(r.end_num??r.end)||0))))}:{}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
         image_effects: scenes.map((scene: any) => sceneMotion(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')),

@@ -230,6 +230,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
         'execution_contract':spec.get('execution_contract'),
         'shopping_motion_policy':spec.get('shopping_motion_policy'),
         'shopping_product_motion':spec.get('shopping_product_motion'),
+        **({'review_stage':'silent_visual_base_clip','screen_labels_stage':'separate_editable_final_compositor'} if spec.get('shopping_product_motion') else {}),
         'source_photo_motion_evidence':spec.get('_source_photo_motion_receipt'),
         'protected_motion_evidence':spec.get('_shopping_preservation_report'),
         'production_guidance':guidance,
@@ -252,6 +253,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
        'When shopping_product_motion is present, compare the original selected product/color/visible detail with EVERY sample; set product_details_passed=false for any changed or uncertain product geometry. '
        'For source_photo_motion_evidence this is an authored camera move over unchanged source pixels, NOT AI footage or a physical demonstration. '
        'Evaluate action_passed from readable planned camera movement and feature reveal; do not demand moving eyes, a walking model or animated garment. Verify framing keeps the intended feature readable. '
+       'When review_stage is silent_visual_base_clip, subtitles, option labels and source notices are separate editable final-compositor layers, intentionally absent from this clip. Do not fail this base-clip review for missing those labels, demand baked lettering, or claim those later layers have been verified. Final output must verify them separately. '
        'Return {passed:boolean,anatomy_passed:boolean,action_passed:boolean,identity_passed:boolean,face_geometry_passed:boolean,product_details_passed:boolean,notes:string[]}; notes in Korean.')
     safe=required_visual_identity_passed(spec,review)
     ordinary_notes=spec.get('provider')=='flow' and spec.get('quality_policy')=='anatomy_identity_required_quality_notes_allowed/v1' and safe and isinstance(review.get('notes'),list) and bool(review['notes']) and all(isinstance(n,str) and n.strip() for n in review['notes'])

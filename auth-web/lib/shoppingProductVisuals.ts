@@ -18,3 +18,13 @@ export function productVideoForScene(project:any,number:number) {
     const shot=productVisualPlan(project)?.shots.find((s:any)=>s.scene_number===number)
     return shot?{...shot,engine:shot.ai_video?'flow':'source_photo_motion'}:null
 }
+/** Editor-owned labels stay separate from the immutable source/AI clip. */
+export function productScreenLabels(project:any,scenes:any[],starts:number[],end:number) {
+    if(!productVisualPlan(project))return []
+    const authored=project.project_payload?.structure?.scenes||[]
+    return scenes.flatMap((s:any,i:number)=>{
+        const lines=authored.find((v:any)=>v.scene_number===s.scene_number||s.scene_id&&v.scene_id===s.scene_id)?.screen_text??authored[i]?.screen_text
+        const text=(Array.isArray(lines)?lines:[lines]).filter((v:any)=>typeof v==='string'&&v.trim()).slice(0,3).map((v:string)=>v.trim().slice(0,120)).join('\n')
+        return text&&Number.isFinite(starts[i])&&(starts[i+1]??end)>starts[i]?[{start:starts[i],end:starts[i+1]??end,text}]:[]
+    })
+}

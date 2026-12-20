@@ -40,14 +40,26 @@ def test_apparel_detail_cannot_intersect_measured_face_exclusion(tmp_path):
  value['shots'][1]['box']={'x':0,'y':250,'width':600,'height':750}
  assert len(validate_plan(value,candidates,3)['shots'])==3
 
-def test_actual_source_photo_motion_decodes_moves_and_rejects_a_changed_source(tmp_path):
+@pytest.mark.parametrize('camera_kind',['push_in','pull_out','pan_left','pan_right','pan_up','pan_down'])
+def test_actual_source_photo_motion_decodes_moves_and_retains_all_source_edges(tmp_path,camera_kind):
  from worker.shopping_photo_motion import render_photo_motion
  from PIL import ImageDraw
- p=tmp_path/'photo.png';image=Image.new('RGB',(360,640),'#ecebe9');d=ImageDraw.Draw(image);d.rectangle((80,70,280,540),fill='#171e28');d.line((100,85,240,110),fill='white',width=4);image.save(p)
+ p=tmp_path/'photo.png';image=Image.new('RGB',(360,640),'#ecebe9');d=ImageDraw.Draw(image);d.rectangle((80,70,280,540),fill='#171e28');d.line((100,85,240,110),fill='white',width=4)
+ colors=[(255,0,0),(0,255,0),(0,0,255),(255,255,0)]
+ for (x,y),color in zip([(2,2),(342,2),(2,622),(342,622)],colors):d.rectangle((x,y,x+15,y+15),fill=color)
+ image.save(p)
  sha=hashlib.sha256(p.read_bytes()).hexdigest();spec={'execution_scope':'shopping_product/v1','provider':'source_photo_motion','scene_duration':.75,
- 'shopping_product_motion':{'source_image_sha256':sha,'engine':'source_photo_motion','ai_video':False,'source_sha256':sha,'source_evidence':'visible source product','camera':{'kind':'push_in'}}}
+ 'shopping_product_motion':{'source_image_sha256':sha,'engine':'source_photo_motion','ai_video':False,'source_sha256':sha,'source_evidence':'visible source product','camera':{'kind':camera_kind}}}
  video,r=render_photo_motion(p,tmp_path,spec)
  assert video.is_file() and r['decoded_frames']==19 and r['first_last_changed_pixels_at_270x480']>100
  assert r['ai_video_generated'] is False
+ import cv2,numpy as np
+ cap=cv2.VideoCapture(str(video))
+ while True:
+  ok,frame=cap.read()
+  if not ok:break
+  rgb=cv2.cvtColor(frame,cv2.COLOR_BGR2RGB).astype(np.int16)
+  for color in colors:assert np.count_nonzero(np.max(np.abs(rgb-np.array(color)),axis=2)<45)>30,'A source corner left the actual camera envelope'
+ cap.release()
  p.write_bytes(b'changed')
  with pytest.raises(ValueError,match='해시'):render_photo_motion(p,tmp_path,spec)
