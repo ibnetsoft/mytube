@@ -7,6 +7,15 @@ from PIL import Image
 from worker.shopping_detail_source import crop_box, frame_bytes, prepare_detail
 
 
+def test_detail_runner_imports_in_a_fresh_standalone_image_job():
+    import subprocess
+    import sys
+    result=subprocess.run([sys.executable,'-c',
+        'from worker.shopping_detail_source import detail_runner; assert type(detail_runner()).__name__ == "CodexStagedContentRunner"'],
+        cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True,timeout=30)
+    assert result.returncode==0,result.stderr
+
+
 def fixture(tmp_path):
     directory=tmp_path/'attempt';directory.mkdir()
     root=tmp_path/'output/codex-local-console/fixture';root.mkdir(parents=True)
