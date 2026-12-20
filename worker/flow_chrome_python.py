@@ -33,6 +33,7 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
     runtime=root/'.runtime/flow/runtime.json'
     if not runtime.is_file():raise VideoNeedsAttention('고정 Flow Python 실행 환경이 설치되어 있지 않습니다.')
     environment=_read(runtime);python=Path(environment['python'])
+    profile=Path(environment.get('profile_dir') or root/'chrome_profile_flow')
     if not python.is_file():raise VideoNeedsAttention('고정 Flow Python 실행 파일을 확인하지 못했습니다.')
     lock=root/'.runtime/flow/all-scenes-execution';lock.mkdir(parents=True,exist_ok=True)
     try:
@@ -89,7 +90,7 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
             _write(completed_file,completed)
             save(phase='downloading_video',provider='flow',provider_receipt=data)
             driver=Path(__file__).resolve().parents[1]/'scripts/flow_video_playwright.py'
-            _run([str(python),'-X','utf8','-u',str(driver),'--profile',str(root/'chrome_profile_flow'),
+            _run([str(python),'-X','utf8','-u',str(driver),'--profile',str(profile),
                   '--output',str(directory),'--completed-job',str(completed_file),'--runtime-config',str(runtime)],directory,'',current,timeout=180)
             d=_read(download)
             if (d.get('status')!='downloaded_and_verified' or d.get('input_hash')!=identity

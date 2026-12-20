@@ -28,7 +28,8 @@ def flow_video(job,spec,directory,root,python,runtime,current,save):
     save(phase='generating_and_downloading',execution_contract=job['contract'],generation_controller='pinned_python_public_browser_ui')
     driver=Path(__file__).resolve().parents[1]/'scripts/flow_video_playwright.py'
     try:
-        _run([str(python),'-X','utf8','-u',str(driver),'--profile',str(root/'chrome_profile_flow'),
+        profile=Path(_read(runtime).get('profile_dir') or root/'chrome_profile_flow') if runtime.is_file() else root/'chrome_profile_flow'
+        _run([str(python),'-X','utf8','-u',str(driver),'--profile',str(profile),
               '--output',str(work),'--job',str(job_file),'--runtime-config',str(runtime),'--timeout','600'],
              directory,'',current,timeout=780)
     except FlowRetryLater:
