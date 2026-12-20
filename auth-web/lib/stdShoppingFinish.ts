@@ -1,5 +1,6 @@
 import {join} from 'path'
-import sharp from 'sharp'
+import {existsSync} from 'fs'
+import sharp, {type Metadata} from 'sharp'
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {ProductionPlanError} from './stdAiChatProductionPlans'
 import {isShoppingAutomation} from './stdShoppingSettings'
@@ -53,10 +54,19 @@ export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:
     const source=scenePanelSource(project,scenes[0],assets);if(!source)throw Error('커버에 사용할 실제 씬 이미지가 없습니다.')
     const original=await storedBytes(source.image)
     const rawBackground=await sharp(original,{limitInputPixels:30_000_000}).resize(1080,1920,{fit:'contain',background:'#111827'}).png().toBuffer()
-    const title=Array.from(String((project.project_payload?.structure?.scenes||[])[0]?.screen_text?.[0]||project.title)).slice(0,24).join('')
+    const screenText=(project.project_payload?.structure?.scenes||[])[0]?.screen_text
+    const rawTitle=String((Array.isArray(screenText)?screenText[0]:screenText)||project.title).trim()
+    const title=Array.from(rawTitle).length>120?Array.from(rawTitle).slice(0,119).join('')+'…':rawTitle
     const escaped=title.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!))
-    const text=await sharp({text:{text:`<span foreground="white">${escaped}</span>`,font:'Noto Sans KR Bold 76',fontfile:join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),width:918,align:'centre',rgba:true}}).png().toBuffer()
-    const tm=await sharp(text).metadata()
+    const fontfile=[join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(process.cwd(),'auth-web/public/fonts/NotoSansKR-Bold.ttf')].find(existsSync)
+    if(!fontfile)throw Error('쇼핑 커버의 한국어 글꼴을 확인하세요.')
+    let fontSize=76,text:Buffer,tm:Metadata
+    while(true){
+        text=await sharp({text:{text:`<span foreground="white">${escaped}</span>`,font:`Noto Sans KR Bold ${fontSize}`,fontfile,width:918,align:'centre',rgba:true}}).png().toBuffer()
+        tm=await sharp(text).metadata()
+        if(tm.height!<=360||fontSize<=32)break
+        fontSize-=4
+    }
     const shadeHeight=tm.height!+80
     const apparel=project.project_payload?.structure?.shopping_asset_plan?.garment_kind
     // New apparel covers keep the model's face, neckline and shoulders clear.
@@ -67,7 +77,7 @@ export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:
     const bg=await imageAsset(run,project,'shopping_cover_background',background,{source_asset_id:source.image.id}),fg=await imageAsset(run,project,'shopping_cover_final',final,{source_asset_id:bg.id})
     const url=(id:string)=>`/api/std/projects/${project.id}/assets/file?assetId=${id}`
     const design={contract:'shorts-cover/v1',production_run_id:run.id,revision:shoppingId(run.id,'cover-revision'),width:1080,height:1920,background_asset_id:bg.id,final_asset_id:fg.id,background_url:url(bg.id),url:url(fg.id),fit:'contain',focus_x:.5,focus_y:.5,
-        text_layers:[{id:'hook',text:title,fontSize:76/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+tm.height!/2)/1920*100}],saved_at:new Date().toISOString()}
+        text_layers:[{id:'hook',text:title,fontSize:fontSize/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+tm.height!/2)/1920*100}],saved_at:new Date().toISOString()}
     await shoppingBoundary(run,project,{shorts_cover_design:design},{shorts_cover_completed:true},{},[bg,fg])
     return true
 }

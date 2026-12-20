@@ -6,6 +6,7 @@ import {generationMimeFor,submitPromptRequest} from './stdSceneVideoRequests'
 import {assetMatchesContentRevision} from './stdContentIdentity'
 import {isShoppingAutomation} from './stdShoppingSettings'
 import {shortsSelectedVideoScenes,shortsVideoPromptForScene} from './stdShortsProduction'
+import {retainedFlowDownload,retainedFlowSubmission} from './stdFlowRecovery'
 
 async function read(query:any){const r=await query;if(r.error)throw Error('Flow 제작 상태를 확인하지 못했습니다.');return r.data}
 /** Called after voice lock, one durable queue boundary per invocation. */
@@ -27,13 +28,25 @@ export async function advanceFlowClips(run:any,project:any,audio:any):Promise<st
         if(shopping&&!selected!.includes(number))continue
         const assets=await read(db.from('std_project_assets').select('*').eq('project_id',project.id).eq('scene_number',number)
             .in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100))
-        const job=assets.find((a:any)=>a.mime_type===generationMime&&a.metadata?.production_run_id===run.id)
+        const candidates=assets.filter((a:any)=>a.mime_type===generationMime&&a.metadata?.production_run_id===run.id)
+        const job=candidates.find((a:any)=>a.metadata.state==='ready')||candidates.find(retainedFlowDownload)||candidates.find(retainedFlowSubmission)||candidates[0]
         let retryOf:string|null=null
         if(job){
             const m=job.metadata
             if(m.input.scene_revision!==scene.updated_at)throw Error(`${number}번 씬이 Flow 접수 후 변경되었습니다. 원본과 생성 기록을 확인해 주세요.`)
             if(['failed','stale','cancelled'].includes(m.state)){
                 const after=run.voice_review?.shopping_retry_after||''
+                if(shopping&&retainedFlowSubmission(job)){
+                    if(m.state!=='stale'&&after&&Date.parse(after)>Date.parse(job.updated_at)){
+                        const stamp=new Date().toISOString()
+                        const recovered=await read(db.from('std_project_assets').update({status:'uploaded',updated_at:stamp,metadata:{...m,state:'queued',worker_token:null,attempts:0,next_attempt_at:0,error:'',
+                            recovery_history:[...(m.recovery_history||[]),{state:m.state,phase:m.phase,error:m.error,at:job.updated_at}].slice(-10),download_recovery_after:after}})
+                            .eq('id',job.id).eq('project_id',project.id).eq('updated_at',job.updated_at).select('id'))
+                        if(!recovered?.length)throw Error('저장된 Flow 복구 상태가 변경되었습니다. 다시 확인해 주세요.')
+                        return '저장된 Flow 영상으로 후처리 복구 · 추가 생성 접수 없음'
+                    }
+                    throw Error(`${number}번 씬 Flow 후처리: ${m.error||m.state} · 기존 접수와 파일을 보존했습니다. 수정 후 같은 작업을 복구해 주세요.`)
+                }
                 const count=assets.filter((a:any)=>a.mime_type===generationMime&&a.metadata?.production_run_id===run.id&&(!after||Date.parse(a.created_at)>Date.parse(after))).length
                 if(shopping&&m.state==='failed'&&count<3)retryOf=job.id
                 else throw Error(`${number}번 씬 Flow: ${m.error||m.state}`)

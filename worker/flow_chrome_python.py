@@ -69,6 +69,10 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
                 except FlowRetryLater:
                     state=directory/'flow-native-state.json'
                     data=_read(state) if state.exists() else {}
+                    if data.get('submission_intent_at'):
+                        save(provider='flow',provider_receipt={'state':'submission_uncertain','job_id':job_id,
+                            'source_sha256':source_sha,'input_hash':identity,'project_url':data.get('project_url'),
+                            'submission_intent_at':data['submission_intent_at']})
                     if data.get('status') in ('provider_activity_rejected','provider_failed'):
                         raise VideoNeedsAttention(data['reason'])
                     error=directory/'flow-native-error.json'
