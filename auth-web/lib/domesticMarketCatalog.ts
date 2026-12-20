@@ -7,6 +7,20 @@ export const DOMESTIC_MARKETS={
     coupang:{name:'쿠팡',seller:'https://wing.coupang.com/',docs:'https://developers.coupang.com/ko/api/products/product-creation',transport:'native',note:'Wing 판매자 코드와 OPEN API 접근 키·허용 IP가 필요합니다.'},
 } as const
 export type DomesticMarket=keyof typeof DOMESTIC_MARKETS
+export const DOMESTIC_ACCOUNT_SETUP:Partial<Record<DomesticMarket,{url:string;steps:string[]}>>={
+    naver:{url:'https://notice.naver.com/notices/cac/16929',steps:[
+        '스마트스토어 판매자 계정을 준비하고 해당 스토어의 통합 매니저로 커머스API센터에 로그인하세요.',
+        '애플리케이션 → 내스토어 애플리케이션에서 실제 스토어를 선택해 앱을 등록하고 상품·카테고리·주소록 조회에 필요한 API를 선택하세요.',
+        '앱의 API 호출 IP에는 실제 등록 서버의 출구 IP를 등록하세요. AIR 웹주소의 DNS IP나 다른 업체의 예시 IP를 사용하지 마세요.',
+        '발급된 애플리케이션 ID·시크릿을 아래에 저장한 뒤 API 인증 확인을 실행하세요. 판매글 게시에는 실제 상품·가격·재고·고시·배송 설정이 추가로 필요합니다.',
+    ]},
+    coupang:{url:'https://developers-v1.coupangcorp.com/hc/ko/articles/20288952179993-OpenAPI-Key-%EB%B0%9C%EA%B8%89%EB%B0%9B%EA%B8%B0',steps:[
+        'Wing 판매자 등록과 사업자 인증을 완료하세요. 일반 구매회원 계정으로는 OPEN API 키를 발급받을 수 없습니다.',
+        'Wing → 판매자정보 또는 추가판매정보 → OPEN API에서 키를 발급하세요. 자체개발 입력 시 실제 운영 업체명·서비스 URL·등록 서버의 출구 IP를 사용하세요.',
+        '판매자 코드(Vendor ID)·Wing 아이디·Access Key·Secret Key를 아래에 저장하고 API 인증 확인을 실행하세요. 최초 접근 권한 반영에는 24시간 이상 걸릴 수 있습니다.',
+        '출고지·반품지를 판매자센터에 등록한 뒤 실제 코드와 배송비를 판매글 설정에 연결하세요. 별도 테스트 환경이 없어 등록 요청은 실제 운영 마켓으로 전송됩니다.',
+    ]},
+}
 export function domesticMarket(value:unknown):DomesticMarket{if(typeof value!=='string'||!Object.hasOwn(DOMESTIC_MARKETS,value))throw Error('국내 판매 마켓을 선택하세요.');return value as DomesticMarket}
 export const ACCOUNT_FIELDS:Record<DomesticMarket,{key:string;label:string;secret?:boolean}[]>={
     naver:[{key:'client_id',label:'애플리케이션 ID'},{key:'client_secret',label:'애플리케이션 시크릿',secret:true}],

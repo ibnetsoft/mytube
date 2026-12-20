@@ -27,7 +27,13 @@ export class DomesticMarketTransport{
     private async coupang(path:string,credentials:Record<string,string>,method='GET',body?:any){return this.response('https://api-gateway.coupang.com'+path,{method,headers:{Authorization:coupangAuthorization(method,path,credentials),'Content-Type':'application/json;charset=UTF-8'},...(body?{body:JSON.stringify(body)}:{})},method==='POST')}
     async verify(market:DomesticMarket,credentials:Record<string,string>){
         if(market==='naver'){await this.naverToken(credentials);return{authentication:'verified',method:'oauth2_self'}}
-        if(market==='coupang'){const r=await this.coupang('/v2/providers/marketplace_openapi/apis/api/v2/vendor/shipping-place/outbound?pageNum=1&pageSize=1',credentials);if(r.code!=='SUCCESS')throw new DomesticTransportError('authentication_failed');return{authentication:'verified',method:'outbound_shipping_places_read'}}
+        if(market==='coupang'){
+            const r=await this.coupang('/v2/providers/marketplace_openapi/apis/api/v2/vendor/shipping-place/outbound?pageNum=1&pageSize=1',credentials)
+            // Logistics v2 returns a page directly, unlike seller-product APIs.
+            // An empty valid page still proves authenticated read access.
+            if(r.code==='ERROR'||!Array.isArray(r.content)||!r.pagination||r.pagination.currentPage!==1||!Number.isSafeInteger(r.pagination.totalElements)||r.pagination.totalElements<0||r.content.some((p:any)=>!Number.isSafeInteger(p?.outboundShippingPlaceCode)||p.outboundShippingPlaceCode<=0))throw new DomesticTransportError('authentication_failed')
+            return{authentication:'verified',method:'outbound_shipping_places_read',shipping_locations:r.pagination.totalElements}
+        }
         throw new DomesticTransportError('approved_spec_required')
     }
     async category(market:DomesticMarket,credentials:Record<string,string>,id:string){
