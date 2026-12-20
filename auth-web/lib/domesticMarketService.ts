@@ -22,6 +22,8 @@ export class DomesticMarketService{
     constructor(private readonly store=new DomesticRecordStore(),private readonly transport=new DomesticMarketTransport(),private readonly product=commerceProduct){}
     async accounts(p:Principal){return{items:(await this.store.list(domesticPrefix(p.owner,'accounts'))).map(r=>publicAccount(decode(r)))}}
     private async account(p:Principal,id:string){if(!commerceUuid(id))fail('마켓 계정을 선택하세요.');const row=await this.store.get(domesticPrefix(p.owner,'accounts')+id);if(!row)fail('내 마켓 계정을 찾지 못했습니다.',404);const value=decode(row);if(value.revoked_at)fail('해제된 마켓 계정입니다.',409);return{row,value}}
+    // Server-only access for the separate existing-listing update worker. Never returned by a route.
+    async inventoryAccess(p:Principal,id:string,market:string){const{value}=await this.account(p,id);if(value.market!==market||value.state!=='authenticated')fail('이 마켓의 판매자 API 인증을 확인하세요.',409);return{revision:value.revision,values:credentials(value,p.owner)}}
     async saveAccount(p:Principal,b:any){
         if(b.action==='verify'||b.action==='revoke'){
             const{row,value}=await this.account(p,b.id);if(b.expected_revision!==value.revision)fail('마켓 계정 버전이 변경되었습니다.',409)
@@ -65,6 +67,10 @@ export class DomesticMarketService{
         const current=await this.product(p,b.product_id),items=[]
         for(const target of preview.targets){
             const id=domesticHash(target.account_id+':'+current.id),key=domesticPrefix(p.owner,'jobs')+id,existing=await this.store.get(key),prior=existing?decode(existing):null
+            const linked=await this.store.get(domesticPrefix(p.owner,'syncbindings')+current.id+':'+target.market)
+            if(linked&&(!prior?.external_id||prior.external_id!==decode(linked).external_id))fail('기존 마켓 상품이 연결돼 있습니다. 가격·재고 동기화를 이용하세요. 중복 신규 등록은 하지 않습니다.',409)
+            const identityKey=domesticPrefix(p.owner,'marketidentity')+current.id+':'+target.market,identityClaim=await this.store.insert(identityKey,{mode:'registration',account_id:target.account_id}),identityRow=identityClaim||await this.store.get(identityKey)
+            if(!identityRow||decode(identityRow).account_id!==target.account_id||decode(identityRow).mode==='binding'&&(!prior?.external_id||prior.external_id!==decode(identityRow).external_id))fail('기존 판매글 등록·연결이 있습니다. 중복 생성 대신 기존 결과를 확인하세요.',409)
             const content_hash=domesticHash({product_hash:current.sha256,config:target.config,account_id:target.account_id,account_revision:target.account_revision})
             const mayRetry=prior?.state==='failed'&&!prior.external_id&&b.retry_failed===true
             if(prior&&!mayRetry){if(prior.content_hash!==content_hash)fail('이 상품·마켓에 기존 등록 요청이 있습니다. 결과를 확인하세요. 중복 신규 등록은 하지 않습니다.',409);if(['queued','preparing','submitted'].includes(prior.state))await this.store.insert('domestic_market_queue_v1:'+id,{key});items.push(publicJob(prior));continue}
@@ -128,6 +134,8 @@ export class DomesticMarketService{
             if(domesticPrefix(frozen.owner,'jobs')+job.id!==key||a.id!==job.account_id||a.market!==job.market||a.revoked_at||a.state!=='authenticated'||a.revision!==job.account_revision)throw new DomesticTransportError('account_changed')
             const values=credentials(a,frozen.owner)
             if(!job.external_id){
+                const identityGuard=await this.store.get(domesticPrefix(frozen.owner,'marketidentity')+frozen.product_id+':'+job.market),bound=await this.store.get(domesticPrefix(frozen.owner,'syncbindings')+frozen.product_id+':'+job.market)
+                if(bound||identityGuard&&decode(identityGuard).mode==='binding')throw new DomesticTransportError('existing_listing_linked_no_create')
                 const current=await this.product({owner:frozen.owner,external:false},frozen.product_id);if(current.revision!==frozen.product_revision||current.sha256!==frozen.product_hash)throw new DomesticTransportError('product_changed')
                 const prepared=await this.transport.prepare(frozen.product,frozen.config,values,{owner:frozen.owner})
                 const refreshed=await this.store.get(job.account_key);if(!refreshed||decode(refreshed).revision!==a.revision||decode(refreshed).revoked_at)throw new DomesticTransportError('account_changed')
