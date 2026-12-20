@@ -18,6 +18,19 @@ class VideoNeedsAttention(RuntimeError):
     pass
 
 
+def register_shopping_video(body,root):
+    node=shutil.which('node')
+    if not node:raise VideoNeedsAttention('의류 영상 등록용 Node 실행 환경을 확인하세요.')
+    result=subprocess.run([node,str(Path(root)/'scripts/register_shopping_scene_video.cjs')],
+        input=json.dumps(body),capture_output=True,text=True,encoding='utf-8',cwd=str(root),timeout=90,
+        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    try:value=json.loads(result.stdout)
+    except ValueError:raise VideoNeedsAttention('의류 영상 공통 등록 응답을 확인하지 못했습니다.')
+    if result.returncode or not value.get('clip_id'):
+        raise VideoNeedsAttention('영상 연결을 완료하지 못했습니다. '+str(value.get('error') or 'registration failed'))
+    return value['clip_id']
+
+
 def gemini_video(job_id, spec, prompt, source, directory):
     from worker.codex_content_runner import CodexContentConfig
     from worker_config import PROJECT_ROOT
@@ -296,10 +309,14 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     save(phase='uploading_video',output_review=review)
     bucket,path,_=_upload_gcs_file(video,f"std-scene-video/{job['id']}/clip.mp4",'video/mp4')
     origin=(os.getenv('AIR_USER_WEB_ORIGIN') or 'https://studio.airing.work').rstrip('/')
-    response=requests.post(origin+'/api/worker/scene-video',headers={'Authorization':'Bearer '+os.environ['SUPABASE_SERVICE_ROLE_KEY']},
-        json={'job_id':job['id'],'worker_token':meta['worker_token'],'video':{**info,'bucket':bucket,'path':path},'review':review},timeout=65)
-    if not response.ok:raise VideoNeedsAttention('영상 연결을 완료하지 못했습니다. '+str(response.json().get('error') or response.status_code))
-    clip_id=response.json()['clip_id']
+    body={'job_id':job['id'],'worker_token':meta['worker_token'],'video':{**info,'bucket':bucket,'path':path},'review':review}
+    if spec.get('execution_scope')=='shopping_apparel/v1':
+        from worker_config import PROJECT_ROOT
+        clip_id=register_shopping_video(body,PROJECT_ROOT)
+    else:
+        response=requests.post(origin+'/api/worker/scene-video',headers={'Authorization':'Bearer '+os.environ['SUPABASE_SERVICE_ROLE_KEY']},json=body,timeout=65)
+        if not response.ok:raise VideoNeedsAttention('영상 연결을 완료하지 못했습니다. '+str(response.json().get('error') or response.status_code))
+        clip_id=response.json()['clip_id']
     rows,_=store.request('GET','std_project_assets',params={'id':'eq.'+clip_id,'project_id':'eq.'+job['project_id'],
         'select':'id,scene_number,status,metadata','limit':1})
     if len(rows)!=1 or rows[0].get('status') not in ('uploaded','assigned') or rows[0].get('scene_number')!=job['scene_number'] \
