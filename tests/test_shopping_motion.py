@@ -7,6 +7,13 @@ import pytest
 from worker.shopping_motion import reviewed_mask, composite
 from worker.audio_quality_review import qualifies_as_audio_review
 
+def test_motion_is_inside_the_actual_scene_trim_without_looping_or_retiming():
+    from worker.shopping_motion import motion_clock_frames
+    assert motion_clock_frames(8,2.5)==(192,60,132,0)
+    assert motion_clock_frames(8,2.5,5.334308390022674)==(192,60,68,64)
+    assert motion_clock_frames(8,2.5,1)==(192,24,0,168)
+    with pytest.raises(ValueError):motion_clock_frames(8,2.5,0)
+
 def test_unrequested_blink_and_unknown_face_use_source_eyes_without_retiming():
     from worker.shopping_motion import blink_motion_weights
     values=[[.3,.3] for _ in range(24)]

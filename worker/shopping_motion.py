@@ -89,7 +89,16 @@ def source_eye_palette(donor, source):
     return result
 
 
-def protect_video(source, donor, directory, manifest, duration, ffmpeg):
+def motion_clock_frames(duration,motion_seconds,visible_duration=None,fps=24):
+    frames=round(float(duration)*fps)
+    visible=frames if visible_duration is None else min(frames,round(float(visible_duration)*fps))
+    motion=min(visible,round(float(motion_seconds)*fps))
+    if not 1<=motion<=visible<=frames<=240:raise ValueError('Invalid reviewed motion window')
+    hold=visible-motion
+    return frames,motion,hold,frames-visible
+
+
+def protect_video(source, donor, directory, manifest, duration, ffmpeg, visible_duration=None):
     import cv2
     import numpy as np
     from PIL import Image
@@ -101,11 +110,7 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
     alpha=reviewed_mask(manifest,sha(source),width,height)
     source_rgb=np.asarray(Image.open(source).convert('RGB').resize((width,height),Image.Resampling.LANCZOS))
     fps=24
-    frames=round(float(duration)*fps)
-    motion_frames=min(frames,round(float(manifest.get('motion_seconds',2.5))*fps))
-    if not 1<=motion_frames<=frames or frames>240:
-        raise ValueError('Invalid reviewed motion window')
-    hold_frames=frames-motion_frames
+    frames,motion_frames,hold_frames,tail_frames=motion_clock_frames(duration,manifest.get('motion_seconds',2.5),visible_duration,fps)
     eye_strength=np.ones(motion_frames,dtype=float)
     blink_frames=[]
     eye_observations=None
@@ -208,11 +213,13 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
                 aligned[part]=source_eye_palette(local[part],source_rgb[part]) if manifest.get('match_source_eye_palette') is True else local[part]
                 frame_tracks.append({'eye':eye,'initial_correlation':float(correlation),'tracked_context_points':len(tracked[eye]['points']),'transform':transform.tolist()})
             # A four-frame entry blends the first actual donor aperture; nothing outside it moves.
-            rendered=composite(source_rgb,aligned,alpha,min(1,number/4)*eye_strength[number])
+            exit_strength=min(1,(motion_frames-1-number)/4) if tail_frames else 1
+            rendered=composite(source_rgb,aligned,alpha,min(1,number/4)*exit_strength*eye_strength[number])
             process.stdin.write(rendered.tobytes())
             if number in (0,12,24,36,48,motion_frames-1):Image.fromarray(rendered).save(directory/f'review-frame-{number:03d}.png')
             tracks.append({'frame':number,'eyes':frame_tracks})
             previous_gray=full_gray
+        for _ in range(tail_frames):process.stdin.write(source_rgb.tobytes())
         process.stdin.close()
         error=process.stderr.read().decode('utf-8',errors='replace')
         if process.wait(timeout=60):raise RuntimeError(error[-1500:])
@@ -227,7 +234,8 @@ def protect_video(source, donor, directory, manifest, duration, ffmpeg):
     Image.fromarray(overlay).save(directory/'reviewed-eye-overlay.png')
     report={'contract':CONTRACT,'source_sha256':sha(source),'donor_sha256':sha(donor),'output_sha256':sha(target),
         'manifest':manifest,'frames':frames,'fps':fps,'duration':frames/fps,'actual_motion_frames':motion_frames,
-        'start_hold_frames':hold_frames,'changed_area_pixels':int((alpha>0).sum()),'protected_pixels_exact_before_encoding':True,
+        'start_hold_frames':hold_frames,'end_hold_frames':tail_frames,'visible_window_frames':frames-tail_frames,
+        'changed_area_pixels':int((alpha>0).sum()),'protected_pixels_exact_before_encoding':True,
         'background_garment_face_outside_eyes':'fixed approved source pixels',
         'raw_motion_preserved':not bool(blink_frames) and manifest.get('motion_texture')!='approved_source',
         'motion_speed_preserved':True,'excluded_donor_blink_frames':blink_frames,'audio_tracks':0,

@@ -285,7 +285,7 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     if spec.get('shopping_motion_policy') and spec.get('shopping_motion_preservation'):
         from worker.shopping_motion import protect_video
         from worker.ae_highlight_worker import _ffmpeg_executable
-        video,preserved=protect_video(source,video,directory/'protected-motion',spec['shopping_motion_preservation'],info['duration'],_ffmpeg_executable())
+        video,preserved=protect_video(source,video,directory/'protected-motion',spec['shopping_motion_preservation'],info['duration'],_ffmpeg_executable(),visible_duration=spec.get('scene_duration'))
         info={**info,'sha256':preserved['output_sha256'],'size':video.stat().st_size,'duration':preserved['duration']}
         spec['_shopping_preservation_report']={k:v for k,v in preserved.items() if k not in ('tracking','manifest')}
     review=review_video(runner,job['id'],spec,prompt,source,video,directory,info['sha256'])
