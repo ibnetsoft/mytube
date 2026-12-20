@@ -18,6 +18,7 @@
     "@supabase/supabase-js": "^2.93.3",
     "@vercel/oidc": "^3.8.7",
     "ag-psd": "31.0.3",
+    "bcryptjs": "3.0.3",
     "cheerio": "1.1.2",
     "dotenv": "^17.4.2",
     "ethers": "^6.17.0",
