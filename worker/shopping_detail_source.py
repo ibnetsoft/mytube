@@ -51,6 +51,7 @@ def prepare_detail(executor, source, directory, runner=None):
     with Image.open(io.BytesIO(raw)) as image:image.load();size=image.size
     if runner is None:
         runner=detail_runner()
+        runner.cancel_check=executor.check_cancel
     from worker.generation_validation import validated_stage
     context={'image_prompt':handoff['image_prompt'],'source_size':size,'source_sha256':sha,'_local_image_paths':[str(path)]}
     feedback=None
@@ -59,7 +60,7 @@ def prepare_detail(executor, source, directory, runner=None):
         executor.phase(record['id'],'working','검수된 상품 원본에서 상세 구도를 준비합니다.')
         if feedback:context['previous_rejected_crop']=feedback
         proposal=validated_stage(lambda name,ctx,task:runner._stage('shopping-detail-'+record['id'],name,ctx,task),
-            f'detail_crop_{record["attempt"]}_{attempt}',context,
+            f'shopping_detail_crop_{record["attempt"]}_{attempt}',context,
             'Inspect the attached actual product photograph. Return {box:{x:int,y:int,width:int,height:int},evidence:string}. '
             'Choose ONE source-pixel crop for the requested garment detail. Coordinates are original pixels, never percentages. '
             'Keep the complete named garment feature readable; exclude ALL face fragments (lips, chin, jaw, nose, eyes, hair) and source corner logos/text. '
@@ -68,9 +69,14 @@ def prepare_detail(executor, source, directory, runner=None):
             lambda v:crop_box(v,size))
         box=crop_box(proposal,size);rendered=frame_bytes(raw,box)
         output=directory/f'product-detail-{attempt+1}.png';output.write_bytes(rendered)
+        # Vision attachments use the existing allowlisted console directory.
+        # The registered original stays in this request's isolated attempt.
+        reviewed=root/('shopping-detail-'+record['id'])/str(record['attempt'])
+        reviewed.mkdir(parents=True,exist_ok=True)
+        review_file=reviewed/output.name;review_file.write_bytes(rendered)
         executor.check_cancel()
-        check=runner._stage('shopping-detail-'+record['id'],f'detail_crop_review_{record["attempt"]}_{attempt}',
-            {**context,'box':box,'_local_image_paths':[str(path),str(output)]},
+        check=runner._stage('shopping-detail-'+record['id'],f'shopping_detail_crop_review_{record["attempt"]}_{attempt}',
+            {**context,'box':box,'_local_image_paths':[str(path),str(review_file)]},
             'Compare attached ORIGINAL and actual CROPPED output pixels. Return {passed:boolean,issues:[string],evidence:string}. '
             'Check the requested garment feature is complete/readable, no facial fragment or corner logo/text remains, no feature is hidden in the lower subtitle area, and original garment color/seams/folds remain a proportional crop. '
             'Neutral padding/resizing are allowed and add no new source detail. Do not certify measured fit, microscopic fabric, AI generation, audio or final video.')

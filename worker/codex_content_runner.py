@@ -2633,7 +2633,8 @@ class CodexStagedContentRunner:
         if inline_shorts: context = shorts_context
         # Changed instructions, rewritten text and QA feedback must never hit an old response.
         cache_key = [SENIOR_PROFILE, "astra-dialogue-v1", model, context, task]
-        inline_visual = (name.startswith(('03_ae_mouth', 'motion_final_review_', 'bubble_layout_', 'video_toon_'))
+        inline_detail = name.startswith('shopping_detail_')
+        inline_visual = (inline_detail or name.startswith(('03_ae_mouth', 'motion_final_review_', 'bubble_layout_', 'video_toon_'))
                          or name in {'04_automatic_ae_review', 'motion_actual_output_review', 'scene_ae_editor', '02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review', '02_shopping_media_review', 'webtoon_review_direction'})
         inline_translation = name.startswith('02_subtitle_translation')
         inline_shopping = name == '02_shopping_product_analysis' and job_id.startswith('shopping-')
@@ -2713,7 +2714,7 @@ class CodexStagedContentRunner:
                 for server, settings in configured_mcp.items():
                     if re.fullmatch(r'[A-Za-z0-9_-]+', server) and isinstance(settings, dict) and (settings.get('url') or settings.get('command')):
                         command.extend(['-c', f'mcp_servers.{server}.enabled=false'])
-            if inline_shorts or inline_motion_review or inline_shopping:
+            if inline_shorts or inline_motion_review or inline_shopping or inline_detail:
                 command.extend(['--disable', 'shell_tool'])
             if model:
                 command.extend(["--model", model])
