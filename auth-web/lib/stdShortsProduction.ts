@@ -90,7 +90,7 @@ export function recordedManualShortsSubtitles(project:any,timeline:any[]):any[] 
 export function manualShortsRecordedRowsAvailable(project:any,rows:any[],audioUrl:string):boolean {
     const progress=project?.progress_payload||{}
     if (!audioUrl||!progress.tts_asset_id||progress.tts_completed!==true||progress.script_changed_requires_audio_regeneration
-        ||shortsSpokenScript(project)===null||!rows.length)return false
+        ||shortsSelectedVideoScenes(project)===null||!rows.length)return false
     const saved=project.project_payload?.subtitles||[]
     return rows.every(row=>saved.some((s:any)=>s.id===row.id&&String(s.text)===String(row.text)
         &&Number(s.start)===Number(row.start)&&Number(s.end)===Number(row.end)))

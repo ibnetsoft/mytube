@@ -6,6 +6,8 @@ test('manual Shorts show full recording availability without inventing auditions
  const rows=[{id:'r1',text:'목선을 확인하세요.',start:0,end:2}]
  const p={project_payload:{structure:{manual_workflow_contract:'script_manual_workflow/v1',render_settings:{output_format:vertical},scenes:[{scene_number:1,title:'목선',visual_action:'목선',spoken_blocks:[{kind:'narration',text:rows[0].text}]}]},subtitles:rows},progress_payload:{tts_asset_id:'recorded',tts_completed:true}}
  assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,'recorded-url'),true)
+ // The editor intentionally presents speech-only script text after hydration.
+ assert.equal(shorts.manualShortsRecordedRowsAvailable({...p,project_payload:{...p.project_payload,script:rows[0].text}},rows,'recorded-url'),true)
  assert.equal(shorts.manualShortsRecordedRowsAvailable(p,[{...rows[0],text:'새 문장'}],'recorded-url'),false)
  assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,''),false)
  assert.equal(shorts.manualShortsRecordedRowsAvailable({...p,progress_payload:{...p.progress_payload,script_changed_requires_audio_regeneration:true}},rows,'recorded-url'),false)
