@@ -10,6 +10,9 @@ test('manual Shorts show full recording availability without inventing auditions
  assert.equal(shorts.manualShortsRecordedRowsAvailable({...p,project_payload:{...p.project_payload,script:rows[0].text}},rows,'recorded-url'),true)
  assert.equal(shorts.manualShortsRecordedRowsAvailable(p,[{...rows[0],text:'새 문장'}],'recorded-url'),false)
  assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,''),false)
+ const audio={id:'recorded',asset_type:'audio',status:'uploaded',metadata:{gcs_path:'actual-narration.mp3'}}
+ assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,'',[audio]),true)
+ assert.equal(shorts.manualShortsRecordedRowsAvailable(p,rows,'',[{...audio,status:'replaced'}]),false)
  assert.equal(shorts.manualShortsRecordedRowsAvailable({...p,progress_payload:{...p.progress_payload,script_changed_requires_audio_regeneration:true}},rows,'recorded-url'),false)
  assert.equal(shorts.manualShortsRecordedRowsAvailable({project_payload:{},progress_payload:p.progress_payload},rows,'recorded-url'),false)
 })

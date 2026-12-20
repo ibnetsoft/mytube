@@ -87,9 +87,11 @@ export function recordedManualShortsSubtitles(project:any,timeline:any[]):any[] 
 }
 /** A full recording can exist before per-line audition cache files. Availability
  * does not claim voice quality or that edited local rows match that recording. */
-export function manualShortsRecordedRowsAvailable(project:any,rows:any[],audioUrl:string):boolean {
+export function manualShortsRecordedRowsAvailable(project:any,rows:any[],audioUrl:string,assets:any[]=[]):boolean {
     const progress=project?.progress_payload||{}
-    if (!audioUrl||!progress.tts_asset_id||progress.tts_completed!==true||progress.script_changed_requires_audio_regeneration
+    const registered=assets.some(a=>a.id===progress.tts_asset_id&&a.asset_type==='audio'&&['uploaded','assigned'].includes(a.status)
+        &&Boolean(a.metadata?.gcs_path||a.metadata?.storage_path))
+    if ((!audioUrl&&!registered)||!progress.tts_asset_id||progress.tts_completed!==true||progress.script_changed_requires_audio_regeneration
         ||shortsSelectedVideoScenes(project)===null||!rows.length)return false
     const saved=project.project_payload?.subtitles||[]
     return rows.every(row=>saved.some((s:any)=>s.id===row.id&&String(s.text)===String(row.text)

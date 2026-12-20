@@ -10700,8 +10700,8 @@ export default function StdPortalPage() {
                                                     ? ui("재생성 필요")
                                                     : segmentStatus === 'error'
                                                     ? ui("오류")
-                                                    : manualShortsRecordedRowsAvailable(selectedProject?.project,group.subtitles,audioResultUrl)
-                                                    ? ui("전체 녹음 연결됨")
+                                                    : manualShortsRecordedRowsAvailable(selectedProject?.project,group.subtitles,audioResultUrl,selectedProject?.assets||[])
+                                                    ? ui("전체 녹음 등록됨")
                                                     : ui("음성 생성 전")
                                                 return (
                                                     <div
