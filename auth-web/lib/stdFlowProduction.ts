@@ -2,7 +2,7 @@ import {supabaseAdmin as db} from './supabaseAdmin'
 import {isFlowAllScenes,flowSceneDuration} from './stdFlowAllScenes'
 import {lipSyncSceneStarts,recordedSceneClockEnd} from './stdRecordedSceneClock'
 import {scenePanelSource} from './stdScenePanelSource'
-import {generationMime,submitPromptRequest} from './stdSceneVideoRequests'
+import {generationMimeFor,submitPromptRequest} from './stdSceneVideoRequests'
 import {assetMatchesContentRevision} from './stdContentIdentity'
 import {isShoppingAutomation} from './stdShoppingSettings'
 import {shortsSelectedVideoScenes,shortsVideoPromptForScene} from './stdShortsProduction'
@@ -12,6 +12,7 @@ async function read(query:any){const r=await query;if(r.error)throw Error('Flow 
 export async function advanceFlowClips(run:any,project:any,audio:any):Promise<string|null> {
     const shopping=isShoppingAutomation(run.plan.settings)
     if(!shopping&&!isFlowAllScenes(run.plan.settings))return null
+    const generationMime=generationMimeFor(project)
     const scenes=await read(db.from('std_project_scenes').select('*').eq('project_id',project.id).order('scene_number').limit(1000))
     if(!scenes.length||scenes.length!==run.scene_count)throw Error('전체 Flow 씬 목록이 변경되었습니다.')
     const starts=lipSyncSceneStarts(project,scenes,audio,true),end=recordedSceneClockEnd(audio,true)

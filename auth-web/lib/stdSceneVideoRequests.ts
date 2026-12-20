@@ -22,6 +22,11 @@ const fields = 'id,created_at,updated_at,scene_number,metadata'
 export const legacyGenerationMime = 'application/vnd.air.scene-video-generation+json'
 // An old Gemini worker must never claim a new Flow request.
 export const generationMime = 'application/vnd.air.scene-video-generation-flow+json'
+// Legacy Flow consumers enforce landscape input. Keep apparel requests invisible
+// to those consumers rather than allowing a racing worker to reject portrait jobs.
+export const shoppingGenerationMime = 'application/vnd.air.shopping-scene-video-generation-flow+json'
+export const generationMimes = [generationMime, shoppingGenerationMime, legacyGenerationMime]
+export const generationMimeFor = (project:any) => shoppingMotionPolicy(project)?.prepare_from_current_source === true ? shoppingGenerationMime : generationMime
 
 async function access(req: Request, id: string, number: number) {
     const auth = await requireStdUser(req)
@@ -90,7 +95,7 @@ function matchesDisplay(raw: unknown, image: any, ref: any, projectId: string, o
 export async function submitPromptRequest(req: Request, { params }: { params: { projectId: string } }, generate = false,
     prepared?: { context: any; project: any; assets: any[]; batchId: string; productionRun?: any }) {
     const kind = generate ? 'scene_video_generation' : 'scene_video_prompt'
-    const mime = generate ? generationMime : 'application/vnd.air.scene-video-prompt+json'
+    let mime = generate ? generationMime : 'application/vnd.air.scene-video-prompt+json'
     try {
         const body = await req.json(), number = Number(body.scene_number)
         const checkedAccess=async()=>{
@@ -121,6 +126,7 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             .order('created_at', { ascending: false }).limit(100)
         if (project.error || assets.error) throw Error('원화 조회 실패')
         project.data=sceneVideoSourceProject(withSceneVideoSourceReviews(project.data,assets.data || []),ctx.scene)
+        if(generate)mime=generationMimeFor(project.data)
         if (generate && !canEditWuxiaClip(project.data.status, false)) return reply({error:'편집 가능한 프로젝트에서 영상을 요청하세요.'},409)
         const source = project.data && scenePanelSource(project.data, ctx.scene, assets.data || [])
         const ref = source && storageSourceForAsset(source.image)
@@ -160,6 +166,7 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             ...(shoppingMotionPolicy(project.data) ? {shopping_motion_policy:shoppingMotionPolicy(project.data),
                 shopping_motion_preservation:shoppingMotionManifest(project.data,source.image,instructions,existing)} : {}),
             ...(generate ? { provider:'flow',references,
+                ...(mime===shoppingGenerationMime?{execution_scope:'shopping_apparel/v1'}:{}),
                 ...(prepared?.productionRun&&isFlowAllScenes(prepared.productionRun.plan?.settings)?{execution_contract:'flow_chrome_python/v1'}:{}),
                 quality_policy:'anatomy_identity_required_quality_notes_allowed/v1',content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
                 state_asset_id: state?.asset_id || null, scene_duration: Number.isFinite(body.scene_seconds)&&body.scene_seconds>0&&body.scene_seconds<3600
@@ -203,7 +210,7 @@ export async function readGenerationRequests(req: Request, projectId: string) {
     if (project.error) return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     if (!project.data) return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
     const [requests,scenes,batches] = await Promise.all([
-        db.from('std_project_assets').select(fields).eq('project_id',projectId).in('mime_type',[generationMime,legacyGenerationMime])
+        db.from('std_project_assets').select(fields).eq('project_id',projectId).in('mime_type',generationMimes)
             .in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
         db.from('std_project_scenes').select('scene_number,updated_at').eq('project_id',projectId).limit(2000),
         db.from('std_project_assets').select('id,created_at,metadata').eq('project_id',projectId)
@@ -211,7 +218,7 @@ export async function readGenerationRequests(req: Request, projectId: string) {
     ])
     if(requests.error||scenes.error||batches.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     const batchJobs=[...new Set<string>((batches.data||[]).flatMap((b:any)=>(b.metadata.results||[]).map((r:any)=>r.job_id).filter(Boolean)))]
-    const linked=batchJobs.length ? await db.from('std_project_assets').select(fields).eq('project_id',projectId).in('mime_type',[generationMime,legacyGenerationMime]).in('id',batchJobs).limit(250) : {data:[],error:null}
+    const linked=batchJobs.length ? await db.from('std_project_assets').select(fields).eq('project_id',projectId).in('mime_type',generationMimes).in('id',batchJobs).limit(250) : {data:[],error:null}
     if(linked.error)return reply({error:'영상 작업 상태를 읽지 못했습니다.'},503)
     const revisions=new Map((scenes.data||[]).map((s:any)=>[s.scene_number,s]))
     const all=new Map([...(requests.data||[]),...(linked.data||[])].map((job:any)=>[job.id,job]))
@@ -227,7 +234,7 @@ export async function cancelGenerationRequest(req:Request,projectId:string){
         const project=await db.from('std_projects').select('id').eq('id',projectId).eq('employee_email',auth.requester.email).maybeSingle()
         if(project.error)throw project.error
         if(!project.data)return reply({error:'프로젝트를 찾을 수 없습니다.'},404)
-        const found=await db.from('std_project_assets').select('id,metadata,updated_at').eq('project_id',projectId).eq('id',body.job_id).in('mime_type',[generationMime,legacyGenerationMime]).maybeSingle()
+        const found=await db.from('std_project_assets').select('id,metadata,updated_at').eq('project_id',projectId).eq('id',body.job_id).in('mime_type',generationMimes).maybeSingle()
         if(found.error)throw found.error
         const job=found.data
         if(!job)return reply({error:'영상 작업을 찾을 수 없습니다.'},404)

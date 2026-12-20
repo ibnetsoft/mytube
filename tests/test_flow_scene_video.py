@@ -7,6 +7,27 @@ from worker import scene_video_generation as generation
 from tests.test_scene_video_prompt_worker import Store
 
 class FlowPipelineTests(unittest.TestCase):
+    def test_apparel_queue_is_invisible_to_legacy_flow_consumer(self):
+        store=Store();store.row['metadata'].update(kind='scene_video_generation')
+        store.row['metadata']['input'].update(provider='flow',aspect='9:16',shopping_motion_policy={'prepare_from_current_source':True})
+        requested=[];request=store.request
+        def isolated(method,table,**kwargs):
+            params=kwargs.get('params',{})
+            if method=='GET' and table==queue.TABLE and 'mime_type' in params:
+                requested.append(params['mime_type'])
+                if params['mime_type']!='eq.'+queue.SHOPPING_FLOW_GENERATION_MIME:return [],None
+            return request(method,table,**kwargs)
+        store.request=isolated
+        self.assertFalse(queue.process_one(store,generation=True,provider='flow',_desktop_locked=True))
+        self.assertEqual(store.writes,[])
+        def finish(_store,_runner,_job,_meta,_source,save,current):
+            self.assertTrue(current());save(state='ready',phase='complete',clip_id='portrait-clip')
+        with patch.object(generation,'generate_and_register',side_effect=finish):
+            self.assertTrue(queue.process_one(store,runner=object(),downloader=lambda *_:Path('fixture.png'),generation=True,provider='flow',_desktop_locked=True,apparel_only=True))
+        self.assertEqual(store.row['metadata']['clip_id'],'portrait-clip')
+        self.assertIn('eq.'+queue.SHOPPING_FLOW_GENERATION_MIME,requested)
+        self.assertNotEqual(queue.SHOPPING_FLOW_GENERATION_MIME,queue.FLOW_GENERATION_MIME)
+
     def test_flow_consumer_uses_isolated_mime_and_finishes_the_combined_job(self):
         store=Store();store.row['metadata'].update(kind='scene_video_generation')
         store.row['metadata']['input']['provider']='flow'

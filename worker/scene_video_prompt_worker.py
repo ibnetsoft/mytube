@@ -26,6 +26,7 @@ KIND = 'scene_video_prompt'
 MIME = 'application/vnd.air.scene-video-prompt+json'
 GENERATION_MIME = 'application/vnd.air.scene-video-generation+json'
 FLOW_GENERATION_MIME = 'application/vnd.air.scene-video-generation-flow+json'
+SHOPPING_FLOW_GENERATION_MIME = 'application/vnd.air.shopping-scene-video-generation-flow+json'
 TABLE = 'std_project_assets'
 log = logging.getLogger(__name__)
 
@@ -139,7 +140,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
         try:return process_one(store,runner,downloader,generation,provider,True,apparel_only)
         finally:mutex.__exit__(None,None,None)
     from worker.scene_video_generation import VideoNeedsAttention
-    mime = (FLOW_GENERATION_MIME if provider=='flow' else GENERATION_MIME) if generation else MIME
+    mime = ((SHOPPING_FLOW_GENERATION_MIME if apparel_only else FLOW_GENERATION_MIME) if provider=='flow' else GENERATION_MIME) if generation else MIME
     kind = 'scene_video_generation' if generation else KIND
     stale = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
     # Discover IDs using only small scalar columns. Expand JSON only for these
