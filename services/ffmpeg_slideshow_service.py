@@ -174,7 +174,8 @@ def _subtitle_layout_font(fonts_dir, font_name, font_size):
         except OSError:
             continue
         loaded.append(font)
-        if font.getname()[0].casefold() == font_name.casefold():
+        family=font.getname()[0]
+        if isinstance(family,str) and family.casefold() == font_name.casefold():
             return font
     if len(loaded) == 1 and Path(fonts_dir).name == "fast_render_fonts":
         return loaded[0]

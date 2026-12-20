@@ -20,6 +20,15 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "worker" / "fixture" / "sample_render"
 REMOTE_RENDER = (ROOT / "services" / "remote_render_service.py").read_text(encoding="utf-8")
 
+def test_layout_font_skips_a_missing_family_name(tmp_path,monkeypatch):
+    from PIL import ImageFont
+    from types import SimpleNamespace
+    from services.ffmpeg_slideshow_service import _subtitle_layout_font
+    (tmp_path/'a-nameless.ttf').touch();(tmp_path/'b-requested.ttf').touch()
+    expected=SimpleNamespace(getname=lambda:('Noto Sans KR','Bold'))
+    monkeypatch.setattr(ImageFont,'truetype',lambda file,size:SimpleNamespace(getname=lambda:(None,None)) if 'nameless' in str(file) else expected)
+    assert _subtitle_layout_font(tmp_path,'Noto Sans KR',76) is expected
+
 
 def test_manual_portrait_caption_wrap_preserves_words_and_recorded_times(tmp_path):
     import re
