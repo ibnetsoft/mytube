@@ -39,6 +39,7 @@ function scalar(cell:ExcelJS.Cell,identifier=false):string{const v=cell.value;if
 type Row={sheet:keyof typeof SHEETS;row:number;v:Record<string,string>;issues:ExcelIssue[]}
 const aliases:Record<string,DomesticMarket>={'네이버':'naver','스마트스토어':'naver','네이버 스마트스토어':'naver','naver':'naver','쿠팡':'coupang','coupang':'coupang','G마켓':'gmarket','gmarket':'gmarket','지마켓':'gmarket','11번가':'elevenst','elevenst':'elevenst'}
 const wear:Record<string,string>={'제품 소재':'material','소재':'material','색상':'color','치수':'size','사이즈':'size','제조자':'manufacturer','제조자·수입자':'manufacturer','세탁·취급 주의사항':'caution','취급주의사항':'caution','제조연월':'packDateText','품질보증기준':'warrantyPolicy','AS책임자':'afterServiceDirector','A/S 책임자·연락처':'afterServiceDirector'}
+Object.setPrototypeOf(aliases,null);Object.setPrototypeOf(wear,null)
 export async function parseCommerceWorkbook(buffer:Buffer){
     await checkCommerceWorkbookZip(buffer);const wb=new ExcelJS.Workbook();await wb.xlsx.load(new Uint8Array(buffer) as any)
     for(const name of ['상품','옵션'])if(!wb.getWorksheet(name))fail(name+' 시트가 필요합니다. 전용 양식을 다운로드하세요.')

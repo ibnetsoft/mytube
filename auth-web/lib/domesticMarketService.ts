@@ -111,7 +111,7 @@ export class DomesticMarketService{
         const refreshed=await this.store.get(row.key);if(!refreshed||decode(refreshed).revision!==value.revision||decode(refreshed).revoked_at)fail('카테고리 조회 중 계정 연결이 변경됐습니다.',409)
         return{...base,candidates,selected_id,category:meta,account_revision:value.revision,method:market==='naver'?'official_leaf_matching':'official_prediction',state:selected_id?'recommended':candidates.length?'review_required':'insufficient_information',detail:selected_id?'실제 카테고리 조회로 확인한 추천입니다. 등록 요약에서 최종 분류를 확인하세요.':'후보를 확인하거나 상품 설명을 보완하세요.'}
     }
-    async recommendCategory(p:Principal,b:any){const current=await this.product(p,b.product_id);if(b.expected_product_revision!==current.revision)fail('상품 버전이 변경됐습니다. 다시 불러오세요.',409);return{...await this.recommendProductCategory(p,current.product,b.market,b.account_id),product_id:current.id,product_revision:current.revision}}
+    async recommendCategory(p:Principal,b:any){const current=await this.product(p,b.product_id);if(b.expected_product_revision!==current.revision)fail('상품 버전이 변경됐습니다. 다시 불러오세요.',409);const result=await this.recommendProductCategory(p,current.product,b.market,b.account_id),fresh=await this.product(p,b.product_id);if(fresh.revision!==current.revision)fail('카테고리 조회 중 상품 버전이 변경됐습니다. 다시 불러오세요.',409);return{...result,product_id:current.id,product_revision:current.revision}}
     async processOwned(p:Principal,id:string){if(!/^[a-f0-9]{64}$/.test(id))fail('등록 요청 ID를 확인하세요.');return this.process(domesticPrefix(p.owner,'jobs')+id)}
     async process(key:string){
         if(!/^domestic_market_v1:[a-f0-9]{64}:jobs:[a-f0-9]{64}$/.test(key))fail('마켓 작업 범위를 확인하세요.')
