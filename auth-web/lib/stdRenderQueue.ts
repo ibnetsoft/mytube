@@ -12,7 +12,7 @@ import { comicSettingsForProject, isComicProject, isWebtoonVideoProject, selectC
 import { motionForProject, motionOutputAspect, finalRenderMethod } from './stdMotionStudio'
 import { outputFormatForProject } from './stdOutputFormat'
 import { selectedCoverAsset, shortsSelectedVideoScenes } from './stdShortsProduction'
-import { freezePortraitSubtitles } from './stdPortraitSubtitles'
+import { freezePortraitSubtitles, stdRenderWorkerMode } from './stdPortraitSubtitles'
 import filmcraftFinalContract from './filmcraftNativeContract.json'
 import { assertRecordedSceneDirections } from './stdSceneExecution'
 import { subtitleGain } from './stdSpeechGain'
@@ -1047,7 +1047,7 @@ export async function enqueueStdProjectRender(projectId: string, automatic?: { j
         status: 'pending',
         progress: 0,
         message: 'GCS config manifest ready. Waiting for remote render.',
-        render_mode: 'gcs_api',
+        render_mode: stdRenderWorkerMode(project, renderConfig),
         asset_file_id: taskId,
         asset_file_name: 'config.json',
         metadata,

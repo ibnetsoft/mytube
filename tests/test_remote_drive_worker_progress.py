@@ -21,12 +21,21 @@ def test_drive_renderer_reports_local_progress_file_back_to_the_remote_queue():
     assert "progress_thread.join(timeout=3)" in REMOTE_WORKER
 
 
-def test_drive_downloads_retry_then_fall_back_to_supabase_storage():
-    assert 'REMOTE_RENDER_DRIVE_DOWNLOAD_ATTEMPTS", "3"' in REMOTE_WORKER
-    assert "def _download_from_supabase_storage" in REMOTE_WORKER
-    assert "def _download_asset_with_fallback" in REMOTE_WORKER
-    assert 'storage_source=metadata.get("supabase_config")' in REMOTE_WORKER
-    assert '"bucket": item.get("supabase_bucket")' in REMOTE_WORKER
+def test_manifest_download_uses_only_its_gcs_source_and_reports_missing_assets():
+    import ast
+    import pytest
+    tree = ast.parse(REMOTE_WORKER)
+    method = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == '_download_asset_with_fallback')
+    scope = {}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), '<gcs-download>', 'exec'), scope)
+    class Worker:
+        def _download_from_gcs_storage(self, source, destination):
+            assert source == {'bucket':'qa', 'path':'verified/image.png'}
+            assert destination == 'destination.png'
+            return True
+    assert scope[method.name](Worker(), 'job', None, 'destination.png', storage_source={'bucket':'qa', 'path':'verified/image.png'}, label='image') == 'gcs_storage'
+    with pytest.raises(RuntimeError, match='GCS'):
+        scope[method.name](Worker(), 'job', None, 'destination.png', label='missing')
 
 
 def test_remote_drive_worker_uses_verified_gpu_path_by_default():

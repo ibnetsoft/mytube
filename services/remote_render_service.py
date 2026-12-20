@@ -89,7 +89,7 @@ def _resolve_packaged_asset_path(asset_url_or_path: str):
     return None
 
 
-def _sanitize_subtitles_for_render(subtitles):
+def _sanitize_subtitles_for_render(subtitles, preserve_line_breaks=False):
     cleaned = []
     for sub in subtitles or []:
         if not isinstance(sub, dict):
@@ -97,7 +97,7 @@ def _sanitize_subtitles_for_render(subtitles):
         text_value = str(sub.get('text', '') or '')
         text_value = re.sub(r'\[[^\]]*\]', '', text_value)
         text_value = re.sub(r'\([^)]*\)', '', text_value)
-        text_value = re.sub(r'\s+', ' ', text_value).strip()
+        text_value = '\n'.join(re.sub(r'[^\S\n]+', ' ', line).strip() for line in text_value.splitlines()).strip() if preserve_line_breaks else re.sub(r'\s+', ' ', text_value).strip()
         cleaned.append({
             'text': text_value,
             **({'id': sub['id']} if sub.get('id') is not None else {}),
@@ -909,7 +909,8 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
         app_mode = metadata.get('app_mode', 'longform')
         audio_filename = metadata.get('audio_filename')
         images_filenames = metadata.get('images', [])
-        subs = _sanitize_subtitles_for_render(metadata.get('subtitles', []))
+        subs = _sanitize_subtitles_for_render(metadata.get('subtitles', []),
+            preserve_line_breaks=metadata.get('render_settings', {}).get('subtitle_layout_contract') == 'portrait_frozen_pixels_and_lines/v1')
         render_settings = metadata.get('render_settings', {})
         image_timing_starts = metadata.get('image_timing_starts')
         image_effects = metadata.get('image_effects') or []

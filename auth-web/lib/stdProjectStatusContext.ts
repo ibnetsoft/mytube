@@ -20,3 +20,15 @@ export async function loadStdProjectListStatusContext(db: any, projectIds: strin
     if (!Array.isArray(data)) throw new Error('Invalid project list status context')
     return data
 }
+
+/** Scalar flags restore Shorts readiness without transferring manual prompts. */
+export function hydrateStdProjectListShortsContext(project: any, context: any) {
+    if ((project.saved_output_mode || project.planned_output_mode) !== 'shorts') return context
+    const manual = project.saved_manual_workflow_contract === 'script_manual_workflow/v1'
+    return { ...context, project_payload: { ...context.project_payload,
+        ...(manual ? {required_video_scene_count:0} : {}),
+        render_settings: { ...context.project_payload?.render_settings,
+            output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'} },
+        shorts_cover_design: project.saved_cover }, progress_payload: { ...context.progress_payload,
+        shorts_cover_completed: project.saved_cover_completed === 'true' || project.saved_cover_completed === true } }
+}

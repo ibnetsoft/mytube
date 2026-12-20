@@ -18,3 +18,8 @@ export function freezePortraitSubtitles(rows:any[],settings:any,width=1080) {
     }).join('\n')
     return {rows:rows.map(row=>({...row,text:wrap(String(row.text||''))})),settings:{subtitle_font_size:Number(pixels.toFixed(3)),subtitle_portrait_wrap:true,subtitle_layout_contract:'portrait_frozen_pixels_and_lines/v1'}}
 }
+export function stdRenderWorkerMode(project: any, renderConfig: any): 'gcs_portrait_v1' | 'gcs_api' {
+    return renderConfig?.render_settings?.subtitle_layout_contract === 'portrait_frozen_pixels_and_lines/v1'
+        && project?.project_payload?.structure?.shopping_video_plan?.contract === 'shopping_shorts_plan/v1'
+        ? 'gcs_portrait_v1' : 'gcs_api'
+}

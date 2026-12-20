@@ -2,7 +2,7 @@ import { activeStdRenderJobs, activeStdRenderQueueRows, needsFreshNarration } fr
 import { stdProjectListDisplay } from '@/lib/stdProjectListDisplay'
 import { attachStdProjectCategories } from '@/lib/stdProjectCategories'
 import { summarizeStdProject } from '@/lib/stdProjectStepStatus'
-import { loadStdProjectListStatusContext } from '@/lib/stdProjectStatusContext'
+import { loadStdProjectListStatusContext, hydrateStdProjectListShortsContext } from '@/lib/stdProjectStatusContext'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireStdUser } from '@/lib/stdWeb'
@@ -25,7 +25,7 @@ async function boundedCache<T>(operation: Promise<T>, fallback: T): Promise<T> {
 
 function projectListCacheKey(email: string, projects: any[]) {
     const digest = createHash('sha256').update(JSON.stringify([email.toLowerCase(), projects])).digest('hex')
-    return `std-project-list:v5:${digest}`
+    return `std-project-list:v6:${digest}`
 }
 
 export async function GET(req: Request) {
@@ -34,7 +34,7 @@ export async function GET(req: Request) {
 
     const { data, error } = await supabaseAdmin
         .from('std_projects')
-        .select('id,title,status,language,category_id,employee_email,topic_queue_id,assigned_duration_minutes,estimated_payout,drive_folder_id,created_at,updated_at,submitted_at,saved_render_version:progress_payload->latest_render_version,saved_thumbnail_design_url:project_payload->thumbnail_design->>thumbnail_url,saved_thumbnail_bg_url:project_payload->>thumbnail_bg_url,saved_thumbnail_design_bg_url:project_payload->thumbnail_design->>bg_url,saved_progress_thumbnail_bg_url:progress_payload->>thumbnail_bg_url,saved_source_thumbnail_bg_url:source_payload->>thumbnail_bg_url,source_titles:source_payload->title_translations,project_titles:project_payload->title_translations,saved_output_mode:project_payload->render_settings->output_format->>mode,planned_output_mode:project_payload->structure->render_settings->output_format->>mode,saved_cover:project_payload->shorts_cover_design,saved_cover_completed:progress_payload->>shorts_cover_completed')
+        .select('id,title,status,language,category_id,employee_email,topic_queue_id,assigned_duration_minutes,estimated_payout,drive_folder_id,created_at,updated_at,submitted_at,saved_render_version:progress_payload->latest_render_version,saved_thumbnail_design_url:project_payload->thumbnail_design->>thumbnail_url,saved_thumbnail_bg_url:project_payload->>thumbnail_bg_url,saved_thumbnail_design_bg_url:project_payload->thumbnail_design->>bg_url,saved_progress_thumbnail_bg_url:progress_payload->>thumbnail_bg_url,saved_source_thumbnail_bg_url:source_payload->>thumbnail_bg_url,source_titles:source_payload->title_translations,project_titles:project_payload->title_translations,saved_output_mode:project_payload->render_settings->output_format->>mode,planned_output_mode:project_payload->structure->render_settings->output_format->>mode,saved_cover:project_payload->shorts_cover_design,saved_cover_completed:progress_payload->>shorts_cover_completed,saved_manual_workflow_contract:project_payload->structure->>manual_workflow_contract')
         .eq('employee_email', auth.requester.email)
         .is('list_deleted_at', null)
         .order('updated_at', { ascending: false })
@@ -126,10 +126,7 @@ async function buildProjectList(baseProjects: any[]) {
         project.saved_output_mode = project.saved_output_mode || project.planned_output_mode
         if (project.saved_output_mode !== 'shorts') continue
         const context = contextById.get(project.id)
-        if (context) contextById.set(project.id, { ...context, project_payload: { ...context.project_payload,
-            render_settings: { ...context.project_payload?.render_settings, output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'} },
-            shorts_cover_design: project.saved_cover }, progress_payload: { ...context.progress_payload,
-            shorts_cover_completed: project.saved_cover_completed === 'true' || project.saved_cover_completed === true } })
+        if (context) contextById.set(project.id, hydrateStdProjectListShortsContext(project, context))
     }
     if (projects.some(project => !contextById.has(project.id))) {
         throw new Error('Missing project status context')

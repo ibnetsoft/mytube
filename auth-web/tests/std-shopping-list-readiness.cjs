@@ -1,0 +1,15 @@
+const test=require('node:test'),assert=require('node:assert/strict'),load=require('./load-ts-module.cjs')
+const {hydrateStdProjectListShortsContext}=load('lib/stdProjectStatusContext.ts')
+const {savedStdVisualStepStatus}=load('lib/stdVisualStepStatus.ts')
+test('compact shopping list requires only the chosen clip; no full prompts or project writes',()=>{
+ const context={project_payload:{structure:{scenes:Array.from({length:5},(_,i)=>({scene_number:i+1,video_prompt_required:i===4}))}}}
+ const before=JSON.stringify(context)
+ const projected=hydrateStdProjectListShortsContext({saved_output_mode:'shorts',saved_manual_workflow_contract:'script_manual_workflow/v1'},context)
+ const assets=Array.from({length:5},(_,i)=>({id:'image'+i,scene_number:i+1,asset_type:'image',status:'uploaded',metadata:{gcs_path:'approved-image'}}))
+ assert.equal(savedStdVisualStepStatus(projected,assets).isImageDone,true)
+ assert.equal(savedStdVisualStepStatus(projected,assets).isVideoStepDone,false)
+ assert.equal(savedStdVisualStepStatus(projected,[...assets,{id:'clip5',scene_number:5,asset_type:'video',status:'uploaded',metadata:{gcs_path:'generated-clip'}}]).isVideoStepDone,true)
+ assert.equal(JSON.stringify(context),before)
+ assert.equal(hydrateStdProjectListShortsContext({saved_output_mode:'longform',saved_manual_workflow_contract:'script_manual_workflow/v1'},context),context)
+ assert.equal(hydrateStdProjectListShortsContext({saved_output_mode:'shorts'},context).project_payload.required_video_scene_count,undefined)
+})

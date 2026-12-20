@@ -261,6 +261,7 @@ class Config:
             'SCRIPT_GENERATION_MODEL', 'IMAGE_PROMPT_MODEL', 'TRANSLATION_MODEL',
             'SUBTITLE_TRANSLATION_MODEL', 'SUBTITLE_TRANSLATION_SCOPE',
             'IMAGE_GENERATION_MODEL', 'VIDEO_GENERATION_MODEL',
+            'GCS_BUCKET_NAME', 'GCS_PROJECT_ID', 'GCS_CLIENT_EMAIL', 'GCS_PRIVATE_KEY',
         }
         loaded = []
         for key_name, value in keys.items():

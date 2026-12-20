@@ -76,6 +76,9 @@ class RemoteDriveWorker:
             print(f"[GcsRenderWorker] Failed to load web admin settings: {e}")
         self.worker_id = os.getenv("REMOTE_RENDER_WORKER_ID") or f"worker-{os.getpid()}"
         self.poll_interval = int(os.getenv("REMOTE_RENDER_POLL_INTERVAL", "10"))
+        self.render_modes = tuple(value.strip() for value in os.getenv('REMOTE_RENDER_MODES', 'gcs_api').split(',') if value.strip())
+        if not self.render_modes or any(value not in ('gcs_api', 'gcs_portrait_v1') for value in self.render_modes):
+            raise ValueError('Unsupported render worker modes')
         # This render PC has a verified NVENC path. Operators can still set
         # USE_GPU_RENDER=false when diagnosing a graphics-driver issue.
         self.use_gpu = os.getenv("USE_GPU_RENDER", "true").lower() == "true"
@@ -132,7 +135,7 @@ class RemoteDriveWorker:
         ).isoformat()
         params = {
             "select": "id",
-            "render_mode": "eq.gcs_api",
+            "render_mode": "in.(gcs_api,gcs_portrait_v1)",
             "status": "eq.rendering",
             "updated_at": f"gt.{active_after}",
         }
@@ -155,7 +158,7 @@ class RemoteDriveWorker:
         # A live encoder renews updated_at every 15s; only expired claims resume.
         stale = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=3)).isoformat()
         expired = self._request('GET', self.queue_url, params={'select':'id,updated_at,metadata',
-            'status':'eq.rendering','render_mode':'eq.gcs_api','updated_at':'lt.'+stale,
+            'status':'eq.rendering','render_mode':'in.(' + ','.join(self.render_modes) + ')','updated_at':'lt.'+stale,
             'metadata->>pipeline_version':'eq.2','limit':'10'}) or []
         for row in expired:
             if not self.is_submitted_job(row):
@@ -167,7 +170,7 @@ class RemoteDriveWorker:
             return None
         params = {
             "select": "*",
-            "render_mode": "eq.gcs_api",
+            "render_mode": 'in.(' + ','.join(self.render_modes) + ')',
             "status": "eq.pending",
             "order": "created_at.asc",
             "limit": "50",
@@ -201,7 +204,7 @@ class RemoteDriveWorker:
         return job
 
     def claim_job(self, job):
-        if not self.is_submitted_job(job):
+        if job.get('render_mode', 'gcs_api') not in self.render_modes or not self.is_submitted_job(job):
             return None
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         url = f"{self.queue_url}?id=eq.{job['id']}&status=eq.pending"
@@ -671,7 +674,7 @@ class RemoteDriveWorker:
                     "gcs_thumbnail_path": (gcs_thumb or {}).get("path"),
                     "gcs_video_url": (gcs_video or {}).get("public_url"),
                     "gcs_thumbnail_url": (gcs_thumb or {}).get("public_url"),
-                    "render_mode": "gcs_api",
+                    "render_mode": job.get('render_mode') or 'gcs_api',
                 })
                 for key in ("track_count", "track_durations", "total_duration_seconds", "app_mode", "render_style", "queue_type"):
                     if queue_metadata.get(key) is not None:
