@@ -168,7 +168,9 @@ def generate(index, request, workflow, identity, notify, runner=None):
             changed_plan = (saved['shopping_video_plan']['selection'] != expected_selection if saved.get('shopping_video_plan')
                             else expected_selection != selection())
             image_count=(request['web_brief'].get('shopping_automation') or {}).get('image_count')
-            changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection')) or (saved.get('shopping_shot_scope') or {}).get('image_count') != image_count
+            saved_product_plan=saved.get('shopping_product_visual_plan')
+            effective_count=image_count if image_count is not None else len(saved_product_plan['shots']) if saved_product_plan else None
+            changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection')) or (saved.get('shopping_shot_scope') or {}).get('image_count') != effective_count
             if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != fingerprint or changed_plan or changed_assets:
                 if index != 0:
                     raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')

@@ -16,6 +16,7 @@ import {storageSourceForAsset} from './stdSceneMedia'
 import {enqueueStdProjectRender} from './stdRenderQueue'
 import {shoppingHash,shoppingId,shoppingMp4Info,shoppingSource} from './stdShoppingMedia'
 import {cancelledShoppingRenderCanResume} from './stdShoppingRenderRecovery'
+import {productVisualPlan} from './shoppingProductVisuals'
 
 async function read(q:any){const r=await q;if(r.error)throw new Error('쇼핑쇼츠 제작 기록을 저장하지 못했습니다.');return r.data}
 const call=(name:string,args:any)=>read(db.rpc(name,args))
@@ -49,11 +50,7 @@ async function imageAsset(run:any,project:any,kind:string,bytes:Buffer,extra:any
     if(shoppingHash(await downloadGcsObject({bucket:gcsBucketName(),objectPath:path}))!==sha)throw Error('커버 저장소 재조회가 다릅니다.')
     return {id,asset_type:'original',file_name:kind+'.png',mime_type:'image/png',file_size:bytes.length,metadata:{kind,production_run_id:run.id,sha256:sha,gcs_bucket:gcsBucketName(),gcs_path:path,storage_provider:'gcs',...extra}}
 }
-export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:any[]){
-    if(project.project_payload?.shorts_cover_design?.production_run_id===run.id)return false
-    if(project.project_payload?.shorts_cover_design)throw new ProductionPlanError('사용자가 저장한 커버를 보존했습니다. 자동 제작의 커버 설정을 확인하세요.',409)
-    const source=scenePanelSource(project,scenes[0],assets);if(!source)throw Error('커버에 사용할 실제 씬 이미지가 없습니다.')
-    const original=await storedBytes(source.image)
+export async function shoppingCoverFrames(project:any,original:Buffer){
     const rawBackground=await sharp(original,{limitInputPixels:30_000_000}).resize(1080,1920,{fit:'contain',background:'#111827'}).png().toBuffer()
     const screenText=(project.project_payload?.structure?.scenes||[])[0]?.screen_text
     const rawTitle=String((Array.isArray(screenText)?screenText[0]:screenText)||project.title).trim()
@@ -72,13 +69,20 @@ export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:
     const apparel=project.project_payload?.structure?.shopping_asset_plan?.garment_kind
     // New apparel covers keep the model's face, neckline and shoulders clear.
     // Saved covers return above and retain their original editable placement.
-    const shadeTop=['tops','outerwear'].includes(apparel)?1920-64-shadeHeight:80,textTop=shadeTop+40
+    const shadeTop=productVisualPlan(project)||['tops','outerwear'].includes(apparel)?1920-64-shadeHeight:80,textTop=shadeTop+40
     const background=await sharp(rawBackground).composite([{input:Buffer.from(`<svg width="1080" height="${shadeHeight}"><rect width="1080" height="${shadeHeight}" fill="#111827" fill-opacity=".87"/></svg>`),left:0,top:shadeTop}]).png().toBuffer()
     const final=await sharp(background).composite([{input:text,left:Math.round((1080-tm.width!)/2),top:textTop}]).png().toBuffer()
+    return {background,final,title,fontSize,textTop,textHeight:tm.height!}
+}
+export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:any[]){
+    if(project.project_payload?.shorts_cover_design?.production_run_id===run.id)return false
+    if(project.project_payload?.shorts_cover_design)throw new ProductionPlanError('사용자가 저장한 커버를 보존했습니다. 자동 제작의 커버 설정을 확인하세요.',409)
+    const source=scenePanelSource(project,scenes[0],assets);if(!source)throw Error('커버에 사용할 실제 씬 이미지가 없습니다.')
+    const {background,final,title,fontSize,textTop,textHeight}=await shoppingCoverFrames(project,await storedBytes(source.image))
     const bg=await imageAsset(run,project,'shopping_cover_background',background,{source_asset_id:source.image.id}),fg=await imageAsset(run,project,'shopping_cover_final',final,{source_asset_id:bg.id})
     const url=(id:string)=>`/api/std/projects/${project.id}/assets/file?assetId=${id}`
     const design={contract:'shorts-cover/v1',production_run_id:run.id,revision:shoppingId(run.id,'cover-revision'),width:1080,height:1920,background_asset_id:bg.id,final_asset_id:fg.id,background_url:url(bg.id),url:url(fg.id),fit:'contain',focus_x:.5,focus_y:.5,
-        text_layers:[{id:'hook',text:title,fontSize:fontSize/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+tm.height!/2)/1920*100}],saved_at:new Date().toISOString()}
+        text_layers:[{id:'hook',text:title,fontSize:fontSize/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+textHeight/2)/1920*100}],saved_at:new Date().toISOString()}
     await shoppingBoundary(run,project,{shorts_cover_design:design},{shorts_cover_completed:true},{},[bg,fg])
     return true
 }

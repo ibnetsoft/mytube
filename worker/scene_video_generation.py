@@ -110,11 +110,12 @@ def prepare_video(raw,directory,spec):
     try:info=next(reader)
     finally:reader.close()
     duration=float(info['duration'])
-    target_duration=min(float(spec['duration']),float(spec.get('scene_duration') or spec['duration']))
+    target_duration=float(spec['scene_duration']) if spec.get('provider')=='source_photo_motion' else min(float(spec['duration']),float(spec.get('scene_duration') or spec['duration']))
     if duration+.1<target_duration:raise VideoNeedsAttention('생성 영상이 요청 길이보다 짧습니다. 반복이나 늘리기로 대체하지 않았습니다.')
     a,b=map(int,spec['aspect'].split(':'))
     if spec.get('state_asset_id') and (a,b)!=(16,9):raise VideoNeedsAttention('이 상태 컷 영상은 16:9 형식이 필요합니다.')
     width,height={(16,9):(1280,720),(9,16):(720,1280),(1,1):(960,960)}[(a,b)]
+    if spec.get('provider')=='source_photo_motion' and (a,b)==(9,16):width,height=1080,1920
     target=directory/'clip.mp4'
     flow_clock=spec.get('execution_contract')=='flow_chrome_python/v1'
     if flow_clock:
@@ -149,7 +150,7 @@ def prepare_video(raw,directory,spec):
 
 def required_visual_identity_passed(spec,review):
     safe=review.get('anatomy_passed') is True and review.get('identity_passed') is True
-    if spec.get('shopping_motion_policy'):
+    if spec.get('shopping_motion_policy') or spec.get('shopping_product_motion'):
         safe=safe and review.get('face_geometry_passed') is True and review.get('product_details_passed') is True
     return safe
 
@@ -228,6 +229,8 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
         'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'prompt':prompt,'instructions':spec['instructions'],
         'execution_contract':spec.get('execution_contract'),
         'shopping_motion_policy':spec.get('shopping_motion_policy'),
+        'shopping_product_motion':spec.get('shopping_product_motion'),
+        'source_photo_motion_evidence':spec.get('_source_photo_motion_receipt'),
         'protected_motion_evidence':spec.get('_shopping_preservation_report'),
         'production_guidance':guidance,
         'sample_rate_fps':8,'sample_count':len(frames),
@@ -246,6 +249,9 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
        'When consecutive_eye_frame_count is supplied, the final attached sheets show EVERY numbered frame of both eyes at enlarged pixel scale, '
        'preceded by the exact source-eye reference. Use these for small gaze/no-blink review rather than the reduced full-frame samples. '
        'The compositor preserves source-open eyes during excluded donor blinks; inspect the actual resulting pixels and report any remaining defect. '
+       'When shopping_product_motion is present, compare the original selected product/color/visible detail with EVERY sample; set product_details_passed=false for any changed or uncertain product geometry. '
+       'For source_photo_motion_evidence this is an authored camera move over unchanged source pixels, NOT AI footage or a physical demonstration. '
+       'Evaluate action_passed from readable planned camera movement and feature reveal; do not demand moving eyes, a walking model or animated garment. Verify framing keeps the intended feature readable. '
        'Return {passed:boolean,anatomy_passed:boolean,action_passed:boolean,identity_passed:boolean,face_geometry_passed:boolean,product_details_passed:boolean,notes:string[]}; notes in Korean.')
     safe=required_visual_identity_passed(spec,review)
     ordinary_notes=spec.get('provider')=='flow' and spec.get('quality_policy')=='anatomy_identity_required_quality_notes_allowed/v1' and safe and isinstance(review.get('notes'),list) and bool(review['notes']) and all(isinstance(n,str) and n.strip() for n in review['notes'])
@@ -280,7 +286,13 @@ def generate_and_register(store,runner,job,meta,source,save,current):
                 current,save,meta.get('shopping_motion_preparation'))
         except ValueError as error:
             raise VideoNeedsAttention(str(error)) from error
-    if not meta.get('result'):
+    if spec.get('provider')=='source_photo_motion':
+        from worker.shopping_photo_motion import render_photo_motion
+        if not current():raise VideoNeedsAttention('상품 원본이나 씬 버전이 변경되었습니다.')
+        save(phase='rendering_source_photo_motion',result={'prompt':spec['existing_prompt'],'generation_method':'source_photo_motion'})
+        raw,source_motion_receipt=render_photo_motion(source,directory,spec)
+        spec['_source_photo_motion_receipt']=source_motion_receipt
+    elif not meta.get('result'):
         from worker.scene_video_prompt_worker import write_prompt
         save(phase='writing_prompt')
         result=write_prompt(runner,job['id'],spec,source,reference_paths=refs)
@@ -288,7 +300,9 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     prompt=meta['result']['prompt']
     if not current():raise VideoNeedsAttention('씬 내용이 변경되어 영상 생성을 중단했습니다.')
     save(phase='generating_video')
-    if spec.get('provider')=='flow':
+    if spec.get('provider')=='source_photo_motion':
+        pass # The actual authored source clip was rendered above; no model/browser call.
+    elif spec.get('provider')=='flow':
         from worker.flow_scene_video import flow_video
         raw=flow_video(job['id'],spec,prompt,source,directory,current,save,refs)
     else:raw=gemini_video(job['id'],spec,prompt,source,directory)
@@ -302,6 +316,8 @@ def generate_and_register(store,runner,job,meta,source,save,current):
         info={**info,'sha256':preserved['output_sha256'],'size':video.stat().st_size,'duration':preserved['duration']}
         spec['_shopping_preservation_report']={k:v for k,v in preserved.items() if k not in ('tracking','manifest')}
     review=review_video(runner,job['id'],spec,prompt,source,video,directory,info['sha256'])
+    if spec.get('_source_photo_motion_receipt'):
+        review['source_photo_motion']=spec['_source_photo_motion_receipt']
     if spec.get('_shopping_preservation_report'):
         review['protected_motion']={**spec['_shopping_preservation_report'],
             'manifest':spec['shopping_motion_preservation']}
@@ -310,7 +326,7 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     bucket,path,_=_upload_gcs_file(video,f"std-scene-video/{job['id']}/clip.mp4",'video/mp4')
     origin=(os.getenv('AIR_USER_WEB_ORIGIN') or 'https://studio.airing.work').rstrip('/')
     body={'job_id':job['id'],'worker_token':meta['worker_token'],'video':{**info,'bucket':bucket,'path':path},'review':review}
-    if spec.get('execution_scope')=='shopping_apparel/v1':
+    if spec.get('execution_scope') in ('shopping_apparel/v1','shopping_product/v1'):
         from worker_config import PROJECT_ROOT
         clip_id=register_shopping_video(body,PROJECT_ROOT)
     else:

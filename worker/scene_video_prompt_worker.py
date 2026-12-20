@@ -145,7 +145,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     stale = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
     # Discover IDs using only small scalar columns. Expand JSON only for these
     # bounded IDs, never scan/decompress unrelated multi-megabyte AE payloads.
-    scope = {'metadata->input->shopping_motion_policy->>prepare_from_current_source':'eq.true'} if apparel_only else {}
+    scope = {'or':'(metadata->input->shopping_motion_policy->>prepare_from_current_source.eq.true,metadata->input->>execution_scope.eq.shopping_product/v1)'} if apparel_only else {}
     pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': 'eq.' + mime,
         'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20, **scope})
     if not pending:
@@ -158,7 +158,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
         'or': f'(metadata->>state.eq.queued,and(metadata->>state.eq.processing,updated_at.lt.{stale}))',
         'order': 'created_at.asc', 'limit': 20})
     row = next((row for row in rows if row.get('metadata', {}).get('kind') == kind
-                and (not apparel_only or row['metadata'].get('input',{}).get('shopping_motion_policy',{}).get('prepare_from_current_source') is True)
+                and (not apparel_only or row['metadata'].get('input',{}).get('shopping_motion_policy',{}).get('prepare_from_current_source') is True or row['metadata'].get('input',{}).get('execution_scope')=='shopping_product/v1')
                 and float(row['metadata'].get('next_attempt_at') or 0) <= time.time()), None)
     if not row:
         return False

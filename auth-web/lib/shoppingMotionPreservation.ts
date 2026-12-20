@@ -1,8 +1,10 @@
 import { shoppingAssetsForProject } from './shoppingAssetLibrary'
 import { createHash } from 'crypto'
 import { outputFormatForProject } from './stdOutputFormat'
+import {productVisualPlan} from './shoppingProductVisuals'
 
 export function shoppingMotionPolicy(project:any) {
+    if(productVisualPlan(project))return null
     if (!shoppingAssetsForProject(project) || outputFormatForProject(project).mode!=='shorts') return null
     return { contract:'shopping_motion_policy/v1', preferred_motion:'reviewed_eye_apertures_only',
         protect:['face_geometry','garment_color','neckline','shoulder_seams','sleeve_hems','fabric_folds','hands','background'],

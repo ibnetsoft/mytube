@@ -295,6 +295,8 @@ def attach(package, report):
     if report:
         package['shopping_product_analysis'] = copy.deepcopy(report)
         package.setdefault('structure', {})['shopping_product_analysis'] = copy.deepcopy(report)
+        if report.get('shopping_product_visual_plan'):
+            package['structure']['shopping_product_visual_plan']=copy.deepcopy(report['shopping_product_visual_plan'])
         if report.get('shopping_video_plan'):
             package['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])
             package['structure']['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])

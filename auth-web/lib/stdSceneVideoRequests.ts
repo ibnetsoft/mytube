@@ -11,6 +11,7 @@ import { canEditWuxiaClip, wuxiaClipStates } from '@/lib/stdWuxiaClips'
 import { isWuxiaMovingtoon } from '@/lib/stdWuxiaPresentation'
 import { sceneVideoSourceProject, withSceneVideoSourceReviews } from '@/lib/stdSceneVideoSource'
 import {isFlowAllScenes} from './stdFlowAllScenes'
+import {productVisualPlan,productVideoForScene} from './shoppingProductVisuals'
 
 const kind = 'scene_video_prompt'
 const mime = 'application/vnd.air.scene-video-prompt+json'
@@ -26,7 +27,7 @@ export const generationMime = 'application/vnd.air.scene-video-generation-flow+j
 // to those consumers rather than allowing a racing worker to reject portrait jobs.
 export const shoppingGenerationMime = 'application/vnd.air.shopping-scene-video-generation-flow+json'
 export const generationMimes = [generationMime, shoppingGenerationMime, legacyGenerationMime]
-export const generationMimeFor = (project:any) => shoppingMotionPolicy(project)?.prepare_from_current_source === true ? shoppingGenerationMime : generationMime
+export const generationMimeFor = (project:any) => productVisualPlan(project)||shoppingMotionPolicy(project)?.prepare_from_current_source === true ? shoppingGenerationMime : generationMime
 
 async function access(req: Request, id: string, number: number) {
     const auth = await requireStdUser(req)
@@ -159,14 +160,16 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
                 if(!reference||!/^[a-f0-9]{64}$/.test(sha||'')||image.metadata?.wuxia_anatomy_check?.excluded||image.metadata?.excluded)return reply({error:'참고 이미지의 저장 위치와 해시를 확인하세요.'},422)
                 references.push({id,bucket:reference.gcsBucket,path:reference.gcsPath,sha256:sha,title:String(image.file_name||'Reference').slice(0,160)})}
         }
+        const productVideo=generate?productVideoForScene(project.data,number):null
         const input = { scene_revision: ctx.scene.updated_at, display_source_url: body.image_url, instructions, existing_prompt: existing,
             duration: body.duration, aspect: body.aspect, camera: body.camera, title: ctx.scene.scene_title || '',
             scene_text: String(ctx.scene.scene_text || '').slice(0, 8000),
             source: { id: source.image.id, bucket: ref.gcsBucket, path: ref.gcsPath, sha256 },
             ...(shoppingMotionPolicy(project.data) ? {shopping_motion_policy:shoppingMotionPolicy(project.data),
                 shopping_motion_preservation:shoppingMotionManifest(project.data,source.image,instructions,existing)} : {}),
-            ...(generate ? { provider:'flow',references,
-                ...(mime===shoppingGenerationMime?{execution_scope:'shopping_apparel/v1'}:{}),
+            ...(productVideo?{shopping_product_motion:{...productVideo,source:undefined,source_image_sha256:sha256}}:{}),
+            ...(generate ? { provider:productVideo?.engine||'flow',references,
+                ...(mime===shoppingGenerationMime?{execution_scope:productVideo?'shopping_product/v1':'shopping_apparel/v1'}:{}),
                 ...(prepared?.productionRun&&isFlowAllScenes(prepared.productionRun.plan?.settings)?{execution_contract:'flow_chrome_python/v1'}:{}),
                 quality_policy:'anatomy_identity_required_quality_notes_allowed/v1',content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
                 state_asset_id: state?.asset_id || null, scene_duration: Number.isFinite(body.scene_seconds)&&body.scene_seconds>0&&body.scene_seconds<3600

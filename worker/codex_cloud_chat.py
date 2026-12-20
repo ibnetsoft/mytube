@@ -196,7 +196,13 @@ class CloudExecutor(LocalChat):
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 source=script_source(self)
-                if (source or {}).get('shopping_handoff',{}).get('exact_wearing_reuse') is True:
+                if (source or {}).get('shopping_handoff',{}).get('shot_role')=='product_original':
+                    from worker.shopping_product_visuals import prepare_original
+                    from worker.codex_chat_images import register_verified_image
+                    path,info=prepare_original(self,source,directory)
+                    finish_owned();self.check_cancel()
+                    result=register_verified_image(self,path,info)
+                elif (source or {}).get('shopping_handoff',{}).get('exact_wearing_reuse') is True:
                     from worker.shopping_wearing_source import prepare_reuse
                     from worker.codex_chat_images import register_verified_image
                     path,info=prepare_reuse(self,source,directory)

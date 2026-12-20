@@ -26,6 +26,8 @@ export async function POST(req:Request){
             db.from('std_project_assets').select('id,project_id,scene_number,asset_type,status,created_at,metadata').eq('project_id',projectId).eq('scene_number',number).or('asset_type.eq.image,mime_type.eq.application/vnd.air.scene-video-source-review+json').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100),
         ])
         if(project.error||scene.error||images.error)throw Error('현재 원화를 읽지 못했습니다.')
+        const frozenScene=scene.data
+        if(!frozenScene)return reply({error:'현재 씬을 찾을 수 없습니다.'},409)
         if(!project.data||!canEditWuxiaClip(project.data.status,false)||scene.data?.updated_at!==input.scene_revision)return reply({error:'작업 중 씬 또는 프로젝트가 변경되었습니다.'},409)
         const source=scenePanelSource(sceneVideoSourceProject(project.data,scene.data),scene.data,images.data||[]),ref=source&&storageSourceForAsset(source.image)
         if(!source||!ref||ref.gcsBucket!==input.source.bucket||ref.gcsPath!==input.source.path)return reply({error:'작업 중 원화가 변경되었습니다.'},409)
@@ -37,15 +39,20 @@ export async function POST(req:Request){
         if(replacements.error)throw Error('현재 씬 영상 버전을 확인하지 못했습니다.')
         if((replacements.data||[]).some((asset:any)=>asset.metadata?.generation_job_id!==leasedJobId))return reply({error:'생성 중 사용자가 씬 영상을 교체했습니다. 새 결과는 기존 요청에 보존하며 현재 영상을 덮어쓰지 않습니다.'},409)
         const video=body.video,review=body.review
-        if(input.shopping_motion_policy && (review?.face_geometry_passed!==true||review?.product_details_passed!==true))
+        if((input.shopping_motion_policy||input.shopping_product_motion) && (review?.face_geometry_passed!==true||review?.product_details_passed!==true))
             return reply({error:'의류 영상의 얼굴과 상품 디테일 검토를 확인하세요.'},422)
+        if(input.provider==='source_photo_motion'&&(input.execution_scope!=='shopping_product/v1'
+            ||review?.source_photo_motion?.contract!=='shopping_source_photo_motion/v1'
+            ||review.source_photo_motion.source_sha256!==input.source.sha256
+            ||review.source_photo_motion.original_product_sha256!==input.shopping_product_motion?.source_sha256
+            ||review.source_photo_motion.ai_video_generated!==false))return reply({error:'상품 원본 사진 영상의 실제 제작 근거를 확인하세요.'},422)
         const ordinaryQualityNotes=input.provider==='flow'&&input.quality_policy==='anatomy_identity_required_quality_notes_allowed/v1'
             &&review?.disposition==='usable_with_quality_notes'&&review.anatomy_passed===true&&review.identity_passed===true
             &&Array.isArray(review.notes)&&review.notes.length>0&&review.notes.length<=30&&review.notes.every((n:unknown)=>typeof n==='string'&&n.trim().length>0&&n.length<=3000)
         if(!video||video.path!==`std-scene-video/${job.data.id}/clip.mp4`||!Number.isInteger(video.size)||video.size<=0||video.size>250*1024*1024
             ||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<360||video.height<360||video.width*video.height>16e6
             ||Math.abs(video.width/video.height-Number(input.aspect.split(':')[0])/Number(input.aspect.split(':')[1]))>.01
-            ||typeof video.duration!=='number'||video.duration<=0||video.duration>30||!Number.isFinite(video.duration)
+            ||typeof video.duration!=='number'||video.duration<=0||video.duration>(input.provider==='source_photo_motion'?180:30)||!Number.isFinite(video.duration)
             ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
             return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
         if(m.production_run_id){
@@ -66,9 +73,20 @@ export async function POST(req:Request){
             mime_type:'video/mp4',file_name:`scene-${number}-generated.mp4`,file_size:video.size,
             metadata:{kind:input.state_asset_id?'wuxia_state_clip':'scene_generated_video',ready:true,enabled:true,
                 ...(input.state_asset_id?{clip}:{}),storage_provider:'gcs',gcs_bucket:video.bucket,gcs_path:video.path,sha256:video.sha256,
-                source_sha256:input.source.sha256,duration_seconds:video.duration,production_run_id:m.production_run_id||null,generation_job_id:job.data.id,provider:input.provider||'gemini',output_review:review,quality_notes:review.notes||[],reference_inputs:input.references||[],content_identity:input.content_identity}}
+                source_sha256:input.source.sha256,duration_seconds:video.duration,production_run_id:m.production_run_id||null,generation_job_id:job.data.id,provider:input.provider||'gemini',output_review:review,quality_notes:review.notes||[],reference_inputs:input.references||[],content_identity:input.content_identity,
+                ...(input.shopping_product_motion?{shopping_product_motion:input.shopping_product_motion}:{})}}
         const inserted=await db.from('std_project_assets').upsert(asset,{onConflict:'id',ignoreDuplicates:true})
         if(inserted.error)throw Error('씬 영상 연결 저장 실패')
+        if(input.shopping_product_motion){
+            // Media adoption keeps the frozen source/direction revision. Source edits
+            // still fail the existing CAS; this job's own selection is not a stale edit.
+            const pointer=await db.from('std_project_scenes').update({metadata:{...frozenScene.metadata,
+                video_asset_id:assetId,video_url:`/api/std/projects/${projectId}/assets/file?assetId=${assetId}`,
+                director_visual_preview:{asset_id:assetId,sha256:video.sha256,source_asset_id:source.image.id,
+                    generation_job_id:job.data.id,duration_seconds:video.duration,fps:24,status:'ready'}},updated_at:frozenScene.updated_at})
+                .eq('id',frozenScene.id).eq('project_id',projectId).eq('updated_at',input.scene_revision).select('id').single()
+            if(pointer.error)throw Error('상품 원본 영상의 씬 선택이 변경되었습니다. 생성 결과는 보존했습니다.')
+        }
         const touch=await db.from('std_projects').update({updated_at:new Date().toISOString()}).eq('id',projectId).eq('employee_email',m.owner_email)
         if(touch.error)throw Error('프로젝트 갱신 실패')
         return reply({clip_id:assetId})

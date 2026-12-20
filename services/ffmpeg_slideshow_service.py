@@ -704,8 +704,9 @@ def render_ffmpeg_slideshow(
     # The native worker marks these already rendered movies explicitly. Preserve
     # their shared voice clock; independent per-cut ceil rounding accumulates drift.
     native_counts = native_sequence_frame_counts(durations, fps) if (
-        motion_options.get('enabled') is True and len(native_scenes) == len(images)
-        and all(v.get('direction') == 'Reviewed scene artifact' for v in native_scenes.values())
+        ((motion_options.get('enabled') is True and len(native_scenes) == len(images)
+        and all(v.get('direction') == 'Reviewed scene artifact' for v in native_scenes.values()))
+        or (subtitle_settings or {}).get('shopping_product_frame_clock') == 'source_photo_motion/v1')
         and all(Path(p).suffix.lower() in VIDEO_EXTENSIONS for p in images)
         and len(transition_effects or []) == len(images)
         and all(str(t).lower() == 'none' for t in transition_effects)

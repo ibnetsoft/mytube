@@ -136,8 +136,12 @@ def script_source(executor):
         paths=(brief.get('shopping_media') or {}).get('referenced_image_paths') or []
         if not handoff or not handoff.get('image_prompt') or not paths:raise ValueError('검수된 상품·모델과 현재 씬 이미지 지침이 필요합니다.')
         plan=bundle['request'].get('shopping_asset_plan') or {}
-        result['shopping_handoff']=shopping_handoff(handoff,paths,plan)
-        if result['shopping_handoff']['shot_role']=='product_detail':
+        original_plan=bundle['request'].get('shopping_product_visual_plan') or {}
+        original=next((s for s in original_plan.get('shots',[]) if s['scene_number']==number),None)
+        result['shopping_handoff']=({'image_prompt':handoff['image_prompt'],'referenced_image_paths':paths,'shot_role':'product_original','product_original':original} if original else shopping_handoff(handoff,paths,plan))
+        if original:
+            pass
+        elif result['shopping_handoff']['shot_role']=='product_detail':
             from worker.shopping_asset_library import prepare_imagegen_arguments
             views=(brief.get('shopping_media') or {}).get('product_views') or {}
             prepare_imagegen_arguments(plan,views,'Verify source-only product detail handoff.')

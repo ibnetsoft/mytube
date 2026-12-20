@@ -93,6 +93,8 @@ def apply(request, report):
     if profile:
         request['shorts_production'] = {**profile, 'structure': plan['structure']}
     request['shopping_video_plan'] = copy.deepcopy(plan)
+    if report.get('shopping_product_visual_plan'):
+        request['shopping_product_visual_plan']=copy.deepcopy(report['shopping_product_visual_plan'])
     if report.get('shopping_asset_plan'):
         request['shopping_asset_plan']=copy.deepcopy(report['shopping_asset_plan'])
     else:
@@ -103,4 +105,6 @@ def stage_task(report):
     plan = report.get('shopping_video_plan')
     from worker.shopping_asset_library import DIRECTIVE as ASSET_DIRECTIVE
     assets=report.get('shopping_asset_plan')
-    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')) if plan else ''
+    from worker.shopping_product_visuals import DIRECTIVE as PRODUCT_DIRECTIVE
+    product=report.get('shopping_product_visual_plan')
+    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')+ ('\n'+PRODUCT_DIRECTIVE+'\n'+json.dumps(product,ensure_ascii=False) if product else '')) if plan else ''

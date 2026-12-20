@@ -7,6 +7,7 @@ import {assetMatchesContentRevision} from './stdContentIdentity'
 import {isShoppingAutomation} from './stdShoppingSettings'
 import {shortsSelectedVideoScenes,shortsVideoPromptForScene} from './stdShortsProduction'
 import {retainedFlowDownload,retainedFlowSubmission} from './stdFlowRecovery'
+import {productVideoForScene} from './shoppingProductVisuals'
 
 async function read(query:any){const r=await query;if(r.error)throw Error('Flow 제작 상태를 확인하지 못했습니다.');return r.data}
 /** Called after voice lock, one durable queue boundary per invocation. */
@@ -52,7 +53,7 @@ export async function advanceFlowClips(run:any,project:any,audio:any):Promise<st
                 else throw Error(`${number}번 씬 Flow: ${m.error||m.state}`)
             }
             if(m.state==='ready'){
-                const clip=assets.find((a:any)=>a.id===m.clip_id&&a.asset_type==='video'&&a.metadata?.provider==='flow'&&a.metadata?.generation_job_id===job.id&&assetMatchesContentRevision(project,a))
+                const clip=assets.find((a:any)=>a.id===m.clip_id&&a.asset_type==='video'&&a.metadata?.provider===(productVideoForScene(project,number)?.engine||'flow')&&a.metadata?.generation_job_id===job.id&&assetMatchesContentRevision(project,a))
                 if(!clip||clip.metadata?.sha256!==m.registration_readback?.sha256)throw Error(`${number}번 씬 Flow 결과의 파일·등록 연결을 확인해 주세요.`)
                 if(!shopping&&Number(m.input.scene_duration)+.04<lengths[i])throw Error(`${number}번 씬의 확정 길이가 생성 클립보다 길어졌습니다. 씬 구성을 확인해 주세요.`)
                 continue
@@ -62,8 +63,8 @@ export async function advanceFlowClips(run:any,project:any,audio:any):Promise<st
         const source=scenePanelSource(project,scene,assets)
         if(!source)throw Error(`${number}번 씬의 검토된 원화를 확인해 주세요.`)
         const response=await submitPromptRequest(new Request('https://studio.airing.work/api/std/projects/'+project.id+'/scene-video',{
-            method:'POST',body:JSON.stringify({scene_number:number,image_url:source.url,...(retryOf?{retry_of:retryOf}:{}),duration:durations[i],scene_seconds:shopping?Math.min(8,lengths[i]):lengths[i],aspect:shopping?'9:16':'16:9',camera:'fixed',
-                instructions:shopping?'쇼핑쇼츠 선택 영상. 현재 상품·모델 원본을 보존하고 승인된 짧은 제자리 동작만 수행하세요. 고정 카메라, 얼굴·상품 디테일 보호, 무음. 상품 기능·착용 효과를 창작하지 마세요.':'전체 씬 Flow 제작. 현재 씬의 대본·원화와 앞뒤 연속성을 지키고, 고정 카메라에서 짧고 읽기 쉬운 손짓·시선·표정 연기를 구성하세요. 캐릭터 이동·달리기·정지화면 반복 없이 씬 길이를 채우고 생성 음성은 제외하세요.',existing_prompt:shopping?shortsVideoPromptForScene(project,number):scene.video_prompt||''})
+            method:'POST',body:JSON.stringify({scene_number:number,image_url:source.url,...(retryOf?{retry_of:retryOf}:{}),duration:durations[i],scene_seconds:productVideoForScene(project,number)?.engine==='source_photo_motion'?lengths[i]:shopping?Math.min(8,lengths[i]):lengths[i],aspect:shopping?'9:16':'16:9',camera:'fixed',
+                instructions:productVideoForScene(project,number)?'상품 원본 사진의 실제 구도와 디테일을 읽히는 홍보 컷으로 구성하세요. 계획된 카메라 이동과 정보 공개를 수행하고 상품 형상·색상·봉제·글자를 보존하세요. 사진 연출과 AI 생성 영상을 구분하고 상품 기능·효과를 창작하지 마세요. 무음.':shopping?'쇼핑쇼츠 선택 영상. 현재 상품·모델 원본을 보존하고 승인된 짧은 제자리 동작만 수행하세요. 고정 카메라, 얼굴·상품 디테일 보호, 무음. 상품 기능·착용 효과를 창작하지 마세요.':'전체 씬 Flow 제작. 현재 씬의 대본·원화와 앞뒤 연속성을 지키고, 고정 카메라에서 짧고 읽기 쉬운 손짓·시선·표정 연기를 구성하세요. 캐릭터 이동·달리기·정지화면 반복 없이 씬 길이를 채우고 생성 음성은 제외하세요.',existing_prompt:shopping?shortsVideoPromptForScene(project,number):scene.video_prompt||''})
         }),{params:{projectId:project.id}},true,{context:{project,scene,owner:run.owner_email,userId:project.user_id},project,assets,batchId:run.id,productionRun:run})
         const result=await response.json()
         if(!response.ok||!result.job)throw Error(result.error||`${number}번 씬 Flow 접수 실패`)
