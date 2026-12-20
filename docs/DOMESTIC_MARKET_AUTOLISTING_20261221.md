@@ -68,6 +68,8 @@ API 기본 주소는 `/api/commerce/domestic/`다. AIR 로그인 세션만 허�
 
 ## 공식 참고 자료
 
+후속 개발(2026-12-21): 카테고리 자동 분류/공식 추천과 전용 XLSX 선택 등록을 구현·운영 반영했다. 현재 우선순위와 실제 검증 범위는 `COMMERCE_CATEGORY_EXCEL_20261221.md`를 우선 참고한다. 아래의 초기 검사·배포 기록은 당시 근거로 보존한다.
+
 - [네이버 상품 등록](https://apicenter.commerce.naver.com/docs/commerce-api/current/create-product-product), [인증](https://apicenter.commerce.naver.com/docs/auth), [이미지 업로드](https://apicenter.commerce.naver.com/docs/commerce-api/current/upload-product), [의류 고시 구조에 대한 공식 답변](https://github.com/commerce-api-naver/commerce-api/discussions/3458).
 - [쿠팡 상품 생성](https://developers.coupang.com/ko/api/products/product-creation), [공식 서명 예제](https://developers.coupang.com/ko/getting-started/nodejs-examples), [출고지 조회](https://developers.coupang.com/ko/api/logistics/query-a-shipping-location).
 - [11번가 OPEN API CENTER](https://openapi.11st.co.kr/openapi/OpenApiFrontMain.tmall), [ESM PLUS](https://www.esmplus.com/). 공개 문서 접근 실패와 로그인/승인 필요 부분을 실제 구현 완료로 대체하지 않는다.
