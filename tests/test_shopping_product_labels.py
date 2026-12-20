@@ -10,6 +10,10 @@ def test_actual_product_labels_get_a_separate_header_without_covering_source(tmp
  settings={'shopping_product_frame_clock':'source_photo_motion/v1','shopping_product_labels':[{'start':0,'end':.5,'text':'09 BLACK / M'}],'subtitle_font_family':'Noto Sans KR'}
  out=render_ffmpeg_slideshow(temp_dir=str(tmp_path),images=[str(source)],durations=[.5],audio_path=str(audio),subtitles=[],subtitle_settings=settings,image_effects=['none'],transition_effects=['none'],resolution=(360,640),use_gpu=False)
  reader=imageio_ffmpeg.read_frames(out);meta=next(reader);frames=list(reader);assert len(frames)==12
+ import cv2
+ video=cv2.VideoCapture(out)
+ assert video.get(cv2.CAP_PROP_SAR_NUM)==1 and video.get(cv2.CAP_PROP_SAR_DEN)==1
+ video.release()
  pixels=np.frombuffer(frames[0],np.uint8).reshape((640,360,3));header=pixels[:66].astype(np.int16)
  assert np.count_nonzero(np.max(np.abs(header-np.array([32,32,32])),axis=2)<35)>10
  assert np.count_nonzero((pixels[:,:,0]>200)&(pixels[:,:,1]<40)&(pixels[:,:,2]<40))>150000
