@@ -32,7 +32,7 @@ export async function POST(req:Request){
         }
         if(data.length>MAX||!['image/jpeg','image/png','image/webp'].includes(mime))throw Error('JPG·PNG·WebP 사진을 선택하세요.')
         const image=sharp(data,{limitInputPixels:32000000}),meta=await image.metadata()
-        if(!meta.width||!meta.height||Math.min(meta.width,meta.height)<128||!['jpeg','png','webp'].includes(meta.format||'')||meta.pages&&meta.pages>1)throw Error('단일 원본 사진의 크기·형식을 확인하세요.')
+        if(!meta.width||!meta.height||Math.min(meta.width,meta.height)<256||!['jpeg','png','webp'].includes(meta.format||'')||meta.pages&&meta.pages>1)throw Error('단일 원본 사진은 짧은 변 256px 이상이어야 합니다. 크기·형식을 확인하세요.')
         const actualMime=meta.format==='jpeg'?'image/jpeg':'image/'+meta.format;if(actualMime!==mime)throw Error('사진 파일의 실제 형식이 다릅니다.')
         // Decode all pixels before accepting an original. Keep the original bytes.
         await image.stats()

@@ -29,7 +29,7 @@ test('multipart upload keeps authentication and lets the browser supply its boun
 function route(ports){const out={},code=ts.transpileModule(fs.readFileSync('app/api/commerce/source-photo/route.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText
  new Function('exports','require',code)(out,id=>id==='@/lib/stdCommerceIntegration'?{commercePrincipal:async()=>({owner:'qa@example.invalid',external:true,connection_id:'owned'}),commerceConnection:async(p,id)=>{if(id&&id!=='owned')throw Object.assign(Error('상품 연결'),{status:404});return{id:'owned'}},commerceBody:req=>req.json()}:id==='@/lib/commerceRequestOrigin'?load('lib/commerceRequestOrigin.ts'):id==='@/lib/shoppingProductSource'?{fetchPublicProduct:ports.fetch}:id==='@/lib/gcsStorage'?ports.storage:require(id));return out}
 test('photo route decodes real bytes, records exact original hash and preserves uploaded data',async()=>{
- const sharp=require('sharp'),raw=await sharp({create:{width:128,height:160,channels:3,background:'#555'}}).png().toBuffer(),sha=crypto.createHash('sha256').update(raw).digest('hex');let saved
+ const sharp=require('sharp'),raw=await sharp({create:{width:256,height:320,channels:3,background:'#555'}}).png().toBuffer(),sha=crypto.createHash('sha256').update(raw).digest('hex');let saved
  const handler=route({fetch:async()=>({raw,source:{content_type:'image/png',final_url:'https://store.example.com/p.png'}}),storage:{uploadGcsBuffer:async v=>{saved=v},createGcsSignedReadUrl:async()=> 'https://storage.example.com/signed'}})
  const inspect=await handler.POST(new Request('https://studio.example.com/api/commerce/source-photo',{method:'POST',body:JSON.stringify({connection_id:'owned',url:'https://store.example.com/p.png'})}))
  assert.equal(inspect.status,200);const a=await inspect.json();assert.equal(a.sha256,sha);assert.equal(a.id,'url-'+sha);assert.equal(saved,undefined)
@@ -53,4 +53,11 @@ test('explicit source count round-trips, rejects invalid scope, and leaves legac
  const scoped=validatedShoppingSettings({...old,image_count:5,video_scene_count:1});assert.equal(scoped.image_count,5);assert.equal(scoped.video_scene_count,1)
  for(const image_count of [3,7,5.5,'5'])assert.throws(()=>validatedShoppingSettings({...old,image_count}))
  assert.throws(()=>validatedShoppingSettings({...old,video_scene_count:2}))
+})
+
+test('registration rejects photos smaller than the downstream wearing-source requirement',async()=>{
+ const raw=await require('sharp')({create:{width:128,height:192,channels:3,background:'#555'}}).png().toBuffer()
+ const handler=route({fetch:async()=>({raw,source:{content_type:'image/png',final_url:'https://store.example.com/small.png'}}),storage:{uploadGcsBuffer:async()=>assert.fail('small source must not be saved')}})
+ const response=await handler.POST(new Request('https://studio.example.com/api/commerce/source-photo',{method:'POST',body:JSON.stringify({connection_id:'owned',url:'https://store.example.com/small.png'})}))
+ assert.equal(response.status,400);assert.match((await response.json()).error,/256px/)
 })
