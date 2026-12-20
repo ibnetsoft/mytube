@@ -5,7 +5,7 @@ import {ProductionPlanError,saveProductionPlan} from './stdAiChatProductionPlans
 import {shoppingProductionPlan} from './stdShoppingProduction'
 import {shoppingSettingsSummary,SHOPPING_AUTOMATION_CONTRACT,validatedShoppingSettings} from './stdShoppingSettings'
 import {commerceUuid,validatedCommerceProduct,validatedCommerceBrief,commerceCreativeSource,COMMERCE_BRIEF_CONTRACT} from './commerceCatalog'
-import {defaultAssetSelection} from './shoppingAssetLibrary'
+import {defaultAssetSelection,inferApparelKind,inferApparelGender,resolveShoppingAssets} from './shoppingAssetLibrary'
 
 type Principal={owner:string;connection_id?:string;external:boolean}
 const tokenPrefix='air_commerce_'
@@ -91,12 +91,14 @@ export async function commerceVideoPreview(p:Principal,id:string,body:any){
     const current=await commerceProduct(p,id)
     const source=validatedCommerceBrief({contract:COMMERCE_BRIEF_CONTRACT,connection_id:current.connection_id,product_id:id,product_revision:current.revision,variant_id:body.variant_id,product:current.product})
     const input=body.settings||{}
-    if(Object.keys(input).some(k=>!['audience','selling_points','format','visual_style','look','length_mode','target_seconds','assets','paid_voice_review','music'].includes(k)))error('지원하는 영상 설정만 입력하세요.')
+    if(Object.keys(input).some(k=>!['audience','selling_points','format','visual_style','look','length_mode','target_seconds','image_count','video_scene_count','assets','paid_voice_review','music'].includes(k)))error('지원하는 영상 설정만 입력하세요.')
     const settings=validatedShoppingSettings({contract:SHOPPING_AUTOMATION_CONTRACT,product_url:'',product_details:'',audience:'',selling_points:'',format:'auto',visual_style:'auto',look:'clean_studio',length_mode:'fixed',target_seconds:30,assets:defaultAssetSelection(),paid_voice_review:false,music:'none',...input,product_source:source})
     const settings_hash=hash(settings),creative=commerceCreativeSource(source)
+    const inferred={name:source.product.name,evidence:[{field:'category',value:source.product.category},{field:'description',value:source.product.description},...source.product.facts]}
+    const resolved=resolveShoppingAssets(settings.assets,inferApparelKind(inferred),`${current.connection_id}:${id}:${source.variant_id}`,inferApparelGender(inferred))
     const creative_hash=hash({...settings,product_source:{...creative,assets:creative.assets.map(({url,...a})=>a)}})
     return{product_id:id,product_revision:current.revision,connection_id:current.connection_id,variant_id:source.variant_id,settings,settings_hash,creative_hash,
-        summary:{...shoppingSettingsSummary(settings),product_name:source.product.name,sku:creative.variant.sku,options:creative.variant.options,source_photos:creative.assets.map(a=>({id:a.id,sha256:a.sha256,role:a.role})),structure:'도입 → 특징·사용 정보 → 선택 포인트',spoken_gap_seconds:0.17},confirmation_required:true}
+        summary:{...shoppingSettingsSummary(settings),model:resolved?.model.name||null,model_id:resolved?.model.id||null,template:resolved?.template.label||null,background:resolved?.background.label||null,product_name:source.product.name,sku:creative.variant.sku,options:creative.variant.options,source_photos:creative.assets.map(a=>({id:a.id,sha256:a.sha256,role:a.role})),structure:'도입 → 특징·사용 정보 → 선택 포인트',spoken_gap_seconds:0.17},confirmation_required:true}
 }
 export async function requestCommerceVideo(p:Principal,body:any){
     if(body.confirmed!==true||!commerceUuid(body.id)||!commerceUuid(body.product_id)||!/^[a-f0-9]{64}$/.test(body.expected_settings_hash||''))error('표시된 상품·영상 설정을 확인하고 제작 시작을 눌러 주세요.')
@@ -121,8 +123,10 @@ export async function commerceVideoStatus(p:Principal,id:string){
     if(row.run_id&&!run)error('연결된 제작 상태를 확인하지 못했습니다.',503)
     if(run&&run.plan_id!==row.plan_id)error('제작 요청의 설정 연결이 다릅니다.',503)
     const final=run?.state==='completed'&&commerceUuid(run.project_id)&&commerceUuid(run.final_asset_id)&&/^[a-f0-9]{64}$/.test(run.final_sha256||'')
+    const project=final?await read(db.from('std_projects').select('cover:project_payload->shorts_cover_design').eq('id',run.project_id).eq('employee_email',p.owner).maybeSingle()):null
+    const cover=project?.cover?.production_run_id===run?.id&&commerceUuid(project?.cover?.final_asset_id)?project.cover.final_asset_id:null
     return{...row,state:run?.state||row.state,stage:run?.stage||'admission',run_revision:run?.revision??null,detail:run?.detail||(row.state==='cancelled'?'제작 접수가 취소되었습니다.':row.detail||'제작 슬롯·워커 준비 대기'),
-        updated_at:run?.updated_at||row.updated_at,project_id:run?.project_id||null,result:final?{asset_id:run.final_asset_id,sha256:run.final_sha256,project_url:`/std?tab=render&projectId=${run.project_id}`,owner_video_url:`/api/std/projects/${run.project_id}/assets/file?assetId=${run.final_asset_id}`} :null,paid_voice_review:false}
+        updated_at:run?.updated_at||row.updated_at,project_id:run?.project_id||null,result:final?{asset_id:run.final_asset_id,sha256:run.final_sha256,project_url:`/std?tab=render&projectId=${run.project_id}`,owner_video_url:`/api/std/projects/${run.project_id}/assets/file?assetId=${run.final_asset_id}`,owner_cover_url:cover?`/api/std/projects/${run.project_id}/assets/file?assetId=${cover}`:null} :null,paid_voice_review:false}
 }
 export async function commerceVideoRequests(p:Principal,connectionId?:string){
     const c=await commerceConnection(p,connectionId)

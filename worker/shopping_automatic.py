@@ -19,6 +19,10 @@ def settings_for(value, message, owner=None):
     seconds = shopping.get('target_seconds')
     if type(seconds) is not int or not 10 <= seconds <= 180 or shopping.get('paid_voice_review') is not False or shopping.get('music') != 'none':
         raise ValueError('Invalid automatic shopping scope')
+    if shopping.get('image_count') is not None and (type(shopping['image_count']) is not int or not 4 <= shopping['image_count'] <= 6):
+        raise ValueError('Invalid shopping image count')
+    if shopping.get('video_scene_count') is not None and (type(shopping['video_scene_count']) is not int or shopping['video_scene_count'] != 1):
+        raise ValueError('Invalid shopping video count')
     looks = json.loads((ROOT/'auth-web/lib/shoppingVideoLooks.json').read_text(encoding='utf-8'))
     look = looks[shopping['look']]
     catalog = shopping.get('product_source')
@@ -40,6 +44,41 @@ def settings_for(value, message, owner=None):
     return {**value,'web_brief':brief,'duration_seconds':seconds,'duration_minutes':max(1,(seconds+59)//60),
             'output_format':{'version':1,'mode':'shorts','aspect_ratio':'9:16'},
             'shorts_production':{'version':1,'target_seconds':seconds,'structure':'explain'},'setting_country':'한국','era_region':'현대'}
+
+
+def shot_scope_task(request, workflow):
+    scope=(request.get('web_brief') or {}).get('shopping_automation') or {}
+    count=scope.get('image_count')
+    if count is None:
+        return ''
+    plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_asset_plan') or {}
+    ids=[s['scene_id'] for s in plan.get('planned_shots',[])]
+    return (f'Explicit source count: exactly {count} distinct scenes/images in source order. '
+        f'Canonical planned scene IDs: {ids}. Each detail is a separate scene, never a collage or combined detail scene. '
+        'Step 1: one script scene per planned shot; keep its duration/beat and distribute speech across them. '
+        'Step 2: exactly ONE image cut for EACH scene in the same order. '
+        f'Step 3: exactly {scope.get("video_scene_count",1)} selected video cut, preferably the payoff eyes-only gaze change. '
+        'Other scenes are still-image compositions; do not animate garment, head or hands. No invented unseen details.')
+
+
+def validate_shot_scope(index, value, request, workflow):
+    scope=(request.get('web_brief') or {}).get('shopping_automation') or {}
+    count=scope.get('image_count')
+    if count is None:
+        return
+    plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_asset_plan') or {}
+    ids=[s['scene_id'] for s in plan.get('planned_shots',[])]
+    if index == 0:
+        actual=[s['scene_id'] for s in value.get('scenes',[])]
+        if len(actual)!=count or ids and actual!=ids:
+            raise ValueError(f'승인한 이미지 {count}컷을 각각 독립 씬으로 구성하세요: {ids}')
+    elif index == 1:
+        expected=[s['scene_id'] for s in workflow['stages'][0]['output']['scenes']]
+        if [c['scene_id'] for c in value.get('cuts',[])] != expected:
+            raise ValueError('각 씬에 정확히 하나의 이미지 컷이 필요합니다. 상세 컷을 합치거나 추가 컷을 유실하지 마세요.')
+    elif index == 2 and scope.get('video_scene_count') is not None:
+        if sum(s.get('selected') is True for s in value.get('selections',[])) != scope['video_scene_count']:
+            raise ValueError('승인한 생성 영상 1컷을 선택하세요.')
 
 
 def prepare_media(report, request, runner, identity):

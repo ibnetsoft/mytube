@@ -4,14 +4,14 @@ import Image from 'next/image'
 import { ASSET_LABELS, SHOPPING_ASSET_LIBRARY as library, defaultAssetSelection, matchingShoppingModels, resolveShoppingAssets, type ModelGender, type ApparelKind, type ShoppingAssetSelection } from '@/lib/shoppingAssetLibrary'
 import { topicUiText } from '@/lib/topicUiText'
 
-export default function ShoppingAssetLibrary({locale,disabled,inferredKind,inferredGender,seed}:{locale:string;disabled:boolean;inferredKind:ApparelKind|null;inferredGender:ModelGender|null;seed:string}) {
+export default function ShoppingAssetLibrary({locale,disabled,inferredKind,inferredGender,seed,onSelectionChange}:{locale:string;disabled:boolean;inferredKind:ApparelKind|null;inferredGender:ModelGender|null;seed:string;onSelectionChange?:(selection:ShoppingAssetSelection)=>void}) {
     const ui=(text:string)=>topicUiText(locale,text)
     const [selection,setSelection]=useState(defaultAssetSelection)
     const [open,setOpen]=useState(false),[tab,setTab]=useState<'models'|'templates'|'backgrounds'>('models')
     let resolved:ReturnType<typeof resolveShoppingAssets>=null,error=''
     try{resolved=resolveShoppingAssets(selection,inferredKind,seed,inferredGender)}catch(e){error=e instanceof Error?e.message:'모델 선택을 확인하세요.'}
     const models=matchingShoppingModels(resolved?.effective_preferences||selection.preferences)
-    const update=(patch:Partial<ShoppingAssetSelection>)=>setSelection(old=>({...old,...patch}))
+    const update=(patch:Partial<ShoppingAssetSelection>)=>{const next={...selection,...patch};setSelection(next);onSelectionChange?.(next)}
     const kind=selection.mode==='tops'||selection.mode==='outerwear'?selection.mode:resolved?.garment_kind
     const templates=library.templates.filter(t=>!kind||t.garment_kind===kind)
     const tabs=[['models','실사모델'],['templates','착장 템플릿'],['backgrounds','배경']] as const

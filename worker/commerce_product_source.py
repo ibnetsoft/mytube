@@ -30,7 +30,7 @@ def input_fingerprint(value):
     return hashlib.sha256(json.dumps(validated_brief(value), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def analyze_product(value, runner, identity, notify, shopping_production=None, shopping_asset_selection=None, target_seconds=None, source_dir=None):
+def analyze_product(value, runner, identity, notify, shopping_production=None, shopping_asset_selection=None, target_seconds=None, source_dir=None, image_count=None):
     from worker.shopping_product_analysis import CONTRACT as REPORT_CONTRACT
     from worker.shopping_shorts_plan import recommend
     from worker.shopping_asset_library import bind_report
@@ -77,7 +77,7 @@ def analyze_product(value, runner, identity, notify, shopping_production=None, s
     # Catalog revision, stock and refreshed URLs must not recast an unchanged
     # product campaign. The source fingerprint still binds the exact revision.
     model_seed = ':'.join((brief['connection_id'], brief['product_id'], brief['variant_id']))
-    bind_report(report, shopping_asset_selection, model_seed, target_seconds)
+    bind_report(report, shopping_asset_selection, model_seed, target_seconds, image_count)
     report['analysis_fingerprint'] = hashlib.sha256(json.dumps(report, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     root = Path(source_dir) if source_dir else Path(__file__).resolve().parents[1] / 'output/shopping-product-sources'
     archive = root / ('catalog-' + fingerprint)

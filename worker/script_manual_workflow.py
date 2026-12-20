@@ -86,6 +86,10 @@ def package(workflow, request, applied=None):
         cuts=(workflow['stages'][1].get('output') or {}).get('cuts',[]) if len(workflow['stages'])>1 else []
         selected=(workflow['stages'][2].get('output') or {}).get('selections',[]) if len(workflow['stages'])>2 else []
         directions=(workflow['stages'][3].get('output') or {}).get('directions',[]) if len(workflow['stages'])>3 else []
+        from worker.shopping_automatic import validate_shot_scope
+        for index in range(min(3,len(workflow['stages']))):
+            output=workflow['stages'][index].get('output')
+            if output:validate_shot_scope(index,output,request,workflow)
         for scene in scenes:
             cut=next((c for c in cuts if c['scene_id']==scene['scene_id']),None)
             if cut:
@@ -163,15 +167,16 @@ def generate(index, request, workflow, identity, notify, runner=None):
             expected_selection = selection(request['web_brief'].get('shopping_production'))
             changed_plan = (saved['shopping_video_plan']['selection'] != expected_selection if saved.get('shopping_video_plan')
                             else expected_selection != selection())
-            changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection'))
+            image_count=(request['web_brief'].get('shopping_automation') or {}).get('image_count')
+            changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection')) or (saved.get('shopping_shot_scope') or {}).get('image_count') != image_count
             if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != fingerprint or changed_plan or changed_assets:
                 if index != 0:
                     raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')
                 workflow['shopping_product_analysis'] = analyze_catalog(catalog, runner, identity, notify,
                     shopping_production=request['web_brief'].get('shopping_production'),
-                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds')) if catalog else analyze_product(url, runner, identity, notify,
+                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'), image_count=image_count) if catalog else analyze_product(url, runner, identity, notify,
                     provided_details=details, shopping_production=request['web_brief'].get('shopping_production'),
-                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'))
+                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'), image_count=image_count)
             from worker.shopping_automatic import prepare_media
             prepare_media(workflow['shopping_product_analysis'],request,runner,identity)
             apply(request, workflow['shopping_product_analysis'])
@@ -206,6 +211,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
     from worker.generation_validation import validated_stage
     def validate_generated(value):
         validate(index, value, workflow)
+        from worker.shopping_automatic import validate_shot_scope
+        validate_shot_scope(index,value,request,workflow)
         from worker.flow_all_scenes import validate_stage
         validate_stage(index, value, request)
         if index == 0:
@@ -224,6 +231,7 @@ def generate(index, request, workflow, identity, notify, runner=None):
     from worker.flow_all_scenes import task_for
     step_task = task_for(index, request, TASKS[index])
     if (request.get('web_brief') or {}).get('shopping_automation'):
+        step_task+='\n'+__import__('worker.shopping_automatic',fromlist=['shot_scope_task']).shot_scope_task(request,workflow)
         step_task+='\nAutomatic shopping scope: use the confirmed creative constraints in web_brief. No further user stage approval is expected. For step 5 return zero SFX cues (no music/SFX requested). Do not invent measurements, benefits, reviews, discounts or before/after effects. The output remains a plan until real media generation.'
     value=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
         f'manual_{index+1}_{workflow["revision"]}',context,step_task + stage_task(index, request) + shopping_task,validate_generated)

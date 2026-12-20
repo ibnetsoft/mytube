@@ -1,12 +1,13 @@
 import {NextResponse} from 'next/server'
 import {commerceBody,commercePrincipal,commerceConnections,commerceProducts,saveCommerceProduct,commerceProduct,commerceVideoPreview,requestCommerceVideo,commerceVideoStatus,commerceVideoRequests,controlCommerceVideo} from '@/lib/stdCommerceIntegration'
+import {commerceSameOrigin} from '@/lib/commerceRequestOrigin'
 export const dynamic='force-dynamic'
 export const maxDuration=60
 const headers={'Cache-Control':'private, no-store'}
 async function handle(req:Request,{params}:{params:{path?:string[]}}){
     try{
         const p=await commercePrincipal(req),path=params.path||[],url=new URL(req.url),method=req.method
-        if(!p.external&&method!=='GET'&&req.headers.get('origin')&&req.headers.get('origin')!==url.origin)return NextResponse.json({error:'동일한 AIR Studio 화면에서 요청하세요.'},{status:403,headers})
+        if(!p.external&&method!=='GET'&&!commerceSameOrigin(req))return NextResponse.json({error:'동일한 AIR Studio 화면에서 요청하세요.'},{status:403,headers})
         const body=method==='POST'?await commerceBody(req):null
         let result:any
         if(path.length===1&&path[0]==='connections')result=await commerceConnections(p,body)

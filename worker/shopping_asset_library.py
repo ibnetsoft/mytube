@@ -115,7 +115,27 @@ def verified_library_files(plan):
     return files
 
 
-def bind_report(report, raw, seed, seconds=None):
+def scoped_shots(plan, image_count=None):
+    """Derive explicit sources without changing immutable library templates."""
+    base = copy.deepcopy(plan['template']['shots'])
+    if image_count is None:
+        return base
+    if type(image_count) is not int or not 4 <= image_count <= 6:
+        raise ValueError('상품 이미지 수는 4~6컷입니다.')
+    details = [('neckline', '목선', 'neckline'), ('shoulder', '어깨', 'shoulder seam'),
+               ('sleeve', '소매', 'sleeve and its visible stitching'), ('silhouette', '실루엣', 'visible front silhouette')]
+    if image_count == 4:
+        details = [('neckline', '목선·어깨', 'neckline and shoulder seam'), ('sleeve', '소매', 'sleeve and its visible stitching')]
+    details = details[:image_count-2]
+    weight = (1-base[0]['weight']-base[-1]['weight']) / len(details)
+    return [base[0], *[{**base[1], 'id': 'detail_'+key, 'label': label, 'weight': weight,
+        'direction': 'One distinct full-frame source shot of the source-visible '+feature+'. Preserve the reviewed selected garment geometry, color and stitching. No collage or invented hidden/rear detail.'}
+        for key, label, feature in details], base[-1]]
+
+
+def bind_report(report, raw, seed, seconds=None, image_count=None):
+    if image_count is not None:
+        report['shopping_shot_scope']={'contract':'shopping_shot_scope/v1','image_count':image_count}
     # Freeze even an auto selection that resolves to no apparel (e.g. electronics).
     if raw is not None:
         report['shopping_asset_selection']=selection(raw)
@@ -131,11 +151,14 @@ def bind_report(report, raw, seed, seconds=None):
         plan['product_image_candidate_urls']=[i.get('url') if isinstance(i,dict) else i for i in product.get('images',[])]
     if seconds:
         shots=[]; clock=0.0
-        for i,shot in enumerate(plan['template']['shots']):
-            end=round(clock+seconds*shot['weight'],3) if i<len(plan['template']['shots'])-1 else float(seconds)
-            shots.append({**shot,'scene_id':'shop_'+shot['id'],'shorts_beat':'hook' if i==0 else 'payoff' if i==len(plan['template']['shots'])-1 else 'core','planned_start':clock,'planned_end':end,'target_duration_seconds':round(end-clock,3)})
+        source_shots=scoped_shots(plan,image_count)
+        for i,shot in enumerate(source_shots):
+            end=round(clock+seconds*shot['weight'],3) if i<len(source_shots)-1 else float(seconds)
+            shots.append({**shot,'scene_id':'shop_'+shot['id'],'shorts_beat':'hook' if i==0 else 'payoff' if i==len(source_shots)-1 else 'core','planned_start':clock,'planned_end':end,'target_duration_seconds':round(end-clock,3)})
             clock=end
         plan['planned_shots']=shots
+        if image_count is not None:
+            plan['shot_scope']={'contract':'shopping_shot_scope/v1','image_count':image_count}
     report['shopping_asset_plan']=plan
 
 

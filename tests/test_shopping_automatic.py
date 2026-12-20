@@ -104,3 +104,36 @@ def test_portrait_framing_keeps_native_evidence_and_never_crops_product(tmp_path
     assert source.read_bytes()==raw and actual['native_generation_sha256']==sha
     assert actual['cropped'] is False and actual['sha256']==hashlib.sha256(target.read_bytes()).hexdigest()
     with Image.open(target) as image:assert image.size==(1080,1920)
+
+
+def test_explicit_shot_scope_rejects_collapsed_or_dropped_cuts_and_video_count():
+    req={'web_brief':{'shopping_automation':{'image_count':5,'video_scene_count':1}}}
+    ids=['hook','neck','shoulder','sleeve','payoff']
+    wf={'shopping_product_analysis':{'shopping_asset_plan':{'planned_shots':[{'scene_id':i} for i in ids]}},'stages':[{'output':{'scenes':[{'scene_id':i} for i in ids]}}]}
+    auto.validate_shot_scope(0,wf['stages'][0]['output'],req,wf)
+    with pytest.raises(ValueError):auto.validate_shot_scope(0,{'scenes':[{'scene_id':i} for i in ids[:3]]},req,wf)
+    cuts={'cuts':[{'scene_id':i} for i in ids]}
+    auto.validate_shot_scope(1,cuts,req,wf)
+    with pytest.raises(ValueError):auto.validate_shot_scope(1,{'cuts':cuts['cuts']+[cuts['cuts'][0]]},req,wf)
+    with pytest.raises(ValueError):auto.validate_shot_scope(2,{'selections':[{'selected':False}]},req,wf)
+    auto.validate_shot_scope(2,{'selections':[{'selected':True}]},req,wf)
+    auto.validate_shot_scope(0,{}, {'web_brief':{}}, {})
+
+
+@pytest.mark.parametrize('count',[4,5,6])
+def test_explicit_apparel_count_preserves_library_sources_and_clock(count):
+    from worker import shopping_asset_library as assets
+    chosen=settings()['shopping']['assets']
+    report={'input_fingerprint':'fixture','shopping_video_plan':{'apparel_kind':'tops'}}
+    original=copy.deepcopy(assets.LIBRARY['templates'])
+    assets.bind_report(report,chosen,'fixture',30,count)
+    plan=report['shopping_asset_plan'];shots=plan['planned_shots']
+    assert len(shots)==count and len({s['scene_id'] for s in shots})==count
+    assert shots[0]['planned_start']==0 and shots[-1]['planned_end']==30
+    assert sum(s['target_duration_seconds'] for s in shots)==pytest.approx(30)
+    assert assets.LIBRARY['templates']==original
+    assert len(assets.verified_library_files(plan))==2
+    legacy={'input_fingerprint':'fixture','shopping_video_plan':{'apparel_kind':'tops'}}
+    assets.bind_report(legacy,chosen,'fixture',30)
+    assert len(legacy['shopping_asset_plan']['planned_shots'])==3
+    assert 'shopping_shot_scope' not in legacy
