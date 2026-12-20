@@ -105,7 +105,6 @@ def gemini_video(job_id, spec, prompt, source, directory):
 
 def prepare_video(raw,directory,spec):
     import imageio_ffmpeg
-    from worker.ae_highlight_worker import _ffmpeg_executable
     reader=imageio_ffmpeg.read_frames(str(raw), input_params=["-threads","2"], output_params=["-threads","2"])
     try:info=next(reader)
     finally:reader.close()
@@ -117,6 +116,22 @@ def prepare_video(raw,directory,spec):
     width,height={(16,9):(1280,720),(9,16):(720,1280),(1,1):(960,960)}[(a,b)]
     if spec.get('provider')=='source_photo_motion' and (a,b)==(9,16):width,height=1080,1920
     target=directory/'clip.mp4'
+    if spec.get('provider')=='source_photo_motion':
+        # Already rendered on the exact24fps clock. Fractional -t transcoding
+        # used to drop the guard frame needed by cumulative final cut boundaries.
+        # Keep actual source frames; final composition trims them on its clock.
+        import cv2,math
+        cap=cv2.VideoCapture(str(raw));count=0;rate=cap.get(cv2.CAP_PROP_FPS)
+        while True:
+            ok,frame=cap.read()
+            if not ok:break
+            if frame.shape[:2]!=(height,width):raise ValueError('상품 원본 영상의 실제 프레임 크기가 다릅니다.')
+            count+=1
+        cap.release()
+        if abs(rate-24)>.001 or count<math.ceil(target_duration*24)+1:raise VideoNeedsAttention('상품 원본 영상의 실제 프레임 수가 최종 씬 시계보다 짧습니다.')
+        shutil.copyfile(raw,target)
+        return target,{'width':width,'height':height,'duration':count/24,'frames':count,'fps':24,'size':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
+    from worker.ae_highlight_worker import _ffmpeg_executable
     flow_clock=spec.get('execution_contract')=='flow_chrome_python/v1'
     if flow_clock:
         # Container average FPS can include the leading edit-list offset.

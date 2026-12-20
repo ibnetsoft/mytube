@@ -48,7 +48,7 @@ def test_actual_source_photo_motion_decodes_moves_and_retains_all_source_edges(t
  colors=[(255,0,0),(0,255,0),(0,0,255),(255,255,0)]
  for (x,y),color in zip([(2,2),(342,2),(2,622),(342,622)],colors):d.rectangle((x,y,x+15,y+15),fill=color)
  image.save(p)
- sha=hashlib.sha256(p.read_bytes()).hexdigest();spec={'execution_scope':'shopping_product/v1','provider':'source_photo_motion','scene_duration':.75,
+ sha=hashlib.sha256(p.read_bytes()).hexdigest();spec={'execution_scope':'shopping_product/v1','provider':'source_photo_motion','scene_duration':.75,'aspect':'9:16','duration':8,
  'shopping_product_motion':{'source_image_sha256':sha,'engine':'source_photo_motion','ai_video':False,'source_sha256':sha,'source_evidence':'visible source product','camera':{'kind':camera_kind}}}
  video,r=render_photo_motion(p,tmp_path,spec)
  assert video.is_file() and r['decoded_frames']==19 and r['first_last_changed_pixels_at_270x480']>100
@@ -61,5 +61,9 @@ def test_actual_source_photo_motion_decodes_moves_and_retains_all_source_edges(t
   rgb=cv2.cvtColor(frame,cv2.COLOR_BGR2RGB).astype(np.int16)
   for color in colors:assert np.count_nonzero(np.max(np.abs(rgb-np.array(color)),axis=2)<45)>30,'A source corner left the actual camera envelope'
  cap.release()
+ if camera_kind=='pan_down':
+  from worker.scene_video_generation import prepare_video
+  clip,info=prepare_video(video,tmp_path,spec)
+  assert clip.read_bytes()==video.read_bytes() and info['frames']==19 and info['duration']==19/24
  p.write_bytes(b'changed')
  with pytest.raises(ValueError,match='해시'):render_photo_motion(p,tmp_path,spec)

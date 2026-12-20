@@ -52,7 +52,7 @@ export async function POST(req:Request){
         if(!video||video.path!==`std-scene-video/${job.data.id}/clip.mp4`||!Number.isInteger(video.size)||video.size<=0||video.size>250*1024*1024
             ||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<360||video.height<360||video.width*video.height>16e6
             ||Math.abs(video.width/video.height-Number(input.aspect.split(':')[0])/Number(input.aspect.split(':')[1]))>.01
-            ||typeof video.duration!=='number'||video.duration<=0||video.duration>(input.provider==='source_photo_motion'?180:30)||!Number.isFinite(video.duration)
+            ||typeof video.duration!=='number'||video.duration<=0||video.duration>(input.provider==='source_photo_motion'?180+2/24:30)||!Number.isFinite(video.duration)
             ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
             return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
         if(m.production_run_id){
