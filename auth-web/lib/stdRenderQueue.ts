@@ -12,6 +12,7 @@ import { comicSettingsForProject, isComicProject, isWebtoonVideoProject, selectC
 import { motionForProject, motionOutputAspect, finalRenderMethod } from './stdMotionStudio'
 import { outputFormatForProject } from './stdOutputFormat'
 import { selectedCoverAsset, shortsSelectedVideoScenes } from './stdShortsProduction'
+import { freezePortraitSubtitles } from './stdPortraitSubtitles'
 import filmcraftFinalContract from './filmcraftNativeContract.json'
 import { assertRecordedSceneDirections } from './stdSceneExecution'
 import { subtitleGain } from './stdSpeechGain'
@@ -598,6 +599,8 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
     }
 
     const useSubtitles = !isNonverbalProject(project) && usesStandardSubtitles(project)
+    const portraitCaptions=shortsSelectedVideoScenes(project)!==null&&outputFormatForProject(project).aspect_ratio==='9:16'
+        ?freezePortraitSubtitles(subtitles,renderSettings):null
     const config = {
         project_id: pseudoProjectId,
         project_name: project.title || `Project ${pseudoProjectId}`,
@@ -610,10 +613,10 @@ async function buildLegacyRenderPackage(project: any, scenes: any[], assets: any
         audio_filename: audioFilename,
         audio_duration: isNonverbalProject(project) ? nonverbalTiming(project, scenes).duration : narrationIdentity?.duration_seconds || project.progress_payload?.audio_duration || null,
         images,
-        subtitles,
+        subtitles:portraitCaptions?.rows||subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, ...(shortsSelectedVideoScenes(project)!==null ? {subtitle_portrait_wrap:true} : {}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
+        render_settings: { ...renderSettings, ...portraitCaptions?.settings, subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), ...(isNonverbalProject(project) ? {timing_locked_indices: scenes.map((_: any, i: number) => i)} : {}) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
         image_effects: scenes.map((scene: any) => sceneMotion(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')),
@@ -854,6 +857,8 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
     }
 
     const useSubtitles = !isNonverbalProject(project) && usesStandardSubtitles(project)
+    const portraitCaptions=shortsSelectedVideoScenes(project)!==null&&outputFormatForProject(project).aspect_ratio==='9:16'
+        ?freezePortraitSubtitles(subtitles,renderSettings):null
     const finalConfig = {
         final_renderer:finalRenderMethod(project),
         ...(finalRenderMethod(project)==='filmcraft'?{final_renderer_contract:filmcraftFinalContract}:{}),
@@ -870,10 +875,10 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
             ? narrationIdentity?.duration_seconds || Number(audioAsset.metadata.subtitle_timeline[audioAsset.metadata.subtitle_timeline.length - 1].end)
             : project.progress_payload?.audio_duration || null,
         images,
-        subtitles,
+        subtitles:portraitCaptions?.rows||subtitles,
         worker_tts: workerTts,
         subtitle_sync_mode: 'preserve_subtitle_timings',
-        render_settings: { ...renderSettings, ...(shortsSelectedVideoScenes(project)!==null ? {subtitle_portrait_wrap:true} : {}), subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
+        render_settings: { ...renderSettings, ...portraitCaptions?.settings, subtitles_enabled: useSubtitles, scene_motion_speeds: scenes.map((scene: any) => sceneMotionSpeed(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')), timing_locked_indices: scenes.flatMap((s: any, i: number) => isNonverbalProject(project) || lipAssets.has(Number(s.scene_number)) ? [i] : []) },
         image_timing_starts: imageTimingStarts,
         scene_numbers: scenes.map((scene: any) => Number(scene.scene_number)),
         image_effects: scenes.map((scene: any) => sceneMotion(scene,shortsSelectedVideoScenes(project)!==null?'none':'zoom_in')),
