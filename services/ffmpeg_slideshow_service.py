@@ -797,7 +797,7 @@ def render_ffmpeg_slideshow(
         # Separate editable product labels get their own header; retain every
         # source pixel below it instead of covering faces or garment details.
         header_height=round(height*.1041667)
-        filters.append(f'[{current_label}]scale={width}:{height-header_height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:{header_height}:color=0xf4f3ef[productlayout]')
+        filters.append(f'[{current_label}]scale={width}:{height-header_height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:{header_height}:color=0xf4f3ef,setsar=1[productlayout]')
         current_label='productlayout'
     if subtitles or product_labels:
         fonts_dir = _prepare_fonts_dir(temp_dir, subtitle_settings or {})
