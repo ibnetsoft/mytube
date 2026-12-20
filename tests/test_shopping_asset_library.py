@@ -84,6 +84,36 @@ def test_selected_storyboard_clock_real_files_and_missing_product_guard(tmp_path
     with pytest.raises(ValueError):assets.verified_library_files(changed)
 
 
+def test_reviewed_product_variant_reaches_prompt_context_and_template_clock(tmp_path):
+    from worker.shorts_production import planning
+    photo=tmp_path/'fixture.jpg';Image.new('RGB',(300,400),(31,31,31)).save(photo)
+    sha=hashlib.sha256(photo.read_bytes()).hexdigest();url='https://images.example.com/black.jpg'
+    saved=report(chosen());saved['product']={'selected_options':{'color_code':'09','color_name':'BLACK'},'images':[{'url':url}]}
+    source={'local_file':str(photo),'sha256':sha,'product_fingerprint':saved['input_fingerprint'],'source_url':url,'variant':{'color_code':'09'},'review':{'status':'approved','source_sha256':sha}}
+    views={role:copy.deepcopy(source) for role in saved['shopping_asset_plan']['source_requirements']}
+    context=assets.bind_product_views(saved,views)
+    assert context['shopping_product_reference_files']==[str(photo.resolve())]
+    assert saved['shopping_asset_plan']['status']=='references_prepared_product_images_reviewed'
+    changed=copy.deepcopy(views);changed['front']['variant']['color_code']='69'
+    with pytest.raises(ValueError,match='색상'):assets.prepare_imagegen_arguments(saved['shopping_asset_plan'],changed,'fixture only')
+    changed=copy.deepcopy(views);changed['front']['source_url']='https://images.example.com/navy.jpg'
+    with pytest.raises(ValueError):assets.prepare_imagegen_arguments(saved['shopping_asset_plan'],changed,'fixture only')
+    r={'output_format':{'version':1,'mode':'shorts','aspect_ratio':'9:16'},'shorts_production':{'version':1,'target_seconds':30,'structure':'explain'},'web_brief':{'content_type':'shopping_shorts'},'shopping_asset_plan':saved['shopping_asset_plan']}
+    assert planning(r)['beat_seconds']=={'hook':6,'core':16.5,'payoff':7.5}
+    r['web_brief']={};assert planning(r)['beat_seconds']=={'hook':3,'core':23,'payoff':4}
+
+
+def test_shopping_manual_handoff_materializes_selected_prompts_without_changing_longform():
+    from worker import script_manual_workflow as manual
+    from tests.test_script_manual_workflow import SCRIPT,OUTPUTS
+    w={'stages':[{'output':copy.deepcopy(SCRIPT)},{'output':copy.deepcopy(OUTPUTS[1])},{'output':copy.deepcopy(OUTPUTS[2])},{'output':copy.deepcopy(OUTPUTS[3])}]}
+    original=manual.package(copy.deepcopy(w),{})
+    result=manual.package(w,{'web_brief':{'content_type':'shopping_shorts'}})
+    assert 'image_prompt' not in original['structure']['scenes'][0]
+    assert result['structure']['scenes'][0]['image_prompt']==OUTPUTS[1]['cuts'][0]['image_prompt']
+    assert result['structure']['scenes'][0]['video_prompt_required'] is OUTPUTS[2]['selections'][0]['selected']
+
+
 @pytest.mark.parametrize('mode',['tops','auto'])
 def test_real_manual_path_freezes_assets_and_reference_attachments(monkeypatch,tmp_path,mode):
     from tests.test_shopping_product_analysis import Runner,page,URL

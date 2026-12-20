@@ -4,7 +4,7 @@ import { inferApparelGender, inferApparelKind, SHOPPING_ASSET_LIBRARY, shoppingA
 export const SHOPPING_CATALOG = catalog
 export type ShoppingSelection = { version: 1; format: string; visual_style: string }
 export type ProductEvidence = { id: string; field: string; value: string; source: string }
-export type ShoppingProduct = { name: string; evidence: ProductEvidence[]; images: unknown[]; unknown_fields?: string[] }
+export type ShoppingProduct = { name: string; evidence: ProductEvidence[]; images: unknown[]; unknown_fields?: string[]; selected_options?: Record<string,string|null>; shared_detail_images?: string[] }
 const formats: Record<string, { label: string; structure: string; beats: string[] }> = catalog.formats
 const visuals: Record<string, { label: string; direction: string }> = catalog.visual_styles
 export function shoppingSelection(raw: unknown): ShoppingSelection {
@@ -41,6 +41,7 @@ export function recommendShopping(product: ShoppingProduct, raw?: unknown) {
     if (format === 'before_after') missing.push('same_condition_before_after_evidence')
     return {
         contract: 'shopping_shorts_plan/v1', product_name: product.name, category, apparel_kind: category.id==='fashion' ? inferApparelKind(product) : null, apparel_model_gender: category.id==='fashion' ? inferApparelGender(product) : null,
+        selected_options:product.selected_options||null,
         recommended: { format: recommendedFormat, visual_style: recommendedVisual }, selection,
         format, format_label: formats[format].label, visual_style: visual, visual_label: visuals[visual].label,
         structure: formats[format].structure, beats: formats[format].beats, visual_direction: visuals[visual].direction,

@@ -16,8 +16,26 @@ export type PreparedTopicLike = {
     video_scenes?: number | null
 }
 
+function isManualShopping(topic:PreparedTopicLike) {
+    const s=topic?.pregenerated_structure
+    return s?.manual_workflow_contract==='script_manual_workflow/v1'&&s?.shopping_product_analysis?.contract==='shopping_product_analysis/v1'&&s?.shopping_video_plan?.contract==='shopping_shorts_plan/v1'
+}
+export function hasReadyManualShoppingPrompts(topic:PreparedTopicLike):boolean {
+    if(!isManualShopping(topic)||topic.pregenerated_structure_status!=='ready')return false
+    const s=topic.pregenerated_structure,format=s.output_format||s.render_settings?.output_format,profile=s.shorts_production
+    if(format?.version!==1||format.mode!=='shorts'||format.aspect_ratio!=='9:16'||profile?.version!==1||!Number.isInteger(profile.target_seconds)||profile.target_seconds<10||profile.target_seconds>180)return false
+    const scenes=s.scenes,cuts=s.manual_image_prompts?.cuts,videos=s.manual_video_directions?.selections
+    if(!Array.isArray(scenes)||!scenes.length||!Array.isArray(cuts)||cuts.length!==scenes.length||!Array.isArray(videos)||videos.length!==cuts.length)return false
+    if(new Set(scenes.map((r:any)=>r.scene_id)).size!==scenes.length||new Set(cuts.map((r:any)=>r.cut_id)).size!==cuts.length)return false
+    return cuts.every((cut:any,i:number)=>cut.scene_id===scenes[i].scene_id&&String(cut.image_prompt||'').trim().length>=120&&scenes[i].image_prompt===cut.image_prompt&&
+        videos[i].cut_id===cut.cut_id&&typeof videos[i].selected==='boolean'&&
+        (videos[i].selected?String(videos[i].video_prompt||'').trim().length>=300&&scenes[i].video_prompt===videos[i].video_prompt:!String(scenes[i].video_prompt||'').trim()))
+}
+
 export function hasReadySceneMediaPrompts(topic: PreparedTopicLike): boolean {
     if (isNonverbalProject(topic)) return topic?.pregenerated_structure_status === 'ready' && hasReadyNonverbalPlan(topic)
+    // Individual source-bound shopping shots do not consume a longform 2x2 grid.
+    if(isManualShopping(topic))return hasReadyManualShoppingPrompts(topic)
     const structure = topic?.pregenerated_structure
     const scenes = Array.isArray(structure?.scenes) ? structure.scenes : []
     if (topic?.pregenerated_structure_status !== 'ready' || !structure || scenes.length === 0) return false
@@ -83,8 +101,7 @@ export function isPreparedUserTopic(topic: PreparedTopicLike): boolean {
     return topic?.status === 'pending'
         && !String(topic?.assigned_at || '').trim()
         && String(topic?.generated_title || '').trim().length > 0
-        && topic?.category_id !== null
-        && topic?.category_id !== undefined
+        && ((topic?.category_id !== null && topic?.category_id !== undefined)||hasReadyManualShoppingPrompts(topic))
         && scriptReady
         && structureReady
         && hasReadySceneMediaPrompts(topic)

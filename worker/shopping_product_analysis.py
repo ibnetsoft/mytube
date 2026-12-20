@@ -79,6 +79,11 @@ def _page_key(value, base):
 
 def extract_product(html, final_url):
     soup = BeautifulSoup(html, 'html.parser')
+    from worker.shopping_product_adapters import uniqlo_product
+    try:
+        adapted=uniqlo_product((s.get_text() for s in soup.find_all('script')[:32]),final_url)
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+        raise ProductSourceError('선택한 상품·색상 옵션의 공개 상세 데이터를 확인하지 못했습니다.') from exc
     candidates = []
     for index, script in enumerate(soup.select('script[type="application/ld+json"]')[:32]):
         raw = script.string or script.get_text()
@@ -95,9 +100,11 @@ def extract_product(html, final_url):
     unique = {}
     for product, path in matching or candidates:
         unique.setdefault(json.dumps(product, sort_keys=True, ensure_ascii=False), (product, path))
-    if len(unique) > 1:
+    if not adapted and len(unique) > 1:
         raise ProductSourceError('페이지에 여러 상품이 있어 대상 상품을 식별하지 못했습니다. 단일 상품 상세 URL을 입력하세요.')
     product, path = next(iter(unique.values())) if unique else ({}, '')
+    if adapted:
+        product,path=adapted['product'],adapted['source']
     title = _text(soup.title.get_text() if soup.title else '')
     if not product and (soup.select_one('input[type="password"], iframe[src*="recaptcha"]')
             or re.search(r'access denied|verify.{0,20}human|captcha|접근.{0,8}차단|로봇.{0,8}확인', title, re.I)):
@@ -139,7 +146,7 @@ def extract_product(html, final_url):
                 f'{path}.additionalProperty[{index}]')
     offers = []
     raw_offers = _rows(product.get('offers'))[:8]
-    if not raw_offers and meta('product:price:amount'):
+    if not adapted and not raw_offers and meta('product:price:amount'):
         raw_offers = [{'price': meta('product:price:amount'), 'priceCurrency': meta('product:price:currency')}]
     for index, offer in enumerate(raw_offers):
         if not isinstance(offer, dict):
@@ -176,15 +183,16 @@ def extract_product(html, final_url):
             images.append({'url': url, 'source': source, 'role': role, 'review_status': 'url_only_not_pixel_reviewed'})
     for index, value in enumerate(_rows(product.get('image'))[:8]):
         image(value, f'{path}.image[{index}]')
-    image(meta('og:image'), 'meta:og:image')
-    for area in soup.select('#prdDetail, #productDetail, #product-detail, .product-detail, [itemprop="description"]')[:3]:
+    if not adapted:image(meta('og:image'), 'meta:og:image')
+    for area in ([] if adapted else soup.select('#prdDetail, #productDetail, #product-detail, .product-detail, [itemprop="description"]')[:3]):
         for img in area.select('img')[:20]:
             image(img.get('data-src') or img.get('data-original') or img.get('src'), 'html:product-detail:img', 'detail')
     missing = [field for field, present in [('brand', bool(details.get('brand'))), ('price', bool(offers)),
         ('currency', bool(offers) and all(o['currency'] for o in offers)), ('description', bool(description)), ('images', bool(images)),
         ('specifications', any(f['field'] in ('specification', 'material', 'size', 'weight', 'width', 'height', 'depth') for f in facts))] if not present]
     return {'name': name, 'description': description, 'offers': offers, 'images': images, 'evidence': facts,
-        'unknown_fields': missing, 'extraction_method': 'jsonld_product' if product else 'page_metadata_only',
+        **({'selected_options':adapted['selected_options'],'shared_detail_images':adapted['shared_detail_images']} if adapted else {}),
+        'unknown_fields': missing, 'extraction_method': 'public_product_state' if adapted else 'jsonld_product' if product else 'page_metadata_only',
         'limitations': ['seller_claims_not_independently_tested', 'prices_are_fetch_time_and_option_dependent',
             'image_only_details_not_extracted', 'images_not_downloaded_or_pixel_reviewed']}
 

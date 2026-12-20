@@ -11,6 +11,7 @@ export type ApparelKind = 'tops' | 'outerwear'
 export type ModelGender = 'female' | 'male'
 export function inferApparelGender(product: { name: string; evidence: { field: string; value: string }[] }): ModelGender | null {
     const text=[product.name,...product.evidence.filter(e=>e.field==='category').map(e=>e.value)].join(' ').normalize('NFKC').toLowerCase()
+    if(/남녀공용|젠더리스|\bunisex\b|\bgenderless\b/.test(text))return null
     const female=/(여성|여자|여성용|\bwomen(?:'s)?\b|\bfemale\b|\bladies\b)/.test(text)
     const male=/(남성|남자|남성용|\bmen(?:'s)?\b|\bmale\b)/.test(text)
     return female===male ? null : female ? 'female' : 'male'

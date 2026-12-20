@@ -16,6 +16,7 @@ DIRECTIVE = ('[Shopping asset library] Use the frozen shopping_asset_plan for se
     'Preserve this exact model face/body/age; replace only wardrobe with the exact reviewed product variant. '
     'Use actual reviewed product front and detail sources, keeping neckline, color, print, logo, closure, pocket and sleeve geometry. '
     'Unreviewed product URLs do not authorize a wearing image. Missing product views stay needs_source; never invent a back, lining, fabric or measured fit. '
+    'At SCRIPT PLANNING time, retain the requested model-wearing composition and mark missing views as required source preparation. Do not replace the whole realistic clothing showcase with generic cards/diagrams merely because production review is a later stage. '
     'Each template shot becomes a source-bound scene/cut with hook/core/payoff and a planned share of the confirmed duration. '
     'Use fixed-camera readable shots, brief local hand/gaze changes and motivated cuts; no walking cycles, sliding figures or a rectangle carrying background pixels. '
     'Visual fitting is illustrative, not proof of size or performance. Plan preparation is not actual try-on generation or approval. ')
@@ -64,6 +65,7 @@ def matching_models(prefs):
 
 def infer_gender(product):
     text=unicodedata.normalize('NFKC',' '.join([product['name'],*[f['value'] for f in product['evidence'] if f['field']=='category']])).lower()
+    if re.search(r'남녀공용|젠더리스|\bunisex\b|\bgenderless\b',text,re.ASCII):return None
     female=bool(re.search(r"여성|여자|여성용|\bwomen(?:'s)?\b|\bfemale\b|\bladies\b",text,re.ASCII))
     male=bool(re.search(r"남성|남자|남성용|\bmen(?:'s)?\b|\bmale\b",text,re.ASCII))
     return None if female==male else 'female' if female else 'male'
@@ -121,6 +123,11 @@ def bind_report(report, raw, seed, seconds=None):
         return
     verified_library_files(plan)
     plan['product_fingerprint']=report['input_fingerprint']
+    product=report.get('product') or {}
+    options=product.get('selected_options') or report['shopping_video_plan'].get('selected_options')
+    if options:
+        plan['selected_options']=copy.deepcopy(options)
+        plan['product_image_candidate_urls']=[i.get('url') if isinstance(i,dict) else i for i in product.get('images',[])]
     if seconds:
         shots=[]; clock=0.0
         for i,shot in enumerate(plan['template']['shots']):
@@ -138,10 +145,39 @@ def selection_changed(report, raw):
 
 def stage_context(report):
     plan=report.get('shopping_asset_plan')
-    return {'shopping_asset_plan':copy.deepcopy(plan),'shopping_library_reference_files':verified_library_files(plan)} if plan else {}
+    if not plan:return {}
+    result={'shopping_asset_plan':copy.deepcopy(plan),'shopping_library_reference_files':verified_library_files(plan)}
+    if plan.get('product_views'):
+        args=prepare_imagegen_arguments(plan,plan['product_views'],'Source-bound prompt preparation only.',wearing_reference=plan.get('wearing_reference'))
+        wearing=[str(Path(plan['wearing_reference']['local_file']).resolve())] if plan.get('wearing_reference') else []
+        result['shopping_wearing_reference_files']=wearing
+        result['shopping_product_reference_files']=[p for p in args['referenced_image_paths'] if p not in result['shopping_library_reference_files']+wearing]
+    return result
 
 
-def prepare_imagegen_arguments(plan, product_views, prompt):
+def bind_product_views(report, views):
+    """The production operator binds actual reviewed sources before image prompt/generation work."""
+    plan=report.get('shopping_asset_plan')
+    if not plan:raise ValueError('이 상품에 적용할 모델·착장 템플릿이 없습니다.')
+    product=report.get('product') or {}
+    if product.get('selected_options'):
+        plan['selected_options']=copy.deepcopy(product['selected_options'])
+        plan['product_image_candidate_urls']=[i.get('url') if isinstance(i,dict) else i for i in product.get('images',[])]
+    prepare_imagegen_arguments(plan,views,'Validate actual product reference handoff only.')
+    plan['product_views']=copy.deepcopy(views)
+    plan['status']='references_prepared_product_images_reviewed'
+    return stage_context(report)
+
+
+def bind_wearing_reference(report, reference):
+    plan=report.get('shopping_asset_plan') or {}
+    prepare_imagegen_arguments(plan,plan.get('product_views'), 'Validate one actual wearing reference, not all cuts or final output.',wearing_reference=reference)
+    plan['wearing_reference']=copy.deepcopy(reference)
+    plan['status']='one_wearing_reference_reviewed'
+    return stage_context(report)
+
+
+def prepare_imagegen_arguments(plan, product_views, prompt, *, wearing_reference=None):
     """Prepare real attachments only after source-bound product pixel review by the assigned operator."""
     from PIL import Image
     files=verified_library_files(plan)
@@ -157,9 +193,20 @@ def prepare_imagegen_arguments(plan, product_views, prompt):
         digest=hashlib.sha256(path.read_bytes()).hexdigest()
         if digest in forbidden or digest!=source.get('sha256') or review.get('status')!='approved' or review.get('source_sha256')!=digest or source.get('product_fingerprint')!=plan['product_fingerprint']:
             raise ValueError('실제 상품·옵션에 묶인 이미지 검수가 필요합니다: '+role)
+        if plan.get('selected_options'):
+            expected=plan['selected_options'];variant=source.get('variant') or {}
+            if variant.get('color_code')!=expected.get('color_code') or source.get('source_url') not in plan.get('product_image_candidate_urls',[]):
+                raise ValueError('선택한 상품 색상과 해당 원본 이미지가 일치하지 않습니다: '+role)
         with Image.open(path) as image:
             image.load()
             if min(image.size)<256:
                 raise ValueError('상품 사진의 해상도가 부족합니다: '+role)
         files.append(str(path.resolve()))
+    if wearing_reference:
+        ref=wearing_reference;path=Path(ref.get('local_file') or '');review=ref.get('review') or {}
+        digest=hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        if not digest or digest!=ref.get('sha256') or digest in forbidden or review.get('source_sha256')!=digest or review.get('status')!='approved' or ref.get('product_fingerprint')!=plan['product_fingerprint'] or ref.get('model_id')!=plan['model']['id']:
+            raise ValueError('이 모델·상품에 묶인 실제 착장 기준 이미지 검수가 필요합니다.')
+        with Image.open(path) as image:image.load()
+        files.insert(0,str(path.resolve()))
     return {'prompt':DIRECTIVE+'\n'+prompt,'referenced_image_paths':list(dict.fromkeys(files)),'transparent_background':False}

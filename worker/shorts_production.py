@@ -41,7 +41,13 @@ def planning(request):
     selected = profile(request)
     if not selected: return None
     target = selected['target_seconds']; hook = min(5, max(2, round(target * .1))); payoff = min(10, max(2, round(target * .15)))
-    return {**selected, 'timing_basis': 'planned_not_recorded', 'beat_seconds': {'hook': hook, 'core': target-hook-payoff, 'payoff': payoff},
+    beats={'hook':hook,'core':target-hook-payoff,'payoff':payoff}
+    assets=request.get('shopping_asset_plan') or {}
+    if (request.get('web_brief') or {}).get('content_type')=='shopping_shorts' and assets.get('contract')=='shopping_asset_plan/v1':
+        shots=assets.get('planned_shots') or []
+        if shots and abs(sum(s['target_duration_seconds'] for s in shots)-target)<.001:
+            beats={b:sum(s['target_duration_seconds'] for s in shots if s['shorts_beat']==b) for b in ('hook','core','payoff')}
+    return {**selected, 'timing_basis': 'planned_not_recorded', 'beat_seconds': beats,
             'structure_direction': STRUCTURES[selected['structure']], 'dialogue_gap_seconds': .17,
             'image_direction': PORTRAIT}
 

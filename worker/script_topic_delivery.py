@@ -297,7 +297,7 @@ def complete_candidate(identity, candidate, request, runner, directory, notify=l
 def topic_row(identity, package, request):
     structure = package['structure']
     return {'topic': package.get('generated_title') or request['title'],
-        'generated_title': package.get('generated_title') or request['title'], 'category_id': int(request['category_id']),
+        'generated_title': package.get('generated_title') or request['title'], 'category_id': (int(request['category_id']) if request.get('category_id') else None) if (request.get('web_brief') or {}).get('content_type')=='shopping_shorts' else int(request['category_id']),
         'language': request['language'], 'status': 'pending', 'assigned_at': None, 'assigned_employee_email': '',
         'assigned_script_style': request.get('script_style', 'story'), 'assigned_image_style': request.get('image_style'),
         'recommended_duration_minutes': request['duration_minutes'], 'assigned_duration_minutes': request['duration_minutes'],

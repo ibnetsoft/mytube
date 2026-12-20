@@ -48,6 +48,7 @@ export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Rec
         {result&&<div role="status" className="space-y-3 rounded-lg bg-cyan-950/30 p-4 text-sm">
             {result.source.acquisition==='user_submission_only'&&<p className="text-amber-200">{ui('판매페이지를 읽지 못해 직접 입력한 상품 설명으로 추천했습니다. 페이지 검증 결과가 아닙니다.')}</p>}
             <p className="font-semibold break-words">{result.plan.product_name}</p>
+            {result.plan.selected_options&&<p>{ui('선택 옵션')}: {result.plan.selected_options.color_code} {result.plan.selected_options.color_name} · {result.plan.selected_options.size_name}</p>}
             <p>{ui('상품 분류')}: {ui(result.plan.category.label)} · {ui(result.plan.category.confidence==='supported'?'상품 정보에 근거':result.plan.category.confidence==='tentative'?'잠정 분류':'분류 확인 필요')}</p>
             <p>{ui('적용할 구성')}: {ui(formats[selectedFormat].label)} · {ui(visuals[selectedVisual].label)}</p>
             <ol className="list-decimal space-y-1 pl-5">{formats[selectedFormat].beats.map(beat=><li key={beat}>{ui(beat)}</li>)}</ol>

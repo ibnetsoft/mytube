@@ -7,6 +7,7 @@ import { gunzipSync, inflateSync } from 'node:zlib'
 import ipaddr from 'ipaddr.js'
 import { loadBuffer, load } from 'cheerio'
 import { recommendShopping, type ProductEvidence, type ShoppingProduct } from './shoppingShorts'
+import { uniqloProduct } from './shoppingProductAdapters'
 
 const MAX = 4 * 1024 * 1024
 export class ProductReadError extends Error {
@@ -85,7 +86,9 @@ export async function fetchPublicProduct(value: string) {
 export function extractShoppingProduct(raw: Buffer, finalUrl: string, providedDetails = '', contentType = ''): ShoppingProduct {
     const charset = /charset=["\s']*([\w-]+)/i.exec(contentType)?.[1]
     const $ = loadBuffer(raw, { encoding: { defaultEncoding: 'utf-8', ...(charset ? { transportLayerEncodingLabel: charset } : {}) } }), candidates: any[] = []
-    const text = (v: any, limit = 2400) => typeof v === 'string' || typeof v === 'number' ? load(String(v)).text().replace(/\s+/g, ' ').trim().slice(0, limit) : ''
+    const text = (v: any, limit = 2400) => typeof v === 'string' || typeof v === 'number' ? load(String(v).replace(/<br\s*\/?>/gi,' ')).text().replace(/\s+/g, ' ').trim().slice(0, limit) : ''
+    let adapted:ReturnType<typeof uniqloProduct>=null
+    try{adapted=uniqloProduct($('script').slice(0,32).toArray().map(s=>$(s).text()),finalUrl)}catch{throw new ProductReadError('선택한 상품·색상 옵션의 공개 상세 데이터를 확인하지 못했습니다.')}
     const rows = (v: any) => Array.isArray(v) ? v : v == null ? [] : [v]
     function walk(v: any, depth = 0) {
         if (depth > 12 || !v) return
@@ -98,27 +101,27 @@ export function extractShoppingProduct(raw: Buffer, finalUrl: string, providedDe
     const key = (value: string) => { try { const u = new URL(value, finalUrl); for (const k of [...u.searchParams.keys()]) if (/^(utm_|ref$|ref_$|fbclid$|gclid$)/i.test(k)) u.searchParams.delete(k); u.hash=''; u.pathname=u.pathname.replace(/\/$/,''); return u.href } catch { return '' } }
     const matches = candidates.filter(p => [p.url,...rows(p.offers).map(o=>o?.url)].some(v => v && key(v) === key(finalUrl)))
     const unique = [...new Map((matches.length ? matches : candidates).map(p => [JSON.stringify(p),p])).values()]
-    if (unique.length > 1) throw new ProductReadError('여러 상품이 있는 페이지입니다. 단일 상품 상세 URL을 입력하세요.')
-    const p = unique[0] || {}, meta = (name: string) => text($(`meta[property="${name}"],meta[name="${name}"]`).first().attr('content'))
+    if (!adapted && unique.length > 1) throw new ProductReadError('여러 상품이 있는 페이지입니다. 단일 상품 상세 URL을 입력하세요.')
+    const p = adapted?.product || unique[0] || {}, source=adapted?.source||'jsonld', meta = (name: string) => text($(`meta[property="${name}"],meta[name="${name}"]`).first().attr('content'))
     if (!unique.length && ($('input[type="password"],iframe[src*="recaptcha"]').length || /access denied|captcha|verify.{0,20}human|접근.{0,8}차단/i.test($('title').text()))) throw new ProductReadError('상품 페이지에 로그인 또는 접근 확인이 필요합니다. 공개 상품 자료를 사용하세요.')
     const evidence: ProductEvidence[] = []
     const add = (field: string, value: any, source: string) => { const v=text(value); if (v && evidence.length < 48) evidence.push({id:`fact-${evidence.length+1}`,field,value:v,source}) }
     const name = text(p.name) || meta('og:title')
     if (!name) throw new ProductReadError('상품명을 확인하지 못했습니다. 단일 상품 상세 URL을 입력하세요.')
-    add('name', name, p.name ? 'jsonld:name' : 'meta:og:title')
+    add('name', name, p.name ? `${source}:name` : 'meta:og:title')
     let description = text(p.description) || meta('og:description') || meta('description')
     if (/^smarter shopping,? better living!?\s*aliexpress\.com\.?$/i.test(description)) description = ''
-    add('description', description, p.description ? 'jsonld:description' : 'meta:description')
-    for (const field of ['category','model','material','size','brand','color','weight','width','height','depth']) for (const v of rows(p[field]).slice(0,6)) add(field, typeof v==='object' ? v?.name || v?.value : v, `jsonld:${field}`)
-    for (const prop of rows(p.additionalProperty).slice(0,20)) if (prop?.name && prop?.value != null) add('specification', `${text(prop.name)}: ${text(prop.value)} ${text(prop.unitText)}`, 'jsonld:additionalProperty')
+    add('description', description, p.description ? `${source}:description` : 'meta:description')
+    for (const field of ['category','sku','model','material','size','brand','color','weight','width','height','depth']) for (const v of rows(p[field]).slice(0,6)) add(field, typeof v==='object' ? v?.name || v?.value : v, `${source}:${field}`)
+    for (const prop of rows(p.additionalProperty).slice(0,20)) if (prop?.name && prop?.value != null) add('specification', `${text(prop.name)}: ${text(prop.value)} ${text(prop.unitText)}`, `${source}:additionalProperty`)
     const extra = text(providedDetails,12000)
     for(let start=0;start<extra.length;start+=2400) evidence.push({ id:`provided-${start/2400+1}`,field:'provided_detail',value:extra.slice(start,start+2400),source:'user_submission:product_details_not_page_verified' })
     const images = new Set<string>()
     const image=(v:any)=>{const value=typeof v==='object'&&v ? v.contentUrl||v.url : v;if(typeof value!=='string'||!value.trim()||images.size>=12)return;try{images.add(publicProductUrl(new URL(value.trim(),finalUrl).href).href)}catch{/* unsupported image URL */}}
-    for (const v of [...rows(p.image).slice(0,8),meta('og:image')]) image(v)
-    $('#prdDetail,#productDetail,#product-detail,.product-detail,[itemprop="description"]').slice(0,3).each((_,area)=>{$(area).find('img').slice(0,20).each((_,img)=>image($(img).attr('data-src')||$(img).attr('data-original')||$(img).attr('src')))})
+    for (const v of [...rows(p.image).slice(0,8),...(!adapted?[meta('og:image')]:[])]) image(v)
+    if(!adapted)$('#prdDetail,#productDetail,#product-detail,.product-detail,[itemprop="description"]').slice(0,3).each((_,area)=>{$(area).find('img').slice(0,20).each((_,img)=>image($(img).attr('data-src')||$(img).attr('data-original')||$(img).attr('src')))})
     const unknown_fields = [!description && 'description',!images.size && 'images',!evidence.some(f=>f.field==='specification') && 'specifications'].filter(Boolean) as string[]
-    return { name,evidence,images:[...images],unknown_fields }
+    return { name,evidence,images:[...images],unknown_fields,...(adapted?{selected_options:adapted.selected_options,shared_detail_images:adapted.shared_detail_images}:{}) }
 }
 export async function previewShoppingProduct(url: string, details = '') {
     const requested = publicProductUrl(url).href

@@ -1,0 +1,15 @@
+{
+  "pdp":{"product":"E465185-000-00"},
+  "selection":{"E465185-000":{"colorDisplayCode":"09","sizeDisplayCode":"004"}},
+  "entity":{"pdpEntity":{"E465185-000-00":{"product":{
+    "productId":"E465185-000","priceGroup":"00","name":"젠더리스 크루넥T(5부)",
+    "genderCategory":"UNISEX","breadcrumbs":{"gender":{"locale":"MEN"},"category":{"locale":"티셔츠"}},
+    "longDescription":"5부 소매와 드롭 숄더.<br>여유 있는 핏.","composition":"Fixture cotton blend",
+    "designDetail":"포켓 없음","washingInformation":"상품 라벨 확인","l1Ids":["489927"],
+    "colors":[{"displayCode":"69","name":"NAVY"},{"displayCode":"09","name":"BLACK"}],
+    "sizes":[{"displayCode":"004","name":"M"}],
+    "representative":{"color":{"displayCode":"69","name":"NAVY"}},
+    "images":{"main":{"69":{"image":"https://images.example.com/navy.jpg"},"09":{"image":"https://images.example.com/black.jpg"}},
+      "sub":[{"colorCode":"69","image":"https://images.example.com/navy-side.jpg"},{"colorCode":"09","image":"https://images.example.com/black-detail.jpg"},{"image":"https://images.example.com/shared-blue.jpg"}]}
+  }}}}
+}

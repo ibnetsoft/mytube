@@ -82,6 +82,22 @@ def package(workflow, request, applied=None):
     for n,r in enumerate(first['scenes'],1):
         spoken='\n'.join(b['text'] for b in r['spoken_blocks'])
         scenes.append({**r,'scene_number':n,'scene_order':n,'scene_text':spoken,'narration':spoken})
+    if (request.get('web_brief') or {}).get('content_type')=='shopping_shorts':
+        cuts=(workflow['stages'][1].get('output') or {}).get('cuts',[]) if len(workflow['stages'])>1 else []
+        selected=(workflow['stages'][2].get('output') or {}).get('selections',[]) if len(workflow['stages'])>2 else []
+        directions=(workflow['stages'][3].get('output') or {}).get('directions',[]) if len(workflow['stages'])>3 else []
+        for scene in scenes:
+            cut=next((c for c in cuts if c['scene_id']==scene['scene_id']),None)
+            if cut:
+                scene['image_prompt']=cut['image_prompt']
+                scene['image_source_references']=copy.deepcopy(cut.get('references',[]))
+                video=next((s for s in selected if s['cut_id']==cut['cut_id']),None)
+                scene['video_prompt']=video['video_prompt'] if video and video.get('selected') else ''
+                scene['video_prompt_required']=bool(video and video.get('selected'))
+                direction=next((d for d in directions if d['cut_id']==cut['cut_id']),None)
+                if direction:scene['ae_instruction']=direction['ae_instruction']
+            scene['target_duration']=scene.get('target_duration_seconds')
+            scene['metadata']={**(scene.get('metadata') or {}),'timing_basis':'planned_not_recorded'}
     structure={'scenes':scenes,'manual_workflow_contract':CONTRACT}
     from worker.flow_all_scenes import attach_plan
     attach_plan(structure, request)
@@ -151,6 +167,10 @@ def generate(index, request, workflow, identity, notify, runner=None):
                     provided_details=details, shopping_production=request['web_brief'].get('shopping_production'),
                     shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'))
             apply(request, workflow['shopping_product_analysis'])
+            if request.get('_shopping_reviewed_product_views'):
+                from worker.shopping_asset_library import bind_product_views
+                bind_product_views(workflow['shopping_product_analysis'],request['_shopping_reviewed_product_views'])
+                apply(request,workflow['shopping_product_analysis'])
         except ProductSourceError as exc:
             raise BriefPreparationError(str(exc)) from exc
     from worker.script_worker_guidance import load_production_guidance
@@ -163,6 +183,10 @@ def generate(index, request, workflow, identity, notify, runner=None):
         context['shopping_product_analysis'] = copy.deepcopy(workflow['shopping_product_analysis'])
         from worker.shopping_asset_library import stage_context
         context.update(stage_context(workflow['shopping_product_analysis']))
+        current=workflow['stages'][index].get('output') if index<len(workflow['stages']) else None
+        if current:
+            context['current_step_output']=copy.deepcopy(current)
+            context['current_step_source_sha256']=digest(current)
     if index == 0:
         context['allowed_audio_tags'] = list(TAGS)
     from worker.shorts_production import planning, stage_task, validate_script, validate_image_handoff

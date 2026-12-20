@@ -128,7 +128,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                 </div>
                 {images.length > 0 && <div className="flex gap-3 flex-wrap">{images.map((image, i) => <figure key={i}><img src={image.data} alt={image.name} className="h-28 w-28 rounded-lg object-contain bg-black/20" /><figcaption className="max-w-28 truncate mt-1">{image.name}</figcaption></figure>)}</div>}
                 <div className="grid gap-4 sm:grid-cols-3">
-                    <label>{ui('카테고리 *')}<select name="category" required defaultValue="" className={input} onChange={event=>{
+                    {shopping?<input type="hidden" name="category" value="쇼핑 쇼츠"/>:<label>{ui('카테고리 *')}<select name="category" required defaultValue="" className={input} onChange={event=>{
                         if (['웹툰','무협 웹툰'].includes(event.target.value) && !nonverbal && topicForm.current) {
                             setDocumentary(false)
                             const radio = topicForm.current.querySelector<HTMLInputElement>(`input[name="image_style"][value="${event.target.value==='웹툰'?'webtoon':'wuxia_webtoon'}"]`)
@@ -141,7 +141,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                         const set=(name:string,value:string)=>{const el=form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null;if(el)el.value=value}
                         set('language','ja');set('setting_country',ui('일본'));set('production_mode','standard');set('era_region',ui('현대 일본 · 도쿄 근교 주거지역'))
                         const radio=form.querySelector<HTMLInputElement>('input[value="jp_domestic_watercolor"]');if(radio)radio.checked=true
-                    }}><option value="" disabled>{categories.length ? ui('카테고리를 선택하세요') : ui('카테고리 불러오는 중…')}</option>{categories.map(category => <option key={category.id} value={category.name}>{ui(category.name)}</option>)}</select></label>
+                    }}><option value="" disabled>{categories.length ? ui('카테고리를 선택하세요') : ui('카테고리 불러오는 중…')}</option>{categories.map(category => <option key={category.id} value={category.name}>{ui(category.name)}</option>)}</select></label>}
                     {!shorts && <label>{ui('분량 (분)')}<input name="duration_minutes" type="number" required readOnly={documentary} min={1} max={nonverbal ? 10 : 60} defaultValue={15} className={input} /></label>}
                     <label>{ui(nonverbal ? '기획 설명 언어' : '대본 언어')}<select name="language" disabled={documentary} className={input} onChange={event => {
                         if (event.currentTarget.value !== 'ja') return

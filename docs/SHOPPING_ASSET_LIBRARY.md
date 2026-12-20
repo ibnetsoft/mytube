@@ -66,3 +66,37 @@ API persistence, source-bound argument preparation, both apparel and nonapparel
 manual stages, selection invalidation and existing Shorts/longform behavior.
 Production browser verification exercises the form without submitting a new
 script or changing an existing project.
+
+## Actual apparel test and common-path corrections (2026-12-20)
+
+The separately authorized test uses the official UNIQLO KR AIRism cotton
+oversized crewneck half-sleeve product, URL colorDisplayCode=09 (BLACK), a
+30-second Korean portrait project and automatic model/template/background IDs.
+The first real read exposed a generic NAVY og:image despite the selected BLACK
+option and a missing Korean crewneck abbreviation. The web and Python readers
+now parse only plain public product-state JSON, verify the requested product,
+color and size, and keep unrelated/shared-color images outside selected-variant
+references. They never execute the page's JavaScript. Prices/stock are not
+inferred from another representative variant.
+
+The worker's product-analysis CLI stage now receives its bounded evidence JSON
+inline instead of depending on another local shell service to read a request
+file. Reviewed local product views and one actually reviewed wearing reference
+have separate, source-checked handoffs to prompt preparation and real imagegen
+arguments. A missing production review does not authorize generated product
+pixels; at script-planning time it also does not replace the user's realistic
+wearing composition with generic cards without authorization.
+
+Shopping template weights supply the derived Shorts beat clock, and the manual
+package materializes image/video prompts and planned durations into the actual
+scene fields consumed by the web claim route. Revisions include the current
+shopping stage output for preservation checks. Individual shopping shots and
+explicitly selected clips have their own prompt-readiness predicate; they do
+not require a longform 2x2 grid or a legacy story-category ID. Other project
+types retain their previous readiness/category rules.
+
+Actual test evidence and retained rejected drafts live in
+`output/shopping-apparel-e2e-20261220/v1/`. Source collection, prompt approvals,
+generated source images, voice/video production, final render and authenticated
+playback remain separate evidence states. Consult that record for the current
+completed stage; this implementation note does not establish final MP4 delivery.

@@ -69,6 +69,7 @@ def recommend(product, raw=None):
     if not product['images']:
         reasons.append('상품 이미지 자료가 없어 설명 그래픽 중심으로 추천합니다.')
     return {'contract': CONTRACT, 'product_name': product['name'], 'category': category, 'apparel_kind':infer_kind(product) if category['id']=='fashion' else None,'apparel_model_gender':infer_gender(product) if category['id']=='fashion' else None,
+        'selected_options':copy.deepcopy(product.get('selected_options')),
         'recommended': {'format': recommended_format, 'visual_style': recommended_visual}, 'selection': chosen,
         'format': fmt, 'format_label': CATALOG['formats'][fmt]['label'], 'visual_style': visual,
         'visual_label': CATALOG['visual_styles'][visual]['label'], 'structure': CATALOG['formats'][fmt]['structure'],
@@ -92,6 +93,10 @@ def apply(request, report):
     if profile:
         request['shorts_production'] = {**profile, 'structure': plan['structure']}
     request['shopping_video_plan'] = copy.deepcopy(plan)
+    if report.get('shopping_asset_plan'):
+        request['shopping_asset_plan']=copy.deepcopy(report['shopping_asset_plan'])
+    else:
+        request.pop('shopping_asset_plan',None)
 
 
 def stage_task(report):

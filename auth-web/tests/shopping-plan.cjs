@@ -49,6 +49,7 @@ function transport(answers,replies){
   if(id==='node:dns/promises')return {lookup:async()=>answers.shift()}
   if(id==='node:https'||id==='node:http')return {request}
   if(id==='./shoppingShorts')return planner
+  if(id==='./shoppingProductAdapters')return load('lib/shoppingProductAdapters.ts')
   return require(id)
  });return {out,calls}
 }
