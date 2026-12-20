@@ -6,6 +6,8 @@ import {protectYoutubeCredentials,readYoutubeCredentials} from './stdYoutubeChan
 import {ACCOUNT_FIELDS,DOMESTIC_MARKETS,domesticMarket,domesticListingIssues,validatedDomesticListing,type DomesticListing} from './domesticMarketCatalog'
 import {DomesticRecordStore,domesticPrefix,domesticHash,type DomesticStored} from './domesticMarketStore'
 import {DomesticMarketTransport,DomesticTransportError} from './domesticMarketTransport'
+import {classifyCommerceProduct,rankNaverCategories} from './commerceCategoryClassifier'
+import type {CommerceProduct} from './commerceCatalog'
 
 type Principal={owner:string;external:boolean;connection_id?:string}
 function fail(message:string,status=400):never{throw Object.assign(Error(message),{status})}
@@ -37,6 +39,7 @@ export class DomesticMarketService{
     async listings(p:Principal,productId:string){await this.product(p,productId);const items=[];for(const market of Object.keys(DOMESTIC_MARKETS)){const r=await this.store.get(domesticPrefix(p.owner,'listings')+productId+':'+market);if(r)items.push(decode(r))}return{items}}
     async saveListing(p:Principal,b:any){
         const current=await this.product(p,b.product_id),config=validatedDomesticListing(b.config),key=domesticPrefix(p.owner,'listings')+current.id+':'+config.market,row=await this.store.get(key),prior=row?decode(row):null
+        if(b.expected_product_revision!==undefined&&b.expected_product_revision!==current.revision)fail('상품 버전이 변경됐습니다. 판매글 설정을 다시 확인하세요.',409)
         if(b.expected_revision!==(prior?.revision||0))fail('판매글 설정이 변경됐습니다. 다시 불러오세요.',409)
         if(b.account_id){const a=await this.account(p,b.account_id);if(a.value.market!==config.market)fail('선택 마켓과 판매자 계정이 다릅니다.')}
         const next={product_id:current.id,market:config.market,account_id:b.account_id||null,revision:(prior?.revision||0)+1,product_revision:current.revision,config}
@@ -87,6 +90,28 @@ export class DomesticMarketService{
         if(next.state!=='on_sale')await this.store.insert('domestic_market_queue_v1:'+job.id,{key:row.key});return{job:publicJob(next)}
     }
     async category(p:Principal,b:any){const{value}=await this.account(p,b.account_id);const data=await this.transport.category(value.market,credentials(value,p.owner),b.category_id);return{market:value.market,category:data}}
+    async recommendProductCategory(p:Principal,product:CommerceProduct,marketName:unknown,accountId?:string){
+        const market=domesticMarket(marketName),classification=classifyCommerceProduct(product),base={market,classification,candidates:[] as any[],selected_id:null as string|null,category:null as any,account_revision:null as number|null,method:'local_product_family'}
+        if(market!=='naver'&&market!=='coupang')return{...base,state:'market_mapping_required',detail:DOMESTIC_MARKETS[market].note}
+        if(!accountId)return{...base,state:'account_required',detail:'상품군 분류 완료. 실제 마켓 카테고리 번호는 판매자 API 연결 후 추천합니다.'}
+        const{row,value}=await this.account(p,accountId);if(value.market!==market||value.state!=='authenticated')fail('선택 마켓의 API 인증을 먼저 확인하세요.',409)
+        const values=credentials(value,p.owner);let candidates:any[]=[],selected_id:string|null=null,meta:any=null
+        if(market==='naver'){
+            const cacheKey=domesticPrefix(p.owner,'categorycache')+value.id+':'+value.revision,cached=await this.store.get(cacheKey),cache=cached?decode(cached):null
+            let leaves=cache&&Date.now()-Date.parse(cache.fetched_at)<6*3600000?cache.leaves:null
+            if(!leaves){leaves=await this.transport.naverCategories(values);const entry={fetched_at:new Date().toISOString(),leaves};if(cached)await this.store.cas(cached,entry);else await this.store.insert(cacheKey,entry)}
+            candidates=rankNaverCategories(product,leaves)
+            for(const c of candidates.slice(0,3)){const checked=await this.transport.category(market,values,c.id);if(checked.last===true){c.verified=true;c.category=checked}}
+            candidates=candidates.filter(c=>c.verified)
+            if(classification.state==='classified'&&candidates[0]?.score>=10&&(candidates.length===1||candidates[0].score-candidates[1].score>=4)){selected_id=candidates[0].id;meta=candidates[0].category}
+        }else{
+            const c=await this.transport.predictCoupangCategory(values,product)
+            if(c){meta=await this.transport.category(market,values,c.id);if(Array.isArray(meta?.attributes)&&Array.isArray(meta?.noticeCategories)){candidates=[{...c,verified:true,category:meta}];selected_id=c.id}}
+        }
+        const refreshed=await this.store.get(row.key);if(!refreshed||decode(refreshed).revision!==value.revision||decode(refreshed).revoked_at)fail('카테고리 조회 중 계정 연결이 변경됐습니다.',409)
+        return{...base,candidates,selected_id,category:meta,account_revision:value.revision,method:market==='naver'?'official_leaf_matching':'official_prediction',state:selected_id?'recommended':candidates.length?'review_required':'insufficient_information',detail:selected_id?'실제 카테고리 조회로 확인한 추천입니다. 등록 요약에서 최종 분류를 확인하세요.':'후보를 확인하거나 상품 설명을 보완하세요.'}
+    }
+    async recommendCategory(p:Principal,b:any){const current=await this.product(p,b.product_id);if(b.expected_product_revision!==current.revision)fail('상품 버전이 변경됐습니다. 다시 불러오세요.',409);return{...await this.recommendProductCategory(p,current.product,b.market,b.account_id),product_id:current.id,product_revision:current.revision}}
     async processOwned(p:Principal,id:string){if(!/^[a-f0-9]{64}$/.test(id))fail('등록 요청 ID를 확인하세요.');return this.process(domesticPrefix(p.owner,'jobs')+id)}
     async process(key:string){
         if(!/^domestic_market_v1:[a-f0-9]{64}:jobs:[a-f0-9]{64}$/.test(key))fail('마켓 작업 범위를 확인하세요.')

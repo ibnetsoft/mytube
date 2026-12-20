@@ -11,11 +11,11 @@ export function coupangAuthorization(method:string,path:string,credentials:Recor
 }
 export class DomesticMarketTransport{
     constructor(private readonly request:typeof fetch=fetch){}
-    private async response(url:string,init:RequestInit,creating=false):Promise<any>{
+    private async response(url:string,init:RequestInit,creating=false,maxBytes=2*1024*1024):Promise<any>{
         let r:Response;try{r=await this.request(url,{...init,redirect:'error',signal:AbortSignal.timeout(20000),cache:'no-store'})}catch{throw new DomesticTransportError('connection_or_timeout',creating)}
         if(!r.ok)throw new DomesticTransportError('http_'+r.status,creating&&r.status>=500)
         const reader=r.body?.getReader();if(!reader)throw new DomesticTransportError('empty_response',creating);let size=0;const chunks:Uint8Array[]=[]
-        try{while(true){const next=await reader.read();if(next.done)break;size+=next.value.length;if(size>2*1024*1024){await reader.cancel();throw Error()};chunks.push(next.value)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new DomesticTransportError('invalid_response',creating)}
+        try{while(true){const next=await reader.read();if(next.done)break;size+=next.value.length;if(size>maxBytes){await reader.cancel();throw Error()};chunks.push(next.value)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new DomesticTransportError('invalid_response',creating)}
     }
     async naverToken(credentials:Record<string,string>){
         // Naver's documented bcrypt signature. No handwritten cryptography.
@@ -24,7 +24,18 @@ export class DomesticMarketTransport{
         const r=await this.response('https://api.commerce.naver.com/external/v1/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body})
         if(typeof r.access_token!=='string')throw new DomesticTransportError('authentication_failed');return r.access_token as string
     }
-    private async coupang(path:string,credentials:Record<string,string>,method='GET',body?:any){return this.response('https://api-gateway.coupang.com'+path,{method,headers:{Authorization:coupangAuthorization(method,path,credentials),'Content-Type':'application/json;charset=UTF-8'},...(body?{body:JSON.stringify(body)}:{})},method==='POST')}
+    private async coupang(path:string,credentials:Record<string,string>,method='GET',body?:any,creating=method==='POST'){return this.response('https://api-gateway.coupang.com'+path,{method,headers:{Authorization:coupangAuthorization(method,path,credentials),'Content-Type':'application/json;charset=UTF-8'},...(body?{body:JSON.stringify(body)}:{})},creating)}
+    async naverCategories(credentials:Record<string,string>){
+        const token=await this.naverToken(credentials),rows=await this.response('https://api.commerce.naver.com/external/v1/categories?last=true',{headers:{Authorization:'Bearer '+token}},false,8*1024*1024)
+        if(!Array.isArray(rows)||rows.length>30000||rows.some(c=>typeof c.id!=='string'||!/^\d{1,20}$/.test(c.id)||typeof c.name!=='string'||typeof c.last!=='boolean'))throw new DomesticTransportError('category_list_invalid')
+        return rows.filter(c=>c.last===true).map(c=>({id:c.id,name:c.name,wholeCategoryName:String(c.wholeCategoryName||c.name).slice(0,500),last:true}))
+    }
+    async predictCoupangCategory(credentials:Record<string,string>,product:CommerceProduct){
+        const r=await this.coupang('/v2/providers/openapi/apis/api/v1/categorization/predict',credentials,'POST',{productName:product.name,productDescription:product.description.slice(0,6000),brand:product.brand,sellerSkuCode:product.external_id,attributes:Object.fromEntries(product.facts.slice(0,32).map(f=>[f.field,f.value.slice(0,500)]))},false)
+        if(r.code!==200||!r.data||r.data.autoCategorizationPredictionResultType!=='SUCCESS')return null
+        const id=String(r.data.predictedCategoryId||'');if(!/^\d{1,20}$/.test(id)||typeof r.data.predictedCategoryName!=='string')throw new DomesticTransportError('category_prediction_invalid')
+        return{id,name:r.data.predictedCategoryName.slice(0,200),path:r.data.predictedCategoryName.slice(0,500),source:'coupang_official_prediction' as const}
+    }
     async verify(market:DomesticMarket,credentials:Record<string,string>){
         if(market==='naver'){await this.naverToken(credentials);return{authentication:'verified',method:'oauth2_self'}}
         if(market==='coupang'){
