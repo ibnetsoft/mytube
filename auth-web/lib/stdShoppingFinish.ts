@@ -50,11 +50,17 @@ async function imageAsset(run:any,project:any,kind:string,bytes:Buffer,extra:any
     if(shoppingHash(await downloadGcsObject({bucket:gcsBucketName(),objectPath:path}))!==sha)throw Error('커버 저장소 재조회가 다릅니다.')
     return {id,asset_type:'original',file_name:kind+'.png',mime_type:'image/png',file_size:bytes.length,metadata:{kind,production_run_id:run.id,sha256:sha,gcs_bucket:gcsBucketName(),gcs_path:path,storage_provider:'gcs',...extra}}
 }
+export function shoppingCoverTitle(raw:string){
+    if(raw.includes('\n')||Array.from(raw).length<14)return raw
+    const words=raw.split(/\s+/);if(words.length<2)return raw
+    const choices=words.slice(1).map((_,i)=>{const left=words.slice(0,i+1).join(' '),right=words.slice(i+1).join(' ');return {left,right,score:Math.abs(Array.from(left).length-Array.from(right).length)-(/[,，:：]$/.test(left)?4:0)}})
+    const best=choices.sort((a,b)=>a.score-b.score)[0];return best.left+'\n'+best.right
+}
 export async function shoppingCoverFrames(project:any,original:Buffer){
     const rawBackground=await sharp(original,{limitInputPixels:30_000_000}).resize(1080,1920,{fit:'contain',background:'#111827'}).png().toBuffer()
     const screenText=(project.project_payload?.structure?.scenes||[])[0]?.screen_text
     const rawTitle=String((Array.isArray(screenText)?screenText[0]:screenText)||project.title).trim()
-    const title=Array.from(rawTitle).length>120?Array.from(rawTitle).slice(0,119).join('')+'…':rawTitle
+    const title=shoppingCoverTitle(Array.from(rawTitle).length>120?Array.from(rawTitle).slice(0,119).join('')+'…':rawTitle)
     const escaped=title.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!))
     const fontfile=[join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(process.cwd(),'auth-web/public/fonts/NotoSansKR-Bold.ttf')].find(existsSync)
     if(!fontfile)throw Error('쇼핑 커버의 한국어 글꼴을 확인하세요.')
