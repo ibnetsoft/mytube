@@ -36,6 +36,9 @@ test('photo route decodes real bytes, records exact original hash and preserves 
  const multipart=new FormData();multipart.set('connection_id','owned');multipart.set('file',new Blob([raw],{type:'image/png'}),'product.png')
  const upload=await handler.POST(new Request('https://studio.example.com/api/commerce/source-photo',{method:'POST',body:multipart}));assert.equal(upload.status,200)
  const b=await upload.json();assert.equal(b.sha256,sha);assert.equal(b.id,'upload-'+sha);assert.deepEqual(saved.buffer,raw);assert.equal(saved.objectPath,`commerce-sources/owned/${sha}.png`)
+ const externalForm=new FormData();externalForm.set('file',new Blob([raw],{type:'image/png'}),'product.png')
+ assert.equal((await handler.POST(new Request('https://studio.example.com/api/commerce/source-photo',{method:'POST',body:externalForm}))).status,200)
+ assert.equal(saved.objectPath,`commerce-sources/owned/${sha}.png`)
  const wrong=await handler.POST(new Request('https://studio.example.com/api/commerce/source-photo',{method:'POST',body:JSON.stringify({connection_id:'other',url:'https://store.example.com/p.png'})}));assert.equal(wrong.status,404)
 })
 test('unreadable or disguised photo bytes cannot become accepted source assets',async()=>{

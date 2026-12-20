@@ -58,12 +58,16 @@ export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:
     const text=await sharp({text:{text:`<span foreground="white">${escaped}</span>`,font:'Noto Sans KR Bold 76',fontfile:join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),width:918,align:'centre',rgba:true}}).png().toBuffer()
     const tm=await sharp(text).metadata()
     const shadeHeight=tm.height!+80
-    const background=await sharp(rawBackground).composite([{input:Buffer.from(`<svg width="1080" height="${shadeHeight}"><rect width="1080" height="${shadeHeight}" fill="#111827" fill-opacity=".87"/></svg>`),left:0,top:80}]).png().toBuffer()
-    const final=await sharp(background).composite([{input:text,left:Math.round((1080-tm.width!)/2),top:120}]).png().toBuffer()
+    const apparel=project.project_payload?.structure?.shopping_asset_plan?.garment_kind
+    // New apparel covers keep the model's face, neckline and shoulders clear.
+    // Saved covers return above and retain their original editable placement.
+    const shadeTop=['tops','outerwear'].includes(apparel)?1920-64-shadeHeight:80,textTop=shadeTop+40
+    const background=await sharp(rawBackground).composite([{input:Buffer.from(`<svg width="1080" height="${shadeHeight}"><rect width="1080" height="${shadeHeight}" fill="#111827" fill-opacity=".87"/></svg>`),left:0,top:shadeTop}]).png().toBuffer()
+    const final=await sharp(background).composite([{input:text,left:Math.round((1080-tm.width!)/2),top:textTop}]).png().toBuffer()
     const bg=await imageAsset(run,project,'shopping_cover_background',background,{source_asset_id:source.image.id}),fg=await imageAsset(run,project,'shopping_cover_final',final,{source_asset_id:bg.id})
     const url=(id:string)=>`/api/std/projects/${project.id}/assets/file?assetId=${id}`
     const design={contract:'shorts-cover/v1',production_run_id:run.id,revision:shoppingId(run.id,'cover-revision'),width:1080,height:1920,background_asset_id:bg.id,final_asset_id:fg.id,background_url:url(bg.id),url:url(fg.id),fit:'contain',focus_x:.5,focus_y:.5,
-        text_layers:[{id:'hook',text:title,fontSize:76/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(120+tm.height!/2)/1920*100}],saved_at:new Date().toISOString()}
+        text_layers:[{id:'hook',text:title,fontSize:76/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+tm.height!/2)/1920*100}],saved_at:new Date().toISOString()}
     await shoppingBoundary(run,project,{shorts_cover_design:design},{shorts_cover_completed:true},{},[bg,fg])
     return true
 }

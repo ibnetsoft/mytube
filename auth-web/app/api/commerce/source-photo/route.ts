@@ -17,7 +17,7 @@ export async function POST(req:Request){
             const chunks:Uint8Array[]=[];let size=0
             while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>MAX+64000){await reader.cancel();return Response.json({error:'사진은 4MB 이하로 올려주세요.'},{status:413,headers})}chunks.push(r.value)}
             const form=await new Response(Buffer.concat(chunks),{headers:{'Content-Type':req.headers.get('content-type')!}}).formData()
-            connectionId=String(form.get('connection_id')||'');await commerceConnection(principal,connectionId)
+            connectionId=(await commerceConnection(principal,String(form.get('connection_id')||''))).id
             const file=form.get('file');if(!file||typeof file==='string'||file.size>MAX)throw Error('4MB 이하의 사진 파일을 선택하세요.')
             data=Buffer.from(await file.arrayBuffer());mime=file.type
         }else{
