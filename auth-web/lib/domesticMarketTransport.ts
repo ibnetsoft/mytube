@@ -73,6 +73,18 @@ export class DomesticMarketTransport{
         if(a.kind==='price')data.productSalePrice={salePrice:inventoryInt(a.after)};else if(a.kind==='stock')data.stockQuantity=inventoryInt(a.after,99999999);else if(a.kind!=='resume')throw new DomesticTransportError('invalid_inventory_action')
         await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/products/origin-products/multi-update',{method:'PATCH',headers,body:JSON.stringify({multiProductUpdateRequestVos:[data]})})
     }
+    async naverExisting(credentials:Record<string,string>,product:CommerceProduct){
+        const token=await this.naverToken(credentials),r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/products/search',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({searchKeywordType:'SELLER_CODE',sellerManagementCode:product.external_id.slice(0,30),page:1,size:100})})
+        if(!Array.isArray(r.contents)||r.contents.length>100||!Number.isSafeInteger(r.totalElements)||r.totalElements<0||r.totalElements>r.contents.length||r.contents.some((v:any)=>!Array.isArray(v.channelProducts)))throw new DomesticTransportError('duplicate_search_incomplete')
+        return[...new Set<string>(r.contents.filter((v:any)=>v.channelProducts.some((c:any)=>c.sellerManagementCode===product.external_id)).map((v:any)=>inventoryId(v.originProductNo)))]
+    }
+    async naverRegistrationContext(credentials:Record<string,string>){
+        const token=await this.naverToken(credentials),headers={Authorization:'Bearer '+token,'Content-Type':'application/json'},a=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/seller/addressbooks-for-page?page=1',{headers}),r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/products/search',{method:'POST',headers,body:JSON.stringify({page:1,size:20,orderType:'REG_DATE'})})
+        if(!Array.isArray(a.addressBooks)||a.addressBooks.length>100||!Array.isArray(r.contents)||r.contents.length>20||!Number.isSafeInteger(r.totalElements)||r.totalElements<0)throw new DomesticTransportError('registration_context_invalid')
+        const addresses=a.addressBooks.map((v:any)=>({id:inventoryId(v.addressBookNo),name:String(v.name||'').slice(0,160),type:String(v.addressType||'').slice(0,60)}))
+        const products=r.contents.map((v:any)=>({origin_product_no:inventoryId(v.originProductNo),channels:(v.channelProducts||[]).map((c:any)=>({channel_product_no:inventoryId(c.channelProductNo),name:String(c.name||'').slice(0,180),seller_code:String(c.sellerManagementCode||'').slice(0,160),status:String(c.statusType||'').slice(0,40)}))}))
+        return{addresses,address_page:1,address_has_more:a.last===false||a.totalPages>1,products,product_total:r.totalElements,product_page:1,verified_at:new Date().toISOString()}
+    }
     async naverStores(credentials:Record<string,string>){
         const token=await this.naverToken(credentials),raw=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/seller/channels',{headers:{Authorization:'Bearer '+token}})
         const rows=Array.isArray(raw)?raw:[raw]

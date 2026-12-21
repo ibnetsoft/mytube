@@ -6,10 +6,11 @@ import {validatedCommerceProduct,type CommerceProduct} from './commerceCatalog'
 import {classifyCommerceProduct} from './commerceCategoryClassifier'
 import {uploadGcsBuffer,createGcsSignedReadUrl} from './gcsStorage'
 
-export function canonicalCommerceUrl(value:string){const u=publicProductUrl(value);for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$|ref_$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.href}
+export function canonicalCommerceUrl(value:string){const u=publicProductUrl(value),ali=/(^|\.)aliexpress\.com$/i.test(u.hostname);for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$|ref_$)/i.test(k)||ali&&/^(spm|algo_pvid|algo_exp_id|pdp_ext_f|pdp_npi|curPageLogUid|utparam-url|aff_.*|aff_platform|sk|scm|scm_id|scm-url|gatewayAdapt|traffic_source)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.href}
 export function catalogFromUrl(source:any,photos:any[],inputUrl:string){
     const p=source.product,facts=p.evidence||[],get=(f:string)=>{const v=[...new Set(facts.filter((r:any)=>r.field===f).map((r:any)=>r.value))];return v.length===1?String(v[0]):''},url=canonicalCommerceUrl(source.source.final_url||inputUrl),selected=p.selected_options||{},options=[{name:'color',value:selected.color_name||selected.color||get('color')},{name:'size',value:selected.size_name||selected.size||get('size')}].filter(v=>typeof v.value==='string'&&v.value)
-    const identity=domesticHash(get('sku')?[new URL(url).host,get('sku'),options]:url),id='source-'+identity.slice(0,24),variant='source-option',price=get('offer_price'),currency=get('offer_currency')
+    const sourceUrl=new URL(url),aliItem=/(^|\.)aliexpress\.com$/i.test(sourceUrl.hostname)&&sourceUrl.pathname.match(/^\/item\/(\d+)\.html$/)?.[1]
+    const identity=domesticHash(aliItem?['aliexpress',aliItem]:get('sku')?[sourceUrl.host,get('sku'),options]:url),id='source-'+identity.slice(0,24),variant='source-option',price=get('offer_price'),currency=get('offer_currency')
     const product=validatedCommerceProduct({contract:'commerce_product/v1',external_id:id,name:p.name,brand:get('brand'),category:get('category'),description:get('description'),facts:[...facts.slice(0,47),{id:'source-url',field:'reference_url',value:url.slice(0,2400),source:'url_import'}],variants:[{id:variant,sku:'AIR-'+identity.slice(0,18).toUpperCase(),options,price:price||null,currency:price?currency:null,stock:/^\d+$/.test(get('source_stock'))?Number(get('source_stock')):null}],assets:photos.map((a,i)=>({...a,variant_ids:[variant],role:i?'detail':'hero'}))})
     return{product,classification:classifyCommerceProduct(product),source_url:url,source_receipt:source.source}
 }

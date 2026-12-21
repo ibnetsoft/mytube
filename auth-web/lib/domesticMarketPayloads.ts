@@ -12,13 +12,13 @@ export function domesticPayload(product:CommerceProduct,c:DomesticListing,creden
         if(!axes.length&&product.variants.length!==1)throw Error('옵션명이 없는 여러 SKU는 별도 상품으로 나누세요.')
         return{originProduct:{statusType:'SALE',saleType:'NEW',leafCategoryId:c.category_id,name:c.title,detailContent:detail,
             images:{representativeImage:{url:photos[0]},optionalImages:photos.slice(1,10).map(url=>({url}))},salePrice:base,stockQuantity:stock,
-            deliveryInfo:{deliveryType:'DELIVERY',deliveryAttributeType:'NORMAL',deliveryCompany:s.deliveryCompany,outboundLocationId:num('outboundLocationId'),
+            deliveryInfo:{deliveryType:'DELIVERY',deliveryAttributeType:'NORMAL',deliveryCompany:s.deliveryCompany,
                 deliveryFee:{deliveryFeeType:num('deliveryFee')===0?'FREE':'PAID',baseFee:num('deliveryFee')},
-                claimDeliveryInfo:{returnDeliveryCompanyPriorityType:'PRIMARY',returnDeliveryFee:num('returnDeliveryFee'),exchangeDeliveryFee:num('exchangeDeliveryFee'),returnLocationId:num('returnLocationId'),freeReturnInsuranceYn:false}},
+                claimDeliveryInfo:{returnDeliveryCompanyPriorityType:'PRIMARY',returnDeliveryFee:num('returnDeliveryFee'),exchangeDeliveryFee:num('exchangeDeliveryFee'),shippingAddressId:num('outboundLocationId'),returnAddressId:num('returnLocationId'),freeReturnInsuranceYn:false}},
             detailAttribute:{afterServiceInfo:{afterServiceTelephoneNumber:c.as_phone,afterServiceGuideContent:c.as_description},originAreaInfo:{originAreaCode:'04',content:c.origin},
                 naverShoppingSearchInfo:{manufacturerName:c.manufacturer,brandName:product.brand},sellerCodeInfo:{sellerManagementCode:product.external_id},
                 productInfoProvidedNotice:{productInfoProvidedNoticeType:'WEAR',wear},
-                ...(axes.length?{optionInfo:{optionCombinationSortType:'CREATE',optionCombinationGroupNames:Object.fromEntries(axes.map((a,i)=>['optionGroupName'+(i+1),c.option_names[a]])),optionCombinations:combinations}}:{})}},
+                ...(axes.length?{optionInfo:{useStockManagement:true,optionCombinationSortType:'CREATE',optionCombinationGroupNames:Object.fromEntries(axes.map((a,i)=>['optionGroupName'+(i+1),c.option_names[a]])),optionCombinations:combinations}}:{})}},
             smartstoreChannelProduct:{naverShoppingRegistration:true,channelProductDisplayStatusType:'ON'}}
     }
     if(c.market==='coupang'){

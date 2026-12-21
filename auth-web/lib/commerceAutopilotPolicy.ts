@@ -10,8 +10,9 @@ export function validateAutopilotPolicy(input:any){
     if(!input||input.contract!=='commerce_autopilot_policy/v1'||typeof input.enabled!=='boolean')throw Error('관리자 자동 판매 정책을 확인하세요.')
     const markets={} as Record<AutoMarket,CommercePricing>
     for(const m of AUTO_MARKETS){const p=validatedCommercePricing(input.markets?.[m],{variants:[]} as any);if(p.costs.length||p.price_source!=='target_margin')throw Error('관리자 정책에는 목표 마진 계산과 공통 비용만 저장하세요.');markets[m]=p
-        if(input.enabled){const quote=quoteCommercePricing({variants:[]} as any,p);if(!quote.ready)throw Error(m+': '+quote.issues.join(' · '))}
+        if(input.enabled&&p.confirmed){const quote=quoteCommercePricing({variants:[]} as any,p);if(!quote.ready)throw Error(m+': '+quote.issues.join(' · '))}
     }
+    if(input.enabled&&!AUTO_MARKETS.some(m=>markets[m].confirmed))throw Error('사용할 마켓의 실제 수수료·비용·마진 정책을 하나 이상 확인하세요.')
     return{contract:'commerce_autopilot_policy/v1',enabled:input.enabled,markets}
 }
 export async function loadAutopilotPolicy(store=new DomesticRecordStore()){const row=await store.get(AUTOPILOT_POLICY_KEY);return row?JSON.parse(row.value):defaultAutopilotPolicy()}
