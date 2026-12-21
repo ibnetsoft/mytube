@@ -34,6 +34,8 @@ QA 파일:
 
 - 롱폼 워커와 음성 워커는 재시작하지 않았다. 쇼핑 전용 워커만 현재 작업이 끝난 뒤 종료/갱신했고, 로컬 상품 원본 수집 워커는 대기 건수 0을 확인한 뒤 갱신했다. 다른 작업 경로의 로컬 변경은 덮어쓰지 않았다.
 - 쇼핑 워커 소스는 실행 루트 `C:/Projects/air-shopping-asset-library`의 기존 바이트와 비교해 충돌이 없는 파일만 백업 후 반영했다. 관련 SHA/실행 PID는 비공개 작업 기록에 남겼다. 문서 저장이나 웹 배포만으로 원격 미디어 완료를 주장하지 않는다.
-- 기존 #3457 및 기존 84 옵션 상품 보존과 최종 테스트/배포 결과는 확인 후 아래에 기록한다.
+- 기존 #3457의 `updated_at`과 전체 프로젝트/진행 payload SHA가 기준값과 일치했다. 기존 국내 상품 revision 2, 네이버 등록 설정 revision 3, 옵션 84개·각 수량 1도 유지됐다.
+- 회귀 테스트 306개(Node 214+8, Python 84)와 최종 소스의 Next.js production build가 통과했다. 실제 실행 중인 쇼핑 워커의 갱신 파일 15개도 배포 manifest SHA와 일치했다.
+- 코드 `fbb8d6d2de4ee7f3a47c4237455b236d8e8c64b6`를 production 배포 `dpl_EUrN3mtR69j8UBXyXT6RorZX8ngJ`로 반영했고 `READY`, `studio.airing.work` 별칭과 일치 SHA를 확인했다. 운영 scene-video 무인증 요청은 401, 기존 1688 연결의 무인증 요청/잘못된 callback은 기존 401/303 보호 동작을 유지했다. 이 HTTP 검사는 실제 새 유저웹 제작 프로젝트의 최종 재생 검증을 뜻하지 않는다.
 
 참고: [Shopify 공식 Ajax Product API](https://shopify.dev/docs/api/ajax/reference/product). 이 API의 공개 응답이 현재 정확한 옵션별 재고를 보장하는 것은 아니며, 이 작업에서는 영상/이미지 선택만 검증했다.
