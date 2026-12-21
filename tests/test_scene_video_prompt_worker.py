@@ -81,8 +81,9 @@ class VideoPromptWorkerTests(unittest.TestCase):
             value = spec()
             value['shopping_motion_policy'] = {'review_profile': 'ugc_design_identity/v1'}
             worker.write_prompt(runner, 'fixture', value, path)
-            self.assertEqual(runner.context['ugc_motion_bounds']['direction'], 'toward_torso_not_outward')
-            self.assertEqual(runner.context['ugc_motion_bounds']['maximum_palm_travel_percent'], 3)
+            self.assertEqual(runner.context['ugc_motion_bounds']['direction'], 'wrist_only_not_outward')
+            self.assertEqual(runner.context['ugc_motion_bounds']['maximum_wrist_tilt_degrees'], 5)
+            self.assertTrue(runner.context['ugc_motion_bounds']['forearm_stationary'])
             value['shopping_motion_policy'] = {'preferred_motion': 'eyes_only'}
             worker.write_prompt(runner, 'fixture', value, path)
             self.assertNotIn('ugc_motion_bounds', runner.context)
