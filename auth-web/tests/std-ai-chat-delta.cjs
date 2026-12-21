@@ -113,3 +113,13 @@ test('the full supported task/action cursor is bounded and action list insertion
     const inserted = { ...state, actions: [{ id: actionId, state: 'queued', created_at: 2 }, ...state.actions].slice(0, 60) }
     assert.equal(delta.chatSnapshotResponse(inserted, cursor).actions.length, 1)
 })
+
+test('loading many old pages cannot evict current conversation and pending version targets from tracking', () => {
+    const id = i => `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`
+    const state = { messages: Array.from({ length: 60 }, (_, i) => ({ request_id: id(i), seq: i + 1 })),
+        tasks: Object.fromEntries(Array.from({ length: 160 }, (_, i) => [id(i), { id: id(i), state: i === 159 ? 'working' : 'completed', updated_at: 160 - i }])),
+        actions: [{ state: 'queued', parent_request_id: id(158) }] }
+    const ids = snapshot.trackedChatRequests(state)
+    assert.equal(ids.length, 100); assert(ids.includes(id(159))); assert(ids.includes(id(158)))
+    for (let i = 0; i < 60; i++) assert(ids.includes(id(i)))
+})

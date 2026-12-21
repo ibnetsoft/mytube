@@ -1,6 +1,15 @@
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const revision = /^[A-Za-z0-9_-]{22}$/
 export type ChatCursor = { after: string; window_start: string; tasks: Record<string, string>; actions: string[] }
+export function trackedChatRequests(data: any): string[] {
+    const active = new Set(['queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending'])
+    return [...new Set<string>([
+        ...Object.values(data.tasks || {}).filter((t: any) => active.has(t.state)).map((t: any) => t.id),
+        ...(data.actions || []).filter((a: any) => active.has(a.state)).map((a: any) => a.parent_request_id),
+        ...(data.messages || []).slice(-60).reverse().map((m: any) => m.request_id),
+        ...Object.values(data.tasks || {}).sort((a: any, b: any) => b.updated_at - a.updated_at).map((t: any) => t.id),
+    ].filter((id: unknown): id is string => typeof id === 'string' && uuid.test(id)))].slice(0, 100)
+}
 export function readChatCursor(raw: string | null, ids: string[]): ChatCursor | null {
     if (!raw || raw.length > 6000) return null
     try {

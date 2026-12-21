@@ -14,7 +14,7 @@ import styles from './StdAiChatWindow.module.css'
 import {supabase} from '@/lib/supabaseClient'
 import {startVisiblePolling} from '@/lib/stdVisiblePolling'
 import {fetchStdAssetFile} from '@/lib/stdAssetFileFetch'
-import {chatCursorHeader,mergeChatSnapshot} from '@/lib/stdAiChatSnapshot'
+import {chatCursorHeader,mergeChatSnapshot,trackedChatRequests} from '@/lib/stdAiChatSnapshot'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
 import {parseSceneCommand, sceneCommandStateLabel, type SceneCommand, type SceneCommandResult} from '@/lib/stdAiChatSceneCommands'
@@ -164,7 +164,7 @@ export function StdAiChatWindow(){
     const commandFlight=useRef(false),commandOperation=useRef<{key:string;id:string}|null>(null),commandTarget=useRef(''),commandMedia=useRef('')
     const clearCommandMedia=()=>{if(commandMedia.current.startsWith('blob:'))URL.revokeObjectURL(commandMedia.current);commandMedia.current=''}
     useEffect(()=>()=>clearCommandMedia(),[])
-    useEffect(()=>{knownTasks.current=Object.keys(data.tasks).slice(-100);pollSnapshot.current=data},[data])
+    useEffect(()=>{knownTasks.current=trackedChatRequests(data);pollSnapshot.current=data},[data])
     useEffect(()=>{if(follow.current&&list.current)list.current.scrollTop=list.current.scrollHeight},[data.messages,data.tasks,data.actions])
     useEffect(()=>{
         if(!conversation.current)return
