@@ -78,7 +78,7 @@ export class SocialPublishingService {
             // Already accepted posts must be reconciled even if a newer final video is selected.
             if(!sent){await this.source.verify(owner,v.source);await this.source.bytes(v.source)}
             if(!v.media_url&&v.channel!=='youtube'){const url=await this.source.capability(owner,v.id,v.source,socialOrigin());const next={...v,media_url:url};const saved=await this.store.cas(row,next);if(!saved)socialFail('미디어 전달 상태가 변경됐습니다.',409);row=saved;v=next}
-            await this.transport.step(v as SocialPost,a,app,v.media_url||'',save,(s,e)=>this.source.range(v.source,s,e))
+            await this.transport.step({...v,read_only:!settings.settings.enabled||settings.revision!==v.settings_revision} as SocialPost,a,app,v.media_url||'',save,(s,e)=>this.source.range(v.source,s,e))
             v={...v,lease_until:0,lease:null,next_tick_at:Date.now()+30000,attempts:0};await this.store.cas(row,v)
         }catch(e:any){const remote=v.remote||{},uncertain=e instanceof SocialRemoteError&&e.uncertain,accepted=!!(remote.post_id||remote.publish_id||remote.session_url||remote.container_id),attempts=(v.attempts||0)+1
             const recoverable=e instanceof SocialRemoteError&&(uncertain||e.code.endsWith('_429')||e.code==='provider_connection'),state=uncertain?'needs_reconcile':recoverable&&accepted&&attempts<8?'processing':'failed'

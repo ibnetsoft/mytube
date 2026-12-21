@@ -1,7 +1,7 @@
 import {socialRequest,SocialRemoteError,type SocialAccount,type SocialApp} from './socialPublishingOAuth'
 import {socialFail,type SocialSettings,type SocialSource} from './socialPublishing'
 export type SocialRemote={intent?:string;session_url?:string;offset?:number;container_id?:string;post_id?:string;publish_id?:string;phase?:string;permalink?:string;detail?:string;attempted_at?:number}
-export type SocialPost={channel:string;settings:SocialSettings;source:SocialSource;content:{title:string;body:string;caption:string};remote:SocialRemote;tiktok?:any}
+export type SocialPost={channel:string;settings:SocialSettings;source:SocialSource;content:{title:string;body:string;caption:string};remote:SocialRemote;tiktok?:any;read_only?:boolean}
 const remoteId=(id:unknown)=>{if(typeof id!=='string'||!/^[A-Za-z0-9_-]{3,128}$/.test(id))throw new SocialRemoteError('provider_missing_id',true);return id}
 export class SocialTransport {
     constructor(private readonly fetcher:typeof fetch=fetch){}
@@ -22,6 +22,7 @@ export class SocialTransport {
         if(provider==='youtube')return this.youtube(post,account,save,range)
         if(provider==='tiktok'){
             if(!r.publish_id){if(r.intent)throw new SocialRemoteError('posting_result_uncertain',true)
+                if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 새 전송을 중지했습니다.'},'cancelled');return}
                 const creator=await this.creator(account),info=this.validateTik(post,creator,app)
                 await save({...r,intent:'tiktok_init',attempted_at:Date.now()},'publishing')
                 const result=await this.tik(account,'video/init',{post_info:info,source_info:{source:'PULL_FROM_URL',video_url:mediaUrl}})
@@ -42,6 +43,7 @@ export class SocialTransport {
             await save({...r,permalink:url,phase:'done',intent:undefined},'completed');return
         }
         if(!r.container_id){if(r.intent)throw new SocialRemoteError('container_result_uncertain',true)
+            if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 새 전송을 중지했습니다.'},'cancelled');return}
             await save({...r,intent:'create_container',attempted_at:Date.now()},'uploading')
             const data=await this.api(`${host}/${account.id}/${instagram?'media':'threads'}`,account,instagram?{media_type:'REELS',video_url:mediaUrl,caption:post.content.caption,share_to_feed:post.settings.share_to_feed,thumb_offset:0}:{media_type:'VIDEO',video_url:mediaUrl,text:post.content.caption})
             await save({...r,container_id:remoteId(data.id),phase:'container',intent:undefined},'processing');return
@@ -51,6 +53,7 @@ export class SocialTransport {
         if(status==='PUBLISHED'){throw new SocialRemoteError('published_id_reconciliation_required',true)}
         if(status!=='FINISHED'){await save(r,'processing');return}
         if(r.intent==='publish_container')throw new SocialRemoteError('publish_result_uncertain',true)
+        if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 준비된 영상의 게시를 중지했습니다. 플랫폼 컨테이너 이력은 보존했습니다.'},'cancelled');return}
         await save({...r,intent:'publish_container',attempted_at:Date.now()},'publishing')
         const published=await this.api(`${host}/${account.id}/${instagram?'media_publish':'threads_publish'}`,account,{creation_id:r.container_id})
         await save({...r,post_id:remoteId(published.id),phase:'readback',intent:undefined},'publishing')
@@ -72,6 +75,7 @@ export class SocialTransport {
         }
         const headers={Authorization:'Bearer '+a.access_token}
         if(!r.session_url){if(r.intent)throw new SocialRemoteError('youtube_session_result_uncertain',true)
+            if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 새 업로드를 중지했습니다.'},'cancelled');return}
             await save({...r,intent:'youtube_session',attempted_at:Date.now()},'uploading')
             const response=await this.raw('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-Upload-Content-Length':String(total),'X-Upload-Content-Type':'video/mp4'},body:JSON.stringify({snippet:{title:post.content.title,description:post.content.body,categoryId:'22'},status:{privacyStatus:post.settings.privacy,selfDeclaredMadeForKids:post.settings.made_for_kids,containsSyntheticMedia:post.settings.synthetic_media}})})
             if(!response.ok)throw new SocialRemoteError('youtube_session_'+response.status,response.status>=500||response.status===429)
@@ -83,6 +87,7 @@ export class SocialTransport {
         const probe=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Length':'0','Content-Range':`bytes */${total}`},body:''})
         if(probe.ok){await complete(probe);return}
         if(probe.status!==308)throw new SocialRemoteError('youtube_resume_'+probe.status,true)
+        if(post.read_only){await save({...r,intent:undefined,detail:'채널 설정이 바뀌어 남은 업로드를 중지했습니다. 접수 세션은 보존했습니다.'},'cancelled');return}
         const match=/^bytes=0-(\d+)$/.exec(probe.headers.get('range')||''),start=match?Number(match[1])+1:0
         if(!Number.isSafeInteger(start)||start<0||start>=total)throw new SocialRemoteError('youtube_resume_offset',true)
         const end=Math.min(total-1,start+8*1024*1024-1),buffer=await range(start,end)
