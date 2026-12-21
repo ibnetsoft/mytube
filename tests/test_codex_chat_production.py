@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 import uuid
+from pathlib import Path
 import pytest
 from PIL import Image
 from worker.codex_chat_images import validate_image
@@ -18,6 +19,31 @@ def test_excluded_native_image_reports_its_source_bound_preflight_reason(tmp_pat
     with pytest.raises(ValueError,match='fingertips below safe area'):native_image_result(tmp_path,row)
     failure['attempt']=2;path.write_text(json.dumps(failure),encoding='utf8')
     with pytest.raises(ValueError,match='영수증'):native_image_result(tmp_path,row)
+
+
+def test_retry_attaches_only_owned_witnessed_rejected_pixels_as_repair_input(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from worker import codex_chat_images as images
+    row=record();row['attempt']=4
+    directory=tmp_path/'owned-request'/'4';directory.mkdir(parents=True)
+    previous=directory.parent/'3';previous.mkdir();raster=previous/'failed.png'
+    Image.new('RGB',(128,128),'blue').save(raster);sha=hashlib.sha256(raster.read_bytes()).hexdigest()
+    failure={'contract':'ai_chat_image_review_failure/v1','request_id':row['id'],'attempt':3,'excluded':True,
+             'path':str(raster),'sha256':sha,'review_notes':'Torso ends inside frame'}
+    manifest=previous/'image-review-failed.json';manifest.write_text(json.dumps(failure),encoding='utf8')
+    monkeypatch.setattr(images,'verify_native_generation',lambda thread,digest:{'native_event_id':'fixture-witness'})
+    executor=SimpleNamespace(record=row,task={'_production_thread_id':'prior-owned'},workspace=tmp_path/'worker',check_cancel=lambda:None)
+    def context():return {'shopping_handoff':{'image_prompt':'Approved product shot','referenced_image_paths':['approved.png']}}
+    source=context();images.bind_rejected_native_candidate(executor,source,directory)
+    handoff=source['shopping_handoff'];copied=Path(handoff['referenced_image_paths'][-1])
+    assert copied.read_bytes()==raster.read_bytes() and handoff['repair_candidate']['excluded'] is True
+    assert 'Torso ends inside frame' in handoff['image_prompt']
+    failure.pop('path');failure.pop('sha256');manifest.write_text(json.dumps(failure),encoding='utf8')
+    source=context();images.bind_rejected_native_candidate(executor,source,directory)
+    assert source['shopping_handoff']['repair_candidate']['sha256']==sha
+    failure['request_id']='another-owner-request';manifest.write_text(json.dumps(failure),encoding='utf8')
+    source=context();images.bind_rejected_native_candidate(executor,source,directory)
+    assert source['shopping_handoff']['referenced_image_paths']==['approved.png']
 
 
 def image_fixture(tmp_path):

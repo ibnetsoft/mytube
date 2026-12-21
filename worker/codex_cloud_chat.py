@@ -192,7 +192,7 @@ class CloudExecutor(LocalChat):
                 if not rows or rows[0]['status']!='awaiting_approval' or rows[0]['job_record'].get('ai_chat_request_id')!=identity or saved!=result['script'] or hashlib.sha256(saved.encode()).hexdigest()!=result['sha256']:raise ValueError('저장된 대본 재조회가 생성 결과와 다릅니다.')
                 reply='대본 초안을 생성하고 저장했습니다. 아래 작업 카드에서 전체 대본을 확인할 수 있습니다.'
             else:
-                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source,native_image_result
+                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source,native_image_result,bind_rejected_native_candidate
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 source=script_source(self)
@@ -215,6 +215,7 @@ class CloudExecutor(LocalChat):
                     finish_owned();self.check_cancel()
                     result=register_verified_image(self,path,info)
                 else:
+                    bind_rejected_native_candidate(self,source,directory)
                     for path in (source or {}).get('shopping_handoff',{}).get('referenced_image_paths',[]):
                         resolved=Path(path).resolve()
                         if not resolved.is_relative_to((self.workspace/'output/codex-local-console').resolve()) or not resolved.is_file():raise ValueError('검수된 쇼핑 원본 파일 범위가 다릅니다.')

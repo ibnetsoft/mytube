@@ -9,10 +9,49 @@ def shopping_handoff(handoff, paths, plan):
     prompt=handoff['image_prompt']
     shot=next((s for s in plan.get('planned_shots',[]) if s.get('scene_id')==handoff.get('scene_id')),{})
     if plan.get('ugc_direction') and shot.get('role')=='on_model_front':
-        prompt+='\nUGC GESTURE CLEARANCE: compose both complete hands and every fingertip at least 10 percent of the image width inside the side borders, including the full short-gesture travel envelope. REPOSE BOTH ARMS; previous wearing references lock identity, garment and room, NOT arm pose. Bend BOTH elbows and raise both complete hands to LOWER-CHEST/UPPER-ABDOMEN height, centered around y=55–65 percent. Every fingertip and the full small-motion envelope must stay above y=70 percent, leaving the entire bottom 25 percent hand-free. The presenting open palm is inward beside the torso; the quiet hand rests beside the upper abdomen, NEVER hangs down. Keep hands clear of the lower-right provider-mark/caption area and keep neckline, shoulder seams and cuffs unobscured. Never start an outward gesture with fingers near an edge. Preserve the approved facial identity and visible product construction, crop above any source-occluded garment hem, and inspect actual hand anatomy and all vertical/side clearance before claiming image review.'
+        prompt+='\nUGC GESTURE CLEARANCE: compose both complete hands and every fingertip at least 10 percent of the image width inside the side borders, including the full short-gesture travel envelope. REPOSE BOTH ARMS; previous wearing references lock identity, garment and room, NOT arm pose. Bend BOTH elbows and raise both complete hands to LOWER-CHEST/UPPER-ABDOMEN height, centered around y=55–65 percent. Every fingertip and the full small-motion envelope must stay above y=75 percent, leaving the entire bottom 25 percent hand-free. The presenting open palm is inward beside the torso; the quiet hand rests beside the upper abdomen, NEVER hangs down. Keep hands clear of the lower-right provider-mark/caption area and keep neckline, shoulder seams and cuffs unobscured. Never start an outward gesture with fingers near an edge. Preserve the approved facial identity and visible product construction, crop above any source-occluded garment hem, and inspect actual hand anatomy and all vertical/side clearance before claiming image review.'
+        prompt+='\nBODY CONTINUITY: the person and shirt continue naturally beyond the BOTTOM IMAGE EDGE. Do not end the torso inside the picture as a floating straight rectangular cutoff with visible room floor underneath. Cropping means the image boundary cuts a continuous body, never deleting the lower body inside the image.'
     if shot.get('role')=='product_detail':
         prompt+='\nPRODUCT-ONLY DETAIL FRAMING: show the source-visible garment feature as one portrait detail shot. Exclude EVERY face fragment, including lips, chin, jaw, nose, eyes and hair, even when the seller source photograph contains them. Frame the neckline with only the minimum lower neck needed, below the chin. Do not copy the seller model face or imply it is the selected synthetic model. Preserve the visible garment color, neckline, shoulder seam and sleeve stitching; do not invent hidden views or microscopic fabric structure.'
     return {'image_prompt':prompt,'referenced_image_paths':paths,'shot_role':shot.get('role')}
+
+
+def bind_rejected_native_candidate(executor,source,directory):
+    """Attach an owned, witnessed rejected candidate only as a repair input."""
+    handoff=(source or {}).get('shopping_handoff') or {}
+    attempt=int(executor.record['attempt'])
+    if not handoff or attempt<2:return
+    previous=(directory.parent/str(attempt-1)).resolve();failure=previous/'image-review-failed.json'
+    if not failure.is_file():return
+    value=json.loads(failure.read_text(encoding='utf8'))
+    if (value.get('contract')!='ai_chat_image_review_failure/v1' or value.get('excluded') is not True
+            or value.get('request_id')!=executor.record['id'] or value.get('attempt')!=attempt-1):return
+    path=Path(value.get('path') or '').resolve();sha=value.get('sha256');thread=executor.task.get('_production_thread_id')
+    if not value.get('path') and not sha:
+        # Earlier failure receipts carried only findings. The actual native
+        # event, not prose, identifies exactly one raster in this owned attempt.
+        found={}
+        files=list(previous.glob('*.png'))
+        if len(files)>6:return
+        for candidate in files:
+            candidate=candidate.resolve()
+            if not candidate.is_relative_to(previous) or not 0<candidate.stat().st_size<=30_000_000:continue
+            digest=hashlib.sha256(candidate.read_bytes()).hexdigest()
+            try:native=verify_native_generation(thread,digest)
+            except ValueError:continue
+            found[digest]=(candidate,native)
+        if len(found)!=1:return
+        sha,(path,witness)=next(iter(found.items()))
+    else:
+        if not path.is_relative_to(previous) or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=sha:return
+        witness=verify_native_generation(thread,sha)
+    executor.check_cancel()
+    target=executor.workspace/'output/codex-local-console'/('shopping-rejected-'+executor.record['id'])/(sha+path.suffix)
+    target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(path.read_bytes())
+    handoff['referenced_image_paths']=[*handoff['referenced_image_paths'],str(target.resolve())]
+    handoff['repair_candidate']={'path':str(target.resolve()),'sha256':sha,'excluded':True,'native_witness':witness,
+        'review_notes':str(value.get('review_notes') or '')[:4000]}
+    handoff['image_prompt']+='\nREPAIR REFERENCE: the LAST attachment is the previous REJECTED generated candidate, not an approved product/model reference. Preserve its already-correct hand pose/safe framing while repairing the observed failure below. The original approved references remain authoritative for identity and garment. A body cropped by the photo must continue naturally BEYOND THE BOTTOM IMAGE EDGE: never end the torso/shirt at a floating straight internal boundary with floor beneath it. Re-review the entire new raster; this candidate is never automatically approved. Actual previous findings: '+handoff['repair_candidate']['review_notes']
 
 
 def image_prompt(record, directory, source=None):
@@ -24,6 +63,7 @@ def image_prompt(record, directory, source=None):
             'Inspect actual references where needed. For wuxia scene artwork, follow worker.wuxia_generation_gate.prepare_scene_imagegen_arguments and persist its genuine receipt before any image call; never fabricate approvals. '
             'Use native image generation, never substitute SVG, Pillow drawing, a prompt, a mock, an unrelated existing image or an external image API. '
             'Save the generated original under the exact output directory below. Inspect the actual output. For a policy refusal, missing tool, failed anatomy/preflight or unreviewed required source, report failure and do not create a success manifest. '
+            'If an actual generated raster fails review, save image-review-failed.json with {contract:"ai_chat_image_review_failure/v1",request_id,attempt,attempt_id,excluded:true,path,sha256,generation_call_id,review_notes} using this task identity and actual generated file; record the concrete exclusion reason. '
             'Do not update database/media pointers yourself. The worker verifies and registers the candidate after execution. '
             'Write image-result.json only after actual generation and review, as {contract:"ai_chat_image_result/v1",request_id,attempt,attempt_id,path,sha256,review_notes,reviewed:true,generation_tool:"image_gen",generation_call_id}. '
             'The review_notes must describe observed output and limitations; generation_call_id identifies the actual native tool call. '

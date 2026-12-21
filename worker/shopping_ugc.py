@@ -33,8 +33,9 @@ def tailor_assets(report,plan):
                 'Stationary front medium shot, hands fully visible beside the torso and clear of the garment details. '
                 'Reserve at least 10 percent of the frame width between every fingertip and the side edges across the entire planned gesture, including its furthest endpoint. '
                 'Compose the resting hand inward enough for that full motion envelope; do not start an outward gesture with fingers already near the border. '
-                'Repose BOTH arms, do not copy the reference arm pose: bend both elbows and hold both complete hands at lower-chest/upper-abdomen height, around 55–65 percent of image height. All fingertips and their motion envelope must remain above 70 percent, with the bottom 25 percent completely hand-free. Keep the quiet hand beside the upper abdomen, not hanging near the lower-right provider-mark/caption corner. '
+                'Repose BOTH arms, do not copy the reference arm pose: bend both elbows and hold both complete hands at lower-chest/upper-abdomen height, around 55–65 percent of image height. All fingertips and their motion envelope must remain above 75 percent, with the bottom 25 percent completely hand-free. Keep the quiet hand beside the upper abdomen, not hanging near the lower-right provider-mark/caption corner. '
                 'Frame only the source-supported upper garment; if the seller hem is tucked/occluded, end the frame above it and never invent an untucked hem, garment length or back view. '
+                'The person and shirt must continue naturally beyond the BOTTOM IMAGE EDGE; never terminate the torso inside the picture as a floating rectangular cutout with floor beneath it. '
                 'One small open-palm presentation gesture, then a natural hold. No walking, body turn, pulling/stretching '
                 'fabric, talking lips without synchronized speech, or eyes-only substitute. AI wearing example, not a measured fit.')
         shot['ugc_beat']='question' if i==0 else 'selection_tip' if i==len(plan['planned_shots'])-1 else 'product_observation'
