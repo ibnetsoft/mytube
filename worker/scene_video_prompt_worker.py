@@ -90,7 +90,7 @@ def write_prompt(runner, job_id, spec, path, reference_paths=()):
         'to the requested end pose, then a short hold. Preserve exact identity, outfit, props and approved source art style; do not add offscreen characters '
         'or use another scene as an end frame. Respect duration and aspect. For camera=fixed use the literal phrase "fixed camera" '
         'and no camera motion. Include the exact requested aspect ratio and the literal guards "no dialogue, no music, no subtitles". '
-        'For shopping_motion_policy preserve actual product seams, neckline, hems, color and fabric folds. Do not introduce head/body breathing '
+        'For shopping_motion_policy preserve actual product seams, neckline, hems, color and fabric folds. When review_profile=ugc_design_identity/v1, retain garment design and facial identity through the authorized stationary gesture; only small physically motivated sleeve folds may change. Keep every fingertip inside the frame throughout. Do not introduce head/body breathing '
         'or cloth simulation for an eyes-only action. A second full-body end-frame is not a geometry lock. If a source-bound protected-eye manifest '
         'is supplied, describe only its authorized small gaze action; other face/body/product pixels will come from the fixed source. '
         'Complete that gaze during the FIRST motion_seconds (default 2.5s) of the generated source, at natural speed, '

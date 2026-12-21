@@ -244,6 +244,13 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
     if spec.get('provider')=='flow':
         from worker.flow_scene_video import directing_context
         guidance=directing_context(bool(spec.get('state_asset_id')))
+    ugc=(spec.get('shopping_motion_policy') or {}).get('review_profile')=='ugc_design_identity/v1'
+    product_review=(
+        'For UGC presenter motion, compare the same facial identity and stable facial features, the garment design, black/color option, neckline construction, shoulder seam placement, sleeve length and cuff stitching against the ACTUAL source. '
+        'Ordinary compression/resampling and small physically consistent sleeve folds caused by the approved hand gesture are not a design change. '
+        'Changed identity, facial proportions, garment design/color/seams/length, unexplained cloth morphing, damaged or uncertain hands, or clipped fingers must fail the corresponding required check. Never waive those with notes. '
+        if ugc else
+        'When shopping_motion_policy is present, separately compare face geometry and the product neckline, shoulder seams, sleeve hems, color and fabric folds against the attached original in all samples. Any changed or uncertain product detail must set product_details_passed=false; notes cannot waive this. ')
     review=runner._stage(job_id,'02_scene_video_output_review',{
         '_local_image_paths':[str(source.resolve()),*[str(p.resolve()) for p in references],*[str(path.resolve()) for path in details],*[str(path.resolve()) for path in sheets],*[str(path.resolve()) for path in eye_sheets]],
         'attachment_order':f'original source, {len(references)} appearance-only references, three full-resolution start/middle/end details, every timestamped 8fps sample sheet, then source-eye detail and ALL consecutive enlarged eye frames when supplied',
@@ -266,8 +273,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
        'The file is intentionally trimmed at normal speed to the scene interval; assess its ACTUAL attached duration and final-frame detail, '
        'not an absent tail beyond actual_clip_duration_seconds. The generation prompt can request a longer source clip. '
        'Set passed=true only when the requested visible action and identity are supported and no required check is uncertain. '
-       'When shopping_motion_policy is present, separately compare face geometry and the product neckline, shoulder seams, sleeve hems, color and fabric folds '
-       'against the attached original in all samples. Any changed or uncertain product detail must set product_details_passed=false; notes cannot waive this. '
+       +product_review+
        'When consecutive_eye_frame_count is supplied, the final attached sheets show EVERY numbered frame of both eyes at enlarged pixel scale, '
        'preceded by the exact source-eye reference. Use these for small gaze/no-blink review rather than the reduced full-frame samples. '
        'The compositor preserves source-open eyes during excluded donor blinks; inspect the actual resulting pixels and report any remaining defect. '
