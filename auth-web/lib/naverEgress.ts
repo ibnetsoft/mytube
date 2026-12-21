@@ -2,8 +2,8 @@ import {randomUUID} from 'node:crypto'
 import {EGRESS,egressPrefix,naverTarget,publicIpv4,sealEgress,openEgress,validateEgressRequest,type EgressConfig,type EgressStore} from './naverEgressProtocol'
 export function naverEgressConfig(owner?:string):EgressConfig|null{
     if(process.env.NAVER_EGRESS_MODE!=='local_queue'||!owner||owner!==process.env.NAVER_EGRESS_OWNER_HASH)return null
-    const worker=process.env.NAVER_EGRESS_WORKER_ID||'',ip=process.env.NAVER_EGRESS_EXPECTED_IP||'',secret=process.env.SUPABASE_SERVICE_ROLE_KEY||''
-    if(!/^[a-f0-9]{64}$/.test(owner)||!/^[a-f0-9-]{36}$/.test(worker)||!publicIpv4(ip)||!secret)throw Error('네이버 호출 서버 설정을 확인하세요.')
+    const worker=process.env.NAVER_EGRESS_WORKER_ID||'',ip=process.env.NAVER_EGRESS_EXPECTED_IP||'',secret=process.env.NAVER_EGRESS_ENCRYPTION_KEY||''
+    if(!/^[a-f0-9]{64}$/.test(owner)||!/^[a-f0-9-]{36}$/.test(worker)||!publicIpv4(ip)||secret.length<32)throw Error('네이버 호출 서버 설정을 확인하세요.')
     return{owner,worker,ip,secret}
 }
 export async function egressStore():Promise<EgressStore>{

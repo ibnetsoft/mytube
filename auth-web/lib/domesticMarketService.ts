@@ -29,8 +29,9 @@ export class DomesticMarketService{
     async brands(p:Principal,b:any){const current=await this.product(p,b.product_id);if(current.revision!==b.expected_product_revision)fail('상품 버전이 변경됐습니다.',409);const access=await this.inventoryAccess(p,b.account_id,'coupang'),items=b.brand_id?[await this.transport.coupangBrand(access.values,b.brand_id)]:await this.transport.coupangBrands(access.values,b.query);const fresh=await this.inventoryAccess(p,b.account_id,'coupang');if(fresh.revision!==access.revision)fail('브랜드 조회 중 계정이 변경됐습니다.',409);return{items,account_revision:access.revision}}
     private async cachedBrand(p:Principal,account:any,id:string){const key=domesticPrefix(p.owner,'brandcache')+account.id+':'+account.revision+':'+id,row=await this.store.get(key),prior=row?decode(row):null;if(prior&&Date.now()-Date.parse(prior.at)<600000)return prior.brand;const brand=await this.transport.coupangBrand(credentials(account,p.owner),id),v={at:new Date().toISOString(),brand};if(row)await this.store.cas(row,v);else await this.store.insert(key,v);return brand}
     async saveAccount(p:Principal,b:any){
-        if(b.action==='verify'||b.action==='revoke'){
+        if(b.action==='verify'||b.action==='revoke'||b.action==='store'){
             const{row,value}=await this.account(p,b.id);if(b.expected_revision!==value.revision)fail('마켓 계정 버전이 변경되었습니다.',409)
+            if(b.action==='store'){if(value.market!=='naver'||value.state!=='authenticated')fail('네이버 API 인증을 먼저 확인하세요.',409);return this.transport.naverStores(credentials(value,p.owner))}
             if(b.action==='revoke'){if(!await this.store.cas(row,{...value,state:'revoked',revoked_at:new Date().toISOString(),revision:value.revision+1}))fail('마켓 계정이 변경되었습니다.',409);return{success:true}}
             await this.transport.verify(value.market,credentials(value,p.owner));const next={...value,state:'authenticated',verified_at:new Date().toISOString(),revision:value.revision+1};if(!await this.store.cas(row,next))fail('마켓 계정이 변경되었습니다.',409);return{account:publicAccount(next)}
         }

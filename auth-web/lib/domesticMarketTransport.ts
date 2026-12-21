@@ -73,6 +73,14 @@ export class DomesticMarketTransport{
         if(a.kind==='price')data.productSalePrice={salePrice:inventoryInt(a.after)};else if(a.kind==='stock')data.stockQuantity=inventoryInt(a.after,99999999);else if(a.kind!=='resume')throw new DomesticTransportError('invalid_inventory_action')
         await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/products/origin-products/multi-update',{method:'PATCH',headers,body:JSON.stringify({multiProductUpdateRequestVos:[data]})})
     }
+    async naverStores(credentials:Record<string,string>){
+        const token=await this.naverToken(credentials),raw=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/seller/channels',{headers:{Authorization:'Bearer '+token}})
+        const rows=Array.isArray(raw)?raw:[raw]
+        if(rows.length>50||rows.some(v=>!v||!Number.isSafeInteger(v.channelNo)||v.channelNo<=0||!['STOREFARM','WINDOW'].includes(v.channelType)||typeof v.name!=='string'||!v.name||v.name.length>180))throw new DomesticTransportError('store_response_invalid')
+        const items=rows.filter(v=>v.channelType==='STOREFARM').map(v=>({channel_no:String(v.channelNo),name:v.name}))
+        if(!items.length)throw new DomesticTransportError('smartstore_not_found')
+        return{items,verified_at:new Date().toISOString()}
+    }
     async verify(market:DomesticMarket,credentials:Record<string,string>){
         if(market==='naver'){await this.naverToken(credentials);return{authentication:'verified',method:'oauth2_self'}}
         if(market==='coupang'){
