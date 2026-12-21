@@ -1,6 +1,7 @@
 import {randomBytes} from 'node:crypto'
 import {SocialStore,socialHash,socialKey} from './socialPublishingStore'
 import {SocialError,socialFail,socialProvider,type SocialProvider} from './socialPublishing'
+import {socialGoogleApp} from './socialGoogleApp'
 
 export class SocialRemoteError extends Error {
     constructor(public code:string,public uncertain=false,public status=502){super('채널 API 권한·계정·앱 심사 상태를 확인하세요.');this.name='SocialRemoteError'}
@@ -22,13 +23,14 @@ export function socialOrigin(request?:Request){
     if(u.protocol!=='https:'||u.pathname!=='/'||u.username||u.password||u.search||u.hash)throw new SocialError('채널 게시 도메인을 확인하세요.',503)
     return u.origin
 }
-export const socialCallback=(origin:string,provider:SocialProvider)=>`${origin}/api/commerce/social/oauth/${provider}/callback`
+export const socialCallback=(origin:string,provider:SocialProvider,managed=false)=>managed&&provider==='youtube'?`${origin}/api/admin/google-drive/oauth/callback`:`${origin}/api/commerce/social/oauth/${provider}/callback`
 export const SOCIAL_SCOPES:Record<SocialProvider,string[]>={youtube:['https://www.googleapis.com/auth/youtube.upload','https://www.googleapis.com/auth/youtube.readonly'],instagram:['instagram_business_basic','instagram_business_content_publish'],threads:['threads_basic','threads_content_publish'],tiktok:['user.info.basic','video.publish']}
-export type SocialApp={revision:number;client_id:string;client_secret:string;public_access:boolean;domain_verified:boolean}
+export type SocialApp={revision:number;client_id:string;client_secret:string;public_access:boolean;domain_verified:boolean;source?:'air_managed'}
 export type SocialAccount={provider:SocialProvider;id:string;name:string;username:string;access_token:string;refresh_token:string;expires_at:number;connected_at:string;revision:number;app_revision:number;revoked:boolean;scope:string[];refresh_until?:number}
 export class SocialOAuth {
-    constructor(public readonly store=new SocialStore(),private readonly fetcher:typeof fetch=fetch){}
-    async app(owner:string,provider:SocialProvider):Promise<SocialApp>{const r=await this.store.get(socialKey(owner,'apps',provider));if(!r)socialFail('먼저 이 채널의 개발자 앱 설정을 저장하세요.');return this.store.unpack(r)}
+    constructor(public readonly store=new SocialStore(),private readonly fetcher:typeof fetch=fetch,private readonly managedGoogle=socialGoogleApp){}
+    async app(owner:string,provider:SocialProvider):Promise<SocialApp>{const r=await this.store.get(socialKey(owner,'apps',provider));if(!r)socialFail('먼저 이 채널의 개발자 앱 설정을 저장하세요.');const app:SocialApp=this.store.unpack(r);if(app.source==='air_managed'){if(provider!=='youtube')socialFail('운영 Google 앱은 유튜브 연결에만 사용하세요.');const current=await this.managedGoogle();if(!current||current.client_id!==app.client_id)socialFail('운영 Google 앱이 변경됐습니다. 다시 연결하세요.',409);return{...app,client_secret:current.client_secret}}return app}
+    async useManaged(owner:string,input:any){const provider=socialProvider(input.channel);if(provider!=='youtube')socialFail('운영 Google 앱은 유튜브 연결에만 사용하세요.');const app=await this.managedGoogle();if(!app)socialFail('운영 Google 앱 설정이 없습니다. 직접 앱을 설정하세요.');const key=socialKey(owner,'apps',provider),row=await this.store.get(key),old=row?this.store.unpack(row):null;if((old?.revision||0)!==input.expected_revision)socialFail('앱 설정이 바뀌었습니다. 새로 불러오세요.',409);const next:SocialApp={revision:(old?.revision||0)+1,client_id:app.client_id,client_secret:'',public_access:false,domain_verified:false,source:'air_managed'};if(!(row?await this.store.cas(row,next):await this.store.insert(key,next)))socialFail('앱 설정이 변경됐습니다.',409);return this.appSummary(next)}
     async configure(owner:string,input:any){const provider=socialProvider(input.channel),key=socialKey(owner,'apps',provider),row=await this.store.get(key),old=row?this.store.unpack(row):null
         if((old?.revision||0)!==input.expected_revision)socialFail('앱 설정이 바뀌었습니다. 새로 불러오세요.',409)
         const client_id=String(input.client_id||'').trim(),client_secret=String(input.client_secret||old?.client_secret||'').trim()
@@ -37,14 +39,14 @@ export class SocialOAuth {
         if(!(row?await this.store.cas(row,value):await this.store.insert(key,value)))socialFail('앱 설정이 변경되었습니다.',409)
         return this.appSummary(value)
     }
-    appSummary(app:SocialApp){return{revision:app.revision,client_id:app.client_id,configured:true,public_access:app.public_access,domain_verified:app.domain_verified}}
-    async summary(owner:string,provider:SocialProvider){const [a,c]=await Promise.all([this.store.get(socialKey(owner,'apps',provider)),this.store.get(socialKey(owner,'accounts',provider))]);const app=a?this.store.unpack(a):null,account=c?this.store.unpack(c):null;return{app:app?this.appSummary(app):{revision:0,configured:false,client_id:'',public_access:false,domain_verified:false},account:account&&!account.revoked?{id:account.id,name:account.name,username:account.username,connected_at:account.connected_at,expires_at:account.expires_at,revision:account.revision,app_current:account.app_revision===app?.revision}:null}}
+    appSummary(app:SocialApp){return{revision:app.revision,client_id:app.client_id,configured:true,public_access:app.public_access,domain_verified:app.domain_verified,source:app.source||'custom'}}
+    async summary(owner:string,provider:SocialProvider){const [a,c]=await Promise.all([this.store.get(socialKey(owner,'apps',provider)),this.store.get(socialKey(owner,'accounts',provider))]);const app=a?this.store.unpack(a):null,account=c?this.store.unpack(c):null,managed=provider==='youtube'?await this.managedGoogle():null;return{managed_available:!!managed,app:app?this.appSummary(app):{revision:0,configured:false,client_id:'',public_access:false,domain_verified:false},account:account&&!account.revoked?{id:account.id,name:account.name,username:account.username,connected_at:account.connected_at,expires_at:account.expires_at,revision:account.revision,app_current:account.app_revision===app?.revision&&(!app?.source||managed?.client_id===app.client_id)}:null}}
     async start(owner:string,provider:SocialProvider,origin:string){const app=await this.app(owner,provider),state=randomBytes(32).toString('base64url'),nonce=randomBytes(32).toString('base64url'),key=socialKey(owner,'oauth',socialHash(state))
         const value={owner,provider,origin,nonce:socialHash(nonce),app_revision:app.revision,expires:Date.now()+600000,used:false}
         if(!await this.store.insert(key,value))socialFail('연결 요청을 다시 시작하세요.',409)
         // State carries an opaque owner hash so callbacks can locate only this exact nonce.
-        const stateValue=socialHash(owner.toLowerCase())+'.'+state,u=new URL(provider==='youtube'?'https://accounts.google.com/o/oauth2/v2/auth':provider==='instagram'?'https://www.instagram.com/oauth/authorize':provider==='threads'?'https://www.threads.net/oauth/authorize':'https://www.tiktok.com/v2/auth/authorize/')
-        u.searchParams.set(provider==='tiktok'?'client_key':'client_id',app.client_id);u.searchParams.set('redirect_uri',socialCallback(origin,provider));u.searchParams.set('response_type','code');u.searchParams.set('state',stateValue);u.searchParams.set('scope',SOCIAL_SCOPES[provider].join(provider==='youtube'?' ':','))
+        const stateValue=(app.source==='air_managed'?'social_yt.':'')+socialHash(owner.toLowerCase())+'.'+state,u=new URL(provider==='youtube'?'https://accounts.google.com/o/oauth2/v2/auth':provider==='instagram'?'https://www.instagram.com/oauth/authorize':provider==='threads'?'https://www.threads.net/oauth/authorize':'https://www.tiktok.com/v2/auth/authorize/')
+        u.searchParams.set(provider==='tiktok'?'client_key':'client_id',app.client_id);u.searchParams.set('redirect_uri',socialCallback(origin,provider,app.source==='air_managed'));u.searchParams.set('response_type','code');u.searchParams.set('state',stateValue);u.searchParams.set('scope',SOCIAL_SCOPES[provider].join(provider==='youtube'?' ':','))
         if(provider==='youtube'){u.searchParams.set('access_type','offline');u.searchParams.set('prompt','consent')}if(provider==='instagram'){u.searchParams.set('enable_fb_login','0');u.searchParams.set('force_authentication','1')}
         return{url:u.toString(),nonce}
     }
@@ -61,7 +63,7 @@ export class SocialOAuth {
         if(!row||v.used||v.provider!==provider||v.origin!==origin||v.nonce!==socialHash(nonce)||v.expires<Date.now())socialFail('연결 요청이 만료됐습니다. 설정에서 다시 연결하세요.',409)
         const app=await this.app(v.owner,provider);if(v.app_revision!==app.revision)socialFail('앱 설정이 바뀌었습니다. 다시 연결하세요.',409)
         if(!await this.store.cas(row,{...v,used:true}))socialFail('이미 처리한 연결 요청입니다.',409)
-        const callback=socialCallback(origin,provider),base={client_id:app.client_id,client_secret:app.client_secret,code,grant_type:'authorization_code',redirect_uri:callback}
+        const callback=socialCallback(origin,provider,app.source==='air_managed'),base={client_id:app.client_id,client_secret:app.client_secret,code,grant_type:'authorization_code',redirect_uri:callback}
         let token:any
         if(provider==='youtube')token=await this.request('https://oauth2.googleapis.com/token',base)
         else if(provider==='tiktok'){const {client_id,...rest}=base;token=await this.request('https://open.tiktokapis.com/v2/oauth/token/',{...rest,client_key:client_id})}
@@ -92,3 +94,7 @@ export class SocialOAuth {
         }catch(e){await this.store.cas(row,{...a,refresh_lock_until:0}).catch(()=>null);throw e}
     }
 }
+
+export const socialNonce=(req:Request)=>/(?:^|;\s*)air_social_oauth_v2=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.get('cookie')||'')?.[1]||/(?:^|;\s*)air_social_oauth=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.get('cookie')||'')?.[1]||''
+export function socialOAuthRedirect(origin:string,result:string){return new Response(null,{status:303,headers:{Location:origin+'/std?social_oauth='+result,'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':`air_social_oauth_v2=; Path=/api; HttpOnly; SameSite=Lax; Max-Age=0${origin.startsWith('https:')?'; Secure':''}`}})}
+export async function completeSocialYoutubeOAuth(req:Request){const origin=socialOrigin(req),u=new URL(req.url),state=u.searchParams.get('state')||'';let result='failed';try{if(!u.searchParams.has('error')&&state.startsWith('social_yt.')){await new SocialOAuth().finish('youtube',state.slice('social_yt.'.length),socialNonce(req),u.searchParams.get('code')||'',origin);result='connected'}}catch{}return socialOAuthRedirect(origin,result)}
