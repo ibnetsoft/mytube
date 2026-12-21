@@ -9,6 +9,19 @@ CONTRACT = 'shopping_video_settings/v1'
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def restore_storage_revision(store,bundle,record):
+    """Resume the same shopping job using its committed optimistic version."""
+    rows,_=store.request('GET','script_worker_jobs',params={'select':'id,revision,job_record,request_data','id':'eq.'+bundle['job']['id'],'limit':'1'})
+    if not rows:return
+    row=rows[0];job=row.get('job_record') or {};prior=((row.get('request_data') or {}).get('web_brief') or {}).get('shopping_automation')
+    current=(bundle['request'].get('web_brief') or {}).get('shopping_automation')
+    if (job.get('ai_chat_request_id')!=record['id'] or str(job.get('ai_chat_owner','')).lower()!=record['owner_email'].lower()
+            or prior!=current or int(job.get('ai_chat_attempt',0))>record['attempt'] or type(row.get('revision')) is not int or row['revision']<1):
+        raise ValueError('저장된 쇼핑 대본 작업의 소유자·요청·설정 버전을 확인하세요.')
+    bundle['job']['storage_revision']=row['revision']
+    bundle['job']['created_at']=job['created_at']
+
+
 def settings_for(value, message, owner=None):
     shopping = value.get('shopping') or {}
     if shopping.get('contract') != CONTRACT:

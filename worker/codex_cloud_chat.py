@@ -323,7 +323,8 @@ class CloudExecutor(LocalChat):
             if self.service_stop.is_set() and not self.record.get('cancel_requested') and not self.lost_lease:
                 self.task.update(state='interrupted',detail='통합워커 종료로 실행을 중단했습니다. 같은 요청으로 재시도할 수 있습니다.');self.save()
         except Exception as error:
-            if (self.record.get('context') or {}).get('shopping_automation') is True:
+            if ((self.record.get('context') or {}).get('shopping_automation') is True
+                    or (((self.record.get('receipt') or {}).get('settings') or {}).get('shopping') or {}).get('contract')=='shopping_video_settings/v1'):
                 # Owner-private diagnostics, omitted from public progress. Do
                 # not collapse recoverable preparation errors into a blind retry.
                 self.task['_production_error']={'type':type(error).__name__,'detail':str(error)[:2000]}
