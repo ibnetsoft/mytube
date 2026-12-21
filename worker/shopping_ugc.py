@@ -31,6 +31,7 @@ def tailor_assets(report,plan):
         if shot['role']=='on_model_front':
             shot['direction']=('Same approved adult identity and exact source-bound garment in the selected everyday room. '
                 'Stationary front medium shot, hands fully visible beside the torso and clear of the garment details. '
+                'Frame only the source-supported upper garment; if the seller hem is tucked/occluded, end the frame above it and never invent an untucked hem, garment length or back view. '
                 'One small open-palm presentation gesture, then a natural hold. No walking, body turn, pulling/stretching '
                 'fabric, talking lips without synchronized speech, or eyes-only substitute. AI wearing example, not a measured fit.')
         shot['ugc_beat']='question' if i==0 else 'selection_tip' if i==len(plan['planned_shots'])-1 else 'product_observation'
