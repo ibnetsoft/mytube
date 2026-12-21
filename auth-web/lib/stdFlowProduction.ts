@@ -42,7 +42,7 @@ export async function advanceFlowClips(run:any,project:any,audio:any):Promise<st
         const candidates=assets.filter((a:any)=>a.mime_type===generationMime&&a.metadata?.production_run_id===run.id
             &&(!ugc||a.metadata?.input?.scene_revision===scene.updated_at))
         const reusable=(a:any)=>!ugc||!rejectedFlowOutput(a)
-        const job=candidates.find((a:any)=>a.metadata.state==='ready')||candidates.find((a:any)=>reusable(a)&&retainedFlowDownload(a))||candidates.find((a:any)=>reusable(a)&&retainedFlowSubmission(a))||candidates[0]
+        const job=candidates.find((a:any)=>a.metadata.state==='ready')||candidates.find((a:any)=>ugc&&a.metadata.delivery_reassessment===true&&['queued','processing'].includes(a.metadata.state))||candidates.find((a:any)=>reusable(a)&&retainedFlowDownload(a))||candidates.find((a:any)=>reusable(a)&&retainedFlowSubmission(a))||candidates[0]
         let retryOf:string|null=null
         if(job){
             const m=job.metadata

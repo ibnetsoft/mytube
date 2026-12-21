@@ -7,6 +7,7 @@ import {downloadGcsObjectViaSignedUrl,getGcsObjectMetadata} from '@/lib/gcsStora
 import {validWuxiaClip,WUXIA_CLIP,canEditWuxiaClip} from '@/lib/stdWuxiaClips'
 import {generationMimes} from '@/lib/stdSceneVideoRequests'
 import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
+import {ugcQualityNotesDelivery} from '@/lib/shoppingUgc'
 export const dynamic='force-dynamic'
 export const maxDuration=60
 const reply=(data:unknown,status=200)=>NextResponse.json(data,{status})
@@ -39,7 +40,22 @@ export async function POST(req:Request){
         if(replacements.error)throw Error('현재 씬 영상 버전을 확인하지 못했습니다.')
         if((replacements.data||[]).some((asset:any)=>asset.metadata?.generation_job_id!==leasedJobId))return reply({error:'생성 중 사용자가 씬 영상을 교체했습니다. 새 결과는 기존 요청에 보존하며 현재 영상을 덮어쓰지 않습니다.'},409)
         const video=body.video,review=body.review
-        if((input.shopping_motion_policy||input.shopping_product_motion) && (review?.face_geometry_passed!==true||review?.product_details_passed!==true))
+        let productionRun:any=null
+        if(m.production_run_id){
+            const run=await db.from('std_ai_chat_production_runs').select(input.shopping_motion_policy?.review_profile==='ugc_design_identity/v1'?'id,plan:std_ai_chat_production_plans!inner(settings)':'id').eq('id',m.production_run_id).eq('owner_email',m.owner_email).eq('project_id',projectId).eq('state','running').eq('stage','postproduction').eq('cancel_requested',false).maybeSingle()
+            if(run.error||!run.data)return reply({error:'전체 제작이 취소되었거나 실행 상태가 변경되었습니다.'},409)
+            productionRun=run.data
+        }
+        const productionPlan=Array.isArray(productionRun?.plan)?productionRun.plan[0]:productionRun?.plan
+        let visualPolicy:any=null
+        if(productionRun&&productionPlan?.settings?.script?.shopping?.format==='ugc_review'&&review?.delivery_policy?.contract==='ugc_quality_notes_delivery/v1'){
+            const saved=await db.from('std_projects').select('policy:project_payload->ugc_quality_notes_delivery').eq('id',projectId).eq('employee_email',m.owner_email).maybeSingle()
+            if(saved.error)throw Error('품질 메모 출력 정책을 읽지 못했습니다.')
+            visualPolicy=saved.data?.policy
+        }
+        const scopedQualityDelivery=Boolean(productionRun&&productionPlan?.settings?.script?.shopping?.format==='ugc_review'
+            &&ugcQualityNotesDelivery(visualPolicy,input,review,productionRun.id,projectId,number))
+        if(!scopedQualityDelivery&&(input.shopping_motion_policy||input.shopping_product_motion) && (review?.face_geometry_passed!==true||review?.product_details_passed!==true))
             return reply({error:'의류 영상의 얼굴과 상품 디테일 검토를 확인하세요.'},422)
         if(input.provider==='source_photo_motion'&&(input.execution_scope!=='shopping_product/v1'
             ||review?.source_photo_motion?.contract!=='shopping_source_photo_motion/v1'
@@ -53,12 +69,8 @@ export async function POST(req:Request){
             ||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<360||video.height<360||video.width*video.height>16e6
             ||Math.abs(video.width/video.height-Number(input.aspect.split(':')[0])/Number(input.aspect.split(':')[1]))>.01
             ||typeof video.duration!=='number'||video.duration<=0||video.duration>(input.provider==='source_photo_motion'?180+2/24:30)||!Number.isFinite(video.duration)
-            ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
+            ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&!scopedQualityDelivery&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
             return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
-        if(m.production_run_id){
-            const run=await db.from('std_ai_chat_production_runs').select('id').eq('id',m.production_run_id).eq('owner_email',m.owner_email).eq('project_id',projectId).eq('state','running').eq('stage','postproduction').eq('cancel_requested',false).maybeSingle()
-            if(run.error||!run.data)return reply({error:'전체 제작이 취소되었거나 실행 상태가 변경되었습니다.'},409)
-        }
         const stored=await getGcsObjectMetadata({bucket:video.bucket,objectPath:video.path})
         if(stored.size!==video.size||stored.contentType!=='video/mp4')return reply({error:'영상 업로드를 확인하세요.'},422)
         const uploaded=await downloadGcsObjectViaSignedUrl({bucket:video.bucket,objectPath:video.path})
