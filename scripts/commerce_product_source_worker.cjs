@@ -1,7 +1,7 @@
 // Public product acquisition only. No browser cookies, market writes, media
 // generation or access to existing project/audio payloads.
 const fs=require('node:fs'),path=require('node:path');let runtime=require('./std_web_runtime.cjs');
-const sources=['commerceProductAcquisition','commerceUrlProduct','commerceSourceVariants','commerceCatalog','shoppingProductSource','shoppingProductAdapters','domesticMarketStore','stdCommerceIntegration','gcsStorage','aliexpressApi','aliexpressCatalog','aliexpressConnection'];
+const sources=['commerceProductAcquisition','commerceUrlProduct','commerceSourceVariants','commerceCatalog','shoppingProductSource','shoppingProductAdapters','domesticMarketStore','stdCommerceIntegration','gcsStorage','aliexpressApi','aliexpressCatalog','aliexpressConnection','ali1688Api','ali1688Catalog','ali1688Connection'];
 const fingerprint=()=>sources.map(name=>{const file=path.join(runtime.web,'lib',name+'.ts'),s=fs.statSync(file);return name+':'+s.mtimeMs+':'+s.size}).join('|');let loadedFingerprint=fingerprint();
 function refreshReader(){const next=fingerprint();if(next!==loadedFingerprint){delete require.cache[require.resolve('./std_web_runtime.cjs')];runtime=require('./std_web_runtime.cjs');loadedFingerprint=next;console.log(JSON.stringify({at:new Date().toISOString(),reader:runtime.load('aliexpressApi').ALIEXPRESS_READER,state:'reader_reloaded'}))}}
 const lock=path.join(runtime.root,'.runtime','commerce-product-source-worker.lock');

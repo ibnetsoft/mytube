@@ -6,7 +6,7 @@ import {loadAutopilotPolicy} from './commerceAutopilotPolicy'
 
 type Principal={owner:string;external:boolean}
 function fail(s:string,status=400):never{throw Object.assign(Error(s),{status})}
-export function workflowUuid(owner:string,url:string){const h=domesticHash([owner.toLowerCase(),canonicalCommerceUrl(url)]);return h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32)}
+export function workflowUuid(owner:string,url:string,mode?:string){const h=domesticHash(mode==='market_only'?[owner.toLowerCase(),canonicalCommerceUrl(url),'market_only']:[owner.toLowerCase(),canonicalCommerceUrl(url)]);return h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32)}
 const key=(owner:string,kind:string,id='main')=>domesticPrefix(owner,kind)+id
 const safe=(e:any)=>e?.name==='SocialRemoteError'?'플랫폼 연결 또는 접수 결과를 확인하세요.':e?.name==='ProductReadError'||/^[가-힣]/.test(e?.message||'')?String(e.message).slice(0,500):'연결 또는 상품 처리 중 일시 오류가 발생했습니다. 기존 접수 결과를 보존하고 다시 확인합니다.'
 export class CommerceAutopilotService{
@@ -22,8 +22,9 @@ export class CommerceAutopilotService{
     publicJob(j:any){const{owner,profile_snapshot,prepared,lease,lease_until,...v}=j;return v}
     async start(p:Principal,b:any){const owner=this.owner(p),url=canonicalCommerceUrl(b.url),profile=await this.profile(p),policy=await loadAutopilotPolicy(this.store)
         if(b.confirmed!==true||b.expected_profile_revision!==profile.revision||b.expected_policy_revision!==policy.revision)fail('URL과 최종 판매·제작·발행 설정을 확인하고 시작하세요.',409)
-        const id=workflowUuid(owner,url),k=key(owner,'autopilotjobs',id),old=await this.store.get(k);if(old){await this.pointer(owner,id);return{job:this.publicJob(JSON.parse(old.value)),reused:true}}
-        const j={id,owner,url,title:new URL(url).hostname,profile_snapshot:profile,profile_revision:profile.revision,policy_revision:policy.revision,state:'queued',revision:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),issues:[],markets:[],posts:[],paid_voice_review:false,cancel_requested:false,video_request_id:randomUUID()}
+        if(b.execution_mode!==undefined&&!['market_only','commerce_and_video'].includes(b.execution_mode))fail('실행 범위를 확인하세요.');const mode=b.execution_mode||'commerce_and_video'
+        const id=workflowUuid(owner,url,mode),k=key(owner,'autopilotjobs',id),old=await this.store.get(k);if(old){await this.pointer(owner,id);return{job:this.publicJob(JSON.parse(old.value)),reused:true}}
+        const j={id,owner,url,execution_mode:mode,title:new URL(url).hostname,profile_snapshot:profile,profile_revision:profile.revision,policy_revision:policy.revision,state:'queued',revision:1,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),issues:[],markets:[],posts:[],paid_voice_review:false,cancel_requested:false,video_request_id:randomUUID()}
         await this.pointer(owner,id);const saved=await this.store.insert(k,j);if(!saved)return{job:await this.status(p,id),reused:true};await this.pointer(owner,id);return{job:this.publicJob(j)}
     }
     async resume(p:Principal,b:any){const owner=this.owner(p),r=await this.row(owner,b.id),j=JSON.parse(r.value),profile=await this.profile(p),policy=await loadAutopilotPolicy(this.store)
@@ -50,8 +51,8 @@ export class CommerceAutopilotService{
             if(profile.revision!==j.profile_revision||policy.revision!==j.policy_revision||!profile.enabled||!policy.enabled){await save({state:'needs_input',issues:['관리자 마진 정책과 내 판매자·기준 상품·제작 설정을 저장하고 최신 설정으로 다시 시작하세요.']});await runtime.notify(j);return{job:this.publicJob(j)}}
             if(!j.prepared){const prepared=await runtime.prepare(p,j,profile,policy);if(prepared.issues.length){await save({state:'needs_input',issues:prepared.issues,pricing:prepared.pricing});await runtime.notify(j);return{job:this.publicJob(j)}}await save({prepared,state:'starting',pricing:prepared.pricing,product_revision:prepared.product_revision})}
             // Each branch has stable source/version-bound identifiers before it can write.
-            if(!j.markets.length||!j.video){if(!await check())return{job:this.publicJob(j)}
-                const results=await Promise.allSettled([j.markets.length?Promise.resolve(j.markets):runtime.startMarkets(p,j),j.video?Promise.resolve(j.video):runtime.startVideo(p,j)])
+            if(!j.markets.length||j.execution_mode!=='market_only'&&!j.video){if(!await check())return{job:this.publicJob(j)}
+                const results=await Promise.allSettled([j.markets.length?Promise.resolve(j.markets):runtime.startMarkets(p,j),j.execution_mode==='market_only'?Promise.resolve(null):j.video?Promise.resolve(j.video):runtime.startVideo(p,j)])
                 await save({markets:results[0].status==='fulfilled'?results[0].value:j.markets,video:results[1].status==='fulfilled'?results[1].value:j.video,state:'running',issues:results.filter(r=>r.status==='rejected').map((r:any)=>safe(r.reason))})
                 if(j.issues.length){await save({state:'needs_input'});await runtime.notify(j);return{job:this.publicJob(j)}}
             }

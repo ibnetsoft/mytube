@@ -1,6 +1,7 @@
 import type {CommerceProduct} from './commerceCatalog'
 import {emptyCommercePricing,validatedCommercePricing,quoteCommercePricing,type CommercePricing} from './commercePricing'
 import {DomesticRecordStore,domesticHash} from './domesticMarketStore'
+import {validate1688Costs} from './ali1688Pricing'
 
 export const AUTOPILOT_POLICY_KEY='commerce_autopilot_admin_v1'
 export const AUTO_MARKETS=['naver','coupang'] as const
@@ -13,7 +14,7 @@ export function validateAutopilotPolicy(input:any){
         if(input.enabled&&p.confirmed){const quote=quoteCommercePricing({variants:[]} as any,p);if(!quote.ready)throw Error(m+': '+quote.issues.join(' · '))}
     }
     if(input.enabled&&!AUTO_MARKETS.some(m=>markets[m].confirmed))throw Error('사용할 마켓의 실제 수수료·비용·마진 정책을 하나 이상 확인하세요.')
-    return{contract:'commerce_autopilot_policy/v1',enabled:input.enabled,markets}
+    return{contract:'commerce_autopilot_policy/v1',enabled:input.enabled,markets,...(input.ali1688_costs!==undefined?{ali1688_costs:validate1688Costs(input.ali1688_costs)}:{})}
 }
 export async function loadAutopilotPolicy(store=new DomesticRecordStore()){const row=await store.get(AUTOPILOT_POLICY_KEY);return row?JSON.parse(row.value):defaultAutopilotPolicy()}
 export async function saveAutopilotPolicy(input:any,actor:string,store=new DomesticRecordStore()){

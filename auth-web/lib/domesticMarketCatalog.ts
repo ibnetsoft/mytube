@@ -54,6 +54,12 @@ export function domesticListingIssues(product:CommerceProduct,config:DomesticLis
     if(!config.sale_policy_confirmed)errors.push('새상품·일반 과세·국내 직접배송 판매 조건 확인 필요')
     if(!product.description)errors.push('상품 상세 설명 입력 필요');if(!product.assets.length)errors.push('원본 상품 사진 필요')
     if(product.facts.some(f=>f.field==='source_options_status'&&f.value!=='complete'))errors.push('원본 상품의 전체 SKU·옵션 목록을 확인해야 합니다. 공개되지 않은 옵션을 단일 상품으로 등록하지 않습니다.')
+    if(product.facts.some(f=>f.field==='reference_url'&&/\.1688\.com\/offer\//i.test(f.value))){
+        if(!product.facts.some(f=>f.field==='source_options_status'&&f.value==='complete'&&f.source==='ali1688_official_api')||product.variants.some(v=>v.source_inventory?.adapter!=='ali1688_official_api'))errors.push('1688 공식 API의 전체 SKU·원본 재고 확인 필요')
+        if(!product.facts.some(f=>f.field==='source_purchase_status'&&f.value==='ready'&&f.source==='ali1688_official_api'))errors.push('1688 최소 주문 수량·구매 방식·SKU 원가 확인 필요')
+        const allocation=product.facts.find(f=>f.field==='source_domestic_allocation'&&f.source==='seller_confirmed')
+        if(!allocation||!/^\d{1,5}$/.test(allocation.value)||product.variants.some(v=>v.stock!==null&&v.stock>Number(allocation.value)))errors.push('1688 공급처 재고와 별도로 실제 국내 판매 할당 수량 확인 필요')
+    }
     for(const f of SHIPPING_FIELDS[config.market]){required(config.shipping[f.key],f.label);if(f.numeric&&config.shipping[f.key]&&!/^\d{1,12}$/.test(config.shipping[f.key]))errors.push(f.label+'는 0 이상의 정수여야 합니다.')}
     for(const v of product.variants){if(v.currency!=='KRW'||!v.price||!/^\d{1,10}$/.test(v.price)||Number(v.price)<=0)errors.push(v.sku+': 원화 판매가 필요');if(v.stock==null)errors.push(v.sku+': 판매 재고 필요');if(!product.assets.some(a=>a.variant_ids.includes(v.id)))errors.push(v.sku+': 해당 옵션 원본 사진 필요');for(const o of v.options)required(config.option_names[o.name],o.name+'의 마켓 옵션명')}
     if(config.certification_required===null)errors.push('인증 대상 여부 확인 필요');if(config.certification_required===true)errors.push('인증 대상 상품은 해당 마켓의 인증 제출 연동이 필요합니다.')

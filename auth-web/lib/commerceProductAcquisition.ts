@@ -21,7 +21,7 @@ export async function acquireCommerceProduct(v:Input,store=new DomesticRecordSto
         throw new CommerceSourcePending()
     }
     try{return await read(v.url,v.connection_id,{owner:v.owner})}catch(e:any){
-        if(!(e instanceof ProductReadError)||e.code.startsWith('aliexpress_')||['blocked_address','invalid_url','http_404','http_410'].includes(e.code))throw e
+        if(!(e instanceof ProductReadError)||(e.code.startsWith('aliexpress_')||e.code.startsWith('ali1688_'))||['blocked_address','invalid_url','http_404','http_410'].includes(e.code))throw e
         const next={...v,url:canonicalCommerceUrl(v.url),state:'queued',created_at:new Date().toISOString(),attempt:0,lease_until:0,server_error_code:e.code}
         await store.insert(pointerPrefix+identity(v),{key});await store.insert(key,next)
         throw new CommerceSourcePending()

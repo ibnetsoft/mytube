@@ -8,6 +8,7 @@ import {SocialPublishingService} from './socialPublishingService'
 import {SocialStore,socialKey,socialHash} from './socialPublishingStore'
 import {AUTO_MARKETS,adminRegistrationPrices} from './commerceAutopilotPolicy'
 import {validatedDomesticListing} from './domesticMarketCatalog'
+import {sourceRegistrationCosts,allocate1688Inventory} from './ali1688Pricing'
 import {waitUntil} from '@vercel/functions'
 
 const decode=(r:any)=>JSON.parse(r.value)
@@ -40,7 +41,12 @@ export function autopilotRuntime(store=new DomesticRecordStore()){
             return{connection_id:id,product_id:saved.id,product_revision:saved.revision,title:imported.product.name,classification:imported.classification,source_receipt:imported.source_receipt,source_prices:imported.product.variants.map(v=>({variant_id:v.id,price:v.price,currency:v.currency})),source_issues:imported.issues}
         },
         async prepare(p:any,j:any,profile:any,policy:any){
-            await unchanged(p,j);let current=await commerceProduct(p,j.product_id);const issues:string[]=[],costs=current.product.variants.map((v:any)=>({variant_id:v.id,purchase_cost:profile.purchase_mode==='fixed'?profile.unit_cost:j.source_prices.find((r:any)=>r.variant_id===v.id&&r.currency==='KRW'&&/^\d+$/.test(r.price||''))?.price||''}))
+            await unchanged(p,j);let current=await commerceProduct(p,j.product_id);const issues:string[]=[],costs:any[]=[]
+            try{costs.push(...sourceRegistrationCosts(current.product,j.source_prices,profile,policy))}catch(e:any){issues.push(e.message)}
+            if(j.source_receipt?.acquisition==='ali1688_official_api'){issues.push(...(j.source_issues||[]));if(!current.product.facts.some((f:any)=>f.field==='source_snapshot_sha'&&f.value===j.source_receipt.sha256))issues.push('1688 원본 옵션·재고가 저장 상품과 달라졌습니다. 기존 상품을 대조하고 갱신하세요. 중복 등록은 하지 않습니다.')}
+            if(j.source_receipt?.acquisition==='ali1688_official_api'){
+                try{const allocated=allocate1688Inventory(current.product,profile.allocation_stock);if(domesticHash(allocated)!==domesticHash(current.product)){const saved=await saveCommerceProduct(p,{connection_id:current.connection_id,product:allocated,expected_revision:current.revision});current=await commerceProduct(p,saved.id)}}catch(e:any){issues.push(e.message)}
+            }
             if(profile.allocation_stock!==null&&current.product.variants.some((v:any)=>v.stock===null)){const saved=await saveCommerceProduct(p,{connection_id:current.connection_id,product:{...current.product,variants:current.product.variants.map((v:any)=>({...v,stock:v.stock??profile.allocation_stock}))},expected_revision:current.revision});current=await commerceProduct(p,saved.id)}
             if(current.product.variants.some((v:any)=>v.stock===null)||!current.product.variants.some((v:any)=>v.stock>0))issues.push('판매 가능한 실제 재고 또는 명시한 판매 할당 수량이 필요합니다. 품절 옵션은 재고 0으로 유지합니다.')
             const classification=classifyCommerceProduct(current.product),family=classification.family?.id,templates=[]
@@ -59,18 +65,19 @@ export function autopilotRuntime(store=new DomesticRecordStore()){
                 }else if(prior.account_id!==profile.accounts[market])issues.push(market+': 현재 판매글과 자동 실행 판매자 연결이 다릅니다.')
                 else if(!prior.registration_pricing||prior.product_revision!==current.revision||prior.registration_pricing.policy_revision!==policy.revision||domesticHash(prior.registration_pricing.costs)!==domesticHash(costs))await domestic.saveListing(p,{product_id:current.id,account_id:prior.account_id,config:prior.config,expected_revision:prior.revision,expected_product_revision:current.revision,use_admin_pricing:true,purchase_costs:costs})
             }
-            const publishing=(await social.state(p)).channels,channels=profile.channels.map((id:string)=>publishing.find(c=>c.id===id))
+            const publishing=j.execution_mode==='market_only'?[]:(await social.state(p)).channels,channels=j.execution_mode==='market_only'?[]:profile.channels.map((id:string)=>publishing.find(c=>c.id===id))
             for(const c of channels){if(!c?.settings.enabled)issues.push((c?.name||'플랫폼')+': 채널 사용 설정 필요');if(c?.mode!=='manual'&&!c?.account?.app_current)issues.push(c?.name+': 게시 계정 연결 필요')}
             let marketPreview:any=null,videoPreview:any=null
             if(!issues.length){marketPreview=await domestic.preview(p,{product_id:current.id,markets:[...AUTO_MARKETS]});for(const t of marketPreview.targets)issues.push(...t.issues.map((s:string)=>t.name+': '+s))}
-            if(!issues.length)videoPreview=await commerceVideoPreview(p,current.id,{variant_id:current.product.variants[0].id,settings:profile.video})
+            if(!issues.length&&j.execution_mode!=='market_only')videoPreview=await commerceVideoPreview(p,current.id,{variant_id:current.product.variants[0].id,settings:profile.video})
             return{issues:[...new Set(issues)],pricing,product_revision:current.revision,marketPreview,videoPreview,channels:channels.filter(Boolean).map((c:any)=>({id:c.id,revision:c.revision,mode:c.mode,account:c.account?{id:c.account.id,revision:c.account.revision}:null}))}
         },
         async startMarkets(p:any,j:any){await unchanged(p,j);return(await domestic.publish(p,{product_id:j.product_id,markets:[...AUTO_MARKETS],confirmed:true,expected_preview_hash:j.prepared.marketPreview.preview_hash})).items},
-        async startVideo(p:any,j:any){await unchanged(p,j);const v=j.prepared.videoPreview;return requestCommerceVideo(p,{id:j.video_request_id,product_id:j.product_id,variant_id:v.variant_id,expected_revision:v.product_revision,settings:j.profile_snapshot.video,expected_settings_hash:v.settings_hash,confirmed:true},{workflow_id:j.id})},
+        async startVideo(p:any,j:any){if(j.execution_mode==='market_only')throw Error('상품 등록 전용 작업은 영상·음성을 생성하지 않습니다.');await unchanged(p,j);const v=j.prepared.videoPreview;return requestCommerceVideo(p,{id:j.video_request_id,product_id:j.product_id,variant_id:v.variant_id,expected_revision:v.product_revision,settings:j.profile_snapshot.video,expected_settings_hash:v.settings_hash,confirmed:true},{workflow_id:j.id})},
         async progress(p:any,j:any){
             const markets=[],links:any={},issues:string[]=[]
             for(const m of j.markets){const next=await domestic.processOwned(p,m.id);markets.push(next);if(['failed','needs_reconcile'].includes(next?.state))issues.push(m.market+': '+next.error_code);else if(next?.external_id&&next.verified_at){const receipt=await domestic.publicationReceipt(p,next.id);if(receipt.ready)links[m.market]=receipt}}
+            if(j.execution_mode==='market_only')return{markets,market_links:links,state:issues.length?'needs_input':AUTO_MARKETS.every(m=>links[m])?'completed':'running',issues,due_at:Date.now()+30000}
             const video=await commerceVideoStatus(p,j.video_request_id)
             if(['failed','waiting_input','cancelled'].includes(video.state))issues.push(video.detail||'영상 제작 상태 확인 필요')
             if(issues.length)return{markets,video,state:'needs_input',issues}
@@ -93,10 +100,10 @@ export function autopilotRuntime(store=new DomesticRecordStore()){
             const rk=socialKey(p.owner,'commercereleases',j.id),release=await pvt.get(rk);if(release)await pvt.cas(release,{...pvt.unpack(release),revoked:true});else await pvt.insert(rk,{revoked:true})
             const markets=j.markets.length?j.markets:(await domestic.jobs(p)).items.filter((m:any)=>m.product_id===j.product_id&&m.account_id===j.profile_snapshot.accounts[m.market])
             for(const m of markets){const r=await domestic.cancelPending(p,m.id);if(r.pending){pending=true;issues.push(m.market+': 기존 접수 여부 확인 필요')}if(r.accepted)issues.push(m.market+': 이미 등록된 상품은 보존했습니다. 판매자센터에서 관리하세요.')}
-            try{const v=await commerceVideoStatus(p,j.video_request_id);if(!['completed','cancelled'].includes(v.state)){await controlCommerceVideo(p,j.video_request_id,{action:'cancel',expected_revision:v.revision,expected_run_revision:v.run_revision});pending=true}}catch(e:any){if(e.status!==404)throw e}
+            if(j.execution_mode!=='market_only')try{const v=await commerceVideoStatus(p,j.video_request_id);if(!['completed','cancelled'].includes(v.state)){await controlCommerceVideo(p,j.video_request_id,{action:'cancel',expected_revision:v.revision,expected_run_revision:v.run_revision});pending=true}}catch(e:any){if(e.status!==404)throw e}
             for(const post of j.posts||[]){const s=await social.status(p,post.id);if(!['completed','cancelled','failed'].includes(s.job.state)){try{await social.cancel(p,{id:post.id,expected_revision:s.job.revision})}catch{issues.push('이미 플랫폼에 접수한 게시물은 플랫폼에서 관리하세요.')}}}
             return{pending,issues}
         },
-        async notify(j:any){const id=socialHash(['commerce-autopilot',j.id,j.state,j.issues||[]]);await pvt.insert(socialKey(j.owner,'notices',id),{id,channel:'commerce',job_id:j.id,project_id:j.video?.project_id||null,title:j.title,state:j.state,detail:j.state==='completed'?'쿠팡·스마트스토어 판매 가격·판매 상태·구매 링크와 플랫폼 발행 결과를 확인했습니다.':(j.issues||[]).join(' · '),permalink:'/std?tab=topic_submissions&autopilot_job='+j.id,created_at:new Date().toISOString(),read_at:null})}
+        async notify(j:any){const id=socialHash(['commerce-autopilot',j.id,j.state,j.issues||[]]);await pvt.insert(socialKey(j.owner,'notices',id),{id,channel:'commerce',job_id:j.id,project_id:j.video?.project_id||null,title:j.title,state:j.state,detail:j.state==='completed'?(j.execution_mode==='market_only'?'쿠팡·스마트스토어 상품 등록 결과·판매 상태·구매 링크를 확인했습니다.':'쿠팡·스마트스토어 판매 가격·판매 상태·구매 링크와 플랫폼 발행 결과를 확인했습니다.'):(j.issues||[]).join(' · '),permalink:'/std?tab=topic_submissions&autopilot_job='+j.id,created_at:new Date().toISOString(),read_at:null})}
     }
 }

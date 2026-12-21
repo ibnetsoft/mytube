@@ -76,6 +76,7 @@ import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/c
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
 import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
 import SocialPublishingPanel from '@/components/SocialPublishingPanel'
+import Ali1688ConnectionPanel from '@/components/Ali1688ConnectionPanel'
 import AliexpressConnectionPanel from '@/components/AliexpressConnectionPanel'
 import SocialPublishNotifications from '@/components/SocialPublishNotifications'
 import { aiChatContext } from '@/lib/stdAiChatContext'
@@ -14481,7 +14482,7 @@ export default function StdPortalPage() {
                                 )}
 
                                 {settingsSubTab === 'publishing' && <SocialPublishingPanel headers={authedJsonHeaders} projectId={selectedProject?.project?.id}/>}
-                                {settingsSubTab === 'suppliers' && <AliexpressConnectionPanel headers={authedJsonHeaders}/>}
+                                {settingsSubTab === 'suppliers' && <div className="space-y-8"><AliexpressConnectionPanel headers={authedJsonHeaders}/><Ali1688ConnectionPanel headers={authedJsonHeaders}/></div>}
 
                                 {/* [탭 2: 조직도] */}
                                 {settingsSubTab === 'orgchart' && (
