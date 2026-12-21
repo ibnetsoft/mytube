@@ -29,5 +29,5 @@ export async function importCommerceUrl(url:string,connectionId:string){
     }catch{issues.push('상품 사진 한 장의 실제 파일을 확인하지 못했습니다.')}}
     if(!photos.length)throw new ProductReadError('원본 상품 사진을 확보하지 못했습니다. 로그인·차단 또는 사진 URL을 확인하세요.','photos_unavailable')
     const result=catalogFromUrl(source,photos,url);for(const v of result.product.variants)if(!result.product.assets.some(a=>a.variant_ids.includes(v.id)))issues.push(v.sku+': 해당 옵션의 실제 원본 사진 확인 필요')
-    return{...result,issues:[...new Set(issues)]}
+    return{...result,source_receipt:{...result.source_receipt,reader_contract:'commerce_url_options/v1'},issues:[...new Set(issues)]}
 }

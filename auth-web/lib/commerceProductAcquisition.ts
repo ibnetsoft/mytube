@@ -3,16 +3,18 @@ import {DomesticRecordStore,domesticPrefix,domesticHash} from './domesticMarketS
 import {importCommerceUrl,canonicalCommerceUrl} from './commerceUrlProduct'
 import {ProductReadError} from './shoppingProductSource'
 
-type Input={owner:string;url:string;connection_id:string;retry?:number}
+type Input={owner:string;url:string;connection_id:string;retry?:number;reader_contract?:string}
+const READER='commerce_url_options/v1'
 const pointerPrefix='commerce_source_queue_v1:'
-const identity=(v:Input)=>domesticHash([v.owner.toLowerCase(),canonicalCommerceUrl(v.url),v.connection_id,v.retry||0])
+const identity=(v:Input)=>domesticHash([v.owner.toLowerCase(),canonicalCommerceUrl(v.url),v.connection_id,v.retry||0,...(v.reader_contract?[v.reader_contract]:[])])
 const sourceKey=(v:Input)=>domesticPrefix(v.owner,'urlsources')+identity(v)
 export class CommerceSourcePending extends Error{constructor(){super('공개 상품 자료의 로컬 수집을 접수했습니다. 같은 통합 작업에서 자동으로 이어집니다.');this.name='CommerceSourcePending'}}
 export async function acquireCommerceProduct(v:Input,store=new DomesticRecordStore(),read=importCommerceUrl):Promise<Awaited<ReturnType<typeof importCommerceUrl>>>{
+    v={...v,reader_contract:READER}
     const key=sourceKey(v),row=await store.get(key),old=row?JSON.parse(row.value):null
     if(old){
         if(old.owner!==v.owner||old.url!==canonicalCommerceUrl(v.url)||old.connection_id!==v.connection_id)throw Error('상품 수집 요청의 소유 범위를 확인하세요.')
-        if(old.state==='completed'){const exactInventory=old.result?.product?.variants?.some((v:any)=>v.source_inventory),lifetime=exactInventory?5*60000:6*86400000;if(Date.now()-Date.parse(old.completed_at)>lifetime)throw new ProductReadError('상품 자료의 유효 기간이 지났습니다. 최신 옵션·재고를 다시 수집하세요.','source_expired');return old.result}
+        if(old.state==='completed'){if(old.result?.source_receipt?.reader_contract!==READER)throw new ProductReadError('상품 수집 워커의 버전을 확인하고 새 수집으로 다시 진행하세요.','source_reader_stale');const exactInventory=old.result?.product?.variants?.some((v:any)=>v.source_inventory),lifetime=exactInventory?5*60000:6*86400000;if(Date.now()-Date.parse(old.completed_at)>lifetime)throw new ProductReadError('상품 자료의 유효 기간이 지났습니다. 최신 옵션·재고를 다시 수집하세요.','source_expired');return old.result}
         if(old.state==='failed')throw new ProductReadError(old.error||'공개 상품 자료를 확인하지 못했습니다.',old.error_code)
         if(Date.now()-Date.parse(old.created_at)>600000)throw new ProductReadError('상품 자료 수집 워커의 연결을 확인한 후 같은 작업을 계속하세요.','source_worker_unavailable')
         throw new CommerceSourcePending()
