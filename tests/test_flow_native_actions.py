@@ -35,6 +35,17 @@ def test_invoke_does_not_need_cursor():
     invoke.assert_called_once_with();select.assert_not_called();control.click_input.assert_not_called()
 
 
+def test_transient_unknown_uia_control_is_only_a_missing_observation():
+    ui=object.__new__(ChromeFlow)
+    element=SimpleNamespace(element_info=SimpleNamespace(name='completed',control_type='Image'),is_visible=lambda:True)
+    document=SimpleNamespace(descendants=Mock(side_effect=[KeyError(None),[element]]))
+    ui.document=lambda:document
+    assert ui.matches('completed','Image')==[]
+    assert ui.matches('completed','Image')==[element]
+    document.descendants.side_effect=KeyError('unexpected')
+    with pytest.raises(KeyError):ui.elements()
+
+
 def test_selection_pattern_is_used_when_invoke_is_absent():
     select=Mock();control=Control(select=select)
     activate(control)

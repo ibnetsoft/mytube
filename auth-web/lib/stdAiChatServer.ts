@@ -20,7 +20,7 @@ async function rpc(name:string,args:any) {
 }
 async function ownedProject(owner:string,id:string) {
     if(!uuid.test(id)) throw new ChatError('프로젝트를 찾지 못했습니다.',404)
-    const {data,error}=await db.from('std_projects').select('id,title,status').eq('id',id).eq('employee_email',owner).maybeSingle()
+    const {data,error}=await db.from('std_projects').select('id,title,status,shopping_contract:project_payload->shopping_automation->>contract').eq('id',id).eq('employee_email',owner).maybeSingle()
     if(error) throw new ChatError('프로젝트 확인에 실패했습니다.',503)
     if(!data||['canceled','cancelled'].includes(data.status)) throw new ChatError('프로젝트를 찾지 못했습니다.',404)
     return data
@@ -94,6 +94,7 @@ export async function enqueueChat(owner:string,body:any,motionGrant?:string) {
         if(error||number&&!scene) throw new ChatError('대상 씬을 확인하지 못했습니다.')
         context={source_scene_revision:scene?.updated_at||null,project_id:project.id,project_title:project.title,view:String(body.context.view||'').slice(0,80),scene_number:number,
             cut_id:String(scene?.metadata?.cut_id||'').slice(0,100),scene_text:String(scene?.scene_text||'').slice(0,2000),direction:String(body.context.direction||'').slice(0,3000),can_edit:Boolean(scene)}
+        if(body.mode==='image_generate'&&project.shopping_contract==='shopping_video_settings/v1')Object.assign(context,{shopping_automation:true})
         if(body.mode==='scene_edit'){
             const draft=scene?.metadata?.scene_ae_draft
             if(!draft||body.receipt?.stage!=='direction_saved'||body.receipt.project_id!==project.id||body.receipt.scene_number!==number||body.receipt.draft_revision!==draft.revision||body.receipt.direction!==draft.direction) throw new ChatError('씬 지시가 바뀌었습니다. 웹의 현재 편집을 확인해 주세요.')

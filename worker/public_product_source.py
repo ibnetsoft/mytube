@@ -79,7 +79,8 @@ def _connection(parts, address, timeout):
     return cls(parts.hostname, timeout=timeout)
 
 
-def _fetch_product_source(url, *, image=False):
+def _fetch_product_source(url, *, image=False, video=False, json_source=False):
+    max_bytes = 64 * 1024 * 1024 if video else MAX_BYTES
     requested = public_url(url)
     current = requested
     deadline = time.monotonic() + 30
@@ -100,7 +101,7 @@ def _fetch_product_source(url, *, image=False):
                 from urllib.parse import quote
                 target = quote(target, safe="/%?=&:+,;@!$'()*[]~-._")
                 connection.request('GET', target, headers={
-                    'User-Agent': 'AIRStudioProductReader/1.0', 'Accept': 'image/jpeg,image/png,image/webp' if image else 'text/html,application/xhtml+xml',
+                    'User-Agent': 'AIRStudioProductReader/1.0', 'Accept': 'application/json,text/javascript' if json_source else 'video/mp4' if video else 'image/jpeg,image/png,image/webp' if image else 'text/html,application/xhtml+xml',
                     'Accept-Encoding': 'identity', 'Connection': 'close'})
                 response = connection.getresponse()
                 if response.status in (301, 302, 303, 307, 308):
@@ -117,34 +118,34 @@ def _fetch_product_source(url, *, image=False):
                 if response.status != 200:
                     raise ProductSourceError(f'상품 페이지를 읽지 못했습니다 (HTTP {response.status}).')
                 content_type = response.getheader('Content-Type', '')
-                allowed=('image/jpeg','image/png','image/webp') if image else ('text/html','application/xhtml+xml')
+                allowed=('application/json','text/javascript','application/javascript') if json_source else ('video/mp4',) if video else ('image/jpeg','image/png','image/webp') if image else ('text/html','application/xhtml+xml')
                 if content_type.split(';')[0].strip().lower() not in allowed:
                     raise ProductSourceError('상품 상세 HTML 페이지를 입력하세요.')
                 length = response.getheader('Content-Length', '')
-                if length.isdigit() and int(length) > MAX_BYTES:
+                if length.isdigit() and int(length) > max_bytes:
                     raise ProductSourceError('상품 페이지가 분석 용량 제한을 초과했습니다.')
                 chunks, size = [], 0
                 while True:
                     if time.monotonic() >= deadline:
                         raise ProductSourceError('상품 페이지 응답 시간이 초과됐습니다.')
-                    chunk = response.read(min(65536, MAX_BYTES + 1 - size))
+                    chunk = response.read(min(65536, max_bytes + 1 - size))
                     if not chunk:
                         break
                     size += len(chunk)
-                    if size > MAX_BYTES:
+                    if size > max_bytes:
                         raise ProductSourceError('상품 페이지가 분석 용량 제한을 초과했습니다.')
                     chunks.append(chunk)
                 raw = b''.join(chunks)
                 encoding = response.getheader('Content-Encoding', '').lower().strip()
                 if encoding in ('gzip', 'deflate'):
                     decoder = zlib.decompressobj(31 if encoding == 'gzip' else 15)
-                    raw = decoder.decompress(raw, MAX_BYTES + 1)
-                    if len(raw) > MAX_BYTES or not decoder.eof:
+                    raw = decoder.decompress(raw, max_bytes + 1)
+                    if len(raw) > max_bytes or not decoder.eof:
                         raise ProductSourceError('압축된 상품 페이지가 분석 용량 제한을 초과했습니다.')
                 elif encoding not in ('', 'identity'):
                     raise ProductSourceError('쇼핑몰의 페이지 압축 형식을 지원하지 않습니다.')
-                if image:
-                    return {'raw':raw,'source':{'requested_url':requested,'final_url':current,'fetched_at':datetime.now(timezone.utc).isoformat(),'sha256':hashlib.sha256(raw).hexdigest(),'content_type':content_type,'bytes':len(raw),'acquisition':'public_image_no_login'}}
+                if image or video:
+                    return {'raw':raw,'source':{'requested_url':requested,'final_url':current,'fetched_at':datetime.now(timezone.utc).isoformat(),'sha256':hashlib.sha256(raw).hexdigest(),'content_type':content_type,'bytes':len(raw),'acquisition':'public_video_no_login' if video else 'public_image_no_login'}}
                 charset = re.search(r'charset=["\s\']*([\w-]+)', content_type, re.I)
                 if not charset:
                     charset = re.search(r'charset=["\s\']*([\w-]+)', raw[:16384].decode('ascii', 'ignore'), re.I)
@@ -165,7 +166,11 @@ def _fetch_product_source(url, *, image=False):
         raise ProductSourceError('상품 페이지에 연결하지 못했습니다. 로그인·접속 제한 또는 쇼핑몰 상태를 확인하세요.') from None
 
 
-def fetch_product_page(url):
+def fetch_product_page(url, *, prefer_product_api=False):
+    if prefer_product_api:
+        from worker.shopify_product_source import fetch_shopify_page
+        source=fetch_shopify_page(url)
+        if source:return source
     return _fetch_product_source(url)
 
 
@@ -183,3 +188,11 @@ def fetch_product_image(url):
         raise ProductSourceError('상품 이미지의 실제 파일·해상도를 확인하지 못했습니다.') from exc
     result['source']['review_status']='downloaded_not_pixel_reviewed'
     return result
+
+
+def fetch_product_video(url):
+    return _fetch_product_source(url, video=True)
+
+
+def fetch_product_json(url):
+    return _fetch_product_source(url,json_source=True)

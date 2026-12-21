@@ -34,7 +34,7 @@ export async function prepareScenePreviewClip(read: () => Promise<string>, gener
 }
 
 // Loading a file is not playback: auxiliary tracks follow the narration media clock.
-export function alignedNarrationSubtitles(subtitles: any[], timeline: any[], defaultVoice = ''): any[] | null {
+export function alignedNarrationSubtitles(subtitles: any[], timeline: any[], defaultVoice = '', recordedGaps = false): any[] | null {
     if (!Array.isArray(timeline) || !timeline.length || !subtitles.length) return null
     const normalized = (text: unknown) => String(text || '').replace(/\s+/g, '')
     let previousEnd = 0
@@ -50,7 +50,7 @@ export function alignedNarrationSubtitles(subtitles: any[], timeline: any[], def
             if (!entry || (!isSubtitleClosingPunctuation(String(entry.text || ''))
                 && String(entry.voice_id) !== String(subtitle.voice_id || defaultVoice))
                 || !Number.isFinite(entry.start) || !Number.isFinite(entry.end)
-                || Math.abs(entry.start - previousEnd) > 0.05 || entry.end <= entry.start) return null
+                || (recordedGaps ? entry.start < previousEnd - 0.001 : Math.abs(entry.start - previousEnd) > 0.05) || entry.end <= entry.start) return null
             text += normalized(entry.text)
             if (!target.startsWith(text)) return null
             previousEnd = entry.end

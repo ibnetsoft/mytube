@@ -1,0 +1,31 @@
+import {outputFormatForProject} from './stdOutputFormat'
+
+export const PRODUCT_VISUAL_CONTRACT='shopping_product_visual_plan/v1'
+const moves=['push_in','pull_out','pan_left','pan_right','pan_up','pan_down']
+/** New source-first campaigns opt in; saved apparel and all longform plans retain their path. */
+export function productVisualPlan(project:any):any|null {
+    if(outputFormatForProject(project).mode!=='shorts')return null
+    const plan=(project.project_payload?.structure||project.pregenerated_structure||project.structure||{}).shopping_product_visual_plan
+    if(plan?.contract!==PRODUCT_VISUAL_CONTRACT)return null
+    if(!Array.isArray(plan.shots)||!plan.shots.length||plan.shots.length>24)throw Error('상품 원본 영상 계획을 확인하세요.')
+    const numbers=plan.shots.map((s:any)=>s.scene_number)
+    if(new Set(numbers).size!==numbers.length||plan.shots.some((s:any)=>!Number.isSafeInteger(s.scene_number)||s.scene_number<1
+        ||!/^[a-f0-9]{64}$/.test(s.source_sha256||'')||!moves.includes(s.camera?.kind)
+        ||typeof s.ai_video!=='boolean'||typeof s.source_evidence!=='string'||!s.source_evidence.trim()))throw Error('상품 원본·구도·움직임의 연결을 확인하세요.')
+    return plan
+}
+export function productVideoForScene(project:any,number:number) {
+    const shot=productVisualPlan(project)?.shots.find((s:any)=>s.scene_number===number)
+    if(shot?.source_video){const v=shot.source_video;if(v.reviewed!==true||!/^[a-f0-9]{64}$/.test(v.sha256||'')||typeof v.url!=='string'||!v.source_evidence||!Number.isFinite(v.start_seconds)||!Number.isFinite(v.end_seconds)||v.start_seconds<0||v.end_seconds<=v.start_seconds||v.end_seconds>v.duration_seconds||shot.ai_video!==false)throw Error('원본 상품 영상의 검토·구간·해시 확인이 필요합니다.')}
+    return shot?{...shot,engine:shot.source_video?'source_product_video':shot.ai_video?'flow':'source_photo_motion'}:null
+}
+/** Editor-owned labels stay separate from the immutable source/AI clip. */
+export function productScreenLabels(project:any,scenes:any[],starts:number[],end:number) {
+    if(!productVisualPlan(project))return []
+    const authored=project.project_payload?.structure?.scenes||[]
+    return scenes.flatMap((s:any,i:number)=>{
+        const lines=authored.find((v:any)=>v.scene_number===s.scene_number||s.scene_id&&v.scene_id===s.scene_id)?.screen_text??authored[i]?.screen_text
+        const text=(Array.isArray(lines)?lines:[lines]).filter((v:any)=>typeof v==='string'&&v.trim()).slice(0,3).map((v:string)=>v.trim().slice(0,120)).join('\n')
+        return text&&Number.isFinite(starts[i])&&(starts[i+1]??end)>starts[i]?[{start:starts[i],end:starts[i+1]??end,text}]:[]
+    })
+}

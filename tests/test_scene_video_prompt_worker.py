@@ -67,6 +67,34 @@ class VideoPromptWorkerTests(unittest.TestCase):
         self.assertEqual(runner.context['_local_image_paths'], [str(path.resolve())])
         self.assertEqual(result['writer'], 'local_codex_cli')
         self.assertEqual(result['source_sha256'], 'a' * 64)
+        self.assertNotIn('ugc_motion_bounds', runner.context)
+
+    def test_ugc_motion_bounds_are_given_only_to_the_presenter_profile(self):
+        class Runner:
+            def _stage(self, identity, stage, context, task):
+                self.context = context
+                return candidate()
+        runner = Runner()
+        with tempfile.TemporaryDirectory() as directory, patch('worker.script_worker_guidance.load_production_guidance', return_value='fixture policy'):
+            path = Path(directory) / 'source.png'
+            path.write_bytes(b'fixture only, not production artwork')
+            value = spec()
+            value['shopping_motion_policy'] = {'review_profile': 'ugc_design_identity/v1'}
+            worker.write_prompt(runner, 'fixture', value, path)
+            self.assertEqual(runner.context['ugc_motion_bounds']['direction'], 'wrist_only_not_outward')
+            self.assertEqual(runner.context['ugc_motion_bounds']['maximum_wrist_tilt_degrees'], 5)
+            self.assertTrue(runner.context['ugc_motion_bounds']['forearm_stationary'])
+            value['existing_prompt'] = 'One small head nod, then return.'
+            worker.write_prompt(runner, 'fixture', value, path)
+            self.assertEqual(runner.context['ugc_motion_bounds']['profile'], 'head_shoulders')
+            self.assertTrue(runner.context['ugc_motion_bounds']['hands_outside_frame'])
+            self.assertNotIn('maximum_wrist_tilt_degrees', runner.context['ugc_motion_bounds'])
+            value['shopping_motion_policy'] = None
+            worker.write_prompt(runner, 'fixture', value, path)
+            self.assertNotIn('ugc_motion_bounds', runner.context)
+            value['shopping_motion_policy'] = {'preferred_motion': 'eyes_only'}
+            worker.write_prompt(runner, 'fixture', value, path)
+            self.assertNotIn('ugc_motion_bounds', runner.context)
 
     def test_ready_writes_only_job_result(self):
         store = Store()

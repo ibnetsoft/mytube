@@ -52,6 +52,9 @@ def script(request, root):
             target=directory/(name+'.json');temp=target.with_suffix('.tmp')
             temp.write_text(json.dumps(bundle[key],ensure_ascii=False),encoding='utf-8');temp.replace(target)
         if stage:emit({'type':'production.stage','detail':stage})
+    if automatic:
+        from worker.shopping_automatic import restore_storage_revision
+        restore_storage_revision(store,bundle,request)
     save('대본워커 · 확정 설정으로 대본 생성')
     try:
         effective=bundle['request'] if resumed else parsed.model_dump()

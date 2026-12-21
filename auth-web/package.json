@@ -16,11 +16,14 @@
     "@supabase/auth-ui-react": "^0.4.7",
     "@supabase/auth-ui-shared": "^0.1.8",
     "@supabase/supabase-js": "^2.93.3",
+    "@vercel/functions": "4.0.6",
     "@vercel/oidc": "^3.8.7",
     "ag-psd": "31.0.3",
+    "bcryptjs": "3.0.3",
     "cheerio": "1.1.2",
     "dotenv": "^17.4.2",
     "ethers": "^6.17.0",
+    "exceljs": "4.4.0",
     "ffmpeg-static": "5.3.0",
     "framer-motion": "^12.29.2",
     "google-auth-library": "^10.7.0",
@@ -33,7 +36,8 @@
     "pg": "^8.21.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
@@ -42,6 +46,7 @@
     "@types/nodemailer": "^8.0.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/yauzl": "3.4.0",
     "esbuild": "0.25.12",
     "eslint": "8.56.0",
     "eslint-config-next": "^14.2.35",

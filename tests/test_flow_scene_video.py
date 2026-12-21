@@ -38,7 +38,7 @@ class FlowPipelineTests(unittest.TestCase):
         def finish(_store,_runner,_job,_meta,_source,save,current):
             self.assertTrue(current());save(state='ready',phase='complete',clip_id='fixture-clip')
         with patch.object(generation,'generate_and_register',side_effect=finish):
-            queue.process_one(store,runner=object(),downloader=lambda *_:Path('fixture.png'),generation=True,provider='flow')
+            queue.process_one(store,runner=object(),downloader=lambda *_:Path('fixture.png'),generation=True,provider='flow',_desktop_locked=True)
         self.assertEqual(queries[0][2]['mime_type'],'eq.'+queue.FLOW_GENERATION_MIME)
         self.assertNotEqual(queue.FLOW_GENERATION_MIME,queue.GENERATION_MIME)
         self.assertEqual(store.row['metadata']['clip_id'],'fixture-clip')

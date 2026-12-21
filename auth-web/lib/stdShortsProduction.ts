@@ -1,5 +1,6 @@
 import { outputFormatForProject, outputFormatForTopic, outputSubtitleDefaults, normalizeOutputFormat } from './stdOutputFormat'
 import { shoppingCompositionForProject } from './shoppingShorts'
+import { productVisualPlan, productVideoForScene } from './shoppingProductVisuals'
 
 export type ShortsStructure = 'story_turn' | 'problem_solution' | 'explain'
 export type ShortsProduction = { version: 1; target_seconds: number; structure: ShortsStructure }
@@ -41,6 +42,8 @@ export function shortsRenderSettingsForNewTopic(topic: any): Record<string, any>
 }
 /** New manual shorts have explicitly selected clips, not 18 opening videos. */
 export function shortsSelectedVideoScenes(project: any): number[] | null {
+    const productPlan=productVisualPlan(project)
+    if(productPlan)return productPlan.shots.map((s:any)=>s.scene_number)
     const structure = project?.project_payload?.structure || project?.pregenerated_structure || project?.structure || {}
     if (structure.manual_workflow_contract !== 'script_manual_workflow/v1' || !isShortsProject(project?.project_payload ? project : {project_payload:{structure}})) return null
     const cuts = structure.manual_image_prompts?.cuts || []
@@ -50,6 +53,9 @@ export function shortsSelectedVideoScenes(project: any): number[] | null {
         .filter((n:number)=>Number.isSafeInteger(n)&&n>0)
 }
 export function shortsVideoPromptForScene(project:any, number:number): string {
+    const product=productVideoForScene(project,number)
+    if(product?.source_video)return `Re-edit the reviewed original product footage at native speed, interval ${product.source_video.start_seconds}-${product.source_video.end_seconds}s. Retain the full frame and actual product. No AI generation or added audio. ${product.source_video.source_evidence}`
+    if(product)return product.video_prompt||`Use only the reviewed source product photo. ${product.camera.kind}; reveal ${product.label||'the visible product'}. No invented product geometry, function or hidden view.`
     if (shortsSelectedVideoScenes(project)?.includes(number) !== true) return ''
     const structure=project.project_payload?.structure || project.pregenerated_structure || project.structure || {}
     const scene=(structure.scenes||[]).find((s:any,i:number)=>Number(s.scene_number||s.scene_order||i+1)===number)

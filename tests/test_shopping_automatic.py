@@ -7,6 +7,23 @@ import pytest
 from worker import shopping_automatic as auto
 
 
+def test_retry_inherits_only_the_same_owner_request_settings_revision():
+    scope={'contract':auto.CONTRACT,'format':'ugc_review'}
+    row={'id':'a'*32,'revision':17,'job_record':{'ai_chat_request_id':'request','ai_chat_owner':'owner@example.invalid','ai_chat_attempt':1,'created_at':123},'request_data':{'web_brief':{'shopping_automation':scope}}}
+    class Store:
+        def request(self,*args,**kwargs):
+            assert kwargs['params']['id']=='eq.'+'a'*32
+            return [row],None
+    bundle={'job':{'id':'a'*32,'created_at':999},'request':{'web_brief':{'shopping_automation':copy.deepcopy(scope)}}}
+    record={'id':'request','owner_email':'owner@example.invalid','attempt':2}
+    auto.restore_storage_revision(Store(),bundle,record)
+    assert bundle['job']['storage_revision']==17 and bundle['job']['created_at']==123
+    for bad in [{**record,'owner_email':'other@example.invalid'},{**record,'id':'another-request'},{**record,'attempt':0}]:
+        with pytest.raises(ValueError):auto.restore_storage_revision(Store(),bundle,bad)
+    bundle['request']['web_brief']['shopping_automation']['format']='styling'
+    with pytest.raises(ValueError):auto.restore_storage_revision(Store(),bundle,record)
+
+
 def settings():
     return {'shopping':{'contract':auto.CONTRACT,'product_url':'https://shop.example.com/product/1','target_seconds':30,
         'audience':'출근하는 30대','selling_points':'사용자가 제안한 문구','product_details':'판매자 설명','format':'auto','visual_style':'auto',

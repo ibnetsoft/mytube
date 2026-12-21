@@ -1,0 +1,69 @@
+import copy,hashlib,json,subprocess
+from pathlib import Path
+import pytest
+from bs4 import BeautifulSoup
+from worker.shopping_source_video import discover,enabled,acquire,probe,frame_at,render_source_video
+
+@pytest.fixture
+def media(tmp_path):
+ import imageio_ffmpeg
+ p=tmp_path/'source.mp4';subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-y','-v','error','-f','lavfi','-i','testsrc2=size=320x240:rate=24:duration=4','-c:v','libx264','-pix_fmt','yuv420p',str(p)],check=True,capture_output=True)
+ image=tmp_path/'frame.png';sha=frame_at(p,0,image);raw=p.read_bytes();digest=hashlib.sha256(raw).hexdigest()
+ spec={'provider':'source_product_video','execution_scope':'shopping_product/v1','scene_duration':1.,'shopping_product_motion':{'engine':'source_product_video','ai_video':False,'source_image_sha256':sha,'source_sha256':sha,'source_evidence':'actual test pattern','source_box':{'x':0,'y':0,'width':320,'height':240},'camera':{'kind':'push_in'},'source_video':{'url':'https://media.example.com/product.mp4','sha256':digest,'reviewed':True,'source_evidence':'actual source','start_seconds':0.,'end_seconds':3.,'duration_seconds':4.}}}
+ return p,image,spec,lambda _: {'raw':raw}
+
+def test_discovery_uses_product_sources_and_rejects_private_urls_and_unrelated_reviews():
+ soup=BeautifulSoup('<header><video src="https://media.example.com/ad.mp4"></video></header><main><video><source src="/product.mp4"></video><div class="reviews"><video src="https://media.example.com/review.mp4"></video></div></main>','html.parser')
+ v=discover(soup,{'video':{'contentUrl':'http://127.0.0.1/private.mp4'}},'https://shop.example.com/p')
+ assert [r['url'] for r in v]==['https://shop.example.com/product.mp4']
+ assert not enabled({'web_brief':{}})
+ assert not enabled({'web_brief':{'shopping_automation':{'source_strategy':'product_originals'}}})
+ assert enabled({'web_brief':{'shopping_automation':{'source_strategy':'product_originals','source_video_policy':'auto'}}})
+
+def test_actual_original_clip_keeps_full_frame_native_time_and_has_no_generated_audio(media,tmp_path):
+ source,image,spec,fetcher=media;out,receipt=render_source_video(image,tmp_path,spec,fetcher)
+ assert receipt['mode']=='original_video' and receipt['native_speed'] and receipt['full_frame_retained']
+ assert not receipt['source_audio_included'] and not receipt['ai_video_generated']
+ assert receipt['frames']==25 and probe(out)['width']==1080 and probe(out)['height']==1920
+ assert hashlib.sha256(source.read_bytes()).hexdigest()==receipt['source_video_sha256']
+
+def test_short_locked_interval_falls_back_to_photo_motion_instead_of_looping_or_slowing(media,tmp_path):
+ source,image,spec,fetcher=media;spec['scene_duration']=2.;spec['shopping_product_motion']['source_video']['end_seconds']=1.
+ out,receipt=render_source_video(image,tmp_path,spec,fetcher)
+ assert receipt['mode']=='image_fallback' and receipt['reason']=='original_interval_shorter_than_locked_scene'
+ assert receipt['photo_motion']['decoded_frames']==49
+
+def test_source_hash_scope_bounds_and_review_fail_closed(media,tmp_path):
+ source,image,spec,fetcher=media
+ for mutate in [lambda s:s.update(execution_scope='longform'),lambda s:s['shopping_product_motion']['source_video'].update(reviewed=False),lambda s:s['shopping_product_motion']['source_video'].update(end_seconds=8),lambda s:s.update(scene_duration=float('nan'))]:
+  wrong=copy.deepcopy(spec);mutate(wrong)
+  with pytest.raises(ValueError):render_source_video(image,tmp_path,wrong,fetcher)
+
+def test_acquisition_distinguishes_missing_inaccessible_and_verified_originals(media,tmp_path):
+ source,image,spec,fetcher=media;r={'product':{'source_videos':[]}}
+ assert acquire(r,tmp_path,fetcher)==[] and r['source_video_selection']['state']=='not_found'
+ r={'product':{'source_videos':[{'url':'https://media.example.com/a.mp4'}]}}
+ def fail(_):raise ValueError('unavailable')
+ assert acquire(r,tmp_path,fail)==[] and r['source_video_selection']['state']=='unusable'
+ assert len(acquire(r,tmp_path,fetcher))==1 and r['source_video_selection']['state']=='ready'
+
+
+def test_changed_original_hash_uses_only_frozen_photo_instead_of_the_changed_movie(media,tmp_path):
+ source,image,spec,fetcher=media;spec['shopping_product_motion']['source_video']['sha256']='a'*64
+ out,receipt=render_source_video(image,tmp_path,spec,fetcher)
+ assert receipt['mode']=='image_fallback' and receipt['reason']=='original_video_hash_changed'
+ assert receipt['source_image_sha256']==spec['shopping_product_motion']['source_image_sha256']
+
+def test_interval_review_rejects_a_different_variant_before_the_plan_can_use_it(media,tmp_path):
+ from worker.shopping_source_video import prepare_plan
+ source,image,spec,fetcher=media
+ video={'id':'video-1','local_file':str(source),'url':'https://media.example.com/product.mp4','sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'duration_seconds':4.,'width':320,'height':240,'samples':[{'seconds':0.,'path':str(image)}]}
+ photo={'id':1,'local_file':str(image),'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+ class Runner:
+  def _stage(self,identity,stage,context,task):
+   if stage=='shopping_detail_original_video_edit_plan':return {'use_original_video':True,'reason':'candidate','shots':[{'source_id':'video-1','start_seconds':0.,'end_seconds':1.,'source_evidence':'candidate pattern','label':'detail'}]}
+   assert stage=='shopping_detail_original_video_interval_review' and len(context['_local_image_paths'])>=4
+   return {'passed':False,'evidence':'different product color'}
+ report={'product':{'name':'test'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
+ assert not prepare_plan(report,[video],[photo],Runner(),'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10,'image_count':1}}})
+ assert report['source_video_selection']['state']=='rejected' and 'shopping_product_visual_plan' not in report

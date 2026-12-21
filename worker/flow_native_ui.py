@@ -100,8 +100,18 @@ class ChromeFlow:
         return docs[0]
 
     def matches(self,name,kind=None):
-        return [e for e in self.document().descendants() if e.element_info.name==name
+        return [e for e in self.elements() if e.element_info.name==name
                 and (kind is None or e.element_info.control_type==kind) and e.is_visible()]
+
+    def elements(self):
+        try:return self.document().descendants()
+        except KeyError as error:
+            # Flow replaces its accessibility tree just after submission. UIA
+            # can briefly expose an element with no control type; pywinauto
+            # raises KeyError(None) before yielding any controls. Treat this as
+            # a missing observation, never as a failed/new submission.
+            if error.args==(None,):return []
+            raise
 
     def one(self,name,kind=None):
         found=self.matches(name,kind)
@@ -112,7 +122,7 @@ class ChromeFlow:
         activate(wait(lambda:self.one(name,kind)))
 
     def text(self):
-        return '\n'.join(e.element_info.name for e in self.document().descendants() if e.element_info.name)
+        return '\n'.join(e.element_info.name for e in self.elements() if e.element_info.name)
 
     def paste(self,element,text):
         # A public editable ValuePattern does not need a hardware cursor,
@@ -125,7 +135,7 @@ class ChromeFlow:
     def inspect(self):
         return {'url':self.url(),'window_handle':self.window.handle,'controls':[
             {'name':e.element_info.name,'type':e.element_info.control_type}
-            for e in self.document().descendants() if e.element_info.name][:180]}
+            for e in self.elements() if e.element_info.name][:180]}
 
     def configure(self,job):
         if not self.matches('동영상','RadioButton'):self.click('설정 트리거')
@@ -216,7 +226,7 @@ def generate(job_file,directory,timeout=600):
         if state['preparation_phase']=='attaching':
             ui.attach(source);state['preparation_phase']='prompting';write(state_file,state)
         ui.paste(wait(lambda:ui.one('무엇을 만들고 싶으신가요?','Edit')),job['prompt'])
-        if not ui.one('생성 시작','Button').is_enabled():raise RuntimeError('Flow generation button is not enabled')
+        wait(lambda:ui.one('생성 시작','Button').is_enabled())
         write(directory/'flow-configured-ui.json',{'input_hash':job['input_hash'],'source_sha256':digest,'observed_ui':ui.inspect()})
         # Desktop compositing can include another application's foreground
         # pixels. Keep the assigned document's accessibility proof only.

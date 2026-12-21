@@ -68,6 +68,7 @@ def recommend(product, raw=None):
         reasons.append('상세 정보가 부족해 효능·성능·사용 결과를 추정하지 않는 구성을 추천합니다.')
     if not product['images']:
         reasons.append('상품 이미지 자료가 없어 설명 그래픽 중심으로 추천합니다.')
+    from worker.shopping_ugc import direction
     return {'contract': CONTRACT, 'product_name': product['name'], 'category': category, 'apparel_kind':infer_kind(product) if category['id']=='fashion' else None,'apparel_model_gender':infer_gender(product) if category['id']=='fashion' else None,
         'selected_options':copy.deepcopy(product.get('selected_options')),
         'recommended': {'format': recommended_format, 'visual_style': recommended_visual}, 'selection': chosen,
@@ -75,7 +76,8 @@ def recommend(product, raw=None):
         'visual_label': CATALOG['visual_styles'][visual]['label'], 'structure': CATALOG['formats'][fmt]['structure'],
         'beats': CATALOG['formats'][fmt]['beats'], 'visual_direction': CATALOG['visual_styles'][visual]['direction'],
         'reasons': reasons, 'available_material': {'image_candidates': len(product['images']), 'pixel_reviewed': False, 'verified_usage_footage': False},
-        'missing_material': list(dict.fromkeys(missing)), 'guardrails': copy.deepcopy(CATALOG['guardrails'])}
+        'missing_material': list(dict.fromkeys(missing)), 'guardrails': copy.deepcopy(CATALOG['guardrails']),
+        **({'ugc':direction(fmt,category['id'])} if fmt=='ugc_review' else {})}
 
 
 def apply(request, report):
@@ -93,6 +95,8 @@ def apply(request, report):
     if profile:
         request['shorts_production'] = {**profile, 'structure': plan['structure']}
     request['shopping_video_plan'] = copy.deepcopy(plan)
+    if report.get('shopping_product_visual_plan'):
+        request['shopping_product_visual_plan']=copy.deepcopy(report['shopping_product_visual_plan'])
     if report.get('shopping_asset_plan'):
         request['shopping_asset_plan']=copy.deepcopy(report['shopping_asset_plan'])
     else:
@@ -103,4 +107,9 @@ def stage_task(report):
     plan = report.get('shopping_video_plan')
     from worker.shopping_asset_library import DIRECTIVE as ASSET_DIRECTIVE
     assets=report.get('shopping_asset_plan')
-    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')) if plan else ''
+    from worker.shopping_product_visuals import DIRECTIVE as PRODUCT_DIRECTIVE
+    product=report.get('shopping_product_visual_plan')
+    if product and product.get('strategy')=='original_video_first':
+        from worker.shopping_source_video import DIRECTIVE as PRODUCT_DIRECTIVE
+    from worker.shopping_ugc import DIRECTIVE as UGC_DIRECTIVE
+    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')+ ('\n'+PRODUCT_DIRECTIVE+'\n'+json.dumps(product,ensure_ascii=False) if product else '')+ ('\n'+UGC_DIRECTIVE if plan.get('ugc') else '')) if plan else ''

@@ -159,6 +159,8 @@ def bind_report(report, raw, seed, seconds=None, image_count=None):
         plan['planned_shots']=shots
         if image_count is not None:
             plan['shot_scope']={'contract':'shopping_shot_scope/v1','image_count':image_count}
+    from worker.shopping_ugc import tailor_assets
+    tailor_assets(report,plan)
     report['shopping_asset_plan']=plan
 
 

@@ -1,11 +1,16 @@
 import { shoppingAssetsForProject } from './shoppingAssetLibrary'
 import { createHash } from 'crypto'
 import { outputFormatForProject } from './stdOutputFormat'
+import {productVisualPlan} from './shoppingProductVisuals'
 
 export function shoppingMotionPolicy(project:any) {
+    if(productVisualPlan(project))return null
     if (!shoppingAssetsForProject(project) || outputFormatForProject(project).mode!=='shorts') return null
-    return { contract:'shopping_motion_policy/v1', preferred_motion:'reviewed_eye_apertures_only',
-        protect:['face_geometry','garment_color','neckline','shoulder_seams','sleeve_hems','fabric_folds','hands','background'],
+    const ugc=project.project_payload?.structure?.shopping_video_plan?.format==='ugc_review'
+        &&project.project_payload.structure.shopping_video_plan.ugc?.contract==='shopping_ugc_direction/v1'
+    return { contract:'shopping_motion_policy/v1', preferred_motion:ugc?'stationary_presenter_gesture':'reviewed_eye_apertures_only',
+        protect:['face_geometry','garment_color','neckline','shoulder_seams','sleeve_hems',...(!ugc?['fabric_folds']:[]),'hands','background'],
+        ...(ugc?{review_profile:'ugc_design_identity/v1',allow_motion_caused_folds:true}:{}),
         require_product_review:true, motion_texture:'approved_source', preparation_contract:'shopping_motion_preparation/v1',
         prepare_from_current_source:true }
 }

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { getGoogleDriveConfig } from '@/lib/googleDriveConfig'
 import { deleteServerCache } from '@/lib/server-cache'
 import { completeYoutubeChannelOAuth } from '@/lib/stdYoutubeChannelOAuth'
+import { completeSocialYoutubeOAuth } from '@/lib/socialPublishingOAuth'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,7 @@ function hasValidState(state: string, clientSecret: string): boolean {
 export async function GET(req: Request) {
     const url = new URL(req.url)
     const receivedState = String(url.searchParams.get('state') || '')
+    if (receivedState.startsWith('social_yt.')) return completeSocialYoutubeOAuth(req)
     const config = await getGoogleDriveConfig()
     if (!config.clientId || !config.clientSecret) return redirect(req, 'client_not_configured')
 

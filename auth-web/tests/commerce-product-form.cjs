@@ -12,7 +12,7 @@ test('product form keeps exact SKU/photo associations and never sends private UI
  assert.deepEqual(form.commerceDraftProduct(draft).variants,product.variants)
  draft.reference_url='https://store.example.com/product';draft.specifications='드롭 숄더\n포켓 없음'
  const value=form.commerceDraftProduct(draft)
- assert.equal(value.facts.length,2);assert.equal(value.facts[0].source,draft.reference_url);assert.equal(value.reference_url,undefined)
+ assert.equal(value.facts.filter(f=>f.field==='specification').length,2);assert(value.facts.filter(f=>f.field==='specification').every(f=>f.source===draft.reference_url));assert.deepEqual(value.facts.filter(f=>f.field!=='specification'),product.facts.filter(f=>f.field!=='specification'));assert.equal(value.reference_url,undefined)
  assert.deepEqual(value.assets[0].variant_ids,['black-m'])
  draft.variants[0].stock='not-a-stock';assert.throws(()=>form.commerceDraftProduct(draft))
 })
@@ -51,8 +51,9 @@ test('explicit source count round-trips, rejects invalid scope, and leaves legac
  const old={contract:'shopping_video_settings/v1',product_url:'https://store.example.com/product',format:'auto',visual_style:'auto',look:'clean_studio',length_mode:'fixed',target_seconds:30,paid_voice_review:false,music:'none'}
  const legacy=validatedShoppingSettings(old);assert.equal(Object.hasOwn(legacy,'image_count'),false)
  const scoped=validatedShoppingSettings({...old,image_count:5,video_scene_count:1});assert.equal(scoped.image_count,5);assert.equal(scoped.video_scene_count,1)
- for(const image_count of [3,7,5.5,'5'])assert.throws(()=>validatedShoppingSettings({...old,image_count}))
- assert.throws(()=>validatedShoppingSettings({...old,video_scene_count:2}))
+ for(const image_count of [0,25,5.5,'5'])assert.throws(()=>validatedShoppingSettings({...old,image_count}))
+ assert.equal(validatedShoppingSettings({...old,video_scene_count:2}).video_scene_count,2)
+ for(const image_count of [3,7])assert.throws(()=>validatedShoppingSettings({...old,source_strategy:'ai_tryon',image_count}))
 })
 
 test('registration rejects photos smaller than the downstream wearing-source requirement',async()=>{

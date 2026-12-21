@@ -2,11 +2,66 @@ import copy
 import hashlib
 import json
 import uuid
+from pathlib import Path
 import pytest
 from PIL import Image
 from worker.codex_chat_images import validate_image
 from worker.codex_cloud_chat import CloudExecutor
 from test_codex_cloud_chat import record, Store, ID
+
+
+def test_close_presenter_does_not_reframe_saved_hand_plans_or_non_ugc():
+    from worker.codex_chat_images import shopping_handoff
+    handoff={'image_prompt':'Approved identity and garment references','scene_id':'intro'}
+    plan={'ugc_direction':{'contract':'fixture'},'planned_shots':[{'scene_id':'intro','role':'on_model_front'}]}
+    paths=['owned-model.png','owned-product.png']
+    legacy=shopping_handoff(handoff,paths,plan)
+    assert 'UGC GESTURE CLEARANCE' in legacy['image_prompt']
+    assert 'UGC CLOSE PRESENTER' not in legacy['image_prompt']
+    close=shopping_handoff(handoff,paths,plan,'head_shoulders')
+    assert 'UGC CLOSE PRESENTER' in close['image_prompt']
+    assert 'UGC GESTURE CLEARANCE' not in close['image_prompt']
+    assert close['referenced_image_paths']==paths
+    plan['planned_shots'][0]['presenter_framing']='head_shoulders'
+    assert 'UGC CLOSE PRESENTER' in shopping_handoff(handoff,paths,plan)['image_prompt']
+    del plan['ugc_direction']
+    assert shopping_handoff(handoff,paths,plan,'head_shoulders')['image_prompt']==handoff['image_prompt']
+
+
+def test_excluded_native_image_reports_its_source_bound_preflight_reason(tmp_path):
+    from worker.codex_chat_images import native_image_result
+    row=record()
+    failure={'contract':'ai_chat_image_review_failure/v1','request_id':row['id'],'attempt':row['attempt'],
+             'attempt_id':row['attempt_id'],'excluded':True,'review_notes':'Observed source. FAILURE: fingertips below safe area'}
+    path=tmp_path/'image-review-failed.json';path.write_text(json.dumps(failure),encoding='utf8')
+    with pytest.raises(ValueError,match='fingertips below safe area'):native_image_result(tmp_path,row)
+    failure['attempt']=2;path.write_text(json.dumps(failure),encoding='utf8')
+    with pytest.raises(ValueError,match='영수증'):native_image_result(tmp_path,row)
+
+
+def test_retry_attaches_only_owned_witnessed_rejected_pixels_as_repair_input(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from worker import codex_chat_images as images
+    row=record();row['attempt']=4
+    directory=tmp_path/'owned-request'/'4';directory.mkdir(parents=True)
+    previous=directory.parent/'3';previous.mkdir();raster=previous/'failed.png'
+    Image.new('RGB',(128,128),'blue').save(raster);sha=hashlib.sha256(raster.read_bytes()).hexdigest()
+    failure={'contract':'ai_chat_image_review_failure/v1','request_id':row['id'],'attempt':3,'excluded':True,
+             'path':str(raster),'sha256':sha,'review_notes':'Torso ends inside frame'}
+    manifest=previous/'image-review-failed.json';manifest.write_text(json.dumps(failure),encoding='utf8')
+    monkeypatch.setattr(images,'verify_native_generation',lambda thread,digest:{'native_event_id':'fixture-witness'})
+    executor=SimpleNamespace(record=row,task={'_production_thread_id':'prior-owned'},workspace=tmp_path/'worker',check_cancel=lambda:None)
+    def context():return {'shopping_handoff':{'image_prompt':'Approved product shot','referenced_image_paths':['approved.png']}}
+    source=context();images.bind_rejected_native_candidate(executor,source,directory)
+    handoff=source['shopping_handoff'];copied=Path(handoff['referenced_image_paths'][-1])
+    assert copied.read_bytes()==raster.read_bytes() and handoff['repair_candidate']['excluded'] is True
+    assert 'Torso ends inside frame' in handoff['image_prompt']
+    failure.pop('path');failure.pop('sha256');manifest.write_text(json.dumps(failure),encoding='utf8')
+    source=context();images.bind_rejected_native_candidate(executor,source,directory)
+    assert source['shopping_handoff']['repair_candidate']['sha256']==sha
+    failure['request_id']='another-owner-request';manifest.write_text(json.dumps(failure),encoding='utf8')
+    source=context();images.bind_rejected_native_candidate(executor,source,directory)
+    assert source['shopping_handoff']['referenced_image_paths']==['approved.png']
 
 
 def image_fixture(tmp_path):

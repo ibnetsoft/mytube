@@ -10,4 +10,6 @@ test('only portrait apparel plans enter the isolated shopping Flow queue',()=>{
   assert.equal(generationMimeFor({project_payload:{render_settings:apparel.project_payload.render_settings}}),generationMime);
   assert.ok(generationMimes.includes(shoppingGenerationMime));
   assert.notEqual(generationMime,shoppingGenerationMime);
+  const product={project_payload:{render_settings:apparel.project_payload.render_settings,structure:{shopping_product_visual_plan:{contract:'shopping_product_visual_plan/v1',shots:[{scene_number:1,source_sha256:'a'.repeat(64),source_evidence:'Actual product',camera:{kind:'push_in'},ai_video:false}]}}}};
+  assert.equal(generationMimeFor(product),shoppingGenerationMime);
 });

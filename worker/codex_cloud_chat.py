@@ -192,11 +192,17 @@ class CloudExecutor(LocalChat):
                 if not rows or rows[0]['status']!='awaiting_approval' or rows[0]['job_record'].get('ai_chat_request_id')!=identity or saved!=result['script'] or hashlib.sha256(saved.encode()).hexdigest()!=result['sha256']:raise ValueError('저장된 대본 재조회가 생성 결과와 다릅니다.')
                 reply='대본 초안을 생성하고 저장했습니다. 아래 작업 카드에서 전체 대본을 확인할 수 있습니다.'
             else:
-                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source
+                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source,native_image_result,bind_rejected_native_candidate
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 source=script_source(self)
-                if (source or {}).get('shopping_handoff',{}).get('exact_wearing_reuse') is True:
+                if (source or {}).get('shopping_handoff',{}).get('shot_role')=='product_original':
+                    from worker.shopping_product_visuals import prepare_original
+                    from worker.codex_chat_images import register_verified_image
+                    path,info=prepare_original(self,source,directory)
+                    finish_owned();self.check_cancel()
+                    result=register_verified_image(self,path,info)
+                elif (source or {}).get('shopping_handoff',{}).get('exact_wearing_reuse') is True:
                     from worker.shopping_wearing_source import prepare_reuse
                     from worker.codex_chat_images import register_verified_image
                     path,info=prepare_reuse(self,source,directory)
@@ -209,6 +215,7 @@ class CloudExecutor(LocalChat):
                     finish_owned();self.check_cancel()
                     result=register_verified_image(self,path,info)
                 else:
+                    bind_rejected_native_candidate(self,source,directory)
                     for path in (source or {}).get('shopping_handoff',{}).get('referenced_image_paths',[]):
                         resolved=Path(path).resolve()
                         if not resolved.is_relative_to((self.workspace/'output/codex-local-console').resolve()) or not resolved.is_file():raise ValueError('검수된 쇼핑 원본 파일 범위가 다릅니다.')
@@ -224,7 +231,7 @@ class CloudExecutor(LocalChat):
                     finish_owned()
                     if failed:raise ValueError('기본 이미지 생성 실행에 실패했습니다.')
                     # The native event stream is independent evidence, not a model-written receipt.
-                    manifest=json.loads((directory/'image-result.json').read_text(encoding='utf-8'))
+                    manifest=native_image_result(directory,self.record)
                     native=verify_native_generation(self.task.get('_production_thread_id'),manifest.get('sha256'))
                     self.task['_native_image_receipt']=native;self.save()
                     result=register_image(self,directory)
@@ -317,7 +324,8 @@ class CloudExecutor(LocalChat):
             if self.service_stop.is_set() and not self.record.get('cancel_requested') and not self.lost_lease:
                 self.task.update(state='interrupted',detail='통합워커 종료로 실행을 중단했습니다. 같은 요청으로 재시도할 수 있습니다.');self.save()
         except Exception as error:
-            if (self.record.get('context') or {}).get('shopping_automation') is True:
+            if ((self.record.get('context') or {}).get('shopping_automation') is True
+                    or (((self.record.get('receipt') or {}).get('settings') or {}).get('shopping') or {}).get('contract')=='shopping_video_settings/v1'):
                 # Owner-private diagnostics, omitted from public progress. Do
                 # not collapse recoverable preparation errors into a blind retry.
                 self.task['_production_error']={'type':type(error).__name__,'detail':str(error)[:2000]}

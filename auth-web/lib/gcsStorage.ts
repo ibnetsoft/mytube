@@ -243,6 +243,21 @@ export async function getGcsObjectMetadata(input: { bucket?: string; objectPath:
     return { size: Number(metadata.size || 0), contentType: String(metadata.contentType || '') }
 }
 
+/** Bounded, generation-pinned reads for outbound publication; never mutates source objects. */
+export async function getGcsPublicationMetadata(input: {bucket:string;objectPath:string}) {
+    await getGcsConfig()
+    const [m] = await getBucket(input.bucket).file(input.objectPath).getMetadata()
+    return {size:Number(m.size || 0),contentType:String(m.contentType || ''),generation:String(m.generation || '')}
+}
+export async function readGcsPublicationRange(input: {bucket:string;objectPath:string;generation:string;start:number;end:number}) {
+    if(!/^\d+$/.test(input.generation)||!Number.isSafeInteger(input.start)||!Number.isSafeInteger(input.end)||input.start<0||input.end<input.start||input.end-input.start>=8*1024*1024)throw Error('Invalid publication range')
+    await getGcsConfig()
+    const file=getBucket(input.bucket).file(input.objectPath,{generation:input.generation})
+    const [data]=await file.download({start:input.start,end:input.end,validation:false})
+    if(data.length!==input.end-input.start+1)throw Error('Incomplete publication range')
+    return data
+}
+
 export async function downloadGcsObjectViaSignedUrl(input: {
     bucket?: string
     objectPath: string

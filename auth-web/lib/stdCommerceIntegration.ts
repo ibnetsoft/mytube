@@ -6,6 +6,7 @@ import {shoppingProductionPlan} from './stdShoppingProduction'
 import {shoppingSettingsSummary,SHOPPING_AUTOMATION_CONTRACT,validatedShoppingSettings} from './stdShoppingSettings'
 import {commerceUuid,validatedCommerceProduct,validatedCommerceBrief,commerceCreativeSource,COMMERCE_BRIEF_CONTRACT} from './commerceCatalog'
 import {defaultAssetSelection,inferApparelKind,inferApparelGender,resolveShoppingAssets} from './shoppingAssetLibrary'
+import {SocialStore,socialKey} from './socialPublishingStore'
 
 type Principal={owner:string;connection_id?:string;external:boolean}
 const tokenPrefix='air_commerce_'
@@ -91,16 +92,16 @@ export async function commerceVideoPreview(p:Principal,id:string,body:any){
     const current=await commerceProduct(p,id)
     const source=validatedCommerceBrief({contract:COMMERCE_BRIEF_CONTRACT,connection_id:current.connection_id,product_id:id,product_revision:current.revision,variant_id:body.variant_id,product:current.product})
     const input=body.settings||{}
-    if(Object.keys(input).some(k=>!['audience','selling_points','format','visual_style','look','length_mode','target_seconds','image_count','video_scene_count','assets','paid_voice_review','music'].includes(k)))error('지원하는 영상 설정만 입력하세요.')
+    if(Object.keys(input).some(k=>!['audience','selling_points','format','visual_style','look','length_mode','target_seconds','image_count','video_scene_count','source_strategy','source_video_policy','publication_scope','assets','paid_voice_review','music'].includes(k)))error('지원하는 영상 설정만 입력하세요.')
     const settings=validatedShoppingSettings({contract:SHOPPING_AUTOMATION_CONTRACT,product_url:'',product_details:'',audience:'',selling_points:'',format:'auto',visual_style:'auto',look:'clean_studio',length_mode:'fixed',target_seconds:30,assets:defaultAssetSelection(),paid_voice_review:false,music:'none',...input,product_source:source})
     const settings_hash=hash(settings),creative=commerceCreativeSource(source)
     const inferred={name:source.product.name,evidence:[{field:'category',value:source.product.category},{field:'description',value:source.product.description},...source.product.facts]}
-    const resolved=resolveShoppingAssets(settings.assets,inferApparelKind(inferred),`${current.connection_id}:${id}:${source.variant_id}`,inferApparelGender(inferred))
-    const creative_hash=hash({...settings,product_source:{...creative,assets:creative.assets.map(({url,...a})=>a)}})
+    const resolved=settings.source_strategy==='ai_tryon'||settings.format==='ugc_review'?resolveShoppingAssets(settings.format==='ugc_review'&&settings.assets.background_id==='auto'?{...settings.assets,background_id:'living-warm'}:settings.assets,inferApparelKind(inferred),`${current.connection_id}:${id}:${source.variant_id}`,inferApparelGender(inferred)):null
+    const creative_hash=hash({...settings,product_source:{...creative,assets:creative.assets.map(({url,...a})=>a),source_videos:creative.source_videos?.map(({url,source_url,...v})=>v)}})
     return{product_id:id,product_revision:current.revision,connection_id:current.connection_id,variant_id:source.variant_id,settings,settings_hash,creative_hash,
-        summary:{...shoppingSettingsSummary(settings),model:resolved?.model.name||null,model_id:resolved?.model.id||null,template:resolved?.template.label||null,background:resolved?.background.label||null,product_name:source.product.name,sku:creative.variant.sku,options:creative.variant.options,source_photos:creative.assets.map(a=>({id:a.id,sha256:a.sha256,role:a.role})),structure:'도입 → 특징·사용 정보 → 선택 포인트',spoken_gap_seconds:0.17},confirmation_required:true}
+        summary:{...shoppingSettingsSummary(settings),model:resolved?.model.name||null,model_id:resolved?.model.id||null,template:resolved?.template.label||null,background:resolved?.background.label||null,product_name:source.product.name,sku:creative.variant.sku,options:creative.variant.options,source_photos:creative.assets.map(a=>({id:a.id,sha256:a.sha256,role:a.role})),source_video_count:creative.source_videos?.length||0,source_video_policy:settings.source_video_policy,structure:'도입 → 특징·사용 정보 → 선택 포인트',spoken_gap_seconds:0.17},confirmation_required:true}
 }
-export async function requestCommerceVideo(p:Principal,body:any){
+export async function requestCommerceVideo(p:Principal,body:any,publication?:{workflow_id:string}){
     if(body.confirmed!==true||!commerceUuid(body.id)||!commerceUuid(body.product_id)||!/^[a-f0-9]{64}$/.test(body.expected_settings_hash||''))error('표시된 상품·영상 설정을 확인하고 제작 시작을 눌러 주세요.')
     let priorQuery=db.from('std_commerce_request_receipts').select('id,connection_id,request_id,preview_sha256').eq('id',body.id).eq('owner_email',p.owner)
     if(p.connection_id)priorQuery=priorQuery.eq('connection_id',p.connection_id)
@@ -110,6 +111,12 @@ export async function requestCommerceVideo(p:Principal,body:any){
     const preview=await commerceVideoPreview(p,body.product_id,body)
     if(body.expected_revision!==preview.product_revision||body.expected_settings_hash!==preview.settings_hash)error('상품·제작 설정이 바뀌었습니다. 최종 설정을 다시 확인하세요.',409)
     const {plan}=await saveProductionPlan(p.owner,shoppingProductionPlan({id:body.id,confirmed:true,settings:preview.settings,locale:'ko'}))
+    if(publication){
+        if(p.external||!commerceUuid(publication.workflow_id))error('통합 발행 작업을 확인하세요.',403)
+        const store=new SocialStore(),key=socialKey(p.owner,'commerceplans',plan.id)
+        const bound=await store.get(key)||await store.insert(key,{workflow_id:publication.workflow_id,owner:p.owner})||await store.get(key)
+        if(!bound||store.unpack(bound).workflow_id!==publication.workflow_id||store.unpack(bound).owner!==p.owner)error('제작 요청의 통합 작업이 다릅니다.',409)
+    }
     const result=await call('std_commerce_video_enqueue',{p_owner:p.owner,p_connection:preview.connection_id,p_product:body.product_id,p_revision:preview.product_revision,p_variant:preview.variant_id,p_id:body.id,p_plan:plan.id,p_plan_hash:plan.settings_sha256,p_preview_hash:preview.settings_hash,p_creative_hash:preview.creative_hash})
     return commerceVideoStatus(p,result.id)
 }

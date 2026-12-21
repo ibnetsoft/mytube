@@ -75,11 +75,16 @@ import { acknowledgeTtsNotice } from '@/lib/stdTtsNoticeAcknowledgement'
 import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/components/StdSubmissionNotice'
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
 import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
+import SocialPublishingPanel from '@/components/SocialPublishingPanel'
+import Ali1688ConnectionPanel from '@/components/Ali1688ConnectionPanel'
+import AliexpressConnectionPanel from '@/components/AliexpressConnectionPanel'
+import SocialPublishNotifications from '@/components/SocialPublishNotifications'
 import { aiChatContext } from '@/lib/stdAiChatContext'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
 import { localizedProjectTitle, localizedTopicTitle, topicSourceTitle } from '@/lib/stdTopicTitle'
 import { sceneAePreviewClip, sceneClipTailStyle, playScenePreviewNarration, isWorkerSceneVideo, sceneVideoAssets, loadScenePreviewVideo, syncScenePreviewPlayback } from '@/lib/stdSceneVideo'
+import {productVisualPlan} from '@/lib/shoppingProductVisuals'
 import { downloadStdFile } from '@/lib/stdFileDownload'
 import { audioAssetRole, backgroundVolume, backgroundWindow, backgroundPlaybackWindow, backgroundEnvelope } from '@/lib/stdAudioMix'
 import { isCurrentMediaScope, assetBelongsToProject } from '@/lib/stdMediaScope'
@@ -1101,7 +1106,7 @@ export default function StdPortalPage() {
     const [currentNav, setCurrentNavRaw] = useState<StdNavKey>(() => {
         if (typeof window === 'undefined') return 'topics'
         const params = new URLSearchParams(window.location.search)
-        return normalizeStdNav(params.get('tab') || params.get('page'))
+        return (params.has('social_oauth') ? 'settings' : normalizeStdNav(params.get('tab') || params.get('page')))
             || normalizeStdNav(localStorage.getItem('std_current_nav'))
             || 'topics'
     })
@@ -1403,7 +1408,7 @@ export default function StdPortalPage() {
     const renderedVideoUrl = latestPlayableRender?.url || ''
     const { progress: renderProgress, logs: renderLogList } = stdRenderDisplay(renderVersions)
 
-    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>('basic')
+    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'suppliers' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='suppliers'?'suppliers':typeof window!=='undefined'&&(new URLSearchParams(window.location.search).has('social_oauth')||new URLSearchParams(window.location.search).get('settings_tab')==='publishing')?'publishing':'basic')
     const [settingName, setSettingName] = useState('김호')
     const [settingNationality, setSettingNationality] = useState('대한민국')
     const [settingPhone, setSettingPhone] = useState('010-0000-0000')
@@ -3773,15 +3778,17 @@ export default function StdPortalPage() {
     }
 
     const getSavedNarrationAudioUrl = async () => {
-        if (localSubtitles.some((item: any) => isVoiceStudioVoice(item?.voice_id))) return null
+        const sourceShopping=Boolean(productVisualPlan(selectedProject?.project))
+        if (!sourceShopping&&localSubtitles.some((item: any) => isVoiceStudioVoice(item?.voice_id))) return null
         const projectId = String(selectedProject?.project?.id || '').trim()
         const asset = (selectedProject?.assets || []).find((item: any) =>
             String(item?.asset_type || '').toLowerCase() === 'audio'
             && ['uploaded', 'assigned'].includes(String(item?.status || ''))
+            && (!sourceShopping||item.id===selectedProject?.project?.progress_payload?.tts_asset_id)
         )
         const assetId = String(asset?.id || '').trim()
         if (!projectId || !assetId || Number(asset?.metadata?.tts_speed ?? 1) !== Number(ttsSpeed)) return null
-        const aligned = alignedNarrationSubtitles(localSubtitles, asset.metadata?.subtitle_timeline, selectedVoice)
+        const aligned = alignedNarrationSubtitles(localSubtitles, asset.metadata?.subtitle_timeline, selectedVoice,sourceShopping)
         if (!aligned) return null
 
         if (vrewFinalNarrationAudioRef.current?.assetId === assetId) {
@@ -3819,6 +3826,7 @@ export default function StdPortalPage() {
     })
 
     const getOrCreateVrewSegmentAudioUrl = async (subtitle: any, index: number, signal?: AbortSignal, cacheOnly = true) => {
+        if(productVisualPlan(selectedProject?.project))cacheOnly=true
         if (signal?.aborted) throw signal.reason
         const text = String(subtitle?.text || '').trim()
         const voiceId = String(subtitle?.voice_id || selectedVoice || '').trim()
@@ -3914,6 +3922,7 @@ export default function StdPortalPage() {
     }
 
     const prefetchVrewSegment = (index: number) => {
+        if(productVisualPlan(selectedProject?.project))return
         const hasSavedNarration = (selectedProject?.assets || []).some((asset: any) =>
             String(asset?.asset_type || '').toLowerCase() === 'audio'
             && ['uploaded', 'assigned'].includes(String(asset?.status || ''))
@@ -3937,6 +3946,7 @@ export default function StdPortalPage() {
 
     const playVrewSegmentsFrom = async (startIndex: number) => {
         if (!localSubtitles.length) return
+        const sourceShopping=Boolean(productVisualPlan(selectedProject?.project))
         const cancelToken = vrewPlaybackCancelRef.current + 1
         vrewPlaybackCancelRef.current = cancelToken
         setIsPlayingPreview(true)
@@ -3951,13 +3961,13 @@ export default function StdPortalPage() {
         if (vrewPlaybackCancelRef.current !== cancelToken) return
         if (savedNarrationUrl) {
             const asset = (selectedProject?.assets || []).find((item: any) => item.id === vrewFinalNarrationAudioRef.current?.assetId)
-            const playbackSubtitles = alignedNarrationSubtitles(localSubtitles, asset?.metadata?.subtitle_timeline, selectedVoice)
+            const playbackSubtitles = alignedNarrationSubtitles(localSubtitles, asset?.metadata?.subtitle_timeline, selectedVoice,sourceShopping)
             if (!playbackSubtitles) throw new Error('음성과 일치하는 자막 시간표를 찾지 못했습니다.')
             const startSubtitle = playbackSubtitles[Math.max(0, startIndex)]
             const startTime = Number(startSubtitle?.start_num ?? startSubtitle?.start_time ?? 0) || 0
             setMessage('저장된 최종 TTS로 자막 미리듣기 재생 중...')
 
-            const normalizations = await prepareSpeechPlayback(speechContext, savedNarrationUrl, playbackSubtitles)
+            const normalizations = sourceShopping?playbackSubtitles.map(()=>1):await prepareSpeechPlayback(speechContext, savedNarrationUrl, playbackSubtitles)
             if (vrewPlaybackCancelRef.current !== cancelToken) return
             const playedNarration = await new Promise<boolean>((resolve, reject) => {
                 const audio = new Audio(savedNarrationUrl)
@@ -4046,6 +4056,8 @@ export default function StdPortalPage() {
             }
             if (playedNarration) return
         }
+
+        if(sourceShopping)throw new Error('선택된 최종 녹음을 불러오지 못했습니다. 새 음성은 생성하지 않았습니다. 최종 MP4에서 재생을 확인하세요.')
 
         for (let index = Math.max(0, startIndex); index < localSubtitles.length; index += 1) {
             if (vrewPlaybackCancelRef.current !== cancelToken) return
@@ -9870,6 +9882,7 @@ export default function StdPortalPage() {
                         ? 'px-2 pb-2 pt-0.5 sm:px-5 sm:pb-5 sm:pt-[5px] md:px-6 md:pb-6 md:pt-1.5 overflow-y-auto lg:pb-0 lg:overflow-hidden'
                         : 'p-2 sm:p-5 md:p-6 overflow-y-auto'
                 }`}>
+                    {!isImpersonating && <SocialPublishNotifications headers={authedJsonHeaders}/>}
                     {!selectedProject && ['image_gen', 'subtitle_vrew', 'thumbnail', 'render'].includes(currentNav) && (
                         <div role={projectLoading || loading ? 'status' : 'alert'} className="rounded-xl border border-white/10 bg-[#1c2129] p-6 text-gray-200">
                             <p>{projectLoading || loading
@@ -11653,6 +11666,7 @@ export default function StdPortalPage() {
                                             </div></div>)}
                                     {sceneClipTarget?.projectId===selectedProject.project.id && <StdSceneClipDialog locale={currentLocale} key={sceneClipTarget.projectId+':'+sceneClipTarget.number}
                                         project={selectedProject.project} sceneNumber={sceneClipTarget.number} sceneTitle={selectedProject.scenes.find(s=>Number(s.scene_number)===sceneClipTarget.number)?.scene_title}
+                                        currentVideoAssetId={productVisualPlan(selectedProject.project)?selectedProject.scenes.find(s=>Number(s.scene_number)===sceneClipTarget.number)?.metadata?.video_asset_id:undefined}
                                         silentDuration={sceneClipTarget.silentDuration} subtitles={localSubtitles} headers={authedJsonHeaders} wuxia={wuxiaMode} completedDelivery={Boolean(selectedProject.final_scene_delivery)}
                                         onStateClips={(clipPayload,assets,updatedAt)=>setSelectedProject(prev=>prev?.project.id===sceneClipTarget.projectId?{...prev,assets,project:{...prev.project,updated_at:updatedAt,project_payload:{...prev.project.project_payload,...clipPayload}}}:prev)}
                                         onUpload={file=>uploadAsset({scene_number:sceneClipTarget.number},'video',file)}
@@ -14130,7 +14144,7 @@ export default function StdPortalPage() {
                                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                                     <span>{ui("⚙️ 세팅")}</span>
                                 </h2>
-                                <div className="flex items-center gap-2">
+                                {settingsSubTab === 'publishing' || settingsSubTab === 'suppliers' ? <span className="text-xs text-gray-400">각 연결 설정에서 저장하세요.</span> : <div className="flex items-center gap-2">
                                     <label className="flex items-center gap-1.5 text-xs text-gray-400 bg-[#202632] px-2.5 py-1.5 rounded-lg border border-white/5 cursor-pointer">
                                         <input type="checkbox" defaultChecked className="rounded bg-black border-gray-600 w-3.5 h-3.5" />
                                         <span>{ui("새로고침")}</span>
@@ -14142,7 +14156,7 @@ export default function StdPortalPage() {
                                     >
                                         <span>💾</span> {ui("변경사항 저장")}
                                     </button>
-                                </div>
+                                </div>}
                             </div>
 
                             {/* 2. 6개 서브 탭 네비게이션 */}
@@ -14150,6 +14164,8 @@ export default function StdPortalPage() {
                                 <div className="flex flex-wrap gap-x-1 sm:flex-nowrap sm:space-x-2 sm:overflow-x-auto">
                                     {[
                                         { id: 'basic', label: ui("■■ 기본 설정") },
+                                        { id: 'publishing', label: '채널 · 자동 게시' },
+                                        { id: 'suppliers', label: '상품 수집 · 공급처' },
                                         { id: 'orgchart', label: ui("조직도") },
                                         { id: 'history', label: ui("수당 내역 (History)") },
                                         { id: 'withdrawal', label: ui("지갑 / 출금 (Wallet)") },
@@ -14464,6 +14480,9 @@ export default function StdPortalPage() {
                                         </div>
                                     </div>
                                 )}
+
+                                {settingsSubTab === 'publishing' && <SocialPublishingPanel headers={authedJsonHeaders} projectId={selectedProject?.project?.id}/>}
+                                {settingsSubTab === 'suppliers' && <div className="space-y-8"><AliexpressConnectionPanel headers={authedJsonHeaders}/><Ali1688ConnectionPanel headers={authedJsonHeaders}/></div>}
 
                                 {/* [탭 2: 조직도] */}
                                 {settingsSubTab === 'orgchart' && (

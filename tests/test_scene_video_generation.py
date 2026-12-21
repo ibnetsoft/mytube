@@ -9,6 +9,24 @@ from worker import scene_video_prompt_worker as worker
 
 
 class SceneVideoGenerationTests(unittest.TestCase):
+    def test_owned_ugc_delivery_policy_preserves_failure_flags_and_required_anatomy(self):
+        import copy
+        spec={'provider':'flow','source':{'sha256':'a'*64},'shopping_motion_policy':{'review_profile':'ugc_design_identity/v1'}}
+        job={'project_id':'project','scene_number':1,'metadata':{'production_run_id':'run'}}
+        policy={'contract':'ugc_quality_notes_delivery/v1','run_id':'run','project_id':'project','source_sha256':'a'*64,'anatomy_required':True,'allowed_scene_numbers':[1,5]}
+        review={'passed':False,'identity_passed':False,'face_geometry_passed':False,'product_details_passed':False,'anatomy_passed':True,'disposition':'rejected','face_review_evidence':{'source_face_found':True,'sample_count':40},'notes':['Actual identity/construction review remains uncertain.']}
+        result=video.ugc_quality_notes_delivery(spec,review,policy,job)
+        self.assertEqual(result['disposition'],'usable_with_quality_notes')
+        self.assertFalse(result['passed']);self.assertFalse(result['identity_passed'])
+        self.assertFalse(result['delivery_policy']['visual_review_approved'])
+        self.assertEqual(review['disposition'],'rejected')
+        for group,key,value in [('policy','run_id','other'),('policy','project_id','other'),('policy','source_sha256','b'*64),('policy','allowed_scene_numbers',[2]),('review','anatomy_passed',False),('spec','provider','gemini')]:
+            items={'policy':copy.deepcopy(policy),'review':copy.deepcopy(review),'spec':copy.deepcopy(spec)}
+            items[group][key]=value
+            self.assertIsNone(video.ugc_quality_notes_delivery(items['spec'],items['review'],items['policy'],job))
+        missing=copy.deepcopy(review);missing.pop('face_review_evidence')
+        self.assertIsNone(video.ugc_quality_notes_delivery(spec,missing,policy,job))
+
     def test_apparel_mask_preparation_precedes_provider_and_never_falls_back_after_failure(self):
         job={'id':'job','project_id':'project','scene_number':2}
         meta={'input':{'provider':'flow','shopping_motion_policy':{'prepare_from_current_source':True}},'result':{'prompt':'gaze'}}
@@ -94,6 +112,15 @@ class SceneVideoGenerationTests(unittest.TestCase):
             self.assertAlmostEqual(reviewer.payload['actual_clip_duration_seconds'],1.6,delta=.05)
             self.assertGreater(reviewer.payload['detail_times_seconds'][-1],1.5)
             self.assertTrue((directory/'review-detail-2.png').is_file())
+            class Rejector:
+                def _stage(self,*_):
+                    return dict(passed=False,anatomy_passed=False,action_passed=False,identity_passed=True,notes=['실제 손끝 잘림'])
+            with self.assertRaises(video.VideoOutputRejected) as rejected:
+                video.review_video(Rejector(),'job',{'duration':5,'source':{'sha256':'a'*64},'instructions':'hold'},'source',source,clip,directory,'b'*64)
+            self.assertEqual(rejected.exception.review['disposition'],'rejected')
+            self.assertEqual(rejected.exception.review['source_sha256'],'a'*64)
+            self.assertEqual(rejected.exception.review['output_sha256'],'b'*64)
+            self.assertFalse(rejected.exception.review['anatomy_passed'])
 
     def test_nonzero_provider_pts_preserves_all120_frames_in_five_seconds(self):
         import subprocess,cv2
@@ -109,6 +136,60 @@ class SceneVideoGenerationTests(unittest.TestCase):
                 self.assertEqual(cap.get(cv2.CAP_PROP_FPS),24)
                 self.assertEqual(info['duration'],5)
             finally:cap.release()
+
+    def test_ugc_review_crops_preserve_native_pixels_and_include_last_frame(self):
+        import subprocess
+        from PIL import Image
+        from worker.ae_highlight_worker import _ffmpeg_executable
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory);clip=directory/'fixture.mp4';source=directory/'source.png'
+            subprocess.run([_ffmpeg_executable(),'-v','error','-y','-f','lavfi','-i','color=c=blue:s=720x1280:d=1:r=24','-c:v','libx264',str(clip)],check=True)
+            Image.new('RGB',(1080,1920),'red').save(source)
+            paths,evidence=video.ugc_review_details(source,clip,directory)
+            self.assertFalse(evidence['resized'])
+            self.assertEqual(evidence['frame_numbers'],[0,3,6,9,12,15,18,21,23])
+            self.assertEqual(evidence['sample_count'],9)
+            with Image.open(paths[1]) as sheet:
+                self.assertEqual(sheet.width,1296)
+                self.assertGreater(sheet.height,1400)
+            self.assertEqual(len(paths),4)
+
+    def test_owned_ugc_review_profile_keeps_frozen_paid_input_immutable(self):
+        import copy
+        spec={'provider':'flow','execution_scope':'shopping_apparel/v1','shopping_motion_policy':{'preferred_motion':'reviewed_eye_apertures_only'}}
+        before=copy.deepcopy(spec)
+        settings={'script':{'shopping':{'contract':'shopping_video_settings/v1','format':'ugc_review'}}}
+        self.assertEqual(video.ugc_review_input(spec,settings)['shopping_motion_policy']['review_profile'],'ugc_design_identity/v1')
+        self.assertEqual(spec,before)
+        self.assertIs(video.ugc_review_input(spec,{}),spec)
+        settings['script']['shopping']['format']='product_intro'
+        self.assertIs(video.ugc_review_input(spec,settings),spec)
+
+    def test_face_inspection_reports_missing_detection_without_inventing_pixels(self):
+        import subprocess
+        from PIL import Image
+        from worker.ae_highlight_worker import _ffmpeg_executable
+        import numpy as np
+        class Detector:
+            def __init__(self):self.calls=0
+            def detectMultiScale(self,*args,**kwargs):
+                self.calls+=1
+                return np.empty((0,4),dtype=int) if self.calls==4 else np.array([[20,20,100,100]])
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory);clip=directory/'fixture.mp4';source=directory/'source.png'
+            subprocess.run([_ffmpeg_executable(),'-v','error','-y','-f','lavfi','-i','color=c=blue:s=720x1280:d=1:r=24','-c:v','libx264',str(clip)],check=True)
+            Image.new('RGB',(1080,1920),'red').save(source)
+            before=(source.read_bytes(),clip.read_bytes())
+            with patch('cv2.CascadeClassifier',return_value=Detector()):
+                paths,evidence=video.ugc_face_review_details(source,clip,directory)
+            self.assertTrue(evidence['source_face_found'])
+            self.assertEqual(evidence['missing_frames'],[6])
+            self.assertEqual(len(evidence['frames']),8)
+            self.assertFalse(evidence['affine_warp'])
+            self.assertFalse(evidence['production_pixels_changed'])
+            self.assertNotIn('identity_passed',evidence)
+            self.assertEqual((source.read_bytes(),clip.read_bytes()),before)
+            self.assertEqual(len(paths),2)
 
 
 if __name__=='__main__':unittest.main()

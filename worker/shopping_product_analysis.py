@@ -190,14 +190,15 @@ def extract_product(html, final_url):
     missing = [field for field, present in [('brand', bool(details.get('brand'))), ('price', bool(offers)),
         ('currency', bool(offers) and all(o['currency'] for o in offers)), ('description', bool(description)), ('images', bool(images)),
         ('specifications', any(f['field'] in ('specification', 'material', 'size', 'weight', 'width', 'height', 'depth') for f in facts))] if not present]
-    return {'name': name, 'description': description, 'offers': offers, 'images': images, 'evidence': facts,
+    from worker.shopping_source_video import discover
+    return {'name': name, 'description': description, 'offers': offers, 'images': images, 'source_videos':discover(soup,product,final_url), 'evidence': facts,
         **({'selected_options':adapted['selected_options'],'shared_detail_images':adapted['shared_detail_images']} if adapted else {}),
         'unknown_fields': missing, 'extraction_method': 'public_product_state' if adapted else 'jsonld_product' if product else 'page_metadata_only',
         'limitations': ['seller_claims_not_independently_tested', 'prices_are_fetch_time_and_option_dependent',
             'image_only_details_not_extracted', 'images_not_downloaded_or_pixel_reviewed']}
 
 
-def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=None, provided_details='', shopping_production=None, shopping_asset_selection=None, target_seconds=None, image_count=None):
+def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=None, provided_details='', shopping_production=None, shopping_asset_selection=None, target_seconds=None, image_count=None, source_video_auto=False):
     if runner is None:
         raise ProductSourceError('상품 분석 실행기가 준비되지 않았습니다.')
     notify('상품 상세 페이지 수집')
@@ -211,7 +212,7 @@ def analyze_product(url, runner, identity, notify=lambda _: None, *, source_dir=
             'extraction_method': 'user_submission_only',
             'limitations': ['page_unavailable', 'user_provided_details_not_page_verified', 'images_not_downloaded_or_pixel_reviewed']}
     try:
-        page = fetch_product_page(url)
+        page = fetch_product_page(url,prefer_product_api=True) if source_video_auto else fetch_product_page(url)
     except ProductSourceError as exc:
         if not extra or any(message in str(exc) for message in ('공개 인터넷 주소', '공개 HTTP/HTTPS', '상품 페이지 URL 형식')):
             raise
@@ -295,6 +296,8 @@ def attach(package, report):
     if report:
         package['shopping_product_analysis'] = copy.deepcopy(report)
         package.setdefault('structure', {})['shopping_product_analysis'] = copy.deepcopy(report)
+        if report.get('shopping_product_visual_plan'):
+            package['structure']['shopping_product_visual_plan']=copy.deepcopy(report['shopping_product_visual_plan'])
         if report.get('shopping_video_plan'):
             package['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])
             package['structure']['shopping_video_plan'] = copy.deepcopy(report['shopping_video_plan'])

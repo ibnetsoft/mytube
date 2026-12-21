@@ -33,6 +33,9 @@ test('shopping finish advances without paid/human review and adopts only source-
         './stdOutputFormat':{outputSubtitleDefaults:()=>({})},'./stdFlowProduction':{advanceFlowClips:async()=>flowPending?'선택 영상 생성 중':null},
         './stdScenePanelSource':{scenePanelSource:()=>({image})},'./stdSceneMedia':{storageSourceForAsset:a=>({gcsBucket:'fixture',gcsPath:a.metadata.gcs_path||a.id})},
         './stdRenderQueue':{enqueueStdProjectRender:async()=>{renderCount++}},'./stdShoppingMedia':media,
+        './stdShoppingRenderRecovery':load('lib/stdShoppingRenderRecovery.ts'),
+        './shoppingProductVisuals':load('lib/shoppingProductVisuals.ts'),
+        './shoppingUgc':load('lib/shoppingUgc.ts'),
     }
     const out={},code=ts.transpileModule(fs.readFileSync('lib/stdShoppingFinish.ts','utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText
     new Function('exports','require',code)(out,id=>overrides[id]||require(id))

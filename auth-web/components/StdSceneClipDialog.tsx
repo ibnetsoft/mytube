@@ -5,12 +5,14 @@ import { stdUiText } from '@/lib/stdUiText'
 import { useEffect, useRef, useState } from 'react'
 import { Upload, X } from 'lucide-react'
 import StdWuxiaClipEditor from './StdWuxiaClipEditor'
+import {loadScenePreviewVideo} from '@/lib/stdSceneVideo'
 
 type ClipProps = {
     project: any
     sceneNumber: number
     locale?: SupportedLocale
     sceneTitle?: string
+    currentVideoAssetId?: string
     subtitles: any[]
     headers: Record<string, string>
     wuxia: boolean
@@ -30,6 +32,15 @@ export default function StdSceneClipDialog(props: ClipProps) {
     const [url, setUrl] = useState('')
     const [ready, setReady] = useState(false)
     const [error, setError] = useState('')
+    const [currentUrl,setCurrentUrl]=useState('')
+    useEffect(()=>{
+        if(!props.currentVideoAssetId)return
+        const controller=new AbortController();let release:(()=>void)|undefined
+        void loadScenePreviewVideo(props.project.id,props.currentVideoAssetId,props.headers,controller.signal).then(source=>{
+            if(controller.signal.aborted){source.revoke();return}release=source.revoke;setCurrentUrl(source.url)
+        }).catch(()=>{if(!controller.signal.aborted)setError('현재 선택된 씬 영상을 불러오지 못했습니다.')})
+        return()=>{controller.abort();release?.()}
+    },[props.project.id,props.currentVideoAssetId])
     useEffect(() => {
         const node = dialog.current
         node?.showModal()
@@ -74,6 +85,7 @@ export default function StdSceneClipDialog(props: ClipProps) {
             ? <StdWuxiaClipEditor expanded locale={props.locale} project={props.project} sceneNumber={props.sceneNumber} subtitles={props.subtitles} silentDuration={props.silentDuration} completedDelivery={props.completedDelivery}
                 headers={props.headers} onChange={props.onStateClips} onBusy={setBusy} onApplied={props.onApplied}/>
             : <div className="space-y-3 text-sm">
+                {currentUrl&&<div><p className="mb-2 text-violet-200">{ui('현재 선택된 씬 영상')}</p><video src={currentUrl} controls muted playsInline preload="metadata" aria-label={ui('씬 {n} 현재 영상',{n:props.sceneNumber})} className="max-h-96 w-full rounded bg-black"/></div>}
                 <label className="block cursor-pointer rounded-lg border border-dashed focus-within:ring-2 focus-within:ring-violet-300 border-violet-400/50 bg-violet-950/25 p-4" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();choose(e.dataTransfer.files[0])}}>
                     <span className="mb-1 flex items-center gap-2 font-bold"><Upload size={15}/>{ui('영상 파일 선택 또는 끌어놓기')}</span>
                     <span className="text-xs text-gray-400">MP4 · WebM · MOV</span>

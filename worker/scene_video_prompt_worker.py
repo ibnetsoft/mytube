@@ -27,6 +27,7 @@ MIME = 'application/vnd.air.scene-video-prompt+json'
 GENERATION_MIME = 'application/vnd.air.scene-video-generation+json'
 FLOW_GENERATION_MIME = 'application/vnd.air.scene-video-generation-flow+json'
 SHOPPING_FLOW_GENERATION_MIME = 'application/vnd.air.shopping-scene-video-generation-flow+json'
+SOURCE_VIDEO_GENERATION_MIME = 'application/vnd.air.shopping-source-video-edit+json'
 TABLE = 'std_project_assets'
 log = logging.getLogger(__name__)
 
@@ -78,6 +79,10 @@ def write_prompt(runner, job_id, spec, path, reference_paths=()):
         guidance+='\n\n'+directing_context(bool(spec.get('state_asset_id')))
     context = {**spec, '_local_image_paths': [str(p.resolve()) for p in [path,*reference_paths]],
                'production_guidance': guidance,
+               **({'ugc_motion_bounds': ({'profile':'head_shoulders','maximum_head_nod_degrees':2,'hands_outside_frame':True} if re.search(r'head nod|고개.*끄덕',str(spec.get('existing_prompt') or ''),re.I) else {'side_margin_percent':10,'hand_bottom_percent':75,
+                   'maximum_wrist_tilt_degrees':5,'direction':'wrist_only_not_outward',
+                   'forearm_stationary':True,'finger_spacing_fixed':True,
+                   'return_to_start':True})} if (spec.get('shopping_motion_policy') or {}).get('review_profile')=='ugc_design_identity/v1' else {}),
                'guidance_sha256': hashlib.sha256(guidance.encode('utf-8')).hexdigest()}
     raw = runner._stage(job_id, '02_scene_video_prompt', context,
         'Inspect the ACTUALLY ATTACHED source artwork and write one English image-to-video prompt for this single scene. '
@@ -90,11 +95,12 @@ def write_prompt(runner, job_id, spec, path, reference_paths=()):
         'to the requested end pose, then a short hold. Preserve exact identity, outfit, props and approved source art style; do not add offscreen characters '
         'or use another scene as an end frame. Respect duration and aspect. For camera=fixed use the literal phrase "fixed camera" '
         'and no camera motion. Include the exact requested aspect ratio and the literal guards "no dialogue, no music, no subtitles". '
-        'For shopping_motion_policy preserve actual product seams, neckline, hems, color and fabric folds. Do not introduce head/body breathing '
+        'For shopping_motion_policy preserve actual product seams, neckline, hems, color and fabric folds. When review_profile=ugc_design_identity/v1, retain garment design and facial identity through the authorized stationary gesture; only small physically motivated sleeve folds may change. When hands are visible in the actual source, keep every fingertip inside the frame throughout; for head_shoulders, keep both hands outside and never introduce them. Do not introduce head/body breathing '
         'or cloth simulation for an eyes-only action. A second full-body end-frame is not a geometry lock. If a source-bound protected-eye manifest '
         'is supplied, describe only its authorized small gaze action; other face/body/product pixels will come from the fixed source. '
         'Complete that gaze during the FIRST motion_seconds (default 2.5s) of the generated source, at natural speed, '
         'starting immediately, then hold. No blink: lids and facial geometry remain fixed. '
+        'For ugc_motion_bounds.profile=head_shoulders, preserve the source-supported intentional hand-free crop; describe one small whole-head nod of at most2degrees and return, fixed torso/camera, closed mouth, no hands entering. Never add a hand gesture or replace this with eyes-only motion. For other ugc_motion_bounds, state the actual starting hand positions, a tiny wrist-only tilt of at most 5 degrees, return to the same start position and hold. Keep the upper arm and forearm stationary, palm three-quarter toward camera and finger spacing fixed; never translate this as an arm sweep/reach toward a border or across the torso. Both hands remain above 75 percent image height and inside 10 percent side margins. Keep the neckline, shoulder seams and sleeve hems readable. These are production bounds, not proof that the generated result will follow them. '
         'Prompt planning is not anatomy approval or generated-output validation. A coherent cropped figure with hands outside the frame '
         'is not by itself a reason to refuse prompt writing. Describe only the visible motion and, when suitable, forearms/hands entering '
         'the frame to fold across the visible chest. Never assert an observed hidden hand position, unseen joint configuration or exact '
@@ -145,8 +151,9 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     stale = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
     # Discover IDs using only small scalar columns. Expand JSON only for these
     # bounded IDs, never scan/decompress unrelated multi-megabyte AE payloads.
-    scope = {'metadata->input->shopping_motion_policy->>prepare_from_current_source':'eq.true'} if apparel_only else {}
-    pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': 'eq.' + mime,
+    scope = {'or':'(metadata->input->shopping_motion_policy->>prepare_from_current_source.eq.true,metadata->input->>execution_scope.eq.shopping_product/v1)'} if apparel_only else {}
+    mime_filter='in.('+SHOPPING_FLOW_GENERATION_MIME+','+SOURCE_VIDEO_GENERATION_MIME+')' if apparel_only and generation and provider=='flow' else 'eq.'+mime
+    pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': mime_filter,
         'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20, **scope})
     if not pending:
         return False
@@ -154,11 +161,11 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     if any(not re.fullmatch(r'[a-f0-9-]{36}', identity) for identity in ids):
         raise ValueError('Invalid queued prompt identity')
     rows, _ = store.request('GET', TABLE, params={'select': 'id,project_id,scene_number,metadata,updated_at',
-        'id': 'in.(' + ','.join(ids) + ')', 'mime_type': 'eq.' + mime, 'status': 'eq.uploaded',
+        'id': 'in.(' + ','.join(ids) + ')', 'mime_type': mime_filter, 'status': 'eq.uploaded',
         'or': f'(metadata->>state.eq.queued,and(metadata->>state.eq.processing,updated_at.lt.{stale}))',
         'order': 'created_at.asc', 'limit': 20})
     row = next((row for row in rows if row.get('metadata', {}).get('kind') == kind
-                and (not apparel_only or row['metadata'].get('input',{}).get('shopping_motion_policy',{}).get('prepare_from_current_source') is True)
+                and (not apparel_only or row['metadata'].get('input',{}).get('shopping_motion_policy',{}).get('prepare_from_current_source') is True or row['metadata'].get('input',{}).get('execution_scope')=='shopping_product/v1')
                 and float(row['metadata'].get('next_attempt_at') or 0) <= time.time()), None)
     if not row:
         return False

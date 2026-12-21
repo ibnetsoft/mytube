@@ -11,4 +11,9 @@ test('source and action both bind apparel protected motion; longform receives no
  image.metadata.shopping_motion_preservation.source_sha256='b'.repeat(64)
  assert.throws(()=>shoppingMotionManifest(p,image,'gaze','prompt'))
  assert.equal(shoppingMotionManifest({},image,'gaze','prompt'),null)
+ const ugc=structuredClone(p);ugc.project_payload.structure.shopping_video_plan={format:'ugc_review',ugc:{contract:'shopping_ugc_direction/v1'}}
+ const policy=shoppingMotionPolicy(ugc)
+ assert.equal(policy.preferred_motion,'stationary_presenter_gesture');assert.equal(policy.review_profile,'ugc_design_identity/v1')
+ assert(policy.protect.includes('face_geometry'));assert(policy.protect.includes('shoulder_seams'));assert(!policy.protect.includes('fabric_folds'))
+ assert(shoppingMotionPolicy(p).protect.includes('fabric_folds'))
 })

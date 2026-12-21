@@ -294,6 +294,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     events.append(f"Dialogue: 1,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{tags}{_ass_text(line)}")
                 continue
             events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{text}")
+    if settings.get('shopping_product_frame_clock') == 'source_photo_motion/v1':
+        label_size=width*.037
+        label_font=_subtitle_layout_font(fonts_dir or _prepare_fonts_dir(Path(path).parent,settings),font_name,label_size)
+        for label in (settings.get('shopping_product_labels') or [])[:24]:
+            start,end=float(label['start']),float(label['end'])
+            label_lines=_wrap_ass_lines(str(label.get('text') or '')[:400],label_font,width*.9)[:3]
+            text=_ass_text('\n'.join(label_lines))
+            if text and math.isfinite(start) and math.isfinite(end) and 0<=start<end<=86400:
+                tags=rf"{{\an8\pos({width/2:.3f},40)\fs{width*.037:.3f}\bord0\shad0\b1\1c&H202020&\1a&H00&}}"
+                events.append(f"Dialogue: 2,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{tags}{text}")
+    ugc=settings.get('shopping_ugc_disclosure')
+    if isinstance(ugc,dict):
+        start,end=float(ugc.get('start',0)),float(ugc.get('end',0))
+        text=_ass_text(str(ugc.get('text',''))[:80])
+        if text and math.isfinite(start) and math.isfinite(end) and 0<=start<end<=86400:
+            tags=rf"{{\an7\pos(40,40)\fs{width*.026:.3f}\bord2\shad0\b1\1c&HFFFFFF&\3c&H171717&\1a&H00&}}"
+            events.append(f"Dialogue: 3,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{tags}{text}")
     Path(path).write_text(header + "\n".join(events) + "\n", encoding="utf-8-sig")
 
 
@@ -704,8 +721,9 @@ def render_ffmpeg_slideshow(
     # The native worker marks these already rendered movies explicitly. Preserve
     # their shared voice clock; independent per-cut ceil rounding accumulates drift.
     native_counts = native_sequence_frame_counts(durations, fps) if (
-        motion_options.get('enabled') is True and len(native_scenes) == len(images)
-        and all(v.get('direction') == 'Reviewed scene artifact' for v in native_scenes.values())
+        ((motion_options.get('enabled') is True and len(native_scenes) == len(images)
+        and all(v.get('direction') == 'Reviewed scene artifact' for v in native_scenes.values()))
+        or (subtitle_settings or {}).get('shopping_product_frame_clock') == 'source_photo_motion/v1')
         and all(Path(p).suffix.lower() in VIDEO_EXTENSIONS for p in images)
         and len(transition_effects or []) == len(images)
         and all(str(t).lower() == 'none' for t in transition_effects)
@@ -781,7 +799,14 @@ def render_ffmpeg_slideshow(
         filters.append(f"[{current_label}][template]overlay=0:0:shortest=1[templated]")
         current_label = "templated"
 
-    if subtitles:
+    product_labels=(subtitle_settings or {}).get('shopping_product_labels') if (subtitle_settings or {}).get('shopping_product_frame_clock')=='source_photo_motion/v1' else None
+    if product_labels:
+        # Separate editable product labels get their own header; retain every
+        # source pixel below it instead of covering faces or garment details.
+        header_height=round(height*.1041667)
+        filters.append(f'[{current_label}]scale={width}:{height-header_height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:{header_height}:color=0xf4f3ef,setsar=1[productlayout]')
+        current_label='productlayout'
+    if subtitles or product_labels or (subtitle_settings or {}).get('shopping_ugc_disclosure'):
         fonts_dir = _prepare_fonts_dir(temp_dir, subtitle_settings or {})
         _write_ass_file(ass_path, subtitles, subtitle_settings or {}, (width, height), fonts_dir)
         filters.append(
