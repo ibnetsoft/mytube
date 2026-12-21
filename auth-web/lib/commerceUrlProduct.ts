@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import {createHash} from 'node:crypto'
-import {publicProductUrl,extractShoppingProduct,fetchPublicProduct} from './shoppingProductSource'
+import {publicProductUrl,extractShoppingProduct,fetchPublicProduct,ProductReadError} from './shoppingProductSource'
 import {domesticHash} from './domesticMarketStore'
 import {validatedCommerceProduct,type CommerceProduct} from './commerceCatalog'
 import {classifyCommerceProduct} from './commerceCategoryClassifier'
@@ -22,6 +22,6 @@ export async function importCommerceUrl(url:string,connectionId:string){
         await p.stats();const mime=m.format==='jpeg'?'image/jpeg':'image/'+m.format;if(mime!==type)throw Error();const sha=createHash('sha256').update(f.raw).digest('hex'),path=`commerce-sources/${connectionId}/${sha}.${m.format==='jpeg'?'jpg':m.format}`
         if(photos.some(p=>p.sha256===sha))continue;await uploadGcsBuffer({objectPath:path,buffer:f.raw,contentType:mime});photos.push({id:'upload-'+sha,sha256:sha,mime_type:mime,url:await createGcsSignedReadUrl({objectPath:path,expiresInMinutes:7*24*60})})
     }catch{issues.push('상품 사진 한 장의 실제 파일을 확인하지 못했습니다.')}}
-    if(!photos.length)throw Error('원본 상품 사진을 확보하지 못했습니다. 로그인·차단 또는 사진 URL을 확인하세요.')
+    if(!photos.length)throw new ProductReadError('원본 상품 사진을 확보하지 못했습니다. 로그인·차단 또는 사진 URL을 확인하세요.','photos_unavailable')
     return{...catalogFromUrl(source,photos,url),issues}
 }

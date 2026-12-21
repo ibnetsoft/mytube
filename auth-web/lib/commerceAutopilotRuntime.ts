@@ -1,7 +1,7 @@
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {DomesticRecordStore,domesticPrefix,domesticHash} from './domesticMarketStore'
 import {commerceConnections,commerceConnection,commerceProduct,commerceProducts,saveCommerceProduct,commerceVideoPreview,requestCommerceVideo,commerceVideoStatus,controlCommerceVideo} from './stdCommerceIntegration'
-import {importCommerceUrl} from './commerceUrlProduct'
+import {acquireCommerceProduct} from './commerceProductAcquisition'
 import {classifyCommerceProduct} from './commerceCategoryClassifier'
 import {DomesticMarketService} from './domesticMarketService'
 import {SocialPublishingService} from './socialPublishingService'
@@ -34,7 +34,7 @@ export function autopilotRuntime(store=new DomesticRecordStore()){
         async validateProfile(p:any,v:any){if(v.connection_id)await commerceConnection(p,v.connection_id);for(const id of [...new Set([v.template_product_id,...v.template_product_ids].filter(Boolean))])await commerceProduct(p,String(id));const accounts=(await domestic.accounts(p)).items;for(const m of AUTO_MARKETS)if(v.accounts[m]&&!accounts.some((a:any)=>a.id===v.accounts[m]&&a.market===m&&!a.revoked_at))throw Error(m+': 내 판매자 연결을 선택하세요.')},
         async import(p:any,j:any){let id=j.profile_snapshot.connection_id
             if(!id){const find=async()=>(await commerceConnections(p)).items.find((c:any)=>c.external_store_id==='air-domestic-catalog'&&!c.revoked_at&&Date.parse(c.expires_at)>Date.now());let c=await find();if(!c){try{c=(await commerceConnections(p,{external_store_id:'air-domestic-catalog',label:'국내 판매 상품원장'})).connection}catch(e){c=await find();if(!c)throw e}}id=c.id}
-            await commerceConnection(p,id);const imported=await importCommerceUrl(j.url,id),r=await db.from('std_commerce_products').select('id').eq('owner_email',p.owner).eq('connection_id',id).eq('external_id',imported.product.external_id).abortSignal(AbortSignal.timeout(10000)).maybeSingle();if(r.error)throw Error('공통 상품원장 조회 실패')
+            await commerceConnection(p,id);const imported=await acquireCommerceProduct({owner:p.owner,url:j.url,connection_id:id,retry:j.source_retry||0},store),r=await db.from('std_commerce_products').select('id').eq('owner_email',p.owner).eq('connection_id',id).eq('external_id',imported.product.external_id).abortSignal(AbortSignal.timeout(10000)).maybeSingle();if(r.error)throw Error('공통 상품원장 조회 실패')
             const saved=r.data?await commerceProduct(p,r.data.id):await saveCommerceProduct(p,{connection_id:id,product:imported.product,expected_revision:0})
             return{connection_id:id,product_id:saved.id,product_revision:saved.revision,title:imported.product.name,classification:imported.classification,source_receipt:imported.source_receipt,source_prices:imported.product.variants.map(v=>({variant_id:v.id,price:v.price,currency:v.currency})),source_issues:imported.issues}
         },

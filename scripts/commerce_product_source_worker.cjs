@@ -1,0 +1,15 @@
+// Public product acquisition only. No browser cookies, market writes, media
+// generation or access to existing project/audio payloads.
+const fs=require('node:fs'),path=require('node:path'),runtime=require('./std_web_runtime.cjs');
+const lock=path.join(runtime.root,'.runtime','commerce-product-source-worker.lock');
+fs.mkdirSync(path.dirname(lock),{recursive:true});
+let handle;
+try{handle=fs.openSync(lock,'wx');fs.writeFileSync(handle,String(process.pid))}catch(e){
+ if(e.code!=='EEXIST')throw e;
+ const pid=Number(fs.readFileSync(lock,'utf8'));let alive=false;try{process.kill(pid,0);alive=true}catch{}
+ if(alive){console.log('commerce_source_worker_already_running');process.exit(0)}
+ fs.unlinkSync(lock);handle=fs.openSync(lock,'wx');fs.writeFileSync(handle,String(process.pid));
+}
+const clean=()=>{try{fs.closeSync(handle);if(fs.readFileSync(lock,'utf8')===String(process.pid))fs.unlinkSync(lock)}catch{}};
+process.on('exit',clean);process.on('SIGINT',()=>process.exit(0));process.on('SIGTERM',()=>process.exit(0));
+(async()=>{do{try{const r=await runtime.load('commerceProductAcquisition').drainCommerceSources();if(r.processed.length)console.log(JSON.stringify({at:new Date().toISOString(),...r}))}catch{console.log(JSON.stringify({at:new Date().toISOString(),error:'commerce_source_worker_retry'}))}if(process.argv.includes('--once'))break;await new Promise(r=>setTimeout(r,5000))}while(true)})().catch(()=>{console.error('commerce_source_worker_failed');process.exitCode=1});
