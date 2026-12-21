@@ -12,6 +12,7 @@ import {CHAT_LOCALE_KEY,chatLocale,chatUiText} from '@/lib/stdAiChatLocale'
 import type {SupportedLocale} from '@/lib/i18n'
 import styles from './StdAiChatWindow.module.css'
 import {supabase} from '@/lib/supabaseClient'
+import {startVisiblePolling} from '@/lib/stdVisiblePolling'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
 import {parseSceneCommand, sceneCommandStateLabel, type SceneCommand, type SceneCommandResult} from '@/lib/stdAiChatSceneCommands'
@@ -21,13 +22,13 @@ let impersonation=''
 const labels:Record<string,string>={queued:'통합워커 수신 대기',checking:'저장 지시 확인 중',working:'작업 중',reviewing:'결과 확인 중',awaiting_result:'응답 도착 · 결과 확인 대기',completed:'완료',failed:'실행 실패',interrupted:'실행 중단',result_failed:'결과 확인 필요',cancelling:'취소 중',cancelled:'취소됨',cancel_pending:'취소 확인 필요'}
 const active=['queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending']
 function RunningDots(){return <span className={styles.runningDots} aria-hidden="true" data-running-indicator><span>.</span><span>.</span><span>.</span><span>.</span></span>}
-async function api(path='',body?:any,raw=false){
+async function api(path='',body?:any,raw=false,signal?:AbortSignal){
     const scope=impersonation
     const storedToken=localStorage.getItem('std_session_token')||''
     const token=storedToken||(await supabase.auth.getSession()).data.session?.access_token||''
     if(!token)throw Error('로그인 후 AI채팅을 이용해 주세요.')
     const response=await fetch('/api/std/ai-chat'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(scope?{'x-impersonate-email':scope}:{})},cache:'no-store',
-        ...(body?{method:'POST',body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
+        ...(body?{method:'POST',body:JSON.stringify(body)}:{}),signal:signal||AbortSignal.timeout(30000)})
     const data=raw&&response.ok?null:await response.json()
     if(scope!==impersonation||storedToken!==(localStorage.getItem('std_session_token')||''))throw Error('사용자 선택이 바뀌었습니다. 현재 대화를 다시 확인해 주세요.')
     if(!storedToken&&(await supabase.auth.getSession()).data.session?.access_token!==token)throw Error('로그인 계정이 바뀌었습니다. 현재 대화를 다시 확인해 주세요.')
@@ -196,10 +197,20 @@ export function StdAiChatWindow(){
         return()=>{window.removeEventListener('message',receive);window.removeEventListener('storage',sessionChanged);clearInterval(timer);for(const request of pending.current.values()){clearTimeout(request.timer);request.reject(Error('채팅 창 연결이 종료됐습니다.'))}pending.current.clear()}
     },[])
     useEffect(()=>{
-        let stopped=false,timer:ReturnType<typeof setTimeout>
-        const poll=async()=>{const version=mutation.current;try{const next=await api(knownTasks.current.length?'?requests='+encodeURIComponent(knownTasks.current.join(',')):'');if(!stopped&&version===mutation.current)merge(next)}catch(e){if(!stopped)setError(e instanceof Error?e.message:'채팅 연결 실패')}finally{if(!stopped)timer=setTimeout(poll,2000)}}
-        void poll();return()=>{stopped=true;clearTimeout(timer)}
-    },[merge,scope])
+        let stopped=false
+        const stop=startVisiblePolling(async signal=>{
+            const version=mutation.current
+            try{
+                const next=await api(knownTasks.current.length?'?requests='+encodeURIComponent(knownTasks.current.join(',')):'',undefined,false,signal)
+                if(!stopped&&!signal.aborted&&version===mutation.current)merge(next)
+                return next.state==='running'||Object.values(next.tasks||{}).some((task:any)=>active.includes(task.state))||(next.actions||[]).some((task:any)=>active.includes(task.state))?2000:10000
+            }catch(e){
+                if(!stopped&&!signal.aborted)setError(e instanceof Error?e.message:'채팅 연결 실패')
+                throw e
+            }
+        },2000)
+        return()=>{stopped=true;stop()}
+    },[merge,scope,sessionVersion])
     const [scriptSettings,setScriptSettings]=useState(false),[sourceScript,setSourceScript]=useState('auto'),[sourceScene,setSourceScene]=useState(1)
     const scriptTasks=Object.values(data.tasks).filter((t:any)=>t.mode==='script_generate'&&t.state==='completed').sort((a:any,b:any)=>b.created_at-a.created_at) as Task[]
     const imageScript=sourceScript==='auto'?(!context?scriptTasks[0]?.id||'':''):sourceScript
