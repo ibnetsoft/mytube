@@ -1,6 +1,5 @@
 'use client'
 import {useCallback,useEffect,useRef,useState} from 'react'
-import Link from 'next/link'
 import {SHOPPING_CATALOG} from '@/lib/shoppingShorts'
 import {defaultAssetSelection} from '@/lib/shoppingAssetLibrary'
 import {SHOPPING_AUTOMATION_CONTRACT,SHOPPING_LOOKS,automaticShoppingDuration,shoppingSettingsSummary,type ShoppingVideoSettings} from '@/lib/stdShoppingSettings'
@@ -91,7 +90,7 @@ export default function ShoppingShortsStudio({headers,locale='ko'}:{headers:Reco
             {runs.map(run=><article key={run.id} className="mt-5 space-y-3 border-t border-white/10 pt-5"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{run.title}</strong><span className="text-xs text-violet-200">{stateLabels[run.state]||run.state}</span></div><div className="flex flex-wrap gap-2">{stages.map(([key,label],i)=><span key={key} className={`rounded-full px-2 py-1 text-[10px] ${stages.findIndex(s=>s[0]===(run.stage==='registration'?'script':run.stage))>=i?'bg-violet-500/20 text-violet-200':'bg-white/5 text-gray-500'}`}>{label}</span>)}</div><p className="break-words text-xs text-gray-400">{run.detail}</p>
                 {run.video_url&&<><video controls preload="metadata" src={run.video_url} aria-label={`${run.title} 최종 MP4`} className="mx-auto max-h-[520px] w-full max-w-[292px] rounded-xl bg-black"/><a href={run.video_url} download className="inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm">최종 MP4 다운로드</a></>}
                 {run.quality_notes?.length>0&&<details className="text-xs text-gray-400"><summary className="cursor-pointer">제작·검수 기록</summary><ul className="mt-2 list-disc space-y-1 pl-4">{run.quality_notes.map((note,i)=><li key={i}>{note}</li>)}</ul></details>}
-                <div className="flex gap-4 text-xs">{run.project_id&&<Link href={`/std?tab=render&projectId=${run.project_id}`} className="text-violet-200">프로젝트 열기</Link>}{['failed','waiting_input'].includes(run.state)&&<button disabled={busy} type="button" onClick={()=>void control(run,'retry')} className="text-violet-200">저장된 단계부터 재시도</button>}{!['completed','cancelled'].includes(run.state)&&<button disabled={busy} type="button" onClick={()=>void control(run,'cancel')} className="text-gray-400">제작 취소</button>}</div>
+                <div className="flex gap-4 text-xs">{run.project_id&&<a href={`/std?tab=render&projectId=${run.project_id}`} className="text-violet-200">프로젝트 열기</a>}{['failed','waiting_input'].includes(run.state)&&<button disabled={busy} type="button" onClick={()=>void control(run,'retry')} className="text-violet-200">저장된 단계부터 재시도</button>}{!['completed','cancelled'].includes(run.state)&&<button disabled={busy} type="button" onClick={()=>void control(run,'cancel')} className="text-gray-400">제작 취소</button>}</div>
             </article>)}
         </section>
     </section>
