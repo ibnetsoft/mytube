@@ -12,7 +12,7 @@ test('product form keeps exact SKU/photo associations and never sends private UI
  assert.deepEqual(form.commerceDraftProduct(draft).variants,product.variants)
  draft.reference_url='https://store.example.com/product';draft.specifications='드롭 숄더\n포켓 없음'
  const value=form.commerceDraftProduct(draft)
- assert.equal(value.facts.length,2);assert.equal(value.facts[0].source,draft.reference_url);assert.equal(value.reference_url,undefined)
+ assert.equal(value.facts.filter(f=>f.field==='specification').length,2);assert(value.facts.filter(f=>f.field==='specification').every(f=>f.source===draft.reference_url));assert.deepEqual(value.facts.filter(f=>f.field!=='specification'),product.facts.filter(f=>f.field!=='specification'));assert.equal(value.reference_url,undefined)
  assert.deepEqual(value.assets[0].variant_ids,['black-m'])
  draft.variants[0].stock='not-a-stock';assert.throws(()=>form.commerceDraftProduct(draft))
 })

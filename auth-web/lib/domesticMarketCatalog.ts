@@ -53,12 +53,12 @@ export function domesticListingIssues(product:CommerceProduct,config:DomesticLis
     required(config.title,'판매 상품명');required(config.category_id,'마켓 카테고리');required(config.manufacturer,'제조자');required(config.origin,'원산지');required(config.as_phone,'A/S 연락처');required(config.as_description,'A/S 안내');required(config.notice_type,'상품 고시 유형')
     if(!config.sale_policy_confirmed)errors.push('새상품·일반 과세·국내 직접배송 판매 조건 확인 필요')
     if(!product.description)errors.push('상품 상세 설명 입력 필요');if(!product.assets.length)errors.push('원본 상품 사진 필요')
+    if(product.facts.some(f=>f.field==='source_options_status'&&f.value!=='complete'))errors.push('원본 상품의 전체 SKU·옵션 목록을 확인해야 합니다. 공개되지 않은 옵션을 단일 상품으로 등록하지 않습니다.')
     for(const f of SHIPPING_FIELDS[config.market]){required(config.shipping[f.key],f.label);if(f.numeric&&config.shipping[f.key]&&!/^\d{1,12}$/.test(config.shipping[f.key]))errors.push(f.label+'는 0 이상의 정수여야 합니다.')}
     for(const v of product.variants){if(v.currency!=='KRW'||!v.price||!/^\d{1,10}$/.test(v.price)||Number(v.price)<=0)errors.push(v.sku+': 원화 판매가 필요');if(v.stock==null)errors.push(v.sku+': 판매 재고 필요');if(!product.assets.some(a=>a.variant_ids.includes(v.id)))errors.push(v.sku+': 해당 옵션 원본 사진 필요');for(const o of v.options)required(config.option_names[o.name],o.name+'의 마켓 옵션명')}
     if(config.certification_required===null)errors.push('인증 대상 여부 확인 필요');if(config.certification_required===true)errors.push('인증 대상 상품은 해당 마켓의 인증 제출 연동이 필요합니다.')
     if(!config.notices.length||config.notices.some(n=>!n.name||!n.value))errors.push('상품군별 고시 항목·실제 값 필요')
     if(config.market==='naver'){
-        if(product.assets.length>10)errors.push('네이버 등록용 사진은 상세 사진을 포함해 최대 10장으로 선택하세요.')
         if(config.notice_type!=='WEAR')errors.push('현재 네이버 자동 변환은 의류(WEAR) 고시만 지원합니다. 다른 상품군 고시 매핑 필요')
         const names=['material','color','size','manufacturer','caution','packDateText','warrantyPolicy','afterServiceDirector'];for(const n of names)if(!config.notices.some(v=>v.name===n&&v.value))errors.push('네이버 의류 고시 '+n+' 필요')
         if(product.variants.some(v=>v.options.length>3))errors.push('네이버 조합 옵션은 최대 3개 옵션축으로 구성하세요.')

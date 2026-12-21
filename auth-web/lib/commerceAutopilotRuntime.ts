@@ -13,7 +13,8 @@ import {waitUntil} from '@vercel/functions'
 const decode=(r:any)=>JSON.parse(r.value)
 function fact(product:any,name:string){const values=[...new Set(product.facts.filter((f:any)=>f.field===name).map((f:any)=>f.value))];return values.length===1?String(values[0]):''}
 export function importedListing(product:any,template:any){
-    const c=structuredClone(template),variant=product.variants[0],option=(name:string)=>variant.options.find((o:any)=>new RegExp(name,'i').test(o.name))?.value||''
+    const c=structuredClone(template),option=(name:string)=>[...new Set<string>(product.variants.flatMap((v:any)=>v.options.filter((o:any)=>new RegExp(name,'i').test(o.name)).map((o:any)=>o.value)))].join(' / ')
+    c.option_names=Object.fromEntries(product.variants[0].options.map((o:any)=>[o.name,template.option_names[o.name]||({color:'색상',size:'사이즈'} as Record<string,string>)[o.name]||o.name]))
     c.title=product.name.slice(0,100);c.manufacturer=fact(product,'manufacturer');c.origin=fact(product,'countryOfOrigin')||fact(product,'origin')
     const values:Record<string,string>={material:fact(product,'material'),color:option('color|색상')||fact(product,'color'),size:option('size|사이즈')||fact(product,'size'),manufacturer:c.manufacturer,packDateText:fact(product,'productionDate'),caution:fact(product,'caution')}
     c.notices=c.notices.map((n:any)=>{const f=Object.hasOwn(values,n.name)?n.name:/소재/.test(n.name)?'material':/^색상$/.test(n.name)?'color':/치수|사이즈/.test(n.name)?'size':/제조자|수입자/.test(n.name)?'manufacturer':/제조국|원산지/.test(n.name)?'origin':/제조연월/.test(n.name)?'packDateText':/세탁|취급/.test(n.name)?'caution':null
@@ -41,7 +42,7 @@ export function autopilotRuntime(store=new DomesticRecordStore()){
         async prepare(p:any,j:any,profile:any,policy:any){
             await unchanged(p,j);let current=await commerceProduct(p,j.product_id);const issues:string[]=[],costs=current.product.variants.map((v:any)=>({variant_id:v.id,purchase_cost:profile.purchase_mode==='fixed'?profile.unit_cost:j.source_prices.find((r:any)=>r.variant_id===v.id&&r.currency==='KRW'&&/^\d+$/.test(r.price||''))?.price||''}))
             if(profile.allocation_stock!==null&&current.product.variants.some((v:any)=>v.stock===null)){const saved=await saveCommerceProduct(p,{connection_id:current.connection_id,product:{...current.product,variants:current.product.variants.map((v:any)=>({...v,stock:v.stock??profile.allocation_stock}))},expected_revision:current.revision});current=await commerceProduct(p,saved.id)}
-            if(current.product.variants.some((v:any)=>!v.stock))issues.push('판매 가능한 실제 재고 또는 명시한 판매 할당 수량이 필요합니다.')
+            if(current.product.variants.some((v:any)=>v.stock===null)||!current.product.variants.some((v:any)=>v.stock>0))issues.push('판매 가능한 실제 재고 또는 명시한 판매 할당 수량이 필요합니다. 품절 옵션은 재고 0으로 유지합니다.')
             const classification=classifyCommerceProduct(current.product),family=classification.family?.id,templates=[]
             for(const id of [...new Set([profile.template_product_id,...profile.template_product_ids].filter(Boolean))]){const t=await commerceProduct(p,String(id)),c=classifyCommerceProduct(t.product);if(family&&c.family?.id===family&&!(classification.gender==='men'&&c.gender==='women'||classification.gender==='women'&&c.gender==='men'))templates.push(t)}
             const template=templates.find(t=>t.id===profile.template_product_id)||(templates.length===1?templates[0]:null)

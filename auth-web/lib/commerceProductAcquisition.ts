@@ -12,7 +12,7 @@ export async function acquireCommerceProduct(v:Input,store=new DomesticRecordSto
     const key=sourceKey(v),row=await store.get(key),old=row?JSON.parse(row.value):null
     if(old){
         if(old.owner!==v.owner||old.url!==canonicalCommerceUrl(v.url)||old.connection_id!==v.connection_id)throw Error('상품 수집 요청의 소유 범위를 확인하세요.')
-        if(old.state==='completed'){if(Date.now()-Date.parse(old.completed_at)>6*86400000)throw new ProductReadError('상품 자료의 유효 기간이 지났습니다. 같은 작업을 다시 확인하세요.','source_expired');return old.result}
+        if(old.state==='completed'){const exactInventory=old.result?.product?.variants?.some((v:any)=>v.source_inventory),lifetime=exactInventory?5*60000:6*86400000;if(Date.now()-Date.parse(old.completed_at)>lifetime)throw new ProductReadError('상품 자료의 유효 기간이 지났습니다. 최신 옵션·재고를 다시 수집하세요.','source_expired');return old.result}
         if(old.state==='failed')throw new ProductReadError(old.error||'공개 상품 자료를 확인하지 못했습니다.',old.error_code)
         if(Date.now()-Date.parse(old.created_at)>600000)throw new ProductReadError('상품 자료 수집 워커의 연결을 확인한 후 같은 작업을 계속하세요.','source_worker_unavailable')
         throw new CommerceSourcePending()

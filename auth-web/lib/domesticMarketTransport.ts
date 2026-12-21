@@ -48,7 +48,7 @@ export class DomesticMarketTransport{
         return{id,name:r.data.predictedCategoryName.slice(0,200),path:r.data.predictedCategoryName.slice(0,500),source:'coupang_official_prediction' as const}
     }
     async inventory(market:DomesticMarket,credentials:Record<string,string>,externalId:string,product:CommerceProduct):Promise<InventorySnapshot>{
-        const external=inventoryId(externalId);if(product.variants.length>20)throw new DomesticTransportError('sync_max_20_skus')
+        const external=inventoryId(externalId);if(product.variants.length>(market==='naver'?100:20))throw new DomesticTransportError(market==='naver'?'read_max_100_skus':'sync_max_20_skus')
         if(market==='naver'){const token=await this.naverToken(credentials),raw=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v2/products/origin-products/'+external,{headers:{Authorization:'Bearer '+token}});return naverInventory(raw,external,product)}
         if(market!=='coupang')throw new DomesticTransportError('unsupported_sync_market')
         const result=await this.coupang('/v2/providers/seller_api/apis/api/v1/marketplace/seller-products/'+external,credentials),p=result.data
@@ -123,13 +123,13 @@ export class DomesticMarketTransport{
             for(const item of notice.noticeCategoryDetailNames){const name=typeof item==='string'?item:item.noticeCategoryDetailName;if(name&&!c.notices.some(n=>n.name===name&&n.value))throw new DomesticTransportError('required_category_notice_missing')}
         }
         if(c.market==='naver'){
-            const token=await this.naverToken(credentials),form=new FormData()
-            for(const a of product.assets.slice(0,10)){
-                if(Date.now()>deadline)throw new DomesticTransportError('photo_preparation_timeout');const jpg=await domesticSquarePhoto(a);form.append('imageFiles',new Blob([new Uint8Array(jpg)],{type:'image/jpeg'}),a.id.replace(/[^\w-]/g,'_')+'.jpg')
+            const token=await this.naverToken(credentials),images:string[]=[]
+            for(let offset=0;offset<product.assets.length;offset+=10){const batch=product.assets.slice(offset,offset+10),form=new FormData()
+                for(const a of batch){if(Date.now()>deadline)throw new DomesticTransportError('photo_preparation_timeout');const jpg=await domesticSquarePhoto(a);form.append('imageFiles',new Blob([new Uint8Array(jpg)],{type:'image/jpeg'}),a.id.replace(/[^\w-]/g,'_')+'.jpg')}
+                const r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/product-images/upload',{method:'POST',headers:{Authorization:'Bearer '+token},body:form})
+                if(!Array.isArray(r.images)||r.images.length!==batch.length||r.images.some((a:any)=>!/^https:\/\//.test(a.url||'')))throw new DomesticTransportError('image_upload_failed');images.push(...r.images.map((a:any)=>a.url))
             }
-            const r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/product-images/upload',{method:'POST',headers:{Authorization:'Bearer '+token},body:form})
-            if(!Array.isArray(r.images)||r.images.length!==Math.min(10,product.assets.length)||r.images.some((a:any)=>!/^https:\/\//.test(a.url||'')))throw new DomesticTransportError('image_upload_failed')
-            return{token,payload:domesticPayload(product,c,credentials,r.images.map((a:any)=>a.url))}
+            return{token,payload:domesticPayload(product,c,credentials,images)}
         }
         if(c.market==='coupang'){
             if(!context?.owner)throw new DomesticTransportError('image_owner_required');const images:string[]=[]
@@ -145,7 +145,7 @@ export class DomesticMarketTransport{
     }
     async publicationReceipt(market:'naver'|'coupang',credentials:Record<string,string>,externalId:string,product:CommerceProduct){
         const inventory=await this.inventory(market,credentials,externalId,product)
-        if(inventory.rows.some(r=>!r.on_sale||r.stock<=0||r.price!==Number(product.variants.find(v=>v.id===r.variant_id)?.price)))return{ready:false,reason:'승인·판매 상태·재고 또는 관리자 계산 판매가 확인 대기',verified_at:new Date().toISOString()}
+        if(!inventory.rows.some(r=>r.on_sale&&r.stock>0)||inventory.rows.some(r=>r.stock>0&&!r.on_sale||r.price!==Number(product.variants.find(v=>v.id===r.variant_id)?.price)))return{ready:false,reason:'승인·판매 상태·재고 또는 관리자 계산 판매가 확인 대기',verified_at:new Date().toISOString()}
         let url=''
         if(market==='naver'){
             const token=await this.naverToken(credentials),headers={Authorization:'Bearer '+token},r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v2/products/origin-products/'+externalId,{headers}),c=r.smartstoreChannelProduct
