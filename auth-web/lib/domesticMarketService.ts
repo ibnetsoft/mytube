@@ -15,7 +15,7 @@ type Principal={owner:string;external:boolean;connection_id?:string}
 function fail(message:string,status=400):never{throw Object.assign(Error(message),{status})}
 const decode=(row:DomesticStored)=>JSON.parse(row.value)
 const secret=()=>{const v=process.env.DOMESTIC_MARKET_ENCRYPTION_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;if(!v)fail('마켓 키 암호화 설정이 필요합니다.',503);return v}
-function credentials(account:any,owner:string){const v=readYoutubeCredentials(account.credentials,secret());if(v.owner!==owner||v.account_id!==account.id||v.market!==account.market)fail('마켓 계정 연결을 확인하세요.',403);return v.values as Record<string,string>}
+function credentials(account:any,owner:string){const v=readYoutubeCredentials(account.credentials,secret());if(v.owner!==owner||v.account_id!==account.id||v.market!==account.market)fail('마켓 계정 연결을 확인하세요.',403);return{...v.values,...(account.market==='naver'?{__air_owner_hash:domesticHash(owner.toLowerCase()),__air_account_id:account.id,__air_account_key:domesticPrefix(owner,'accounts')+account.id,__air_account_revision:String(account.revision)}:{})} as Record<string,string>}
 function publicAccount(a:any){return{id:a.id,market:a.market,label:a.label,revision:a.revision,state:a.state,verified_at:a.verified_at||null,revoked_at:a.revoked_at||null,note:DOMESTIC_MARKETS[domesticMarket(a.market)].note}}
 function publicJob(j:any){const{snapshot_key,account_key,owner,...rest}=j;return rest}
 function safeError(e:any){return e instanceof DomesticTransportError?e.code:'local_preflight_or_storage_failed'}
