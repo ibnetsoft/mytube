@@ -1405,7 +1405,7 @@ export default function StdPortalPage() {
     const renderedVideoUrl = latestPlayableRender?.url || ''
     const { progress: renderProgress, logs: renderLogList } = stdRenderDisplay(renderVersions)
 
-    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('social_oauth')?'publishing':'basic')
+    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&(new URLSearchParams(window.location.search).has('social_oauth')||new URLSearchParams(window.location.search).get('settings_tab')==='publishing')?'publishing':'basic')
     const [settingName, setSettingName] = useState('김호')
     const [settingNationality, setSettingNationality] = useState('대한민국')
     const [settingPhone, setSettingPhone] = useState('010-0000-0000')
@@ -14140,7 +14140,7 @@ export default function StdPortalPage() {
                                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                                     <span>{ui("⚙️ 세팅")}</span>
                                 </h2>
-                                <div className="flex items-center gap-2">
+                                {settingsSubTab === 'publishing' ? <span className="text-xs text-gray-400">각 채널의 게시 설정에서 저장하세요.</span> : <div className="flex items-center gap-2">
                                     <label className="flex items-center gap-1.5 text-xs text-gray-400 bg-[#202632] px-2.5 py-1.5 rounded-lg border border-white/5 cursor-pointer">
                                         <input type="checkbox" defaultChecked className="rounded bg-black border-gray-600 w-3.5 h-3.5" />
                                         <span>{ui("새로고침")}</span>
@@ -14152,7 +14152,7 @@ export default function StdPortalPage() {
                                     >
                                         <span>💾</span> {ui("변경사항 저장")}
                                     </button>
-                                </div>
+                                </div>}
                             </div>
 
                             {/* 2. 6개 서브 탭 네비게이션 */}
