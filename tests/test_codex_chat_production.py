@@ -10,6 +10,24 @@ from worker.codex_cloud_chat import CloudExecutor
 from test_codex_cloud_chat import record, Store, ID
 
 
+def test_close_presenter_does_not_reframe_saved_hand_plans_or_non_ugc():
+    from worker.codex_chat_images import shopping_handoff
+    handoff={'image_prompt':'Approved identity and garment references','scene_id':'intro'}
+    plan={'ugc_direction':{'contract':'fixture'},'planned_shots':[{'scene_id':'intro','role':'on_model_front'}]}
+    paths=['owned-model.png','owned-product.png']
+    legacy=shopping_handoff(handoff,paths,plan)
+    assert 'UGC GESTURE CLEARANCE' in legacy['image_prompt']
+    assert 'UGC CLOSE PRESENTER' not in legacy['image_prompt']
+    close=shopping_handoff(handoff,paths,plan,'head_shoulders')
+    assert 'UGC CLOSE PRESENTER' in close['image_prompt']
+    assert 'UGC GESTURE CLEARANCE' not in close['image_prompt']
+    assert close['referenced_image_paths']==paths
+    plan['planned_shots'][0]['presenter_framing']='head_shoulders'
+    assert 'UGC CLOSE PRESENTER' in shopping_handoff(handoff,paths,plan)['image_prompt']
+    del plan['ugc_direction']
+    assert shopping_handoff(handoff,paths,plan,'head_shoulders')['image_prompt']==handoff['image_prompt']
+
+
 def test_excluded_native_image_reports_its_source_bound_preflight_reason(tmp_path):
     from worker.codex_chat_images import native_image_result
     row=record()

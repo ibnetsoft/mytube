@@ -14,7 +14,9 @@ def test_ugc_auto_model_background_and_frozen_shots_preserve_legacy_template():
     assert p['background']['id']=='living-warm' and len(p['planned_shots'])==5
     assert p['planned_shots'][0]['ugc_beat']=='question'
     assert p['planned_shots'][-1]['ugc_beat']=='selection_tip'
-    assert 'open-palm' in p['planned_shots'][0]['direction']
+    assert 'head-and-shoulders' in p['planned_shots'][0]['direction']
+    assert 'small head nod' in p['planned_shots'][0]['direction']
+    assert p['planned_shots'][0]['presenter_framing']=='head_shoulders'
     assert 'eyes-only gaze' in p['template']['shots'][-1]['direction']
     assert 'full-motion' in stage_task(r)
     original=report();original['shopping_video_plan']=recommend(original['product']);bind_report(original,chosen(),'fixed-product',30,5)

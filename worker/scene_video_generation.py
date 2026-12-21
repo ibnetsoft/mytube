@@ -280,7 +280,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
     ugc_sheets,ugc_evidence=ugc_review_details(source,video,directory) if ugc else ([],None)
     product_review=(
         'For UGC presenter motion, compare the same facial identity and stable facial features, the garment design, black/color option, neckline construction, shoulder seam placement, sleeve length and cuff stitching against the ACTUAL source. '
-        'Ordinary compression/resampling and small physically consistent sleeve folds caused by the approved hand gesture are not a design change. '
+        'Ordinary compression/resampling and small physically consistent sleeve folds caused by the approved hand gesture are not a design change. For an intentional source-supported head-and-shoulders shot, hands/elbows below the frame are not missing limbs: inspect actual visible head/neck/shoulder continuity and garment, record hidden surfaces as unverified and never invent them. '
         'Changed identity, facial proportions, garment design/color/seams/length, unexplained cloth morphing, damaged or uncertain hands, or clipped fingers must fail the corresponding required check. Never waive those with notes. '
         if ugc else
         'When shopping_motion_policy is present, separately compare face geometry and the product neckline, shoulder seams, sleeve hems, color and fabric folds against the attached original in all samples. Any changed or uncertain product detail must set product_details_passed=false; notes cannot waive this. ')

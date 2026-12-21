@@ -11,7 +11,7 @@ DIRECTIVE=('REVIEW-STYLE UGC: This is an AI product presenter, NOT a real buyer 
     'satisfaction, endorsements, ratings, efficacy, tactile experience or measured performance. '
     'No talking-head-only slideshow. Show readable product evidence between presenter shots. '
     'AI wearing/usage imagery is illustrative and must retain the exact selected product and identity. '
-    'Use restrained stationary hand/gaze gestures supported by actual prepared sources. For a small palm presentation, prepare a relaxed palm facing three-quarter toward the camera with naturally separated readable fingertips; keep the forearm fixed and use only a short wrist tilt of at most 5 degrees, then return. Never extend the arm toward a border. The generic eyes-only '
+    'Use restrained stationary acting supported by actual prepared sources. Fashion presenter defaults to a head-and-shoulders close shot with hands outside frame and one small head nod; preserve the visible face/neckline/shoulders. Original product closeups carry garment evidence. Avoid repeated unreliable hand generation; do not replace acting with eyes-only movement. The generic eyes-only '
     'apparel preference does not replace the requested UGC gestures: use full-motion identity/product review. '
     'Put AI 연출 · 상품 소개 in screen_text as nonspoken editable disclosure; keep it separate from the cover headline. '
     'Do not describe direction, disclosure, speaker labels or metadata in spoken text. No music/SFX or paid voice review. ')
@@ -29,15 +29,15 @@ def tailor_assets(report,plan):
         plan['background']=copy.deepcopy(next(b for b in LIBRARY['backgrounds'] if b['id']=='living-warm' and b['status']=='ready'))
     for i,shot in enumerate(plan.get('planned_shots',[])):
         if shot['role']=='on_model_front':
-            shot['direction']=('Same approved adult identity and exact source-bound garment in the selected everyday room. '
-                'Stationary front medium shot, hands fully visible beside the torso and clear of the garment details. '
-                'Reserve at least 10 percent of the frame width between every fingertip and the side edges across the entire planned gesture, including its furthest endpoint. '
-                'Compose the resting hand inward enough for that full motion envelope; do not start an outward gesture with fingers already near the border. '
-                'Repose BOTH arms, do not copy the reference arm pose: bend both elbows and hold both complete hands at lower-chest/upper-abdomen height, around 55–65 percent of image height. All fingertips and their motion envelope must remain above 75 percent, with the bottom 25 percent completely hand-free. Keep the quiet hand beside the upper abdomen, not hanging near the lower-right provider-mark/caption corner. '
-                'Frame only the source-supported upper garment; if the seller hem is tucked/occluded, end the frame above it and never invent an untucked hem, garment length or back view. '
-                'The person and shirt must continue naturally beyond the BOTTOM IMAGE EDGE; never terminate the torso inside the picture as a floating rectangular cutout with floor beneath it. '
-                'Use an open-palm presentation three-quarter toward the camera with naturally separated readable fingers. Keep upper arm/forearm stationary and perform only one small wrist tilt of at most 5 degrees, return to the exact starting position and hold; never reach outward toward a frame edge or change finger spacing. No walking, body turn, pulling/stretching '
-                'fabric, talking lips without synchronized speech, or eyes-only substitute. AI wearing example, not a measured fit.')
+            shot['presenter_framing']='head_shoulders'
+            shot['direction']=('Same approved adult identity and source-bound garment in the selected everyday room. '
+                'Portrait head-and-shoulders close presenter: complete head, neck, dropped shoulders and upper chest. '
+                'Both hands and elbows remain naturally below the lower frame edge with no partial hand fragments. '
+                'One small head nod of about 2 degrees, then return and hold; this is whole-head acting, not eyes-only motion. '
+                'Fixed camera and torso, closed mouth; preserve facial identity/proportions, visible neckline and shoulders. '
+                'The torso continues beyond the bottom image edge, never a floating cutout. Original seller detail shots '
+                'carry the exact sleeve/garment evidence. No walking, body turn, cloth manipulation or invented hidden views. '
+                'AI wearing example, not a measured fit.')
         shot['ugc_beat']='question' if i==0 else 'selection_tip' if i==len(plan['planned_shots'])-1 else 'product_observation'
     plan['ugc_direction']=copy.deepcopy(ugc)
 
