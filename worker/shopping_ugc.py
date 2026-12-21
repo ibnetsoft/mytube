@@ -31,7 +31,7 @@ def tailor_assets(report,plan):
         if shot['role']=='on_model_front':
             shot['presenter_framing']='head_shoulders'
             shot['direction']=('Same approved adult identity and source-bound garment in the selected everyday room. '
-                'Portrait head-and-shoulders close presenter: complete head, neck, dropped shoulders and upper chest. '
+                'Tight portrait head-and-shoulders close presenter: complete head, neck, dropped shoulders and upper sternum only. Cut the actual bottom photo boundary across upper chest well above all sleeve cuff ends, with no exposed arm-skin wedges at either bottom corner. '
                 'Both hands and elbows remain naturally below the lower frame edge with no partial hand fragments. '
                 'One small head nod of about 2 degrees, then return and hold; this is whole-head acting, not eyes-only motion. '
                 'Fixed camera and torso, closed mouth; preserve facial identity/proportions, visible neckline and shoulders. '

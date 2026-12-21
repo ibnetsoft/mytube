@@ -156,7 +156,7 @@ export async function advanceShoppingFinish(run:any,checkpoint:(p:any)=>Promise<
     const bytes=await downloadGcsObject({bucket,objectPath:path}),info=shoppingMp4Info(bytes),sha=shoppingHash(bytes)
     const expected=Math.max(...audio.metadata.subtitle_timeline.map((r:any)=>Number(r.end??r.end_num)||0))
     if(Math.abs(info.duration_seconds-expected)>1)throw Error('완료 영상과 실제 자막·음성 길이가 다릅니다.')
-    const sourceNotes=assets.flatMap((a:any)=>{const notes=a.metadata?.quality_notes||a.metadata?.output_review?.notes;return (Array.isArray(notes)?notes:[]).filter((n:any)=>typeof n==='string').map((detail:string)=>`${a.scene_number||'자료'}: ${detail}`)}).slice(0,30)
+    const sourceNotes=assets.flatMap((a:any)=>{const notes=a.metadata?.quality_notes||a.metadata?.output_review?.notes;return (Array.isArray(notes)?notes:[]).filter((n:any)=>typeof n==='string').map((detail:string)=>`${a.metadata?.output_review?.disposition==='rejected'?'제외 후보(최종 미사용) · ':''}${a.scene_number||'자료'}: ${detail}`)}).slice(0,30)
     const visualPlan=productVisualPlan(project),aiCuts=visualPlan?.shots.filter((s:any)=>s.ai_video).length||0
     const visualNote=visualPlan?`판매페이지 원본 사진 연출 ${visualPlan.shots.length-aiCuts}컷 · AI 생성 영상 ${aiCuts}컷. 원본 사진 연출은 상품의 실제 동작·착용 시험을 뜻하지 않습니다.`:'상품 착장·연출은 AI 시각화이며 실제 착용·성능 보증이 아닙니다.'
     const finalId=shoppingId(run.id,'final-mp4'),review={method:'stored_mp4_container_and_source_identity_checks',final_voice_sha256:run.voice_sha256,perceptual_voice_review:'not_performed',paid_voice_review:false,quality_notes:[...sourceNotes,visualNote,'유료 음성 검수 제외. 발음·억양은 청취 승인하지 않았습니다.']}
