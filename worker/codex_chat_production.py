@@ -17,7 +17,7 @@ def emit(value):
 
 def script(request, root):
     from worker.script_start_request import StartRequest
-    from worker.script_worker_store import ScriptStore
+    from worker.script_worker_store import ScriptStore, StoreRevisionConflict
     from worker.codex_local_workflow import produce
     from worker.script_manual_workflow import digest, state_summary
     settings=request['receipt']['settings']
@@ -45,12 +45,22 @@ def script(request, root):
         if (previous.get('web_brief') or {}).get('shopping_automation')!=settings['shopping']:raise ValueError('자동 쇼핑쇼츠의 확정 설정이 바뀌었습니다.')
         resumed=json.loads((directory/'candidate.json').read_text(encoding='utf-8'))
         bundle['request']=previous;bundle['candidate']=resumed
-    def save(stage=None):
-        if stage:bundle['job'].update(stage=stage,updated_at=time.time())
-        revision=store.save(bundle);bundle['job']['storage_revision']=revision
+    def persist_local():
         for key,name in (('job','job'),('request','request'),('candidate','candidate')):
             target=directory/(name+'.json');temp=target.with_suffix('.tmp')
             temp.write_text(json.dumps(bundle[key],ensure_ascii=False),encoding='utf-8');temp.replace(target)
+    def save(stage=None):
+        if stage:bundle['job'].update(stage=stage,updated_at=time.time())
+        try:
+            revision=store.save(bundle);bundle['job']['storage_revision']=revision
+        except StoreRevisionConflict as exc:
+            from worker.script_store_recovery import preserve_conflict
+            bundle['job'].update(sync_status='conflict',sync_error=str(exc),sync_conflict=exc.details)
+            if not bundle['job'].get('sync_conflict_snapshot') or exc.remote_row is not None:
+                bundle['job']['sync_conflict_snapshot']=preserve_conflict(directory,bundle,exc.remote_row)
+            persist_local()
+            raise
+        persist_local()
         if stage:emit({'type':'production.stage','detail':stage})
     if automatic:
         from worker.shopping_automatic import restore_storage_revision
