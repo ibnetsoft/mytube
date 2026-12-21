@@ -1,16 +1,17 @@
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {DomesticRecordStore,domesticPrefix,domesticHash} from './domesticMarketStore'
-import {importCommerceUrl,canonicalCommerceUrl} from './commerceUrlProduct'
+import {importCommerceUrl,canonicalCommerceUrl,commerceSourceRevision} from './commerceUrlProduct'
+import {ALIEXPRESS_READER} from './aliexpressApi'
 import {ProductReadError} from './shoppingProductSource'
 
-type Input={owner:string;url:string;connection_id:string;retry?:number;reader_contract?:string}
-const READER='commerce_url_options/v1'
+type Input={owner:string;url:string;connection_id:string;retry?:number;reader_contract?:string;source_revision?:string}
+const READER=ALIEXPRESS_READER
 const pointerPrefix='commerce_source_queue_v1:'
-const identity=(v:Input)=>domesticHash([v.owner.toLowerCase(),canonicalCommerceUrl(v.url),v.connection_id,v.retry||0,...(v.reader_contract?[v.reader_contract]:[])])
+const identity=(v:Input)=>domesticHash([v.owner.toLowerCase(),canonicalCommerceUrl(v.url),v.connection_id,v.retry||0,...(v.reader_contract?[v.reader_contract]:[]),...(v.source_revision?[v.source_revision]:[])])
 const sourceKey=(v:Input)=>domesticPrefix(v.owner,'urlsources')+identity(v)
 export class CommerceSourcePending extends Error{constructor(){super('공개 상품 자료의 로컬 수집을 접수했습니다. 같은 통합 작업에서 자동으로 이어집니다.');this.name='CommerceSourcePending'}}
 export async function acquireCommerceProduct(v:Input,store=new DomesticRecordStore(),read=importCommerceUrl):Promise<Awaited<ReturnType<typeof importCommerceUrl>>>{
-    v={...v,reader_contract:READER}
+    v={...v,reader_contract:READER,source_revision:await commerceSourceRevision(v.owner,v.url)}
     const key=sourceKey(v),row=await store.get(key),old=row?JSON.parse(row.value):null
     if(old){
         if(old.owner!==v.owner||old.url!==canonicalCommerceUrl(v.url)||old.connection_id!==v.connection_id)throw Error('상품 수집 요청의 소유 범위를 확인하세요.')
@@ -19,8 +20,8 @@ export async function acquireCommerceProduct(v:Input,store=new DomesticRecordSto
         if(Date.now()-Date.parse(old.created_at)>600000)throw new ProductReadError('상품 자료 수집 워커의 연결을 확인한 후 같은 작업을 계속하세요.','source_worker_unavailable')
         throw new CommerceSourcePending()
     }
-    try{return await read(v.url,v.connection_id)}catch(e:any){
-        if(!(e instanceof ProductReadError)||['blocked_address','invalid_url','http_404','http_410'].includes(e.code))throw e
+    try{return await read(v.url,v.connection_id,{owner:v.owner})}catch(e:any){
+        if(!(e instanceof ProductReadError)||e.code.startsWith('aliexpress_')||['blocked_address','invalid_url','http_404','http_410'].includes(e.code))throw e
         const next={...v,url:canonicalCommerceUrl(v.url),state:'queued',created_at:new Date().toISOString(),attempt:0,lease_until:0,server_error_code:e.code}
         await store.insert(pointerPrefix+identity(v),{key});await store.insert(key,next)
         throw new CommerceSourcePending()
@@ -35,7 +36,7 @@ export async function processCommerceSource(row:any,store=new DomesticRecordStor
     if(['completed','failed'].includes(v.state))return{state:v.state}
     if(v.lease_until>Date.now())return{state:'busy'}
     const locked=await store.cas(r,{...v,state:'reading',attempt:v.attempt+1,lease_until:Date.now()+240000});if(!locked)return{state:'busy'}
-    try{const imported=await read(v.url,v.connection_id),result={...imported,source_receipt:{...imported.source_receipt,execution:'local_public_worker',original_server_error_code:v.server_error_code}};if(!await store.cas(locked,{...v,state:'completed',attempt:v.attempt+1,lease_until:0,result,completed_at:new Date().toISOString()}))return{state:'busy'};return{state:'completed'}}
+    try{const imported=await read(v.url,v.connection_id,{owner:v.owner}),result={...imported,source_receipt:{...imported.source_receipt,execution:'local_public_worker',original_server_error_code:v.server_error_code}};if(!await store.cas(locked,{...v,state:'completed',attempt:v.attempt+1,lease_until:0,result,completed_at:new Date().toISOString()}))return{state:'busy'};return{state:'completed'}}
     catch(e:any){const error=e instanceof ProductReadError?e.message:'공개 상품 원본 사진·저장 경로를 확인하지 못했습니다.';await store.cas(locked,{...v,state:'failed',attempt:v.attempt+1,lease_until:0,error,error_code:e instanceof ProductReadError?e.code:'source_acquisition_failed'});return{state:'failed'}}
 }
 export async function drainCommerceSources(){

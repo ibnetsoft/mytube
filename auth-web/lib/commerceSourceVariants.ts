@@ -17,8 +17,10 @@ const axis=(s:any)=>{const name=clean(s).replace(/^https?:\/\/schema.org\//,'');
 function state(value:any,stock:number|null):CommerceSourceInventory['availability']{return stock===0||value===false||/^(?:https?:\/\/schema.org\/)?(?:OutOfStock|SoldOut|Discontinued)$/i.test(String(value))?'out_of_stock':stock!==null&&stock>0||value===true||/^(?:https?:\/\/schema.org\/)?InStock$/i.test(String(value))?'in_stock':'unknown'}
 function variant(key:string,sku:string,options:any[],price:any,currency:any,stock:any,availability:any,at:string,adapter:string):CommerceVariant{
     const q=quantity(stock),a=state(availability,q),source_stock=a==='out_of_stock'?0:q
-    return{id:'source-'+digest([adapter,key]),sku:sku||'AIR-'+digest([adapter,key]).toUpperCase(),options,...money(price,currency),stock:source_stock,source_inventory:{source_id:key,adapter,stock:source_stock,availability:a,captured_at:at}}
+    const identity=adapter.startsWith('aliexpress_')?'aliexpress_sku':adapter
+    return{id:'source-'+digest([identity,key]),sku:sku||'AIR-'+digest([identity,key]).toUpperCase(),options,...money(price,currency),stock:source_stock,source_inventory:{source_id:key,adapter,stock:source_stock,availability:a,captured_at:at}}
 }
+export const sourceVariant=variant
 function finish(c:SourceVariantCatalog):SourceVariantCatalog{
     if(c.variants.length>100)throw new ProductReadError('상품 옵션이 100개를 초과합니다. 옵션을 나누어 가져오세요.','variant_limit')
     const keys=c.variants.map(v=>v.options.map(o=>[o.name,o.value]));if(new Set(c.variants.map(v=>v.id)).size!==c.variants.length||new Set(c.variants.map(v=>v.sku)).size!==c.variants.length||new Set(keys.map(k=>JSON.stringify(k))).size!==c.variants.length)throw new ProductReadError('원본 SKU 또는 옵션 조합이 중복되어 확인이 필요합니다.','ambiguous_variants')
@@ -29,6 +31,7 @@ function finish(c:SourceVariantCatalog):SourceVariantCatalog{
     const unknown=c.variants.filter(v=>v.source_inventory?.stock===null).length;if(unknown)c.issues.push(`옵션 ${unknown}개의 정확한 원본 재고 수량이 공개되지 않았습니다.`)
     return c
 }
+export const finishSourceCatalog=finish
 // Parse only JSON literals from known product data containers. Never execute scripts.
 function parse(s:string){return(JSON.parse as any)(s,(_k:string,v:any,c:any)=>typeof v==='number'&&Number.isInteger(v)&&!Number.isSafeInteger(v)&&c?.source?c.source:v)}
 function literal(script:string,marker:RegExp){const m=marker.exec(script);if(!m)return null;let start=m.index+m[0].length;while(/\s/.test(script[start]||''))start++;if(script[start]!=='{')return null;let depth=0,quoted=false,escape=false;for(let i=start;i<script.length;i++){const ch=script[i];if(quoted){if(escape)escape=false;else if(ch==='\\')escape=true;else if(ch==='"')quoted=false}else if(ch==='"')quoted=true;else if(ch==='{')depth++;else if(ch==='}'&&!--depth){try{return parse(script.slice(start,i+1))}catch{return null}}}return null}

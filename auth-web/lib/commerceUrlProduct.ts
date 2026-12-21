@@ -6,6 +6,10 @@ import {validatedCommerceProduct,type CommerceProduct} from './commerceCatalog'
 import {classifyCommerceProduct} from './commerceCategoryClassifier'
 import {uploadGcsBuffer,createGcsSignedReadUrl} from './gcsStorage'
 import {extractCommerceVariants,type SourceVariantCatalog} from './commerceSourceVariants'
+import {AliexpressConnection} from './aliexpressConnection'
+import {AliexpressError,ALIEXPRESS_READER} from './aliexpressApi'
+
+export async function commerceSourceRevision(owner:string,url:string){return new AliexpressConnection().revision(owner,url)}
 
 export function canonicalCommerceUrl(value:string){const u=publicProductUrl(value),ali=/(^|\.)aliexpress\.com$/i.test(u.hostname);for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$|ref_$)/i.test(k)||ali&&/^(spm|algo_pvid|algo_exp_id|pdp_ext_f|pdp_npi|curPageLogUid|utparam-url|aff_.*|aff_platform|sk|scm|scm_id|scm-url|gatewayAdapt|traffic_source)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.href}
 export function catalogFromUrl(source:any,photos:any[],inputUrl:string){
@@ -16,10 +20,13 @@ export function catalogFromUrl(source:any,photos:any[],inputUrl:string){
     const product=validatedCommerceProduct({contract:'commerce_product/v1',external_id:id,name:p.name,brand:get('brand'),category:get('category'),description:get('description'),facts:[...facts.slice(0,catalog?45:47),{id:'source-url',field:'reference_url',value:url.slice(0,2400),source:'url_import'},...(catalog?[{id:'source-options',field:'source_options_status',value:catalog.complete?'complete':'incomplete',source:catalog.adapter},{id:'source-checked',field:'source_checked_at',value:source.source.fetched_at,source:catalog.adapter}]:[])],variants,assets:photos.map((a,i)=>{const mapping=catalog?.photos.find(p=>p.url===a.original_url);const{id,sha256,mime_type,url}=a;return{id,sha256,mime_type,url,variant_ids:mapping?.variant_ids.length?mapping.variant_ids:all,role:mapping?.role||(i?'detail':'product_overview')}})})
     return{product,classification:classifyCommerceProduct(product),source_url:url,source_receipt:{...source.source,...(catalog?{variant_catalog:{adapter:catalog.adapter,complete:catalog.complete,variant_count:catalog.variants.length,exact_stock_count:catalog.variants.filter(v=>v.source_inventory?.stock!==null).length,unknown_stock_count:catalog.variants.filter(v=>v.source_inventory?.stock===null).length}}:{})}}
 }
-export async function importCommerceUrl(url:string,connectionId:string){
-    const page=await fetchPublicProduct(canonicalCommerceUrl(url)),catalog=extractCommerceVariants(page.raw,page.source.final_url,page.source.fetched_at),source={source:page.source,product:extractShoppingProduct(page.raw,page.source.final_url,'',page.source.content_type,true),...(catalog?{variant_catalog:catalog}:{})}
+export async function importCommerceUrl(url:string,connectionId:string,context?:{owner:string}){
+    url=canonicalCommerceUrl(url)
+    let official:Awaited<ReturnType<AliexpressConnection['product']>>=null
+    if(context?.owner)try{official=await new AliexpressConnection().product(context.owner,url)}catch(e){if(e instanceof AliexpressError)throw new ProductReadError(e.message,e.code);if(e instanceof ProductReadError)throw new ProductReadError(e.message,e.code.startsWith('aliexpress_')?e.code:'aliexpress_'+e.code);throw e}
+    const page=official?null:await fetchPublicProduct(url),catalog=official?.variant_catalog||(page?extractCommerceVariants(page.raw,page.source.final_url,page.source.fetched_at):null),source=official||{source:page!.source,product:extractShoppingProduct(page!.raw,page!.source.final_url,'',page!.source.content_type,true),...(catalog?{variant_catalog:catalog}:{})}
     const photos:{id:string;sha256:string;mime_type:string;url:string;original_url:string}[]=[];const issues:string[]=[...(catalog?.issues||[])],images=[...new Set([...(catalog?.photos.map(p=>p.url)||[]),...source.product.images])]
-    if(images.length>32)throw new ProductReadError('상품 사진이 32장을 초과합니다. 상품을 나누어 가져오세요.','photo_limit')
+    if(images.length>32)throw new ProductReadError('상품 사진이 32장을 초과합니다. 상품을 나누어 가져오세요.',official?'aliexpress_photo_limit':'photo_limit')
     const deadline=Date.now()+120000
     for(const image of images){if(Date.now()>deadline){issues.push('상품 사진 수집 시간이 초과되어 일부 사진 확인이 필요합니다.');break}try{
         const f=await fetchPublicProduct(String(image),'image'),type=f.source.content_type.split(';')[0],p=sharp(f.raw,{limitInputPixels:32000000}),m=await p.metadata()
@@ -27,7 +34,7 @@ export async function importCommerceUrl(url:string,connectionId:string){
         await p.stats();const mime=m.format==='jpeg'?'image/jpeg':'image/'+m.format;if(mime!==type)throw Error();const sha=createHash('sha256').update(f.raw).digest('hex'),path=`commerce-sources/${connectionId}/${sha}.${m.format==='jpeg'?'jpg':m.format}`
         const same=photos.find(p=>p.sha256===sha);if(same){const a=catalog?.photos.find(p=>p.url===same.original_url),b=catalog?.photos.find(p=>p.url===String(image));if(a&&b){if(b.role==='variant'&&a.role!=='variant'){a.variant_ids=b.variant_ids;a.role=b.role}else if(a.role===b.role)a.variant_ids=[...new Set([...a.variant_ids,...b.variant_ids])]}continue}await uploadGcsBuffer({objectPath:path,buffer:f.raw,contentType:mime});photos.push({id:'upload-'+sha,sha256:sha,mime_type:mime,url:await createGcsSignedReadUrl({objectPath:path,expiresInMinutes:7*24*60}),original_url:String(image)})
     }catch{issues.push('상품 사진 한 장의 실제 파일을 확인하지 못했습니다.')}}
-    if(!photos.length)throw new ProductReadError('원본 상품 사진을 확보하지 못했습니다. 로그인·차단 또는 사진 URL을 확인하세요.','photos_unavailable')
+    if(!photos.length)throw new ProductReadError('원본 상품 사진을 확보하지 못했습니다. 로그인·차단 또는 사진 URL을 확인하세요.',official?'aliexpress_photos_unavailable':'photos_unavailable')
     const result=catalogFromUrl(source,photos,url);for(const v of result.product.variants)if(!result.product.assets.some(a=>a.variant_ids.includes(v.id)))issues.push(v.sku+': 해당 옵션의 실제 원본 사진 확인 필요')
-    return{...result,source_receipt:{...result.source_receipt,reader_contract:'commerce_url_options/v1'},issues:[...new Set(issues)]}
+    return{...result,source_receipt:{...result.source_receipt,reader_contract:ALIEXPRESS_READER},issues:[...new Set(issues)]}
 }
