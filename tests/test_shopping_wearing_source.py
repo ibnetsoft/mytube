@@ -43,6 +43,9 @@ def test_owned_selected_first_image_is_bound_and_reused_byte_for_byte(tmp_path,m
     output,info=reuse.prepare_reuse(executor,actual,tmp_path)
     assert output.read_bytes()==raw and info['sha256']==sha and info['generation_tool']=='reviewed_asset_reuse'
     assert info['source_reuse']['asset_id']=='asset'
+    executor.record['message']='firstcut 이미지를 그대로 재사용한다'
+    overridden=source();reuse.bind_wearing_source(executor,overridden,bundle,{'image_prompt':'New front pose'})
+    assert overridden['shopping_handoff']['exact_wearing_reuse']
     executor.record['context']['project_id']='another'
     with pytest.raises(ValueError,match='소유 연결'):reuse.bind_wearing_source(executor,source(),bundle,handoff)
     executor.record['context']['project_id']='project';tables['std_ai_chat_artifacts']['sha256']='a'*64

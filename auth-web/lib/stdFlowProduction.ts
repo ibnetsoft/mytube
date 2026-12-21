@@ -18,6 +18,15 @@ export async function advanceFlowClips(run:any,project:any,audio:any):Promise<st
     const generationMime=generationMimeFor(project)
     const scenes=await read(db.from('std_project_scenes').select('*').eq('project_id',project.id).order('scene_number').limit(1000))
     if(!scenes.length||scenes.length!==run.scene_count)throw Error('전체 Flow 씬 목록이 변경되었습니다.')
+    if(ugc){
+        const images=await read(db.from('std_ai_chat_requests').select('id,state,context,created_at').eq('owner_email',run.owner_email)
+            .eq('mode','image_generate').eq('context->>project_id',project.id).gte('created_at',run.started_at).order('created_at',{ascending:false}).limit(20))
+        const active=['queued','checking','reading','working','reviewing','cancel_pending']
+        if(images.some((r:any)=>active.includes(r.state)))return '착장 원화 보정 중 · 기존 녹음과 영상 접수 기록 보존'
+        if(images.some((r:any)=>{const s=scenes.find((s:any)=>s.scene_number===r.context?.scene_number);return s&&r.state==='completed'
+            &&Date.parse(r.created_at)>Date.parse(s.updated_at)&&r.id!==s.metadata?.ai_chat_image_selection?.request_id}))
+            return '새 착장 원화의 선택·등록 확인 중 · 이전 원본으로 중복 영상 생성 보류'
+    }
     const starts=lipSyncSceneStarts(project,scenes,audio,true),end=recordedSceneClockEnd(audio,true)
     starts[0]=0
     // Validate every finalized interval before paying for the first clip.

@@ -30,12 +30,12 @@ test('Flow duration preserves short intervals and rejects unsupported long clips
 })
 function fixture(){
  const scenes=[1,2].map(n=>({scene_number:n,updated_at:'scene-'+n,scene_text:'unchanged',metadata:{}}))
- const assets=[],submitted=[]
- const db={from(table){let filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},in(){return q},order(){return q},limit(){return q},then(resolve){return Promise.resolve({data:table==='std_project_scenes'?scenes:assets.filter(a=>filters.every(([k,v])=>a[k]===v))}).then(resolve)}};return q}}
+ const assets=[],submitted=[],imageRequests=[]
+ const db={from(table){let filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},gte(){return q},in(){return q},order(){return q},limit(){return q},then(resolve){return Promise.resolve({data:table==='std_project_scenes'?scenes:table==='std_ai_chat_requests'?imageRequests:assets.filter(a=>filters.every(([k,v])=>a[k]===v))}).then(resolve)}};return q}}
  const api=load('stdFlowProduction',{'./supabaseAdmin':{supabaseAdmin:db},'./stdRecordedSceneClock':{lipSyncSceneStarts:()=>[0,6],recordedSceneClockEnd:()=>12},'./stdScenePanelSource':{scenePanelSource:()=>({url:'source'})},'./stdContentIdentity':{assetMatchesContentRevision:()=>true},'./stdShortsProduction':{shortsSelectedVideoScenes:()=>[1],shortsVideoPromptForScene:()=> 'Small open-palm gesture.'},'./stdSceneVideoRequests':{generationMimeFor:()=> 'flow',submitPromptRequest:async(req,ctx,generate,prepared)=>{submitted.push({body:await req.json(),generate,prepared});return Response.json({job:{id:'queued',batch_id:prepared.batchId}})}}})
  const run={id:'run',owner_email:'owner',scene_count:2,plan:{settings:{script:{production_mode:'flow_all_scenes'}}}},project={id:'project',user_id:'user'}
  function completed(n){const id='job-'+n,clip='clip-'+n,sha='a'.repeat(64);assets.push({id,project_id:project.id,scene_number:n,mime_type:'flow',metadata:{production_run_id:'run',state:'ready',input:{scene_revision:'scene-'+n,scene_duration:6},clip_id:clip,registration_readback:{sha256:sha}}},{id:clip,project_id:project.id,scene_number:n,asset_type:'video',metadata:{provider:'flow',generation_job_id:id,sha256:sha}})}
- return {api,run,project,scenes,assets,submitted,completed}
+ return {api,run,project,scenes,assets,submitted,completed,imageRequests}
 }
 test('full production enqueues one Flow scene per durable step, bound to the run',async()=>{
  const f=fixture();assert.match(await f.api.advanceFlowClips(f.run,f.project,{}),/1\/2/)
@@ -69,4 +69,14 @@ test('UGC uses a repaired current source while retaining rejected previous sourc
  f.assets.push({id:'old',project_id:'project',scene_number:1,mime_type:'flow',metadata:{production_run_id:'run',state:'failed',input:{scene_revision:'previous-source'}}})
  await f.api.advanceFlowClips(f.run,f.project,{})
  assert.equal(f.submitted.length,1);assert.equal(f.assets.length,1)
+})
+
+test('UGC defers video submission while an owned source repair or unselected newer candidate exists',async()=>{
+ const f=fixture();f.run.plan.settings.script.shopping={contract:'shopping_video_settings/v1',format:'ugc_review'}
+ f.imageRequests.push({id:'repair',state:'working',context:{scene_number:1}})
+ assert.match(await f.api.advanceFlowClips(f.run,f.project,{}),/원화 보정/);assert.equal(f.submitted.length,0)
+ f.imageRequests[0].state='completed';f.imageRequests[0].created_at='2026-12-21T06:20:00Z';f.scenes[0].updated_at='2026-12-21T06:19:00Z'
+ assert.match(await f.api.advanceFlowClips(f.run,f.project,{}),/선택·등록/);assert.equal(f.submitted.length,0)
+ f.scenes[0].metadata.ai_chat_image_selection={request_id:'repair'}
+ await f.api.advanceFlowClips(f.run,f.project,{});assert.equal(f.submitted.length,1)
 })

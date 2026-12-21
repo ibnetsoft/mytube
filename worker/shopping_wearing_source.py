@@ -59,7 +59,8 @@ def bind_wearing_source(executor, result, bundle, handoff):
         'source_sha256':sha,'local_file':str(path.resolve()),'model_id':bundle['request']['shopping_asset_plan']['model']['id'],
         'product_fingerprint':bundle['request']['shopping_asset_plan']['product_fingerprint'],
         'review_notes':first['progress']['result'].get('review_notes','')}
-    current['exact_wearing_reuse']=requests_exact_reuse(handoff['image_prompt'],first_cut)
+    current['exact_wearing_reuse']=(requests_exact_reuse(handoff['image_prompt'],first_cut)
+        or requests_exact_reuse(record.get('message',''),first_cut))
 
 
 def prepare_reuse(executor, source, directory):

@@ -226,7 +226,7 @@ def generate(job_file,directory,timeout=600):
         if state['preparation_phase']=='attaching':
             ui.attach(source);state['preparation_phase']='prompting';write(state_file,state)
         ui.paste(wait(lambda:ui.one('무엇을 만들고 싶으신가요?','Edit')),job['prompt'])
-        if not ui.one('생성 시작','Button').is_enabled():raise RuntimeError('Flow generation button is not enabled')
+        wait(lambda:ui.one('생성 시작','Button').is_enabled())
         write(directory/'flow-configured-ui.json',{'input_hash':job['input_hash'],'source_sha256':digest,'observed_ui':ui.inspect()})
         # Desktop compositing can include another application's foreground
         # pixels. Keep the assigned document's accessibility proof only.
