@@ -15,6 +15,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){
         else if(path==='publish'&&b)result=await service.publish(p,b)
         else if(path==='category'&&b)result=await service.category(p,b)
         else if(path==='category-recommend'&&b)result=await service.recommendCategory(p,b)
+        else if(path==='brands'&&b)result=await service.brands(p,b)
         else if(path==='jobs'&&!b)result=await service.jobs(p)
         else if(path==='process'&&b)result={job:await service.processOwned(p,b.id)}
         else if(path==='reconcile'&&b)result=await service.reconcile(p,b)

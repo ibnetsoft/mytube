@@ -9,5 +9,6 @@ export const COMMERCE_EXCEL_SHEETS={
     '배송':['상품관리번호','마켓','항목','값'],
     '고시':['상품관리번호','마켓','항목','값'],
     '옵션매핑':['상품관리번호','마켓','상품옵션명','마켓옵션명'],
+    '쿠팡식별':['상품관리번호','옵션ID','브랜드구분','브랜드ID','브랜드명','GTIN','MPN','상품일치확인'],
 } as const
 export const EXCEL_IMPORT_STATES:Record<string,string>={review:'검토 대기',queued:'등록 대기',running:'상품 등록 중',completed:'상품원장 등록 완료',completed_with_errors:'일부 상품 확인 필요',cancelled:'남은 상품 취소',market_review:'마켓 등록 검토',market_queueing:'마켓 접수 중',market_queued:'마켓 접수 완료',market_partial:'일부 마켓 접수 확인 필요'}

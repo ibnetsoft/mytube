@@ -4,6 +4,7 @@ import {domesticPayload} from './domesticMarketPayloads'
 import type {CommerceProduct} from './commerceCatalog'
 import type {DomesticListing,DomesticMarket} from './domesticMarketCatalog'
 import {naverInventory,inventoryId,inventoryInt,type InventorySnapshot,type InventoryAction} from './domesticInventory'
+import {coupangIdentityIssues,coupangItemAttributes,type CoupangBrand} from './coupangProductIdentity'
 
 export class DomesticTransportError extends Error{constructor(readonly code:string,readonly uncertain=false){super('마켓 API '+code);this.name='DomesticTransportError'}}
 export function coupangAuthorization(method:string,path:string,credentials:Record<string,string>,date=new Date()){
@@ -26,6 +27,9 @@ export class DomesticMarketTransport{
         if(typeof r.access_token!=='string')throw new DomesticTransportError('authentication_failed');return r.access_token as string
     }
     private async coupang(path:string,credentials:Record<string,string>,method='GET',body?:any,creating=method==='POST'){return this.response('https://api-gateway.coupang.com'+path,{method,headers:{Authorization:coupangAuthorization(method,path,credentials),'Content-Type':'application/json;charset=UTF-8'},...(body?{body:JSON.stringify(body)}:{})},creating)}
+    private brandData(v:any):CoupangBrand{if(!v||typeof v.brandId!=='string'||!/^[A-Za-z0-9-]{1,100}$/.test(v.brandId)||typeof v.brandName!=='string'||v.brandName.length>160||typeof v.isUIDRequired!=='boolean'||!Array.isArray(v.allowedUIDTypes)||v.allowedUIDTypes.length>10||v.allowedUIDTypes.some((t:any)=>typeof t!=='string'||t.length>30))throw new DomesticTransportError('brand_response_invalid');return{brandId:v.brandId,brandName:v.brandName,isUIDRequired:v.isUIDRequired,allowedUIDTypes:v.allowedUIDTypes}}
+    async coupangBrands(credentials:Record<string,string>,query:string){if(typeof query!=='string'||!query.trim()||query.length>100)throw new DomesticTransportError('brand_query_invalid');const r=await this.coupang('/v2/providers/seller_api/apis/api/v1/marketplace/brands/search',credentials,'POST',{brandName:query.trim(),countPerPage:10,page:1},false);if(r.code!=='SUCCESS'||!Array.isArray(r.data?.items)||r.data.items.length>10)throw new DomesticTransportError('brand_response_invalid');return r.data.items.map((v:any)=>this.brandData(v))}
+    async coupangBrand(credentials:Record<string,string>,id:string){if(!/^[A-Za-z0-9-]{1,100}$/.test(id))throw new DomesticTransportError('brand_id_invalid');const r=await this.coupang('/v2/providers/seller_api/apis/api/v1/marketplace/brands/'+encodeURIComponent(id),credentials);if(r.code!=='SUCCESS')throw new DomesticTransportError('brand_not_found');const brand=this.brandData(r.data);if(brand.brandId!==id)throw new DomesticTransportError('brand_identity_mismatch');return brand}
     async naverCategories(credentials:Record<string,string>){
         const token=await this.naverToken(credentials),rows=await this.response('https://api.commerce.naver.com/external/v1/categories?last=true',{headers:{Authorization:'Bearer '+token}},false,8*1024*1024)
         if(!Array.isArray(rows)||rows.length>30000||rows.some(c=>typeof c.id!=='string'||!/^\d{1,20}$/.test(c.id)||typeof c.name!=='string'||typeof c.last!=='boolean'))throw new DomesticTransportError('category_list_invalid')
@@ -86,8 +90,9 @@ export class DomesticMarketTransport{
         const meta=await this.category(c.market,credentials,c.category_id)
         if(c.market==='naver'&&meta.last!==true)throw new DomesticTransportError('leaf_category_required')
         if(c.market==='coupang'){
+            if(c.coupang?.brand_mode==='named'){const brand=await this.coupangBrand(credentials,c.coupang.brand_id);if(coupangIdentityIssues(product,c.coupang,brand).length)throw new DomesticTransportError('brand_or_uid_policy_mismatch')}
             if(!Array.isArray(meta.attributes)||!Array.isArray(meta.noticeCategories))throw new DomesticTransportError('category_schema_unavailable')
-            for(const attribute of meta.attributes.filter((a:any)=>a.required==='MANDATORY'))if(product.variants.some(v=>!v.options.some(o=>c.option_names[o.name]===attribute.attributeTypeName)))throw new DomesticTransportError('required_category_attribute_missing')
+            for(const attribute of meta.attributes.filter((a:any)=>a.required==='MANDATORY'))if(product.variants.some(v=>!coupangItemAttributes(v,c).some(a=>a.attributeTypeName===attribute.attributeTypeName&&a.attributeValueName)))throw new DomesticTransportError('required_category_attribute_missing')
             const notice=meta.noticeCategories.find((n:any)=>n.noticeCategoryName===c.notice_type);if(!notice||!Array.isArray(notice.noticeCategoryDetailNames))throw new DomesticTransportError('category_notice_mapping_required')
             for(const item of notice.noticeCategoryDetailNames){const name=typeof item==='string'?item:item.noticeCategoryDetailName;if(name&&!c.notices.some(n=>n.name===name&&n.value))throw new DomesticTransportError('required_category_notice_missing')}
         }

@@ -1,5 +1,6 @@
 import {domesticListingIssues,domesticDetailHtml,type DomesticListing} from './domesticMarketCatalog'
 import type {CommerceProduct} from './commerceCatalog'
+import {coupangItemAttributes} from './coupangProductIdentity'
 
 // Pure conversion: never infer certificates, origin, stock, delivery fees or sales claims.
 export function domesticPayload(product:CommerceProduct,c:DomesticListing,credentials:Record<string,string>,imageUrls?:string[]){
@@ -22,7 +23,7 @@ export function domesticPayload(product:CommerceProduct,c:DomesticListing,creden
     }
     if(c.market==='coupang'){
         const vendorId=credentials.vendor_id,vendorUserId=credentials.vendor_user_id;if(!vendorId||!vendorUserId)throw Error('쿠팡 판매자 코드·Wing 아이디를 확인하세요.')
-        return{displayCategoryCode:Number(c.category_id),sellerProductName:c.title,displayProductName:c.title,brand:product.brand,vendorId,vendorUserId,
+        return{displayCategoryCode:Number(c.category_id),sellerProductName:c.title,displayProductName:c.title,brand:c.coupang?.brand_mode==='unbranded'?'GENERIC':c.coupang?.brand_name||product.brand,...(c.coupang?.brand_id?{brandId:c.coupang.brand_id}:{}),vendorId,vendorUserId,
             saleStartedAt:new Date().toISOString().slice(0,19),saleEndedAt:'2099-01-01T23:59:59',deliveryMethod:'SEQUENCIAL',deliveryCompanyCode:s.deliveryCompanyCode,
             deliveryChargeType:num('deliveryCharge')===0?'FREE':'NOT_FREE',deliveryCharge:num('deliveryCharge'),freeShipOverAmount:0,deliveryChargeOnReturn:num('deliveryChargeOnReturn'),remoteAreaDeliverable:'N',unionDeliveryType:'NOT_UNION_DELIVERY',
             outboundShippingPlaceCode:s.outboundShippingPlaceCode,returnCenterCode:s.returnCenterCode,returnChargeName:s.returnChargeName,companyContactNumber:s.companyContactNumber,returnZipCode:s.returnZipCode,returnAddress:s.returnAddress,returnAddressDetail:s.returnAddressDetail,returnCharge:num('returnCharge'),
@@ -31,7 +32,7 @@ export function domesticPayload(product:CommerceProduct,c:DomesticListing,creden
                 externalVendorSku:v.sku,adultOnly:'EVERYONE',taxType:'TAX',parallelImported:'NOT_PARALLEL_IMPORTED',overseasPurchased:'NOT_OVERSEAS_PURCHASED',pccNeeded:false,
                 images:product.assets.filter(a=>a.variant_ids.includes(v.id)).slice(0,10).map((a,i)=>({imageOrder:i,imageType:i===0?'REPRESENTATION':'DETAIL',vendorPath:a.url})),
                 notices:c.notices.map(n=>({noticeCategoryName:c.notice_type,noticeCategoryDetailName:n.name,content:n.value})),
-                attributes:v.options.map(o=>({attributeTypeName:c.option_names[o.name],attributeValueName:o.value})),contents:[{contentsType:'HTML',contentDetails:[{content:detail,detailType:'TEXT'}]}]}))}
+                attributes:coupangItemAttributes(v,c),contents:[{contentsType:'HTML',contentDetails:[{content:detail,detailType:'TEXT'}]}]}))}
     }
     throw Error('이 마켓의 현행 상품등록 명세 확인 후 전송할 수 있습니다.')
 }

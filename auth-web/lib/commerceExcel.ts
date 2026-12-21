@@ -5,6 +5,7 @@ import {commercePublicUrl,validatedCommerceProduct,type CommerceProduct} from '.
 import {domesticMarket,emptyDomesticListing,validatedDomesticListing,SHIPPING_FIELDS,type DomesticMarket,type DomesticListing} from './domesticMarketCatalog'
 import {classifyCommerceProduct} from './commerceCategoryClassifier'
 import {COMMERCE_EXCEL_VERSION,COMMERCE_EXCEL_LIMITS as L,COMMERCE_EXCEL_SHEETS as SHEETS} from './commerceExcelFormat'
+import {emptyCoupangIdentity} from './coupangProductIdentity'
 
 export type ExcelIssue={sheet:string;row:number;field:string;message:string}
 export type ExcelPhoto={ref:string;url:string;sha256:string|null;role:string;variant_ids:string[]}
@@ -49,7 +50,7 @@ export async function parseCommerceWorkbook(buffer:Buffer){
         headers.forEach((h,i)=>{if(scalar(provided.getCell(i+1))!==h)fail(sheet+' 시트 '+(i+1)+'열은 '+h+'이어야 합니다.')})
         ws.eachRow((r,n)=>{if(n===1||r.actualCellCount===0)return;if(++rowCount>L.totalRows)fail('행 수 제한을 초과했습니다.');const v:Record<string,string>={},issues:ExcelIssue[]=[]
             if(r.cellCount>headers.length)issues.push({sheet,row:n,field:'열',message:'양식에 없는 열의 값이 있습니다.'})
-            headers.forEach((h,i)=>{try{const value=scalar(r.getCell(i+1),['상품관리번호','옵션ID','SKU','사진ID','근거ID','AS연락처','판매자계정ID'].includes(h));if(value.length>12000)throw Error('셀은 12000자 이하로 입력하세요.');v[h]=value}catch(e){v[h]='';issues.push({sheet,row:n,field:h,message:(e as Error).message})}})
+            headers.forEach((h,i)=>{try{const value=scalar(r.getCell(i+1),['상품관리번호','옵션ID','SKU','사진ID','근거ID','AS연락처','판매자계정ID','GTIN','MPN','브랜드ID'].includes(h));if(value.length>12000)throw Error('셀은 12000자 이하로 입력하세요.');v[h]=value}catch(e){v[h]='';issues.push({sheet,row:n,field:h,message:(e as Error).message})}})
             if(Object.values(v).some(Boolean)||issues.length)rows.push({sheet,row:n,v,issues})
         })
     }
@@ -88,17 +89,23 @@ export async function parseCommerceWorkbook(buffer:Buffer){
             for(const y of applicable('배송')){const key=SHIPPING_FIELDS[market].find(f=>f.key===y.v.항목||f.label===y.v.항목)?.key;if(!key)add(y,'항목','이 마켓에서 지원하는 배송 항목을 입력하세요.');else config.shipping[key]=y.v.값}
             const notices=new Map<string,string>();for(const y of applicable('고시'))notices.set(market==='naver'?wear[y.v.항목]||y.v.항목:y.v.항목,y.v.값);config.notices=[...notices].map(([name,value])=>({name,value}))
             for(const y of applicable('옵션매핑'))config.option_names[y.v.상품옵션명]=y.v.마켓옵션명
+            if(market==='coupang'){
+                const codes=related.filter(y=>y.sheet==='쿠팡식별');if(codes.length){const c=emptyCoupangIdentity(),first=codes[0].v;c.brand_mode=first.브랜드구분==='브랜드'?'named':first.브랜드구분==='무브랜드'?'unbranded':'unconfirmed';c.brand_id=first.브랜드ID;c.brand_name=first.브랜드명;c.confirmed=['확인','true','예'].includes(first.상품일치확인)
+                    for(const y of codes){if(['브랜드구분','브랜드ID','브랜드명','상품일치확인'].some(k=>y.v[k]!==first[k]))add(y,'브랜드','같은 상품의 브랜드 설정을 통일하세요.');if(y.v.옵션ID==='*'){if(y.v.GTIN||y.v.MPN)add(y,'옵션ID','식별코드는 실제 옵션 ID별로 입력하세요.')}else{if(!variants.some(v=>v.id===y.v.옵션ID))add(y,'옵션ID','원장에 없는 옵션 ID입니다.');c.identifiers.push({variant_id:y.v.옵션ID,gtin:y.v.GTIN,mpn:y.v.MPN})}}config.coupang=c}
+            }
             const value=safe(x,'마켓 설정',()=>validatedDomesticListing(config),config);return{market,account_id:x.v.판매자계정ID||null,config:value}
         })
         return{external_id:product.external_id,product,photos,markets,errors,warnings,source_rows:[{sheet:r.sheet,row:r.row},...related.map(x=>({sheet:x.sheet,row:x.row}))],classification:classifyCommerceProduct(product)}
     })
     // Invalid common rows must never silently disappear from all product previews.
+    for(const r of rows.filter(r=>r.sheet==='쿠팡식별'))if(!rows.some(x=>x.sheet==='마켓'&&aliases[x.v.마켓]==='coupang'&&(x.v.상품관리번호===r.v.상품관리번호||x.v.상품관리번호==='*')))global_errors.push({sheet:r.sheet,row:r.row,field:'마켓',message:'마켓 시트에 쿠팡 행이 필요합니다.'})
     for(const r of rows.filter(r=>r.v.상품관리번호==='*'))global_errors.push(...r.issues)
     return{contract:COMMERCE_EXCEL_VERSION,file_sha256:createHash('sha256').update(buffer).digest('hex'),items,global_errors,rows:rowCount}
 }
 export async function commerceExcelTemplate(){
     const wb=new ExcelJS.Workbook();wb.creator='AIR Studio';const info=wb.addWorksheet('안내');info.columns=[{header:'항목',key:'name',width:25},{header:'설명',key:'value',width:110}]
     for(const pair of [['양식 버전',COMMERCE_EXCEL_VERSION],['등록 단계','파일 검토 → 선택 상품원장 저장 → 마켓별 요약 확인 → 선택 판매글 접수. 음성·영상 생성 없음.'],['제한','XLSX 3MB / 상품100개 / 옵션500개 / 사진400개 / 전체6000행'],['식별자','상품관리번호·옵션ID·SKU는 텍스트 셀을 사용하세요. 수식 대신 실제 값을 입력하세요.'],['사진','공개 JPG·PNG·WebP URL과 옵션ID를 입력하세요. SHA256을 비우면 실제 파일을 읽어 계산합니다.'],['마켓','네이버, 쿠팡, G마켓, 11번가. 판매자계정ID는 AIR 계정 목록의 ID입니다. 없으면 초안만 준비합니다.'],['공통 설정','마켓·배송·고시·옵션매핑 시트의 상품관리번호 * 는 모든 상품에 공통 적용합니다. 개별 상품 행이 우선합니다.'],['카테고리','상품분류는 상품군 힌트입니다. 카테고리번호를 비우면 연결 계정으로 자동 추천하고 모호한 결과는 검토 대상으로 남깁니다.'],['고시','네이버 의류: 제품 소재, 색상, 치수, 제조자, 취급주의사항, 제조연월, 품질보증기준, AS책임자'],['원본과 옵션','옵션ID목록은 black-m;black-l처럼 세미콜론으로 구분합니다. 사진 속 실제 옵션만 연결하세요.']])info.addRow({name:pair[0],value:pair[1]})
+    info.addRow({name:'쿠팡식별',value:'선택 시트. 브랜드구분은 브랜드/무브랜드. 공식 브랜드ID·브랜드명과 실제 옵션별 GTIN/MPN을 텍스트로 입력합니다. 옵션ID * 는 브랜드 설정만 허용하며 식별코드를 전 옵션에 복사하지 않습니다. 상품일치확인은 확인. 공식 필수 유형은 전송 전 API로 다시 조회합니다.'})
     for(const[name,headers]of Object.entries(SHEETS)){const ws=wb.addWorksheet(name);ws.columns=headers.map(h=>({header:h,key:h,width:h==='상세설명'?60:Math.max(18,h.length*2+4),style:{numFmt:'@'}}));ws.views=[{state:'frozen',ySplit:1}];ws.autoFilter={from:{row:1,column:1},to:{row:1,column:headers.length}};ws.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};ws.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF087F6C'}}}
     info.getRow(1).font={bold:true};return Buffer.from(await wb.xlsx.writeBuffer())
 }

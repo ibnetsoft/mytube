@@ -1,4 +1,5 @@
 import {commercePublicUrl,type CommerceProduct} from './commerceCatalog'
+import {validatedCoupangIdentity,coupangIdentityIssues,type CoupangProductIdentity} from './coupangProductIdentity'
 
 export const DOMESTIC_MARKETS={
     naver:{name:'네이버 스마트스토어',seller:'https://sell.smartstore.naver.com/',docs:'https://apicenter.commerce.naver.com/docs/commerce-api/current/create-product-product',transport:'native',note:'커머스API 애플리케이션과 판매자 권한이 필요합니다.'},
@@ -34,17 +35,18 @@ export const SHIPPING_FIELDS:Record<DomesticMarket,{key:string;label:string;nume
     elevenst:[{key:'addrSeq',label:'출고지 코드'},{key:'rtngExchAddrSeq',label:'반품지 코드'},{key:'dlvCst',label:'배송비(원)',numeric:true}],
     gmarket:[{key:'shippingTemplateId',label:'ESM 출하지 템플릿 ID'},{key:'dispatchTemplateId',label:'G마켓 발송타입 템플릿 ID'},{key:'returnTemplateId',label:'반품지 템플릿 ID'}],
 }
-export type DomesticListing={contract:'domestic_listing/v1';market:DomesticMarket;title:string;category_id:string;manufacturer:string;origin:string;as_phone:string;as_description:string;notice_type:string;notices:{name:string;value:string}[];shipping:Record<string,string>;option_names:Record<string,string>;certification_required:boolean|null;sale_policy_confirmed:boolean}
+export type DomesticListing={contract:'domestic_listing/v1';market:DomesticMarket;title:string;category_id:string;manufacturer:string;origin:string;as_phone:string;as_description:string;notice_type:string;notices:{name:string;value:string}[];shipping:Record<string,string>;option_names:Record<string,string>;certification_required:boolean|null;sale_policy_confirmed:boolean;coupang?:CoupangProductIdentity}
 const text=(v:any,max:number)=>{if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v))throw Error('판매글 입력 길이와 형식을 확인하세요.');return v.trim()}
 export function emptyDomesticListing(market:DomesticMarket,title=''):DomesticListing{return{contract:'domestic_listing/v1',market,title,category_id:'',manufacturer:'',origin:'',as_phone:'',as_description:'',notice_type:market==='naver'?'WEAR':'',notices:[],shipping:{},option_names:{},certification_required:null,sale_policy_confirmed:false}}
 export function validatedDomesticListing(value:any):DomesticListing{
-    if(!value||typeof value!=='object'||Array.isArray(value)||value.contract!=='domestic_listing/v1'||typeof value.sale_policy_confirmed!=='boolean'||Object.keys(value).some(k=>!['contract','market','title','category_id','manufacturer','origin','as_phone','as_description','notice_type','notices','shipping','option_names','certification_required','sale_policy_confirmed'].includes(k)))throw Error('국내 판매글 설정을 확인하세요.')
+    if(!value||typeof value!=='object'||Array.isArray(value)||value.contract!=='domestic_listing/v1'||typeof value.sale_policy_confirmed!=='boolean'||Object.keys(value).some(k=>!['contract','market','title','category_id','manufacturer','origin','as_phone','as_description','notice_type','notices','shipping','option_names','certification_required','sale_policy_confirmed','coupang'].includes(k)))throw Error('국내 판매글 설정을 확인하세요.')
     const market=domesticMarket(value.market),map=(v:any,keys?:string[])=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>32)throw Error('마켓 매핑을 확인하세요.');return Object.fromEntries(Object.entries(v).map(([k,x])=>{if(keys&&!keys.includes(k))throw Error('지원하는 배송 항목만 입력하세요.');return[text(k,100),text(x,500)]}))}
     if(!Array.isArray(value.notices)||value.notices.length>48||value.certification_required!==null&&typeof value.certification_required!=='boolean')throw Error('상품 고시·인증 정보를 확인하세요.')
     const notices=value.notices.map((n:any)=>{if(!n||Object.keys(n).some(k=>!['name','value'].includes(k)))throw Error('상품 고시 입력을 확인하세요.');return{name:text(n.name,100),value:text(n.value,1000)}})
     if(new Set(notices.map((n:any)=>n.name)).size!==notices.length)throw Error('중복된 상품 고시 항목입니다.')
     const category_id=text(value.category_id,40);if(category_id&&!/^\d+$/.test(category_id))throw Error('마켓 카테고리 번호를 확인하세요.')
-    return{contract:'domestic_listing/v1',market,title:text(value.title,100),category_id,manufacturer:text(value.manufacturer,160),origin:text(value.origin,160),as_phone:text(value.as_phone,40),as_description:text(value.as_description,1000),notice_type:text(value.notice_type,100),notices,shipping:map(value.shipping,SHIPPING_FIELDS[market].map(f=>f.key)),option_names:map(value.option_names),certification_required:value.certification_required,sale_policy_confirmed:value.sale_policy_confirmed}
+    if(value.coupang!==undefined&&market!=='coupang')throw Error('쿠팡 식별코드는 쿠팡 판매글에만 설정하세요.')
+    return{contract:'domestic_listing/v1',market,title:text(value.title,100),category_id,manufacturer:text(value.manufacturer,160),origin:text(value.origin,160),as_phone:text(value.as_phone,40),as_description:text(value.as_description,1000),notice_type:text(value.notice_type,100),notices,shipping:map(value.shipping,SHIPPING_FIELDS[market].map(f=>f.key)),option_names:map(value.option_names),certification_required:value.certification_required,sale_policy_confirmed:value.sale_policy_confirmed,...(value.coupang!==undefined?{coupang:validatedCoupangIdentity(value.coupang)}:{})}
 }
 export function domesticListingIssues(product:CommerceProduct,config:DomesticListing){
     const errors:string[]=[],required=(v:any,label:string)=>{if(v==null||v==='')errors.push(label+' 입력 필요')}
@@ -63,6 +65,7 @@ export function domesticListingIssues(product:CommerceProduct,config:DomesticLis
         const axes=product.variants[0]?.options.map(o=>o.name)||[];if(product.variants.some(v=>v.options.map(o=>o.name).join('|')!==axes.join('|')))errors.push('모든 SKU의 옵션명·순서를 통일하세요.')
     }
     if(config.market==='gmarket'||config.market==='elevenst')errors.push(DOMESTIC_MARKETS[config.market].note)
+    if(config.market==='coupang'){errors.push(...coupangIdentityIssues(product,config.coupang));for(const v of product.variants){if(Number(v.price)%10)errors.push(v.sku+': 쿠팡 판매가는 10원 단위로 입력하세요.');if(v.stock!==null&&v.stock>99999)errors.push(v.sku+': 쿠팡 최초 등록 재고는 99999 이하로 입력하세요.')}}
     return[...new Set(errors)]
 }
 export function domesticDetailHtml(product:CommerceProduct){const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));return '<section><h2>'+escape(product.name)+'</h2><p>'+escape(product.description).replace(/\r?\n/g,'<br>')+'</p>'+product.assets.map(a=>'<img src="'+escape(commercePublicUrl(a.url))+'" alt="'+escape(a.role)+'">').join('')+'</section>'}

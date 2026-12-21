@@ -8,6 +8,7 @@ import {DomesticRecordStore,domesticPrefix,domesticHash,type DomesticStored} fro
 import {DomesticMarketTransport,DomesticTransportError} from './domesticMarketTransport'
 import {classifyCommerceProduct,rankNaverCategories} from './commerceCategoryClassifier'
 import type {CommerceProduct} from './commerceCatalog'
+import {coupangIdentityIssues} from './coupangProductIdentity'
 
 type Principal={owner:string;external:boolean;connection_id?:string}
 function fail(message:string,status=400):never{throw Object.assign(Error(message),{status})}
@@ -24,6 +25,8 @@ export class DomesticMarketService{
     private async account(p:Principal,id:string){if(!commerceUuid(id))fail('마켓 계정을 선택하세요.');const row=await this.store.get(domesticPrefix(p.owner,'accounts')+id);if(!row)fail('내 마켓 계정을 찾지 못했습니다.',404);const value=decode(row);if(value.revoked_at)fail('해제된 마켓 계정입니다.',409);return{row,value}}
     // Server-only access for the separate existing-listing update worker. Never returned by a route.
     async inventoryAccess(p:Principal,id:string,market:string){const{value}=await this.account(p,id);if(value.market!==market||value.state!=='authenticated')fail('이 마켓의 판매자 API 인증을 확인하세요.',409);return{revision:value.revision,values:credentials(value,p.owner)}}
+    async brands(p:Principal,b:any){const current=await this.product(p,b.product_id);if(current.revision!==b.expected_product_revision)fail('상품 버전이 변경됐습니다.',409);const access=await this.inventoryAccess(p,b.account_id,'coupang'),items=b.brand_id?[await this.transport.coupangBrand(access.values,b.brand_id)]:await this.transport.coupangBrands(access.values,b.query);const fresh=await this.inventoryAccess(p,b.account_id,'coupang');if(fresh.revision!==access.revision)fail('브랜드 조회 중 계정이 변경됐습니다.',409);return{items,account_revision:access.revision}}
+    private async cachedBrand(p:Principal,account:any,id:string){const key=domesticPrefix(p.owner,'brandcache')+account.id+':'+account.revision+':'+id,row=await this.store.get(key),prior=row?decode(row):null;if(prior&&Date.now()-Date.parse(prior.at)<600000)return prior.brand;const brand=await this.transport.coupangBrand(credentials(account,p.owner),id),v={at:new Date().toISOString(),brand};if(row)await this.store.cas(row,v);else await this.store.insert(key,v);return brand}
     async saveAccount(p:Principal,b:any){
         if(b.action==='verify'||b.action==='revoke'){
             const{row,value}=await this.account(p,b.id);if(b.expected_revision!==value.revision)fail('마켓 계정 버전이 변경되었습니다.',409)
@@ -56,6 +59,7 @@ export class DomesticMarketService{
             const listing=decode(row),issues=domesticListingIssues(current.product,listing.config),account=listing.account_id?await this.account(p,listing.account_id):null
             if(!account)issues.push('판매자 계정 연결 필요');else if(account.value.market!==market||account.value.state!=='authenticated')issues.push('판매자 API 인증 확인 필요')
             if(listing.product_revision!==current.revision)issues.push('상품이 변경됐습니다. 최신 상품으로 판매글 설정을 다시 저장하세요.')
+            if(market==='coupang'&&listing.config.coupang?.brand_mode==='named'&&listing.config.coupang.brand_id&&account?.value.state==='authenticated'){try{const brand=await this.cachedBrand(p,account.value,listing.config.coupang.brand_id);issues.push(...coupangIdentityIssues(current.product,listing.config.coupang,brand))}catch{issues.push('쿠팡 공식 브랜드·필수 식별코드 정책 조회 필요')}}
             targets.push({market,name:DOMESTIC_MARKETS[market].name,account_id:listing.account_id,account_revision:account?.value.revision||null,listing_revision:listing.revision,title:listing.config.title,category_id:listing.config.category_id,issues,config:listing.config})
         }
         const body={product_id:current.id,product_revision:current.revision,product_hash:current.sha256,targets}
