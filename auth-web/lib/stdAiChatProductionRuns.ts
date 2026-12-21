@@ -108,7 +108,13 @@ export async function processProductionRuns(id?:string,interactive=false) {
     if(id&&interactive){const row=await read(db.from('std_ai_chat_production_runs').select('stage,cancel_requested').eq('id',id).maybeSingle());if(row&&!row.cancel_requested&&['voice','postproduction','render'].includes(row.stage))return {idle:true}}
     const run=await read(db.rpc('std_ai_chat_production_claim',{p_id:id||null}))
     if(!run)return {idle:true}
-    const checkpoint=(patch:any)=>rpc('std_ai_chat_production_checkpoint',{p_id:run.id,p_lease:run.lease_token,p_patch:patch})
+    const checkpoint=async(patch:any)=>{
+        const saved=await rpc('std_ai_chat_production_checkpoint',{p_id:run.id,p_lease:run.lease_token,p_patch:patch})
+        if(patch.state==='completed'&&patch.final_asset_id&&run.project_id){
+            try{const {recordFinalPublication}=await import('./socialPublishingEvents');await recordFinalPublication(run.owner_email,run.project_id,patch.final_asset_id,new Date().toISOString())}catch{console.error('social_final_wakeup_deferred')}
+        }
+        return saved
+    }
     const child=async(childId:string)=>{
         const row=await read(db.from('std_ai_chat_requests').select('id,mode,state,attempt,receipt,detail:progress->>detail,sha:progress->result->>sha256').eq('id',childId).eq('owner_email',run.owner_email).maybeSingle())
         return row?{...row,progress:{result:{sha256:row.sha}}}:null

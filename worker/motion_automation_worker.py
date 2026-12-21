@@ -1551,6 +1551,13 @@ def process_one(engine='ae', job_id=None):
         stopped.set();thread.join(timeout=2)
         ae._request('POST',base+'/rest/v1/rpc/complete_std_motion_job',headers,json={'p_job_id':job['id'],'p_token':token,'p_asset_id':asset_id,
             'p_review':review,'p_final':{'gcs_bucket':bucket,'gcs_path':key,'sha256':output_hash,'review_bucket':review_bucket,'review_path':review_key}})
+        # Publication is separate from production and can never invalidate its final.
+        if (snapshot.get('motion') or {}).get('aspect') == '9:16':
+            try:
+                from worker.social_publish_wakeup import notify_committed_final
+                notify_committed_final(job['id'])
+            except Exception:
+                pass  # The committed final is also discovered by the recovery cron.
     except RenderStopUnconfirmed:
         meta['cancel_unconfirmed']=True
         try:save(state='processing',phase='cancel_pending',cancel_unconfirmed=True,progress='작업 프로세스 종료 확인이 필요합니다.')

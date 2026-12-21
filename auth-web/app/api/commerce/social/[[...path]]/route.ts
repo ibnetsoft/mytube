@@ -3,6 +3,7 @@ import {commerceSameOrigin} from '@/lib/commerceRequestOrigin'
 import {SocialPublishingService} from '@/lib/socialPublishingService'
 import {socialProvider} from '@/lib/socialPublishing'
 import {socialOrigin} from '@/lib/socialPublishingOAuth'
+import {waitUntil} from '@vercel/functions'
 export const dynamic='force-dynamic'
 export const maxDuration=300
 const headers={'Cache-Control':'private, no-store','Pragma':'no-cache'}
@@ -12,6 +13,9 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{
     const service=new SocialPublishingService(),path=(params.path||[]).join('/'),b=req.method==='POST'?await commerceBody(req):{};let result:any
     if(req.method==='GET'&&path==='state')result=await service.state(p)
     else if(req.method==='GET'&&path==='projects')result=await service.projects(p)
+    else if(req.method==='GET'&&path==='notifications')result=await service.notifications(p)
+    else if(req.method==='GET'&&path==='job')result=await service.status(p,new URL(req.url).searchParams.get('id')||'')
+    else if(req.method==='POST'&&path==='notifications/read')result=await service.acknowledge(p,b)
     else if(req.method==='POST'&&path==='configure')result=await service.configure(p,b)
     else if(req.method==='POST'&&path==='app')result=await service.oauth.configure(p.owner,b)
     else if(req.method==='POST'&&path==='app/managed')result=await service.oauth.useManaged(p.owner,b)
@@ -19,10 +23,12 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{
     else if(req.method==='POST'&&path==='oauth/start'){const r=await service.oauth.start(p.owner,socialProvider(b.channel),socialOrigin(req));return Response.json({url:r.url},{headers:{...headers,'Set-Cookie':`air_social_oauth_v2=${r.nonce}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=600${socialOrigin(req).startsWith('https:')?'; Secure':''}`}})}
     else if(req.method==='POST'&&path==='preview')result=await service.preview(p,b)
     else if(req.method==='POST'&&path==='start')result=await service.start(p,b)
+    else if(req.method==='POST'&&path==='publish')result=await service.publish(p,b)
     else if(req.method==='POST'&&path==='cancel')result=await service.cancel(p,b)
     else if(req.method==='POST'&&path==='process')result=await service.process(p,b)
     else return Response.json({error:'채널 게시 경로를 확인하세요.'},{status:404,headers})
-    return Response.json(result,{headers})
+    if(req.method==='POST'&&['start','publish'].includes(path)&&result?.job?.channel==='youtube')waitUntil(service.drain(p,result.job.id).catch(()=>{}))
+    return Response.json({...result,...(result?.job?{status_url:'/api/commerce/social/job?id='+result.job.id}:{})},{status:req.method==='POST'&&['start','publish'].includes(path)?202:200,headers})
 }catch(e:any){return Response.json({error:e.name==='SocialError'||e.name==='SocialRemoteError'?e.message:'채널 연결과 게시 자료를 확인하세요.'},{status:e.status||400,headers})}}
 export const GET=handle
 export const POST=handle

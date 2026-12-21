@@ -76,6 +76,7 @@ import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/c
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
 import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
 import SocialPublishingPanel from '@/components/SocialPublishingPanel'
+import SocialPublishNotifications from '@/components/SocialPublishNotifications'
 import { aiChatContext } from '@/lib/stdAiChatContext'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
@@ -9879,6 +9880,7 @@ export default function StdPortalPage() {
                         ? 'px-2 pb-2 pt-0.5 sm:px-5 sm:pb-5 sm:pt-[5px] md:px-6 md:pb-6 md:pt-1.5 overflow-y-auto lg:pb-0 lg:overflow-hidden'
                         : 'p-2 sm:p-5 md:p-6 overflow-y-auto'
                 }`}>
+                    {!isImpersonating && <SocialPublishNotifications headers={authedJsonHeaders}/>}
                     {!selectedProject && ['image_gen', 'subtitle_vrew', 'thumbnail', 'render'].includes(currentNav) && (
                         <div role={projectLoading || loading ? 'status' : 'alert'} className="rounded-xl border border-white/10 bg-[#1c2129] p-6 text-gray-200">
                             <p>{projectLoading || loading
