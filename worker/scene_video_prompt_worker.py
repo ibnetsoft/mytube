@@ -78,6 +78,9 @@ def write_prompt(runner, job_id, spec, path, reference_paths=()):
         guidance+='\n\n'+directing_context(bool(spec.get('state_asset_id')))
     context = {**spec, '_local_image_paths': [str(p.resolve()) for p in [path,*reference_paths]],
                'production_guidance': guidance,
+               **({'ugc_motion_bounds': {'side_margin_percent':10,'hand_bottom_percent':75,
+                   'maximum_palm_travel_percent':3,'direction':'toward_torso_not_outward',
+                   'return_to_start':True}} if spec.get('shopping_motion_policy',{}).get('review_profile')=='ugc_design_identity/v1' else {}),
                'guidance_sha256': hashlib.sha256(guidance.encode('utf-8')).hexdigest()}
     raw = runner._stage(job_id, '02_scene_video_prompt', context,
         'Inspect the ACTUALLY ATTACHED source artwork and write one English image-to-video prompt for this single scene. '
@@ -95,6 +98,7 @@ def write_prompt(runner, job_id, spec, path, reference_paths=()):
         'is supplied, describe only its authorized small gaze action; other face/body/product pixels will come from the fixed source. '
         'Complete that gaze during the FIRST motion_seconds (default 2.5s) of the generated source, at natural speed, '
         'starting immediately, then hold. No blink: lids and facial geometry remain fixed. '
+        'For ugc_motion_bounds, state the actual starting hand positions, a very short movement TOWARD the torso center no more than 3 percent of frame width, return to the same start position and hold. Never translate this as an outward reach toward the side border. Both hands remain above 75 percent image height and inside 10 percent side margins. Keep the neckline, shoulder seams and sleeve hems readable. These are production bounds, not proof that the generated result will follow them. '
         'Prompt planning is not anatomy approval or generated-output validation. A coherent cropped figure with hands outside the frame '
         'is not by itself a reason to refuse prompt writing. Describe only the visible motion and, when suitable, forearms/hands entering '
         'the frame to fold across the visible chest. Never assert an observed hidden hand position, unseen joint configuration or exact '

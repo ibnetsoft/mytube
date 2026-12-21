@@ -11,7 +11,7 @@ DIRECTIVE=('REVIEW-STYLE UGC: This is an AI product presenter, NOT a real buyer 
     'satisfaction, endorsements, ratings, efficacy, tactile experience or measured performance. '
     'No talking-head-only slideshow. Show readable product evidence between presenter shots. '
     'AI wearing/usage imagery is illustrative and must retain the exact selected product and identity. '
-    'Use restrained stationary hand/gaze gestures supported by actual prepared sources. The generic eyes-only '
+    'Use restrained stationary hand/gaze gestures supported by actual prepared sources. For a small palm presentation, move toward the torso by at most 3 percent of frame width and return; never extend outward toward the side border. The generic eyes-only '
     'apparel preference does not replace the requested UGC gestures: use full-motion identity/product review. '
     'Put AI 연출 · 상품 소개 in screen_text as nonspoken editable disclosure; keep it separate from the cover headline. '
     'Do not describe direction, disclosure, speaker labels or metadata in spoken text. No music/SFX or paid voice review. ')
@@ -36,7 +36,7 @@ def tailor_assets(report,plan):
                 'Repose BOTH arms, do not copy the reference arm pose: bend both elbows and hold both complete hands at lower-chest/upper-abdomen height, around 55–65 percent of image height. All fingertips and their motion envelope must remain above 75 percent, with the bottom 25 percent completely hand-free. Keep the quiet hand beside the upper abdomen, not hanging near the lower-right provider-mark/caption corner. '
                 'Frame only the source-supported upper garment; if the seller hem is tucked/occluded, end the frame above it and never invent an untucked hem, garment length or back view. '
                 'The person and shirt must continue naturally beyond the BOTTOM IMAGE EDGE; never terminate the torso inside the picture as a floating rectangular cutout with floor beneath it. '
-                'One small open-palm presentation gesture, then a natural hold. No walking, body turn, pulling/stretching '
+                'One small open-palm presentation gesture TOWARD the torso, at most 3 percent of canvas width, then return to the exact starting position and hold; never reach outward toward a frame edge. No walking, body turn, pulling/stretching '
                 'fabric, talking lips without synchronized speech, or eyes-only substitute. AI wearing example, not a measured fit.')
         shot['ugc_beat']='question' if i==0 else 'selection_tip' if i==len(plan['planned_shots'])-1 else 'product_observation'
     plan['ugc_direction']=copy.deepcopy(ugc)
