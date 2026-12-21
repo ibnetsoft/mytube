@@ -38,7 +38,7 @@
 - #3457 원본 프로젝트 `94becb36-7f8f-4e20-8487-ccbc290c9b4a`의 전체 project/progress JSON 해시와 updated_at이 기존 기준과 일치한다. 선택 음성·최종 MP4와 기존 비공개 영상 `BQY8X_sIOX4`는 유지했다. #3457을 다시 업로드하지 않았다.
 - 유료 음성 API/청취 검수, 기존 음성 재생성, 롱폼 프로젝트 쓰기는 수행하지 않았다. 제작 경로의 회귀 테스트에서 롱폼 정책 제외와 기존 제작 단계 보존을 확인했다.
 - 신규 자동 게시 설정은 **켜짐 / 비공개 / 지연 0분**으로 저장했다. 이후 새로 완성되는 쇼츠에 적용한다.
-- 운영 코드 첫 검증 배포: `fb28946e5dda5722b3a465b27e2ef82bb6a9a9a8`, Vercel `dpl_4tR3DAUMq6RXFKtGV9CWkRNXiLQw` READY, `studio.airing.work` alias 확인. 추가 문구·worker 결과 조회 변경은 후속 배포 영수증에 기록한다.
+- 운영 코드 첫 검증 배포: `fb28946e5dda5722b3a465b27e2ef82bb6a9a9a8`, Vercel `dpl_4tR3DAUMq6RXFKtGV9CWkRNXiLQw` READY. 최종 코드 `d84601511c7db23519bbc4aa34de7a96fdb79036`, Vercel `dpl_63Y7mG7KRThuBcYuGnGyuFYxtFcc`의 빌드·타입 검사·READY 및 `studio.airing.work` 운영 alias 확인. 중복 요청 문구와 worker 결과 조회, 프로젝트 취소·삭제 시 남은 전송 중지도 포함한다.
 - 로컬 G 소스와 supervisor가 실제 선택한 `bubble-image-output/LongformGenerator` worker checkout에 최종 등록 뒤의 짧은 wakeup만 같은 위치에 적용했다. 두 위치의 기존 다른 수정과 release descriptor 선택은 보존했다. supervisor는 작업별 `--once` 프로세스를 시작하므로 다음 프로세스가 새 코드를 읽는다. 이미 실행 중인 프로세스의 hot reload를 주장하지 않으며, 그 프로세스가 보낸 기존 완료 영수증은 cron으로 복구한다.
 
 ## 검증
@@ -46,6 +46,6 @@
 - 게시 서비스/HTTP/이벤트/인증/중복/복구/알림 회귀 테스트 49개 통과.
 - 로컬 wakeup의 고정 목적지·인증·시간 제한·실패 격리 Python 테스트 2개 통과.
 - 기존 유튜브 OAuth 테스트 1개와 제작 run·쇼핑 finish·롱폼 보존 테스트 3개 통과.
-- 최초 운영 배포 전 `next build` 완료, 해당 배포의 운영 빌드와 alias READY 확인. 이후 변경의 타입·운영 빌드는 후속 배포 기록을 따른다.
+- 로컬 `next build`와 타입 검사 완료. 최종 운영 빌드·타입 검사와 운영 도메인 alias READY 확인.
 
 구현 근거: [Vercel waitUntil](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package#waituntil), [YouTube resumable upload](https://developers.google.com/youtube/data/guides/using_resumable_upload_protocol), [YouTube videos.list](https://developers.google.com/youtube/v3/docs/videos/list). 대기열 저장·재시도는 AIR 자체 저장소가 담당하며, waitUntil만으로 영구 실행을 보장하지 않는다.
