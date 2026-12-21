@@ -6,11 +6,18 @@ export function naverEgressConfig(owner?:string):EgressConfig|null{
     if(!/^[a-f0-9]{64}$/.test(owner)||!/^[a-f0-9-]{36}$/.test(worker)||!publicIpv4(ip)||secret.length<32)throw Error('네이버 호출 서버 설정을 확인하세요.')
     return{owner,worker,ip,secret}
 }
+export async function removeNaverEgressRow(db:any,row:{key:string;updated_at:string}){
+    if(!/^naver_egress_v1:[a-f0-9]{64}:[a-f0-9-]{36}:(?:pending|result):[a-f0-9-]{36}$/.test(row.key)||!Number.isFinite(Date.parse(row.updated_at)))throw Error('egress_cleanup_scope')
+    // Key + version is the CAS identity. A full encrypted payload in a URL
+    // exceeds gateway limits for real address/product responses and uploads.
+    const q=await db.from('global_settings').delete().eq('key',row.key).eq('updated_at',row.updated_at).abortSignal(AbortSignal.timeout(10000))
+    if(q.error)throw Error('egress_cleanup_failed')
+}
 export async function egressStore():Promise<EgressStore>{
     const {supabaseAdmin:db}=await import('./supabaseAdmin')
     const {DomesticRecordStore}=await import('./domesticMarketStore');const records=new DomesticRecordStore(db)
     return{get:k=>records.get(k),insert:(k,v)=>records.insert(k,v),cas:(r,v)=>records.cas(r,v),
-        remove:async r=>{const q=await db.from('global_settings').delete().eq('key',r.key).eq('value',r.value).eq('updated_at',r.updated_at).abortSignal(AbortSignal.timeout(10000));if(q.error)throw Error('egress_cleanup_failed')},
+        remove:r=>removeNaverEgressRow(db,r),
         pending:async prefix=>{const q=await db.from('global_settings').select('key,value,updated_at').like('key',prefix+'pending:%').order('updated_at').limit(4).abortSignal(AbortSignal.timeout(10000));if(q.error)throw Error('egress_queue_unavailable');return q.data||[]},
         results:async prefix=>{const q=await db.from('global_settings').select('key,value,updated_at').like('key',prefix+'result:%').order('updated_at').limit(4).abortSignal(AbortSignal.timeout(10000));if(q.error)throw Error('egress_cleanup_unavailable');return q.data||[]}}
 }
