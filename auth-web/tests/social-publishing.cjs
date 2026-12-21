@@ -117,7 +117,7 @@ test('project cancellation stops remaining accepted upload bytes while preservin
 
 test('orchestrated finals cannot be auto-discovered or manually published before verified market release',async()=>{
  const s=fixture(),c=await configure(s,{auto_after_render:true}),workflow='77777777-7777-4777-8777-777777777777'
- s.reader.resolve=async()=>({...source(),publication_workflow_id:workflow})
+ s.reader.resolve=async()=>({...source(),publication_workflow_id:workflow,auto_publish_disabled:true})
  await assert.rejects(s.service.preview(principal,{channel:'youtube',project_id:project}),/구매 링크/)
  const event=await s.service.finalCompleted(owner,project,asset,new Date(Date.parse(c.enabled_since)+1000).toISOString());assert.equal(event.workflow_id,workflow);assert.equal((await s.service.state(principal)).jobs.length,0)
  s.reader.completed=async()=>[{project_id:project,id:project,updated_at:new Date(Date.parse(c.enabled_since)+1000).toISOString()}]

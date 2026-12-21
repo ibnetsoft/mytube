@@ -61,7 +61,7 @@ export async function shoppingCoverFrames(project:any,original:Buffer){
     const rawBackground=await sharp(original,{limitInputPixels:30_000_000}).resize(1080,1920,{fit:'contain',background:'#111827'}).png().toBuffer()
     const screenText=(project.project_payload?.structure?.scenes||[])[0]?.screen_text
     const ugc=ugcRenderDisclosure(project,1).shopping_ugc_disclosure
-    const rawTitle=String((Array.isArray(screenText)?screenText.find((v:any)=>!ugc||v!==ugc.text):screenText)||project.title).trim()
+    const rawTitle=String(ugc?project.title:(Array.isArray(screenText)?screenText[0]:screenText)||project.title).trim()
     const title=shoppingCoverTitle(Array.from(rawTitle).length>120?Array.from(rawTitle).slice(0,119).join('')+'…':rawTitle)
     const escaped=title.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!))
     const fontfile=[join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(process.cwd(),'auth-web/public/fonts/NotoSansKR-Bold.ttf')].find(existsSync)
@@ -79,7 +79,7 @@ export async function shoppingCoverFrames(project:any,original:Buffer){
     // Saved covers return above and retain their original editable placement.
     const shadeTop=productVisualPlan(project)||['tops','outerwear'].includes(apparel)?1920-64-shadeHeight:80,textTop=shadeTop+40
     const background=await sharp(rawBackground).composite([{input:Buffer.from(`<svg width="1080" height="${shadeHeight}"><rect width="1080" height="${shadeHeight}" fill="#111827" fill-opacity=".87"/></svg>`),left:0,top:shadeTop}]).png().toBuffer()
-    const badges=ugc?[{input:await sharp({text:{text:`<span foreground="white">${ugc.text}</span>`,font:'Noto Sans KR Bold 30',fontfile,rgba:true}}).png().toBuffer(),left:40,top:40}]:[]
+    const badges=ugc?[{input:await sharp({text:{text:`<span foreground="white" background="#111827">${ugc.text}</span>`,font:'Noto Sans KR Bold 30',fontfile,rgba:true}}).png().toBuffer(),left:40,top:40}]:[]
     const final=await sharp(background).composite([{input:text,left:Math.round((1080-tm.width!)/2),top:textTop},...badges]).png().toBuffer()
     return {background,final,title,fontSize,textTop,textHeight:tm.height!}
 }

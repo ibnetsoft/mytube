@@ -39,8 +39,8 @@ export class SocialPublishingService {
         if(!v.settings.enabled||!v.settings.auto_after_render||!v.enabled_since||!Number.isFinite(Date.parse(completedAt))||Date.parse(completedAt)<=Date.parse(v.enabled_since))return{skipped:true}
         if(!await this.source.transmissionAllowed(owner,projectId))return{skipped:true}
         const source=await this.source.resolve(owner,projectId)
-        if(source.auto_publish_disabled)return{skipped:true,reason:'save_only'}
         if(source.publication_workflow_id)return{skipped:true,workflow_id:source.publication_workflow_id}
+        if(source.auto_publish_disabled)return{skipped:true,reason:'save_only'}
         if(source.asset_id!==assetId)return{skipped:true}
         await this.source.bytes(source)
         const account=await this.oauth.access(owner,'youtube'),identity=await this.oauth.identity('youtube',account.access_token)
