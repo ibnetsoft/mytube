@@ -73,7 +73,33 @@ test('committed final events respect opt-in time, exact adopted asset and source
 
 test('one worker continues session, chunk and verified readback without manual process calls; notices are idempotent and owner-bound',async()=>{const s=fixture(),j=await enqueue(s);let steps=0;s.transport.step=async(p,a,app,url,save)=>{steps++;if(steps===1)return save({session_url:'test-only',offset:0},'uploading');if(steps===2)return save({post_id:'real-test-id',offset:1000},'processing');return save({post_id:'real-test-id',verified_at:new Date().toISOString(),verified_channel_id:a.id,verified_privacy:'private',permalink:'https://www.youtube.com/watch?v=real-test-id'},'completed')};const done=await s.service.drain(principal,j.id);assert.equal(done.job.state,'completed');assert.equal(steps,3);await s.service.drain(principal,j.id);const notices=await s.service.notifications(principal);assert.equal(notices.items.length,1);assert.equal((await s.service.notifications({owner:'other@example.invalid'})).items.length,0);await assert.rejects(s.service.status({owner:'other@example.invalid'},j.id),e=>e.status===404);await s.service.acknowledge(principal,{id:notices.items[0].id});assert((await s.service.notifications(principal)).items[0].read_at)})
 
-test('same-account workers serialize different jobs while another account remains independent',async()=>{const s=fixture(),j=await enqueue(s);let release,entered;const ready=new Promise(r=>entered=r),gate=new Promise(r=>release=r);s.transport.step=async(p,a,app,url,save)=>{entered();await gate;await save({post_id:'sent'},'processing')};const run=s.service.process(principal,{id:j.id});await ready;const row=await s.store.get(key(owner,'jobs',j.id)),v=s.store.unpack(row),other='9'.repeat(64);await s.store.insert(key(owner,'jobs',other),{...v,id:other,lease_until:0});assert((await s.service.process(principal,{id:other})).busy);release();await run})
+test('same-account workers serialize different final-file jobs',async()=>{const s=fixture(),j=await enqueue(s);let release,entered;const ready=new Promise(r=>entered=r),gate=new Promise(r=>release=r);s.transport.step=async(p,a,app,url,save)=>{entered();await gate;await save({post_id:'sent'},'processing')};const run=s.service.process(principal,{id:j.id});await ready;const row=await s.store.get(key(owner,'jobs',j.id)),v=s.store.unpack(row),other='9'.repeat(64);await s.store.insert(key(owner,'jobs',other),{...v,id:other,lease_until:0});assert((await s.service.process(principal,{id:other})).busy);release();await run})
+
+test('single publish HTTP request returns 202/status URL and starts background work without process requests',async()=>{const s=fixture(),c=await configure(s);let task;const route=mod('app/api/commerce/social/[[...path]]/route.ts',{'@/lib/stdCommerceIntegration':{commercePrincipal:async()=>principal,commerceBody:r=>r.json()},'@/lib/commerceRequestOrigin':{commerceSameOrigin:()=>true},'@/lib/socialPublishingService':{SocialPublishingService:class{constructor(){return s.service}}},'@/lib/socialPublishing':model,'@/lib/socialPublishingOAuth':oauthModule,'@vercel/functions':{waitUntil:p=>task=p}});const r=await route.POST(new Request('https://studio.airing.work/api/commerce/social/publish',{method:'POST',body:JSON.stringify({channel:'youtube',project_id:project,expected_revision:c.revision,confirmed:true})}),{params:{path:['publish']}});assert.equal(r.status,202);const data=await r.json();assert(data.status_url.endsWith(data.job.id));await task;assert.equal(s.sends(),1)})
+
+test('worker receipt queries authenticate first and derive owner/final from committed rows, ignoring caller-supplied owner',async()=>{
+    let reads=0,wakes=0
+    const db={from:table=>{const filters=[];const q={select:()=>q,eq:(k,v)=>{filters.push([k,v]);return q},limit:()=>q,abortSignal:()=>q,maybeSingle:async()=>{
+        reads++
+        return{data:table==='std_projects'?{employee_email:owner}:filters.some(([k])=>k==='project_id')?{id:asset,created_at:new Date().toISOString()}:{id:project,project_id:project,metadata:{state:'complete',final:{sha256:hash('fixture-video')}}},error:null}
+    }};return q}}
+    const post={id:'ours',channel:'youtube',source:{asset_id:asset}}
+    class Service {
+        async state(p){assert.equal(p.owner,owner);return{jobs:[post,{id:'other',source:{asset_id:project}}]}}
+        async notifications(){return{items:[{job_id:'ours'},{job_id:'other'}]}}
+    }
+    const route=mod('app/api/worker/social-publishing/route.ts',{
+        '@/lib/supabaseAdmin':{supabaseAdmin:db},
+        '@/lib/socialPublishingEvents':{recordFinalPublication:async()=>wakes++},
+        '@/lib/socialPublishingService':{SocialPublishingService:Service}
+    })
+    const previous=process.env.WEBTOON_REVIEW_WORKER_TOKEN;process.env.WEBTOON_REVIEW_WORKER_TOKEN='test-worker-only'
+    try{
+        assert.equal((await route.POST(new Request('https://studio.airing.work/api/worker/social-publishing',{method:'POST',body:'{}'}))).status,401);assert.equal(reads,0)
+        const r=await route.POST(new Request('https://studio.airing.work/api/worker/social-publishing',{method:'POST',headers:{authorization:'Bearer test-worker-only'},body:JSON.stringify({job_id:project,action:'status',owner:'attacker@example.invalid'})}))
+        assert.equal(r.status,200);const data=await r.json();assert.equal(data.job.id,'ours');assert.deepEqual(data.notifications,[{job_id:'ours'}]);assert.equal(wakes,0)
+    }finally{if(previous===undefined)delete process.env.WEBTOON_REVIEW_WORKER_TOKEN;else process.env.WEBTOON_REVIEW_WORKER_TOKEN=previous}
+})
 
 test('uncertain create errors stop the immediate loop and preserve one receipt for recovery',async()=>{const s=fixture(),j=await enqueue(s);let calls=0;s.transport.step=async(p,a,app,url,save)=>{calls++;await save({intent:'youtube_session'},'uploading');throw new oauthModule.SocialRemoteError('provider_connection',true)};await s.service.drain(principal,j.id);assert.equal(calls,1);assert.equal((await s.service.status(principal,j.id)).job.state,'needs_reconcile');assert.equal((await s.service.notifications(principal)).items.length,1)})
 
