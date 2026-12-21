@@ -1,0 +1,23 @@
+{
+  "source_commit": "e4880a4348d4565f84abc98fcf7f0ca0fc715498",
+  "source_root": "G:\\AIRStudio\\Projects\\LongformGenerator\\_dev\\supabase-usage-prep-20261221",
+  "validation_root": "C:\\Users\\kimse\\.codex\\tmp\\vercel-cost-prep-20261221-e4880a43",
+  "physical_drive": "C:",
+  "archive_sha256": "27edd967a062ceaccaaac706592a8235d675351786b43907c58942e36f1d706b",
+  "dependencies_reused_from": "C:\\Users\\kimse\\.codex\\tmp\\supabase-build-20261221-9a2d97c7\\auth-web\\node_modules",
+  "dependency_manifests_match": true,
+  "files": {
+    "auth-web/app/std/page.tsx": "d1b28dd9eea954d62134a1db21ea3f8eafb80b19c5f738ec6cb2ebb0a8a48485",
+    "auth-web/components/StdBackgroundTts.tsx": "6ca35f5045d79b5f639e2a69c14d16d0d924f8e6fa3c7b4f919a58741faddeaf",
+    "auth-web/components/StdAiChatWindow.tsx": "9cbc45fc747f63533c178514e75db7461a7f38a9ad6d535094615db225fe83c2",
+    "auth-web/components/useStdTitleTranslations.ts": "609856c26ec2488ab9e2c3524cfaecf23a4396ca8ba53c73d9a75196f77aad12",
+    "auth-web/lib/stdTitleTranslationQueue.ts": "b1f5b28aab4e89c871258afd36be747164eb14677b8b6a898e9eab4e192e4704",
+    "auth-web/lib/stdBrowserProjectListCache.ts": "aad164f988cfedd64c8c12b422b29005d0c09abb0a45ddd7cb6f38e026a1b8a8",
+    "auth-web/lib/stdVisiblePolling.ts": "68029c20c6ddf60b281e7047acc9c3ce1b9cb6a1aaafd5f10dd019c35b70b149",
+    "auth-web/vercel.json": "84050c1aeb2baeb5d222ddbcbbb9ddc5b7fd993bcfea164d40271605abe5b4b4",
+    "auth-web/package.json": "fd35cf4ce7546ab7b5adf5e2e439b306694fa24d402275cfe5b258070148ed7c",
+    "auth-web/package-lock.json": "0d3939aaba49b92e2cfdbcf4c7b205ff0b34b46f392408b7c8a33e7dc5565cac",
+    "auth-web/next.config.mjs": "f958552757b9256f5ba769cd3f8de39f9664ee796c325565eac589991f3d56a1",
+    "scripts/vercel_production_once.cjs": "9f564f8984046989be2dd48d0c3462010e51b8301ea6eac286d5d9307eaebafc"
+  }
+}

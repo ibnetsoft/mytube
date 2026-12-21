@@ -26,7 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, Field, model_validator
 from typing import Literal
-from worker.script_worker_store import ScriptStore, StoreUnavailable
+from worker.script_worker_store import ScriptStore, StoreUnavailable, StoreRevisionConflict
 from worker.script_worker_media import media_summary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -368,6 +368,15 @@ class Jobs:
                 if revision is not None:
                     item['storage_revision'] = revision
                 item.update(sync_status='synced', sync_error='')
+                item.pop('sync_conflict', None)
+            except StoreRevisionConflict as exc:
+                item.update(sync_status='conflict', sync_error=str(exc), sync_conflict=exc.details)
+                if not item.get('sync_conflict_snapshot') or exc.remote_row is not None:
+                    # Private, versioned recovery copies. Never replace the live local result with remote data.
+                    from worker.script_store_recovery import preserve_conflict
+                    item['sync_conflict_snapshot'] = preserve_conflict(self.root / identity, bundle, exc.remote_row)
+                if required:
+                    raise
             except StoreUnavailable as exc:
                 item.update(sync_status='pending', sync_error=str(exc))
                 if required:
@@ -375,6 +384,8 @@ class Jobs:
             finally:
                 if 'storage_revision' in bundle['job']:
                     item['storage_revision'] = bundle['job']['storage_revision']
+                if bundle['job'].get('sync_conflict'):
+                    item['sync_conflict'] = bundle['job']['sync_conflict']
                 write_json(self.root / identity / 'job.json', item)
 
     def connect(self):
@@ -418,13 +429,13 @@ class Jobs:
     def load(self, identity):
         # Pending durable recovery copies remain readable during a cloud outage.
         # Mutation routes already hold self.lock and still use the same CAS sync.
-        if self.rows.get(identity, {}).get('sync_status') == 'pending':
+        if self.rows.get(identity, {}).get('sync_status') in ('pending', 'conflict'):
             snapshot = self.bundle(identity)
             candidate = snapshot.get('candidate') or {}
             if not candidate or digest(candidate) == snapshot['job'].get('candidate_hash'):
                 return snapshot
         with self.lock:
-            if self.store and identity not in self.inflight and self.rows.get(identity, {}).get('sync_status') != 'pending':
+            if self.store and identity not in self.inflight and self.rows.get(identity, {}).get('sync_status') not in ('pending', 'conflict'):
                 self.restore(self.store.get(identity))
             elif identity not in self.rows:
                 if not self.store:
@@ -934,7 +945,8 @@ def status():
             'cloud_summary': cloud_summary, 'worker_id': jobs.worker_id, 'local_busy': jobs.busy(), 'producer_inflight_ids': sorted(jobs.inflight),
             'storage': {'connected': jobs.cloud_ready and not storage_error, 'error': storage_error or jobs.cloud_error,
                         'checked_at': (cloud_summary or {}).get('checked_at'),
-                        'pending': sum(r.get('sync_status') == 'pending' for r in jobs.rows.values())},
+                        'pending': sum(r.get('sync_status') in ('pending', 'conflict') for r in jobs.rows.values()),
+                        'conflicts': sum(r.get('sync_status') == 'conflict' for r in jobs.rows.values())},
             'login_status': '미확인 — CLI 설치 확인은 로그인/실행 성공을 보장하지 않습니다.'}
 
 
@@ -1292,9 +1304,11 @@ def legacy_detail(identity: str):
 def sync_job(identity: str):
     try:
         bundle = jobs.load(identity)
-        if bundle['job'].get('sync_status') == 'pending':
+        if bundle['job'].get('sync_status') in ('pending', 'conflict'):
             jobs.sync(identity, required=True)
         return {'status': 'synced'}
+    except StoreRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError:
         raise HTTPException(404, '작업을 찾지 못했습니다.')
     except StoreUnavailable as exc:

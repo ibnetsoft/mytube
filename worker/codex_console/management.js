@@ -31,6 +31,7 @@ function historyRow(job){
   info.append(mediaBadges(job.media));
   if(job.media)info.append(element('small',job.media.basis,'media-basis'));
   if(job.sync_status==='pending')info.append(element('small','Database 저장 대기 · 로컬 복구본 보관 중','sync-warning'));
+  if(job.sync_status==='conflict')info.append(element('small','저장 버전 충돌 · 로컬 결과와 원격 사본 보존 · 비교 후 복구 필요','sync-warning'));
   const button=element('button','결과 보기');
   button.onclick=async()=>{await showJob(job.id,job.origin||'dedicated');if(selectedJob?.id===job.id)$('result').scrollIntoView({behavior:'smooth',block:'start'});};
   row.append(mediaThumbnail(job.media,job.title),info,button);return row;
@@ -51,11 +52,11 @@ async function loadHistory(){
   finally{if(revision===historyRevision)historyLoading=false;}
 }
 window.refreshManagement=async data=>{
-  const pending=data.jobs.filter(j=>j.sync_status==='pending');
+  const pending=data.jobs.filter(j=>['pending','conflict'].includes(j.sync_status));
   if(data.storage?.connected)storageLastSuccess=(data.storage.checked_at?data.storage.checked_at*1000:Date.now());
   $('storage-status').textContent=data.storage?.connected?'Database 최근 조회 정상':'Database 현재 조회 확인 필요';
   const checked=storageLastSuccess?`마지막 정상 조회 ${new Date(storageLastSuccess).toLocaleTimeString('ko-KR')} · `:'';
-  $('storage-note').textContent=checked+(displayLabel(data.storage?.error)|| (pending.length?`${pending.length}개 작업 저장 대기 · 결과에서 재동기화`:'작업·결과·승인 기록 저장 / 로컬 복구본 유지'));
+  $('storage-note').textContent=checked+(displayLabel(data.storage?.error)|| (pending.length?`${pending.length}개 작업 저장 확인 필요 · 작업별 상태 확인`:'작업·결과·승인 기록 저장 / 로컬 복구본 유지'));
   $('local-pending').hidden=!pending.length;
   $('local-pending').replaceChildren(element('h3','Database 저장 대기'),...pending.map(historyRow));
   if(!historyLoading)await loadHistory();

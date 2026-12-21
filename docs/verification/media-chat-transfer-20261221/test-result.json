@@ -1,0 +1,16 @@
+{
+  "source_commit": "837d382048bb98cbec053bbb5e97fdb93eb447a9",
+  "exit_code": 0,
+  "physical_root": "C:\\Users\\kimse\\.codex\\tmp\\media-chat-prep-20261221-837d3820",
+  "dependencies": "C:\\Users\\kimse\\.codex\\tmp\\supabase-build-20261221-9a2d97c7\\auth-web\\node_modules",
+  "completed_at": "2026-12-21T10:36:11.9836035Z",
+  "log": "tests.log",
+  "deployed": false,
+  "tests": 76,
+  "pass": 76,
+  "fail": 0,
+  "cancelled": 0,
+  "skipped": 0,
+  "status": "passed",
+  "log_sha256": "698c47dcb5943a823d31ff337d69bae8a4ffea6f14b10a6f4df40a55d778eaf1"
+}

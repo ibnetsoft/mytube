@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "exit_code": 0,
+  "signal": null,
+  "started_at": "2026-12-21T10:13:09.554Z",
+  "finished_at": "2026-12-21T10:15:58.127Z",
+  "source_commit": "e4880a4348d4565f84abc98fcf7f0ca0fc715498",
+  "physical_drive": "C:\\",
+  "build_id": "6aFr35s-RtYlCfOEpudDv",
+  "artifacts": {
+    ".next/BUILD_ID": "dfbc9196f99c96aee6b7b4377aaf5bb2830a17c3e6829e2dbc0351c8e9c2a960",
+    ".next/build-manifest.json": "47c5fa7c4933f976c6e606958447b7403dabd66b47c8ec24d102a7c67c6a16f3",
+    ".next/server/app-paths-manifest.json": "7bc7cc5e798ae532640e61743f4c87cac9a005b675d58864159f1e85ad2772ee"
+  },
+  "source_hashes_unchanged": true,
+  "deployed": false
+}

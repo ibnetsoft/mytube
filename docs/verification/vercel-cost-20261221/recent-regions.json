@@ -1,0 +1,71 @@
+{
+  "query": {
+    "metric": "vercel.function_invocation.count",
+    "aggregation": "sum",
+    "groupBy": [
+      "function_region",
+      "environment"
+    ],
+    "startTime": "2026-12-21T03:55:59.049Z",
+    "endTime": "2026-12-21T09:55:59.049Z",
+    "granularity": {
+      "hours": 1
+    }
+  },
+  "summary": [
+    {
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 16195,
+      "function_region": "iad1"
+    }
+  ],
+  "data": [
+    {
+      "timestamp": "2026-12-21T03:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 1659,
+      "function_region": "iad1"
+    },
+    {
+      "timestamp": "2026-12-21T04:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 2303,
+      "function_region": "iad1"
+    },
+    {
+      "timestamp": "2026-12-21T05:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 3206,
+      "function_region": "iad1"
+    },
+    {
+      "timestamp": "2026-12-21T06:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 2400,
+      "function_region": "iad1"
+    },
+    {
+      "timestamp": "2026-12-21T07:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 2228,
+      "function_region": "iad1"
+    },
+    {
+      "timestamp": "2026-12-21T08:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 2125,
+      "function_region": "iad1"
+    },
+    {
+      "timestamp": "2026-12-21T09:00:00.000Z",
+      "environment": "production",
+      "vercel_function_invocation_count_sum": 2274,
+      "function_region": "iad1"
+    }
+  ],
+  "statistics": {
+    "bytesRead": 39204496,
+    "rowsRead": 512672,
+    "dbTimeSeconds": 0.221
+  }
+}
