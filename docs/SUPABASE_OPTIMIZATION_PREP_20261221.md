@@ -56,13 +56,50 @@ worktree does not replace the running G: worker.
   shared dependencies are not modified. The exact lockfile installation succeeded
   (635 packages). The isolated copy then needed the existing relative `scripts`
   directory; after restoring it, the build stopped with `ENOSPC` on G: before
-  completion. **Full production build is not verified.** The generated validation
+  completion. **This earlier G: failure is superseded by the successful C: build below.** The generated validation
   copy and this worktree's generated `.next` are cleaned up; preserve source,
-  patch, tests and the `supabase-prep-build.log` failure receipt. Next validation
-  must use a genuinely separate C: scratch location (C: had about 37.5 GB free),
-  rather than C:/Projects which resolves to the constrained G: workspace.
+  patch, tests and the `supabase-prep-build.log` failure receipt. The successful
+  retry used a genuinely separate C: scratch location, rather than C:/Projects
+  which resolves to the constrained G: workspace.
   A deletion of a shared-dependency junction was rejected automatically; the
   safer isolated-copy approach kept the shared dependency directory intact.
+
+## Completed C: production build verification
+
+User instruction: finish build verification now on C:, and perform operational
+adoption only at the previously scheduled time.
+
+- Verified source commit: `9a2d97c7760216b11bd0c4bcb455f4e0dd59b095`.
+- Physical validation directory:
+  `C:/Users/kimse/.codex/tmp/supabase-build-20261221-9a2d97c7`.
+  Python resolved the path to C:, and Node realpath confirmed `C:\\`.
+- Source was exported from that Git commit with `git archive`, including the
+  existing relative `scripts` dependencies. App source, polling utility,
+  package.json, package-lock.json and Next config hashes matched before/after.
+- Lockfile installation on C: completed successfully. Cache and temporary
+  directories were also explicitly placed on C:; shared G: dependencies were
+  not modified.
+- `next build` (Next.js 14.2.35) exited **0**. Compilation, TypeScript checking,
+  page data collection, static page generation and build tracing completed.
+  Lint remains skipped by the existing repository Next configuration; no type
+  check bypass or validation-only Next configuration change was introduced.
+- Build start/end: 2026-12-21 **18:22:04–18:24:17 Asia/Seoul**.
+- Build ID: `zh0oJr8ssIL664kV52E3P`. `/std/ai-chat` was emitted successfully.
+- The 13 polling/scene-command tests were rerun with C:'s installed dependencies
+  and passed. This does not supersede the separately recorded three unrelated
+  mock-fixture failures above or claim a real authenticated browser test.
+- Machine-readable result, source hashes and artifact hashes:
+  `docs/verification/supabase-usage-20261221/build-result.json` and
+  `source-manifest.json`; original full log and generated app remain in the C:
+  validation directory as `build.log` and `auth-web/.next`.
+
+No deployment, live worker restart, DB migration or log-policy change was made.
+The existing automation `e0c744d3-3226-412a-93e1-c767531f8748` was updated in
+place with the user's operational-adoption authorization and these receipts;
+its ACTIVE status, original creation time and seven-hour schedule were retained.
+Operational adoption remains scheduled for **2026-12-22 00:49경 Asia/Seoul**.
+At execution, compare the latest production head and worker source, preserve
+concurrent changes, and reverify if application source differs from this build.
 
 ## Scheduled follow-up and migration preparation
 
