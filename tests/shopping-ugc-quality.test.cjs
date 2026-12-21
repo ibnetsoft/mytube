@@ -1,5 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {ugcQualityNotesDelivery}=require('../scripts/std_web_runtime.cjs').load('shoppingUgc');
+const {ugcReviewInput}=require('../scripts/std_web_runtime.cjs').load('shoppingUgc');
+test('owned UGC review mode does not rewrite frozen paid generation inputs',()=>{
+ const input={provider:'flow',execution_scope:'shopping_apparel/v1',shopping_motion_policy:{preferred_motion:'reviewed_eye_apertures_only'},source:{sha256:'a'.repeat(64)}};
+ const before=JSON.stringify(input),settings={script:{shopping:{contract:'shopping_video_settings/v1',format:'ugc_review'}}};
+ assert.equal(ugcReviewInput(input,settings).shopping_motion_policy.review_profile,'ugc_design_identity/v1');
+ assert.equal(JSON.stringify(input),before);
+ assert.equal(ugcReviewInput(input,{script:{shopping:{contract:'shopping_video_settings/v1',format:'product_intro'}}}),input);
+ assert.equal(ugcReviewInput({...input,execution_scope:'longform'},settings).shopping_motion_policy.review_profile,undefined);
+});
 function fixture(){const policy={contract:'ugc_quality_notes_delivery/v1',run_id:'run',project_id:'project',source_sha256:'a'.repeat(64),anatomy_required:true,allowed_scene_numbers:[1,5]};const input={provider:'flow',source:{sha256:policy.source_sha256},shopping_motion_policy:{review_profile:'ugc_design_identity/v1'}};const review={passed:false,anatomy_passed:true,identity_passed:false,face_geometry_passed:false,product_details_passed:false,automated_disposition:'rejected',disposition:'usable_with_quality_notes',delivery_policy:{contract:policy.contract,run_id:'run',source_sha256:policy.source_sha256,visual_review_approved:false},face_review_evidence:{source_face_found:true,sample_count:40},notes:['Identity/construction remains unverified; this is not quality approval.']};return{policy,input,review};}
 test('scoped delivery preserves failed quality findings instead of declaring approval',()=>{const {policy,input,review}=fixture();assert.equal(ugcQualityNotesDelivery(policy,input,review,'run','project',1),true);assert.equal(review.passed,false);assert.equal(review.identity_passed,false);assert.equal(review.delivery_policy.visual_review_approved,false);});
 test('other runs, projects, sources and scenes cannot inherit the directive',()=>{for(const mutation of [x=>x.policy.run_id='other',x=>x.policy.project_id='other',x=>x.policy.source_sha256='b'.repeat(64),x=>x.policy.allowed_scene_numbers=[2],x=>x.review.delivery_policy.run_id='other']){const x=fixture();mutation(x);assert.equal(Boolean(ugcQualityNotesDelivery(x.policy,x.input,x.review,'run','project',1)),false);}});

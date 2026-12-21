@@ -176,6 +176,16 @@ def required_visual_identity_passed(spec,review):
     return safe
 
 
+def ugc_review_input(spec,settings):
+    """Review old queued UGC with its owned plan; leave paid input immutable."""
+    shopping=((settings or {}).get('script') or {}).get('shopping') or {}
+    if (shopping.get('contract')=='shopping_video_settings/v1' and shopping.get('format')=='ugc_review'
+            and spec.get('provider')=='flow' and spec.get('execution_scope')=='shopping_apparel/v1'
+            and isinstance(spec.get('shopping_motion_policy'),dict)):
+        return {**spec,'shopping_motion_policy':{**spec['shopping_motion_policy'],'review_profile':'ugc_design_identity/v1'}}
+    return spec
+
+
 def ugc_quality_notes_delivery(spec,review,policy,job):
     """Preserve failed findings under an explicit owned-run delivery directive."""
     if not isinstance(policy,dict):return None
@@ -451,25 +461,37 @@ def generate_and_register(store,runner,job,meta,source,save,current):
         video,preserved=protect_video(source,video,directory/'protected-motion',spec['shopping_motion_preservation'],info['duration'],_ffmpeg_executable(),visible_duration=spec.get('scene_duration'))
         info={**info,'sha256':preserved['output_sha256'],'size':video.stat().st_size,'duration':preserved['duration']}
         spec['_shopping_preservation_report']={k:v for k,v in preserved.items() if k not in ('tracking','manifest')}
-    policy={}
-    if (spec.get('shopping_motion_policy') or {}).get('review_profile')=='ugc_design_identity/v1' and meta.get('production_run_id'):
+    policy={};review_spec=spec
+    if (meta.get('production_run_id') and spec.get('provider')=='flow' and spec.get('execution_scope')=='shopping_apparel/v1'
+            and (spec.get('shopping_motion_policy') or {}).get('review_profile')!='ugc_design_identity/v1'):
+        runs,_=store.request('GET','std_ai_chat_production_runs',params={'id':'eq.'+meta['production_run_id'],
+            'project_id':'eq.'+job['project_id'],'owner_email':'eq.'+meta['owner_email'],'state':'eq.running',
+            'stage':'eq.postproduction','cancel_requested':'eq.false','select':'plan_id','limit':1})
+        if runs:
+            plans,_=store.request('GET','std_ai_chat_production_plans',params={'id':'eq.'+runs[0]['plan_id'],
+                'owner_email':'eq.'+meta['owner_email'],'select':'settings','limit':1})
+            if plans:review_spec=ugc_review_input(spec,plans[0].get('settings'))
+    if (review_spec.get('shopping_motion_policy') or {}).get('review_profile')=='ugc_design_identity/v1' and meta.get('production_run_id'):
         projects,_=store.request('GET','std_projects',params={'id':'eq.'+job['project_id'],
             'employee_email':'eq.'+meta['owner_email'],'select':'policy:project_payload->ugc_quality_notes_delivery','limit':1})
         policy=projects[0].get('policy') or {} if projects else {}
     cached=meta.get('output_review') or {}
-    continued=ugc_quality_notes_delivery(spec,cached,policy,{**job,'metadata':meta}) if (meta.get('delivery_reassessment') is True
+    continued=ugc_quality_notes_delivery(review_spec,cached,policy,{**job,'metadata':meta}) if (meta.get('delivery_reassessment') is True
         and cached.get('source_sha256')==spec['source']['sha256'] and cached.get('output_sha256')==info['sha256']) else None
     if meta.get('delivery_reassessment') is True:
         if not continued:raise VideoNeedsAttention('품질 메모 출력 정책과 실제 파일/기존 검토 연결이 다릅니다. 이전 검토 결과를 보존했습니다.')
         review=continued
     else:
         try:
-            review=review_video(runner,job['id'],spec,prompt,source,video,directory,info['sha256'])
+            review=review_video(runner,job['id'],review_spec,prompt,source,video,directory,info['sha256'])
         except VideoOutputRejected as issue:
             save(output_review=issue.review)
-            continued=ugc_quality_notes_delivery(spec,issue.review,policy,{**job,'metadata':meta})
+            continued=ugc_quality_notes_delivery(review_spec,issue.review,policy,{**job,'metadata':meta})
             if not continued:raise
             review=continued
+    if review_spec is not spec:
+        review['review_profile_source']={'method':'owned_production_plan','run_id':meta['production_run_id'],
+            'source_sha256':spec['source']['sha256'],'output_sha256':info['sha256'],'generation_input_changed':False}
     if spec.get('_source_photo_motion_receipt'):
         review['source_photo_motion']=spec['_source_photo_motion_receipt']
     if spec.get('_shopping_preservation_report'):

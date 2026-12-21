@@ -7,7 +7,7 @@ import {downloadGcsObjectViaSignedUrl,getGcsObjectMetadata} from '@/lib/gcsStora
 import {validWuxiaClip,WUXIA_CLIP,canEditWuxiaClip} from '@/lib/stdWuxiaClips'
 import {generationMimes} from '@/lib/stdSceneVideoRequests'
 import {sceneVideoSourceProject} from '@/lib/stdSceneVideoSource'
-import {ugcQualityNotesDelivery} from '@/lib/shoppingUgc'
+import {ugcQualityNotesDelivery,ugcReviewInput} from '@/lib/shoppingUgc'
 export const dynamic='force-dynamic'
 export const maxDuration=60
 const reply=(data:unknown,status=200)=>NextResponse.json(data,{status})
@@ -42,11 +42,12 @@ export async function POST(req:Request){
         const video=body.video,review=body.review
         let productionRun:any=null
         if(m.production_run_id){
-            const run=await db.from('std_ai_chat_production_runs').select(input.shopping_motion_policy?.review_profile==='ugc_design_identity/v1'?'id,plan:std_ai_chat_production_plans!inner(settings)':'id').eq('id',m.production_run_id).eq('owner_email',m.owner_email).eq('project_id',projectId).eq('state','running').eq('stage','postproduction').eq('cancel_requested',false).maybeSingle()
+            const run=await db.from('std_ai_chat_production_runs').select(input.execution_scope==='shopping_apparel/v1'||input.shopping_motion_policy?.review_profile==='ugc_design_identity/v1'?'id,plan:std_ai_chat_production_plans!inner(settings)':'id').eq('id',m.production_run_id).eq('owner_email',m.owner_email).eq('project_id',projectId).eq('state','running').eq('stage','postproduction').eq('cancel_requested',false).maybeSingle()
             if(run.error||!run.data)return reply({error:'전체 제작이 취소되었거나 실행 상태가 변경되었습니다.'},409)
             productionRun=run.data
         }
         const productionPlan=Array.isArray(productionRun?.plan)?productionRun.plan[0]:productionRun?.plan
+        const reviewInput=ugcReviewInput(input,productionPlan?.settings)
         let visualPolicy:any=null
         if(productionRun&&productionPlan?.settings?.script?.shopping?.format==='ugc_review'&&review?.delivery_policy?.contract==='ugc_quality_notes_delivery/v1'){
             const saved=await db.from('std_projects').select('policy:project_payload->ugc_quality_notes_delivery').eq('id',projectId).eq('employee_email',m.owner_email).maybeSingle()
@@ -54,7 +55,7 @@ export async function POST(req:Request){
             visualPolicy=saved.data?.policy
         }
         const scopedQualityDelivery=Boolean(productionRun&&productionPlan?.settings?.script?.shopping?.format==='ugc_review'
-            &&ugcQualityNotesDelivery(visualPolicy,input,review,productionRun.id,projectId,number))
+            &&ugcQualityNotesDelivery(visualPolicy,reviewInput,review,productionRun.id,projectId,number))
         if(!scopedQualityDelivery&&(input.shopping_motion_policy||input.shopping_product_motion) && (review?.face_geometry_passed!==true||review?.product_details_passed!==true))
             return reply({error:'의류 영상의 얼굴과 상품 디테일 검토를 확인하세요.'},422)
         if(input.provider==='source_photo_motion'&&(input.execution_scope!=='shopping_product/v1'

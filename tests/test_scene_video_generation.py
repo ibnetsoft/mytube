@@ -154,6 +154,17 @@ class SceneVideoGenerationTests(unittest.TestCase):
                 self.assertGreater(sheet.height,1400)
             self.assertEqual(len(paths),4)
 
+    def test_owned_ugc_review_profile_keeps_frozen_paid_input_immutable(self):
+        import copy
+        spec={'provider':'flow','execution_scope':'shopping_apparel/v1','shopping_motion_policy':{'preferred_motion':'reviewed_eye_apertures_only'}}
+        before=copy.deepcopy(spec)
+        settings={'script':{'shopping':{'contract':'shopping_video_settings/v1','format':'ugc_review'}}}
+        self.assertEqual(video.ugc_review_input(spec,settings)['shopping_motion_policy']['review_profile'],'ugc_design_identity/v1')
+        self.assertEqual(spec,before)
+        self.assertIs(video.ugc_review_input(spec,{}),spec)
+        settings['script']['shopping']['format']='product_intro'
+        self.assertIs(video.ugc_review_input(spec,settings),spec)
+
     def test_face_inspection_reports_missing_detection_without_inventing_pixels(self):
         import subprocess
         from PIL import Image

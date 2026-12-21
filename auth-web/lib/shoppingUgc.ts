@@ -9,6 +9,12 @@ export function ugcRenderDisclosure(project:any,end:number){
     return plan?.format==='ugc_review'&&plan?.ugc?.contract===catalog.contract&&Number.isFinite(end)&&end>0?{shopping_ugc_disclosure:{text:catalog.disclosure,start:0,end}}:{}
 }
 /** Owner/run-scoped delivery permission, never a visual-review pass. */
+export function ugcReviewInput(input:any,settings:any){
+    const shopping=settings?.script?.shopping
+    return shopping?.contract==='shopping_video_settings/v1'&&shopping.format==='ugc_review'
+        &&input?.provider==='flow'&&input.execution_scope==='shopping_apparel/v1'&&input.shopping_motion_policy
+        ?{...input,shopping_motion_policy:{...input.shopping_motion_policy,review_profile:'ugc_design_identity/v1'}}:input
+}
 export function ugcQualityNotesDelivery(policy:any,input:any,review:any,runId:string,projectId:string,scene:number){
     return policy?.contract==='ugc_quality_notes_delivery/v1'&&policy.run_id===runId&&policy.project_id===projectId
         &&policy.source_sha256===input?.source?.sha256&&policy.anatomy_required===true
