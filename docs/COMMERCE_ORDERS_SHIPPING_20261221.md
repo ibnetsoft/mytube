@@ -42,7 +42,7 @@
 
 ## 검증
 
-- 신규 주문/배송27개를 포함한 관련125개 검사 통과. 기존 상품 등록·카테고리·엑셀·가격/재고/품절·마진·중복 방지 회귀 포함. TypeScript 검사 통과.
+- 신규 주문/배송28개를 포함한 관련126개 검사 통과. 기존 상품 등록·카테고리·엑셀·가격/재고/품절·마진·중복 방지 회귀 포함. TypeScript 검사 통과. 네이버 신형 initialQuantity/remainQuantity와 완료 수량 클레임·logisticsDirectContracted 검사 포함.
 - 공식 형태 기반 테스트: 네이버 발주 확인의 별도 successProductOrderInfos, 발송 successProductOrderIds, 쿠팡 개별/부분 결과, 6상태/페이지, 18자리 숫자, 최상위 송장/택배사 이름 정규화, RU/UC 차단, 주소/수량/계정 변경, 중복 클릭/동시 임대, 응답 유실 GET 복구·재전송 차단, 중지/취소, 페이지 중간 저장 실패 복구, 여러 날 중단 복구, 개인정보 정리, 소유권/출처/크론 인증 검사.
 - 실제 저장소에서는 실판매자 계정을 만들지 않은 **가상 QA 계정 ID** 두 개에 가상 주문만 저장했다. 상품/구매자 데이터가 없는 API fixture를 주입하여 암호문 저장/복호화·목록 마스킹·발주/송장/배송완료 재조회 상태 저장을 확인했다. 가상 작업 포인터는 로컬 메모리에 격리해 실제 서버 크론에 등록하지 않았다.
 - 이 QA의 ‘배송완료’는 가상 API 응답으로 검증한 저장/처리 흐름이다. 실제 물품 배송 또는 실마켓 송장 등록 성공의 증거가 아니다.
@@ -53,6 +53,7 @@
 
 - [네이버 변경 상품 주문 조회](https://apicenter.commerce.naver.com/docs/commerce-api/current/seller-get-last-changed-status-pay-order-seller), [상세 조회](https://apicenter.commerce.naver.com/docs/commerce-api/current/seller-get-product-orders-pay-order-seller), [발주 확인](https://apicenter.commerce.naver.com/docs/commerce-api/current/seller-confirm-placed-product-orders-pay-order-seller), [발송 처리](https://apicenter.commerce.naver.com/docs/commerce-api/current/seller-dispatch-product-orders-pay-order-seller).
 - [네이버 배송완료 감지 공식 답변](https://github.com/commerce-api-naver/commerce-api/discussions/2987), [물류직계약 처리 제한](https://github.com/commerce-api-naver/commerce-api/discussions/2887).
+- [네이버 부분 취소 수량 공식 답변](https://github.com/commerce-api-naver/commerce-api/discussions/3300), [수량 클레임 필드 규격](https://github.com/commerce-api-naver/commerce-api/discussions/1773).
 - [쿠팡 발주서 페이지](https://developers.coupang.com/ko/api/shipments/po-list-query-paging-by-day), [단건](https://developers.coupang.com/ko/api/shipments/single-po-query-using-shipmentboxid), [송장 업로드](https://developers.coupang.com/ko/api/shipments/uploading-waybills), [출고중지/반품 조회](https://developers.coupang.com/ko/api/returns/return-cancellation-request-list-query).
 - [쿠팡 택배사 코드](https://developers.coupang.com/ko/api/logistics/courier-code), [18자리 배송번호 변경 공지](https://developers.coupang.com/ko/notices/updatethe-length-of-shipmentboxid-value-will-be-changed-to-18-digits-october-30-?market=KR).
 
