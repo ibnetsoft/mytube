@@ -82,12 +82,13 @@ export class SocialTransport {
             const url=response.headers.get('location');if(!url)throw new SocialRemoteError('youtube_session_missing',true)
             await save({...r,session_url:this.session(url),phase:'upload',offset:0,intent:undefined},'uploading');return
         }
-        const url=this.session(r.session_url)
+        let url=this.session(r.session_url)
         const complete=async(response:Response)=>{const raw=await response.text();if(raw.length>262144)throw new SocialRemoteError('youtube_response_size',true);let v:any;try{v=JSON.parse(raw)}catch{throw new SocialRemoteError('youtube_response_invalid',true)};await save({...r,post_id:remoteId(v.id),session_url:undefined,phase:'readback',intent:undefined,offset:total},'processing')}
         const probe=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Length':'0','Content-Range':`bytes */${total}`}},'probe')
         if(probe.ok){await complete(probe);return}
         if(probe.status!==308)throw new SocialRemoteError('youtube_resume_'+probe.status,true)
         r.resume_status=probe.status;r.resume_location=!!probe.headers.get('location')
+        if(probe.headers.get('location')){url=this.session(new URL(probe.headers.get('location')!,url).toString());r.session_url=url}
         if(post.read_only){await save({...r,intent:undefined,detail:'채널 설정이 바뀌어 남은 업로드를 중지했습니다. 접수 세션은 보존했습니다.'},'cancelled');return}
         const match=/^bytes=0-(\d+)$/.exec(probe.headers.get('range')||''),start=match?Number(match[1])+1:0
         if(!Number.isSafeInteger(start)||start<0||start>=total)throw new SocialRemoteError('youtube_resume_offset',true)
@@ -96,6 +97,9 @@ export class SocialTransport {
         const sent=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Type':'video/mp4','Content-Length':String(buffer.length),'Content-Range':`bytes ${start}-${end}/${total}`},body:new Uint8Array(buffer)},'chunk')
         if(sent.ok){await complete(sent);return}
         if(sent.status!==308)throw new SocialRemoteError('youtube_chunk_'+sent.status,true)
-        await save({...r,offset:end+1,intent:undefined},'uploading')
+        const acknowledged=/^bytes=0-(\d+)$/.exec(sent.headers.get('range')||''),offset=acknowledged?Number(acknowledged[1])+1:0
+        if(!Number.isSafeInteger(offset)||offset<0||offset>end+1)throw new SocialRemoteError('youtube_chunk_offset',true)
+        const location=sent.headers.get('location'),session_url=location?this.session(new URL(location,url).toString()):url
+        await save({...r,session_url,offset,resume_status:308,resume_location:!!location,intent:undefined},'uploading')
     }
 }
