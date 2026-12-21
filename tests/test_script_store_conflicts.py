@@ -278,3 +278,35 @@ def test_production_child_preserves_a_new_candidate_before_propagating_conflict(
     snapshot = next((directory / 'sync-conflicts').iterdir())
     assert json.loads((snapshot / 'remote.json').read_text('utf-8'))['candidate']['script'] == 'remote version'
     assert 'production.result' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('corrupt', [False, True])
+def test_termination_cannot_overwrite_conflict_recovery_or_stop_a_newer_remote_worker(tmp_path, monkeypatch, corrupt):
+    import uuid
+    from test_codex_cloud_chat import record, Store, ID
+    from worker.codex_cloud_chat import CloudExecutor
+    from worker.codex_chat_process import ChatCancelled
+    row = record(); row['mode'] = 'script_generate'; calls = []
+    class Reservations(Store):
+        def get(self, identity):
+            calls.append('get')
+            return {'job': {'id': identity, 'status': 'running', 'worker_id': 'newer-worker', 'ai_chat_request_id': ID}}
+        def save(self, value):
+            calls.append('save'); return 3
+    class Stopped:
+        stopped = True
+    executor = CloudExecutor(row, tmp_path, 'script-fixture', Reservations(row))
+    identity = uuid.uuid5(uuid.UUID(ID), '1').hex
+    path = tmp_path / 'output/codex-local-console' / identity / 'job.json'
+    path.parent.mkdir(parents=True)
+    original = '{broken recovery metadata' if corrupt else json.dumps({'id': identity, 'sync_status': 'conflict', 'sync_conflict': {'expected_revision': 1}})
+    path.write_text(original, encoding='utf-8')
+    def stream(*args):
+        executor._owners[(ID, 1)] = Stopped()
+        raise ChatCancelled()
+        yield
+    monkeypatch.setattr(executor, 'stream', stream)
+    executor.execute()
+    assert executor.task['state'] == 'cancelled'
+    assert calls == []
+    assert path.read_text(encoding='utf-8') == original

@@ -249,16 +249,21 @@ class CloudExecutor(LocalChat):
                 # Retain a partial candidate, but never leave a cancelled child marked running.
                 job_id=uuid.uuid5(uuid.UUID(identity),str(attempt)).hex
                 try:
-                    bundle=self.store.get(job_id)
-                    if bundle['job'].get('ai_chat_request_id')==identity and bundle['job']['status'] in ('running','queued'):
-                        bundle['job'].update(status='interrupted',stage='AI채팅 실행 종료 · 부분 결과 보존',updated_at=time.time())
-                        revision=self.store.save(bundle)
-                        bundle['job']['storage_revision']=revision
-                        target=self.workspace/'output/codex-local-console'/job_id/'job.json'
-                        target.parent.mkdir(parents=True,exist_ok=True)
-                        temporary=target.with_suffix('.chat-stop.tmp')
-                        temporary.write_text(json.dumps(bundle['job'],ensure_ascii=False),encoding='utf-8')
-                        temporary.replace(target)
+                    from worker.script_store_recovery import can_reconcile_child
+                    directory=self.workspace/'output/codex-local-console'/job_id
+                    if not can_reconcile_child(directory):
+                        logging.warning('Script child conflict recovery retained; remote termination skipped (%s)',identity)
+                    else:
+                        bundle=self.store.get(job_id)
+                        if bundle['job'].get('ai_chat_request_id')==identity and bundle['job']['status'] in ('running','queued'):
+                            bundle['job'].update(status='interrupted',stage='AI채팅 실행 종료 · 부분 결과 보존',updated_at=time.time())
+                            revision=self.store.save(bundle)
+                            bundle['job']['storage_revision']=revision
+                            target=self.workspace/'output/codex-local-console'/job_id/'job.json'
+                            target.parent.mkdir(parents=True,exist_ok=True)
+                            temporary=target.with_suffix('.chat-stop.tmp')
+                            temporary.write_text(json.dumps(bundle['job'],ensure_ascii=False),encoding='utf-8')
+                            temporary.replace(target)
                 except ValueError:pass  # A failed initial reservation has no child record.
                 except Exception:logging.warning('Script child termination record needs recovery (%s)',identity)
 
