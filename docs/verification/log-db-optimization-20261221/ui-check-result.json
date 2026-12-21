@@ -1,0 +1,27 @@
+{
+  "source_commit": "4f7303048fd7e5e7156c6039ef54673c3dff7561",
+  "physical_root": "C:\\Users\\kimse\\.codex\\tmp\\log-db-prep-20261221-4f730304",
+  "status": "passed",
+  "checks": [
+    {
+      "command": [
+        "node",
+        "--check",
+        "worker/codex_console/management.js"
+      ],
+      "exit_code": 0,
+      "output": ""
+    },
+    {
+      "command": [
+        "node",
+        "tests/script-worker-history-ui.test.cjs"
+      ],
+      "exit_code": 0,
+      "output": "history UI failure classification and list preservation passed"
+    }
+  ],
+  "source_sha256": "1d8af4fa67fd6422c24b1537a4a84a743398862a3f2d25ede43b1d9da9ccb5f9",
+  "network_requests": false,
+  "deployed": false
+}

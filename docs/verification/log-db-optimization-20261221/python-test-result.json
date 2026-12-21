@@ -1,0 +1,25 @@
+{
+  "source_commit": "4f7303048fd7e5e7156c6039ef54673c3dff7561",
+  "status": "passed",
+  "exit_code": 0,
+  "passed": 65,
+  "started_at": "2026-12-21T11:13:52.606761+00:00",
+  "finished_at": "2026-12-21T11:14:02.330682+00:00",
+  "interpreter": "C:\\Program Files\\Python313\\python.exe",
+  "physical_root": "C:\\Users\\kimse\\.codex\\tmp\\log-db-prep-20261221-4f730304",
+  "source_module": "C:\\Users\\kimse\\.codex\\tmp\\log-db-prep-20261221-4f730304\\worker\\script_worker_store.py",
+  "external_network_blocked": true,
+  "test_credentials_only": true,
+  "test_files": [
+    "tests/test_script_store_conflicts.py",
+    "tests/test_script_store_retry.py",
+    "tests/test_script_worker_store.py",
+    "tests/test_scene_video_prompt_worker.py",
+    "tests/test_script_history_cache.py",
+    "tests/test_script_worker_media.py",
+    "tests/test_codex_chat_production.py::test_script_child_keeps_full_request_and_durable_result",
+    "tests/test_codex_chat_production.py::test_already_stopped_cancel_ack_releases_script_reservation_and_local_copy"
+  ],
+  "log_sha256": "a5f98464fe06ce8d45d17400a308a450af14e3068f7db8176dd6ebbfae888583",
+  "deployed": false
+}
