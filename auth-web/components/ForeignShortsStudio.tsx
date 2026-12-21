@@ -18,7 +18,7 @@ export default function ForeignShortsStudio({headers}:{headers:Record<string,str
   try{settings=foreignShortsSettings({contract:FOREIGN_SHORTS_CONTRACT,source_url:url,language,target_seconds:seconds,video_count:count,framing,original_audio:'mute',publish:'save_only'})}catch(e){setError((e as Error).message);return}
   const body=JSON.stringify({settings,confirmed:true});if(request.current.body!==body)request.current={id:crypto.randomUUID(),body}
   inFlight.current=true;setBusy(true)
-  try{const r=await fetch('/api/std/foreign-shorts',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({...JSON.parse(body),id:request.current.id})}),d=await r.json();if(!r.ok)throw Error(d.error);setNotice(d.reused?'같은 설정의 기존 작업을 열었습니다.':'재편집을 접수했습니다. 이 화면을 닫아도 연결된 워커가 진행합니다.');await refresh()}
+  try{const r=await fetch('/api/std/foreign-shorts',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({...JSON.parse(body),id:request.current.id})}),d=await r.json();if(!r.ok)throw Error(d.error);request.current={id:'',body:''};setNotice(d.reused?'같은 설정의 기존 작업을 열었습니다.':'재편집을 접수했습니다. 이 화면을 닫아도 연결된 워커가 진행합니다.');await refresh()}
   catch(e){setError(e instanceof Error?e.message:'재편집 요청 실패')}finally{inFlight.current=false;setBusy(false)}
  }
  async function control(job:Job,action:string){if(inFlight.current)return;inFlight.current=true;setBusy(true);setError('');try{const r=await fetch('/api/std/foreign-shorts',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id:job.id,expected_revision:job.revision,action})}),d=await r.json();if(!r.ok)throw Error(d.error);await refresh()}catch(e){setError((e as Error).message)}finally{inFlight.current=false;setBusy(false)}}

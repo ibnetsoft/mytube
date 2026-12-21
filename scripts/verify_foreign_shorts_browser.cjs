@@ -10,6 +10,8 @@ await page.getByLabel('토픽 영상 모드').selectOption('foreign_shorts');awa
 if(requests[0].settings.language!=='ja'||requests[0].settings.video_count!==1||requests[0].settings.source_kind!=='video')throw Error('Single-video language lost')
 await page.getByLabel('해외 채널 또는 영상 URL').fill('https://youtube.com/@Blender');await page.getByLabel('재편집 출력 언어').selectOption('ko');await page.getByLabel('채널 처리 개수').selectOption('3');await page.getByRole('button',{name:'이 설정으로 쇼츠 재편집 시작',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('article').length>=2)
 if(requests.length!==2||requests[1].settings.video_count!==3||requests[1].settings.language!=='ko')throw Error('Channel batch settings lost')
+await page.getByRole('button',{name:'이 설정으로 쇼츠 재편집 시작',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('article').length>=3)
+if(requests.length!==3||requests[1].id===requests[2].id)throw Error('Successful starts must release their transport ID for later fresh channel runs')
 await page.screenshot({path:path.join(out,'foreign-shorts.png'),fullPage:true});await page.getByLabel('토픽 영상 모드').selectOption('shopping_shorts');await page.getByLabel('쇼핑쇼츠 기존 화면').waitFor();if(await page.getByLabel('해외 채널 또는 영상 URL').count())throw Error('Foreign form leaked into shopping');if(errors.length)throw Error(errors.join('\n'));fs.writeFileSync(path.join(out,'result.json'),JSON.stringify({validated_requests:2,separate_from_shopping:true,page_errors:errors,production_writes:0},null,2));console.log('Browser: separate foreign/video/channel/KO/JA flows verified; production writes 0.')}
 finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
