@@ -75,7 +75,7 @@ function jsonldCatalog(product:any,url:string,at:string):SourceVariantCatalog|nu
     return finish({adapter:'jsonld_product_group',complete,variants,photos,issues})
 }
 
-function shopifyCatalog(p:any,url:string,at:string):SourceVariantCatalog|null{
+export function shopifyCatalog(p:any,url:string,at:string):SourceVariantCatalog|null{
     if(!p?.id||!p.title||!Array.isArray(p.variants)||!Array.isArray(p.options))return null
     const names=p.options.map((v:any)=>axis(typeof v==='object'?v.name:v)),variants:CommerceVariant[]=[],photos:Photo[]=[]
     for(const s of p.variants){const key=id(s.id);if(!key)throw new ProductReadError('원본 SKU 번호를 확인하지 못했습니다.','incomplete_variants');const values=Array.isArray(s.options)?s.options:names.map((_:any,i:number)=>s['option'+(i+1)]),options=names.map((name:string,i:number)=>({name,value:clean(values[i])})).filter((o:any)=>!(names.length===1&&o.name==='Title'&&o.value==='Default Title'))

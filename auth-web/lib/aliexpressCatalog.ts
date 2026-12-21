@@ -2,6 +2,7 @@ import {load} from 'cheerio'
 import {createHash} from 'node:crypto'
 import {ProductReadError,publicProductUrl} from './shoppingProductSource'
 import {sourceVariant,finishSourceCatalog,type SourceVariantCatalog} from './commerceSourceVariants'
+import {productVideoCandidates} from './shoppingSourceVideo'
 import {aliexpressItemId} from './aliexpressApi'
 
 const list=(v:any,k:string)=>Array.isArray(v)?v:Array.isArray(v?.[k])?v[k]:v?.[k]?[v[k]]:[]
@@ -33,5 +34,5 @@ export function aliexpressCatalog(response:any,url:string,options:{country:strin
     for(const value of images){const u=image(value,url);if(u)catalog.photos.push({url:u,variant_ids:all,role:'product_overview'})}
     const finished=finishSourceCatalog(catalog),facts:any[]=[{id:'name',field:'name',value:name,source:'aliexpress_official_api:subject'},{id:'description',field:'description',value:text($.text(),2400),source:'aliexpress_official_api:detail'}].filter(f=>f.value)
     for(const p of list(result.ae_item_properties,'ae_item_property').slice(0,20)){const n=text(p.attr_name,100),v=text(p.attr_value,1000);if(n&&v)facts.push({id:'property-'+facts.length,field:/^(?:brand|브랜드)$/i.test(n)?'brand':/^(?:material|소재)$/i.test(n)?'material':'specification',value:/^(?:brand|브랜드|material|소재)$/i.test(n)?v:n+': '+v,source:'aliexpress_official_api:item_properties'})}
-    return{source:{requested_url:url,final_url:url,fetched_at:at,content_type:'application/json',acquisition:'aliexpress_official_api',sha256:createHash('sha256').update(JSON.stringify(result)).digest('hex'),country:options.country,currency:options.currency,language:options.language},product:{name,evidence:facts,images:finished.photos.map(p=>p.url),unknown_fields:[]},variant_catalog:finished}
+    return{source:{requested_url:url,final_url:url,fetched_at:at,content_type:'application/json',acquisition:'aliexpress_official_api',sha256:createHash('sha256').update(JSON.stringify(result)).digest('hex'),country:options.country,currency:options.currency,language:options.language},product:{name,evidence:facts,video_candidates:productVideoCandidates(list(result.ae_multimedia_info_dto?.ae_video_dtos,'ae_video_d_t_o'),url),images:finished.photos.map(p=>p.url),unknown_fields:[]},variant_catalog:finished}
 }

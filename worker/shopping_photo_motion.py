@@ -29,14 +29,14 @@ def render_photo_motion(source,directory,spec):
  command=[imageio_ffmpeg.get_ffmpeg_exe(),'-y','-v','error','-threads','2','-filter_threads','2','-i',str(source),'-vf',vf,'-frames:v',str(frames),'-an','-c:v','libx264','-threads','2','-preset','fast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(target)]
  subprocess.run(command,check=True,capture_output=True,timeout=180,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
  import cv2,numpy as np
- cap=cv2.VideoCapture(str(target));actual_frames=0;first=last_frame=None
- while True:
-  ok,frame=cap.read()
-  if not ok:break
-  small=cv2.resize(frame,(270,480))
-  if first is None:first=small
-  last_frame=small;actual_frames+=1
- cap.release()
+ reader=imageio_ffmpeg.read_frames(str(target),input_params=['-threads','2'],output_params=['-threads','2']);actual_frames=0;first=last_frame=None
+ try:
+  meta=next(reader);w,h=meta['size']
+  for raw in reader:
+   frame=np.frombuffer(raw,dtype=np.uint8).reshape(h,w,3);small=cv2.resize(frame,(270,480))
+   if first is None:first=small
+   last_frame=small;actual_frames+=1
+ finally:reader.close()
  if actual_frames!=frames or first is None:raise ValueError('상품 사진 영상의 실제 프레임 수가 다릅니다.')
  changed=int(np.count_nonzero(np.max(np.abs(first.astype(np.int16)-last_frame.astype(np.int16)),axis=2)>3))
  if changed<100:raise ValueError('계획한 카메라 이동이 실제 출력에서 판독되지 않습니다.')

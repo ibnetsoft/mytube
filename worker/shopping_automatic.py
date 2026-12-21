@@ -32,6 +32,7 @@ def settings_for(value, message, owner=None):
     seconds = shopping.get('target_seconds')
     if type(seconds) is not int or not 10 <= seconds <= 180 or shopping.get('paid_voice_review') is not False or shopping.get('music') != 'none':
         raise ValueError('Invalid automatic shopping scope')
+    if shopping.get('source_video_policy') is not None and shopping.get('source_video_policy') not in ('auto','images_only'):raise ValueError('Invalid original-video policy')
     original=shopping.get('source_strategy')=='product_originals'
     if shopping.get('image_count') is not None and (type(shopping['image_count']) is not int or not (1 if original else 4) <= shopping['image_count'] <= (24 if original else 6)):
         raise ValueError('Invalid shopping image count')
@@ -67,6 +68,9 @@ def settings_for(value, message, owner=None):
 def shot_scope_task(request, workflow):
     scope=(request.get('web_brief') or {}).get('shopping_automation') or {}
     product_plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_product_visual_plan')
+    if product_plan and product_plan.get('strategy')=='original_video_first':
+        from worker.shopping_source_video import DIRECTIVE
+        return DIRECTIVE+'\nFrozen product shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene per exact scene_id. source_video shots use the reviewed native source intervals; photo-only shots use source-photo motion. AI selections remain false. Keep labels editable and preserve approved audio.'
     if product_plan:
         from worker.shopping_product_visuals import DIRECTIVE
         return DIRECTIVE+'\nFrozen original-photo shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene/image cut per source shot in exact scene_id order. AI video selections must exactly match ai_video=true; every other shot is source-photo camera motion, never an unchanged static hold. AE text remains editable. No music/SFX.'
@@ -122,6 +126,8 @@ def prepare_media(report, request, runner, identity):
     directory=ROOT/'output/codex-local-console'/identity/'product-sources'
     directory.mkdir(parents=True,exist_ok=True)
     candidates=[]
+    from worker.shopping_source_video import enabled as source_video_enabled,acquire as acquire_source_videos
+    source_videos=acquire_source_videos(report,directory) if source_video_enabled(request) else []
     locations={}
     catalog=(request.get('web_brief') or {}).get('commerce_product')
     if catalog and (request.get('web_brief') or {}).get('commerce_source_owner'):
@@ -149,6 +155,9 @@ def prepare_media(report, request, runner, identity):
         except (ValueError, OSError) as exc:
             # A failed candidate is not an approved reference. Other source photos may work.
             continue
+    if source_videos:
+        from worker.shopping_source_video import prepare_plan as prepare_video_plan
+        if prepare_video_plan(report,source_videos,candidates,runner,identity,request):return
     if not candidates:
         raise ValueError('상품 사진을 읽지 못했습니다. 공개 상품 URL 또는 상품 사진이 있는 상세정보를 확인하세요.')
     from worker.shopping_product_visuals import source_first,prepare_plan

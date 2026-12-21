@@ -109,5 +109,7 @@ def stage_task(report):
     assets=report.get('shopping_asset_plan')
     from worker.shopping_product_visuals import DIRECTIVE as PRODUCT_DIRECTIVE
     product=report.get('shopping_product_visual_plan')
+    if product and product.get('strategy')=='original_video_first':
+        from worker.shopping_source_video import DIRECTIVE as PRODUCT_DIRECTIVE
     from worker.shopping_ugc import DIRECTIVE as UGC_DIRECTIVE
     return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')+ ('\n'+PRODUCT_DIRECTIVE+'\n'+json.dumps(product,ensure_ascii=False) if product else '')+ ('\n'+UGC_DIRECTIVE if plan.get('ugc') else '')) if plan else ''

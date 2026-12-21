@@ -26,8 +26,9 @@ export const generationMime = 'application/vnd.air.scene-video-generation-flow+j
 // Legacy Flow consumers enforce landscape input. Keep apparel requests invisible
 // to those consumers rather than allowing a racing worker to reject portrait jobs.
 export const shoppingGenerationMime = 'application/vnd.air.shopping-scene-video-generation-flow+json'
-export const generationMimes = [generationMime, shoppingGenerationMime, legacyGenerationMime]
-export const generationMimeFor = (project:any) => productVisualPlan(project)||shoppingMotionPolicy(project)?.prepare_from_current_source === true ? shoppingGenerationMime : generationMime
+export const sourceVideoGenerationMime='application/vnd.air.shopping-source-video-edit+json'
+export const generationMimes = [generationMime, shoppingGenerationMime, sourceVideoGenerationMime, legacyGenerationMime]
+export const generationMimeFor = (project:any) => productVisualPlan(project)?.strategy==='original_video_first'?sourceVideoGenerationMime:productVisualPlan(project)||shoppingMotionPolicy(project)?.prepare_from_current_source === true ? shoppingGenerationMime : generationMime
 
 async function access(req: Request, id: string, number: number) {
     const auth = await requireStdUser(req)
@@ -169,7 +170,7 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
                 shopping_motion_preservation:shoppingMotionManifest(project.data,source.image,instructions,existing)} : {}),
             ...(productVideo?{shopping_product_motion:{...productVideo,source:undefined,source_image_sha256:sha256}}:{}),
             ...(generate ? { provider:productVideo?.engine||'flow',references,
-                ...(mime===shoppingGenerationMime?{execution_scope:productVideo?'shopping_product/v1':'shopping_apparel/v1'}:{}),
+                ...([shoppingGenerationMime,sourceVideoGenerationMime].includes(mime)?{execution_scope:productVideo?'shopping_product/v1':'shopping_apparel/v1'}:{}),
                 ...(prepared?.productionRun&&isFlowAllScenes(prepared.productionRun.plan?.settings)?{execution_contract:'flow_chrome_python/v1'}:{}),
                 quality_policy:'anatomy_identity_required_quality_notes_allowed/v1',content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
                 state_asset_id: state?.asset_id || null, scene_duration: Number.isFinite(body.scene_seconds)&&body.scene_seconds>0&&body.scene_seconds<3600

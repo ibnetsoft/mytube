@@ -63,13 +63,17 @@ export async function POST(req:Request){
             ||review.source_photo_motion.source_sha256!==input.source.sha256
             ||review.source_photo_motion.original_product_sha256!==input.shopping_product_motion?.source_sha256
             ||review.source_photo_motion.ai_video_generated!==false))return reply({error:'상품 원본 사진 영상의 실제 제작 근거를 확인하세요.'},422)
+        if(input.provider==='source_product_video'){
+            const r=review?.source_video_edit,v=input.shopping_product_motion?.source_video
+            if(!video||input.execution_scope!=='shopping_product/v1'||r?.contract!=='shopping_source_video_edit/v1'||!['original_video','image_fallback'].includes(r.mode)||r.source_video_sha256!==v?.sha256||r.source_image_sha256!==input.source.sha256||r.output_sha256!==video.sha256||r.ai_video_generated!==false||r.source_audio_included!==false||(r.mode==='original_video'&&(r.native_speed!==true||r.full_frame_retained!==true||r.start_seconds!==v.start_seconds||r.end_seconds>v.end_seconds+.001))||(r.mode==='image_fallback'&&(!r.reason||r.photo_motion?.source_sha256!==input.source.sha256||r.photo_motion?.original_product_sha256!==input.shopping_product_motion?.source_sha256)))return reply({error:'원본 상품 영상의 실제 편집·대체 근거를 확인하세요.'},422)
+        }
         const ordinaryQualityNotes=input.provider==='flow'&&input.quality_policy==='anatomy_identity_required_quality_notes_allowed/v1'
             &&review?.disposition==='usable_with_quality_notes'&&review.anatomy_passed===true&&review.identity_passed===true
             &&Array.isArray(review.notes)&&review.notes.length>0&&review.notes.length<=30&&review.notes.every((n:unknown)=>typeof n==='string'&&n.trim().length>0&&n.length<=3000)
         if(!video||video.path!==`std-scene-video/${job.data.id}/clip.mp4`||!Number.isInteger(video.size)||video.size<=0||video.size>250*1024*1024
             ||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<360||video.height<360||video.width*video.height>16e6
             ||Math.abs(video.width/video.height-Number(input.aspect.split(':')[0])/Number(input.aspect.split(':')[1]))>.01
-            ||typeof video.duration!=='number'||video.duration<=0||video.duration>(input.provider==='source_photo_motion'?180+2/24:30)||!Number.isFinite(video.duration)
+            ||typeof video.duration!=='number'||video.duration<=0||video.duration>(['source_photo_motion','source_product_video'].includes(input.provider)?180+2/24:30)||!Number.isFinite(video.duration)
             ||!/^[a-f0-9]{64}$/.test(video.sha256||'')||(!ordinaryQualityNotes&&!scopedQualityDelivery&&['passed','anatomy_passed','action_passed','identity_passed'].some(key=>review?.[key]!==true))||review.source_sha256!==input.source.sha256||review.output_sha256!==video.sha256)
             return reply({error:'영상 파일과 실제 출력 검토를 확인하세요.'},422)
         const stored=await getGcsObjectMetadata({bucket:video.bucket,objectPath:video.path})

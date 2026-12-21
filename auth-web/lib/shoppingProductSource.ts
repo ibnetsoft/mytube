@@ -26,7 +26,8 @@ export function publicProductUrl(value: unknown): URL {
     url.hash = ''
     return url
 }
-export async function fetchPublicProduct(value: string, kind:'page'|'image'='page') {
+export async function fetchPublicProduct(value: string, kind:'page'|'image'|'video'|'json'='page') {
+    const max=kind==='video'?64*1024*1024:MAX
     const requested = publicProductUrl(value), deadline = Date.now() + 25000
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000)
     const seen = new Set<string>()
@@ -46,21 +47,21 @@ export async function fetchPublicProduct(value: string, kind:'page'|'image'='pag
                 const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
                     agent: false, signal: controller.signal, family: pinned.family,
                     lookup: ((_name: string, options: { all?: boolean }, callback: (...args: any[]) => void) => options.all ? callback(null, [pinned]) : callback(null, pinned.address, pinned.family)) as any,
-                    headers: { 'User-Agent': 'AIRStudioProductReader/1.0', Accept: kind==='image'?'image/jpeg,image/png,image/webp':'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
+                    headers: { 'User-Agent': 'AIRStudioProductReader/1.0', Accept: kind==='json'?'application/json,text/javascript':kind==='video'?'video/mp4':kind==='image'?'image/jpeg,image/png,image/webp':'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
                 }, res => {
                     const status = res.statusCode || 0, type = String(res.headers['content-type'] || '')
                     if ([301,302,303,307,308].includes(status)) { res.destroy(); resolve({ status, location: res.headers.location, raw: Buffer.alloc(0), type }); return }
-                    if (status !== 200 || !(kind==='image'?/^image\/(jpeg|png|webp)(;|$)/i:/^(text\/html|application\/xhtml\+xml)(;|$)/i).test(type)) { res.destroy(); reject(new ProductReadError('상품 자료에 접근할 수 없습니다. 파일 또는 다른 공개 URL을 사용하세요.', `http_${status}`)); return }
-                    if (Number(res.headers['content-length']) > MAX) { res.destroy(); reject(new ProductReadError('상품 페이지가 분석 용량 제한을 초과했습니다.')); return }
+                    if (status !== 200 || !(kind==='json'?/^(application\/json|text\/javascript|application\/javascript)(;|$)/i:kind==='video'?/^video\/mp4(;|$)/i:kind==='image'?/^image\/(jpeg|png|webp)(;|$)/i:/^(text\/html|application\/xhtml\+xml)(;|$)/i).test(type)) { res.destroy(); reject(new ProductReadError('상품 자료에 접근할 수 없습니다. 파일 또는 다른 공개 URL을 사용하세요.', `http_${status}`)); return }
+                    if (Number(res.headers['content-length']) > max) { res.destroy(); reject(new ProductReadError('상품 페이지가 분석 용량 제한을 초과했습니다.')); return }
                     const chunks: Buffer[] = []; let size = 0
-                    res.on('data', (chunk: Buffer) => { size += chunk.length; if (size > MAX) { res.destroy(new ProductReadError('상품 페이지가 분석 용량 제한을 초과했습니다.')); return } chunks.push(chunk) })
+                    res.on('data', (chunk: Buffer) => { size += chunk.length; if (size > max) { res.destroy(new ProductReadError('상품 페이지가 분석 용량 제한을 초과했습니다.')); return } chunks.push(chunk) })
                     res.on('error', reject)
                     res.on('end', () => {
                         try {
                             let raw = Buffer.concat(chunks)
                             const encoding = String(res.headers['content-encoding'] || '').toLowerCase()
-                            if (encoding === 'gzip') raw = gunzipSync(raw, { maxOutputLength: MAX })
-                            else if (encoding === 'deflate') raw = inflateSync(raw, { maxOutputLength: MAX })
+                            if (encoding === 'gzip') raw = gunzipSync(raw, { maxOutputLength: max })
+                            else if (encoding === 'deflate') raw = inflateSync(raw, { maxOutputLength: max })
                             else if (encoding && encoding !== 'identity') throw new ProductReadError('상품 페이지 압축 형식을 지원하지 않습니다.')
                             resolve({ status, raw, type })
                         } catch { reject(new ProductReadError('상품 페이지 압축 또는 용량을 확인하지 못했습니다.')) }
@@ -74,7 +75,7 @@ export async function fetchPublicProduct(value: string, kind:'page'|'image'='pag
                 url = next; continue
             }
             if (result.status !== 200) throw new ProductReadError('상품 페이지 이동 주소를 확인하지 못했습니다.')
-            return { raw: result.raw, source: { requested_url: requested.href, final_url: url.href, fetched_at: new Date().toISOString(), sha256: createHash('sha256').update(result.raw).digest('hex'), acquisition: kind==='image'?'public_image_no_login':'public_html_no_login', content_type: result.type } }
+            return { raw: result.raw, source: { requested_url: requested.href, final_url: url.href, fetched_at: new Date().toISOString(), sha256: createHash('sha256').update(result.raw).digest('hex'), acquisition: kind==='video'?'public_video_no_login':kind==='image'?'public_image_no_login':'public_html_no_login', content_type: result.type } }
         }
         throw new ProductReadError('상품 페이지 이동 횟수를 초과했습니다.')
     } catch(e) {

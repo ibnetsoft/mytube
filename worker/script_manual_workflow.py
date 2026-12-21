@@ -164,6 +164,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
             details = '' if catalog else provided_details(request['web_brief'])
             fingerprint = catalog_fingerprint(catalog) if catalog else input_fingerprint(url, details)
             saved = workflow.get('shopping_product_analysis') or {}
+            from worker.shopping_source_video import enabled as source_video_enabled
+            new_source_video=source_video_enabled(request)
             expected_selection = selection(request['web_brief'].get('shopping_production'))
             changed_plan = (saved['shopping_video_plan']['selection'] != expected_selection if saved.get('shopping_video_plan')
                             else expected_selection != selection())
@@ -171,14 +173,15 @@ def generate(index, request, workflow, identity, notify, runner=None):
             saved_product_plan=saved.get('shopping_product_visual_plan')
             effective_count=image_count if image_count is not None else len(saved_product_plan['shots']) if saved_product_plan else None
             changed_assets=selection_changed(saved,request['web_brief'].get('shopping_asset_selection')) or (saved.get('shopping_shot_scope') or {}).get('image_count') != effective_count
-            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != fingerprint or changed_plan or changed_assets:
+            if saved.get('contract') != CONTRACT or saved.get('input_fingerprint') != fingerprint or changed_plan or changed_assets or new_source_video and saved.get('source_video_reader')!=1:
                 if index != 0:
                     raise ProductSourceError('상품 URL이 바뀌었거나 분석 근거가 없습니다. 대본 단계부터 상품 정보를 확인하세요.')
                 workflow['shopping_product_analysis'] = analyze_catalog(catalog, runner, identity, notify,
                     shopping_production=request['web_brief'].get('shopping_production'),
                     shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'), image_count=image_count) if catalog else analyze_product(url, runner, identity, notify,
                     provided_details=details, shopping_production=request['web_brief'].get('shopping_production'),
-                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'), image_count=image_count)
+                    shopping_asset_selection=request['web_brief'].get('shopping_asset_selection'), target_seconds=(request.get('shorts_production') or {}).get('target_seconds'), image_count=image_count,**({'source_video_auto':True} if new_source_video else {}))
+                if new_source_video:workflow['shopping_product_analysis']['source_video_reader']=1
             from worker.shopping_automatic import prepare_media
             prepare_media(workflow['shopping_product_analysis'],request,runner,identity)
             apply(request, workflow['shopping_product_analysis'])

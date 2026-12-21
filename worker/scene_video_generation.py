@@ -115,25 +115,24 @@ def prepare_video(raw,directory,spec):
     try:info=next(reader)
     finally:reader.close()
     duration=float(info['duration'])
-    target_duration=float(spec['scene_duration']) if spec.get('provider')=='source_photo_motion' else min(float(spec['duration']),float(spec.get('scene_duration') or spec['duration']))
+    target_duration=float(spec['scene_duration']) if spec.get('provider') in ('source_photo_motion','source_product_video') else min(float(spec['duration']),float(spec.get('scene_duration') or spec['duration']))
     if duration+.1<target_duration:raise VideoNeedsAttention('생성 영상이 요청 길이보다 짧습니다. 반복이나 늘리기로 대체하지 않았습니다.')
     a,b=map(int,spec['aspect'].split(':'))
     if spec.get('state_asset_id') and (a,b)!=(16,9):raise VideoNeedsAttention('이 상태 컷 영상은 16:9 형식이 필요합니다.')
     width,height={(16,9):(1280,720),(9,16):(720,1280),(1,1):(960,960)}[(a,b)]
-    if spec.get('provider')=='source_photo_motion' and (a,b)==(9,16):width,height=1080,1920
+    if spec.get('provider') in ('source_photo_motion','source_product_video') and (a,b)==(9,16):width,height=1080,1920
     target=directory/'clip.mp4'
-    if spec.get('provider')=='source_photo_motion':
+    if spec.get('provider') in ('source_photo_motion','source_product_video'):
         # Already rendered on the exact24fps clock. Fractional -t transcoding
         # used to drop the guard frame needed by cumulative final cut boundaries.
         # Keep actual source frames; final composition trims them on its clock.
         import cv2,math
-        cap=cv2.VideoCapture(str(raw));count=0;rate=cap.get(cv2.CAP_PROP_FPS)
-        while True:
-            ok,frame=cap.read()
-            if not ok:break
-            if frame.shape[:2]!=(height,width):raise ValueError('상품 원본 영상의 실제 프레임 크기가 다릅니다.')
-            count+=1
-        cap.release()
+        frames_reader=imageio_ffmpeg.read_frames(str(raw),input_params=['-threads','2'],output_params=['-threads','2']);count=0
+        try:
+            meta=next(frames_reader);rate=meta['fps']
+            if meta['size']!=(width,height):raise ValueError('상품 원본 영상의 실제 프레임 크기가 다릅니다.')
+            for pixels in frames_reader:count+=1
+        finally:frames_reader.close()
         if abs(rate-24)>.001 or count<math.ceil(target_duration*24)+1:raise VideoNeedsAttention('상품 원본 영상의 실제 프레임 수가 최종 씬 시계보다 짧습니다.')
         shutil.copyfile(raw,target)
         return target,{'width':width,'height':height,'duration':count/24,'frames':count,'fps':24,'size':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
@@ -366,7 +365,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
         'shopping_motion_policy':spec.get('shopping_motion_policy'),
         'shopping_product_motion':spec.get('shopping_product_motion'),
         **({'review_stage':'silent_visual_base_clip','screen_labels_stage':'separate_editable_final_compositor'} if spec.get('shopping_product_motion') else {}),
-        'source_photo_motion_evidence':spec.get('_source_photo_motion_receipt'),
+        'source_photo_motion_evidence':spec.get('_source_photo_motion_receipt'),'source_video_edit_evidence':spec.get('_source_video_edit_receipt'),
         'protected_motion_evidence':spec.get('_shopping_preservation_report'),
         'production_guidance':guidance,
         'sample_rate_fps':8,'sample_count':len(frames),
@@ -390,6 +389,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
        'preceded by the exact source-eye reference. Use these for small gaze/no-blink review rather than the reduced full-frame samples. '
        'The compositor preserves source-open eyes during excluded donor blinks; inspect the actual resulting pixels and report any remaining defect. '
        'When shopping_product_motion is present, compare the original selected product/color/visible detail with EVERY sample; set product_details_passed=false for any changed or uncertain product geometry. '
+       'For source_video_edit_evidence, inspect this as real seller footage cut at native speed with the full source frame retained; not AI generation. Original source motion is allowed. An image_fallback receipt is photo motion, not a real demonstration. '
        'For source_photo_motion_evidence this is an authored camera move over unchanged source pixels, NOT AI footage or a physical demonstration. '
        'Evaluate action_passed from readable planned camera movement and feature reveal; do not demand moving eyes, a walking model or animated garment. Verify framing keeps the intended feature readable. '
        'When review_stage is silent_visual_base_clip, subtitles, option labels and source notices are separate editable final-compositor layers, intentionally absent from this clip. Do not fail this base-clip review for missing those labels, demand baked lettering, or claim those later layers have been verified. Final output must verify them separately. '
@@ -432,7 +432,13 @@ def generate_and_register(store,runner,job,meta,source,save,current):
                 current,save,meta.get('shopping_motion_preparation'))
         except ValueError as error:
             raise VideoNeedsAttention(str(error)) from error
-    if spec.get('provider')=='source_photo_motion':
+    if spec.get('provider')=='source_product_video':
+        from worker.shopping_source_video import render_source_video
+        if not current():raise VideoNeedsAttention('상품 원본이나 씬 버전이 변경되었습니다.')
+        raw,receipt=render_source_video(source,directory,spec)
+        spec['_source_video_edit_receipt']=receipt
+        save(phase='editing_original_product_video',result={'prompt':spec['existing_prompt'],'generation_method':receipt['mode']})
+    elif spec.get('provider')=='source_photo_motion':
         from worker.shopping_photo_motion import render_photo_motion
         if not current():raise VideoNeedsAttention('상품 원본이나 씬 버전이 변경되었습니다.')
         save(phase='rendering_source_photo_motion',result={'prompt':spec['existing_prompt'],'generation_method':'source_photo_motion'})
@@ -446,7 +452,7 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     prompt=meta['result']['prompt']
     if not current():raise VideoNeedsAttention('씬 내용이 변경되어 영상 생성을 중단했습니다.')
     save(phase='generating_video')
-    if spec.get('provider')=='source_photo_motion':
+    if spec.get('provider') in ('source_photo_motion','source_product_video'):
         pass # The actual authored source clip was rendered above; no model/browser call.
     elif spec.get('provider')=='flow':
         from worker.flow_scene_video import flow_video
@@ -492,6 +498,9 @@ def generate_and_register(store,runner,job,meta,source,save,current):
     if review_spec is not spec:
         review['review_profile_source']={'method':'owned_production_plan','run_id':meta['production_run_id'],
             'source_sha256':spec['source']['sha256'],'output_sha256':info['sha256'],'generation_input_changed':False}
+    if spec.get('_source_video_edit_receipt'):
+        review['source_video_edit']=spec['_source_video_edit_receipt']
+        if spec['_source_video_edit_receipt'].get('mode')=='image_fallback':review['notes']=list(review.get('notes') or [])+['원본 영상 대신 검토된 상품 사진을 사용했습니다: '+spec['_source_video_edit_receipt']['reason']]
     if spec.get('_source_photo_motion_receipt'):
         review['source_photo_motion']=spec['_source_photo_motion_receipt']
     if spec.get('_shopping_preservation_report'):

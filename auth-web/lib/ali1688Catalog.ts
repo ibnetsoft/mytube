@@ -2,6 +2,7 @@ import {load} from 'cheerio'
 import {createHash} from 'node:crypto'
 import {ProductReadError,publicProductUrl} from './shoppingProductSource'
 import {sourceVariant,finishSourceCatalog,type SourceVariantCatalog} from './commerceSourceVariants'
+import {productVideoCandidates} from './shoppingSourceVideo'
 import {ali1688ItemId} from './ali1688Api'
 
 export type Ali1688Options={country:string;price_mode:'wholesale'|'consign';purchase_quantity:number}
@@ -53,5 +54,5 @@ export function ali1688Catalog(raw:any,url:string,options:Ali1688Options,at=new 
     const finished=finishSourceCatalog(c),facts:any[]=[{id:'name',field:'name',value:name},{id:'description',field:'description',value:text($.text())||name},{id:'purchase',field:'source_purchase_status',value:purchaseReady?'ready':'requires_quantity_or_price'},{id:'quantity',field:'source_purchase_quantity',value:String(qty)},{id:'price-mode',field:'source_price_mode',value:options.price_mode},{id:'moq',field:'source_min_order_quantity',value:moq===null?'unknown':String(moq)}].filter(f=>f.value).map(f=>({...f,source:'ali1688_official_api'}))
     for(const a of (Array.isArray(d.productAttribute)?d.productAttribute:[]).slice(0,20)){const n=text(a.attributeNameTrans||a.attributeName,100),value=text(a.valueTrans||a.value,1000);if(n&&value)facts.push({id:'property-'+facts.length,field:/^(brand|品牌|브랜드)$/i.test(n)?'brand':/^(material|fabric name|main fabric composition|面料名称|소재)$/i.test(n)?'material':'specification',value:n+': '+value,source:'ali1688_official_api:attributes'})}
     if(!purchaseReady)finished.issues.push('1688 최소 주문 수량·구매 방식·실제 SKU 단가를 확인해야 합니다. 할인·홍보 가격으로 원가를 대신하지 않습니다.')
-    return{source:{requested_url:url,final_url:url,fetched_at:at,content_type:'application/json',acquisition:'ali1688_official_api',sha256:createHash('sha256').update(JSON.stringify(d)).digest('hex'),country:options.country,currency:'CNY',price_mode:options.price_mode,purchase_quantity:qty},product:{name,evidence:facts,images:finished.photos.map(p=>p.url),unknown_fields:[]},variant_catalog:finished}
+    return{source:{requested_url:url,final_url:url,fetched_at:at,content_type:'application/json',acquisition:'ali1688_official_api',sha256:createHash('sha256').update(JSON.stringify(d)).digest('hex'),country:options.country,currency:'CNY',price_mode:options.price_mode,purchase_quantity:qty},product:{name,evidence:facts,video_candidates:productVideoCandidates([d.mainVideo,d.detailVideo],url),images:finished.photos.map(p=>p.url),unknown_fields:[]},variant_catalog:finished}
 }

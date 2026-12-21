@@ -54,6 +54,7 @@ export function shortsSelectedVideoScenes(project: any): number[] | null {
 }
 export function shortsVideoPromptForScene(project:any, number:number): string {
     const product=productVideoForScene(project,number)
+    if(product?.source_video)return `Re-edit the reviewed original product footage at native speed, interval ${product.source_video.start_seconds}-${product.source_video.end_seconds}s. Retain the full frame and actual product. No AI generation or added audio. ${product.source_video.source_evidence}`
     if(product)return product.video_prompt||`Use only the reviewed source product photo. ${product.camera.kind}; reveal ${product.label||'the visible product'}. No invented product geometry, function or hidden view.`
     if (shortsSelectedVideoScenes(project)?.includes(number) !== true) return ''
     const structure=project.project_payload?.structure || project.pregenerated_structure || project.structure || {}

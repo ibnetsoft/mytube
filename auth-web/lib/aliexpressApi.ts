@@ -1,6 +1,6 @@
 import {createHmac} from 'node:crypto'
 
-export const ALIEXPRESS_READER='commerce_url_options/v2'
+export const ALIEXPRESS_READER='commerce_url_options/v3'
 export const ALIEXPRESS_CALLBACK='/api/commerce/aliexpress/oauth/callback'
 export const ALIEXPRESS_PRODUCT_METHOD='aliexpress.ds.product.get'
 export class AliexpressError extends Error{

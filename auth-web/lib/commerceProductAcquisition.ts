@@ -39,9 +39,9 @@ export async function processCommerceSource(row:any,store=new DomesticRecordStor
     try{const imported=await read(v.url,v.connection_id,{owner:v.owner}),result={...imported,source_receipt:{...imported.source_receipt,execution:'local_public_worker',original_server_error_code:v.server_error_code}};if(!await store.cas(locked,{...v,state:'completed',attempt:v.attempt+1,lease_until:0,result,completed_at:new Date().toISOString()}))return{state:'busy'};return{state:'completed'}}
     catch(e:any){const error=e instanceof ProductReadError?e.message:'공개 상품 원본 사진·저장 경로를 확인하지 못했습니다.';await store.cas(locked,{...v,state:'failed',attempt:v.attempt+1,lease_until:0,error,error_code:e instanceof ProductReadError?e.code:'source_acquisition_failed'});return{state:'failed'}}
 }
-export async function drainCommerceSources(){
+export async function drainCommerceSources(store=new DomesticRecordStore(),read=importCommerceUrl){
     const r=await db.from('global_settings').select('key,value,updated_at').like('key',pointerPrefix+'%').order('updated_at').limit(2).abortSignal(AbortSignal.timeout(10000));if(r.error)throw Error('상품 수집 대기열 조회 실패')
     const results=[]
-    for(const row of r.data||[]){const result=await processCommerceSource(row);results.push(result);if(['completed','failed'].includes(result.state))await db.from('global_settings').delete().eq('key',row.key).eq('updated_at',row.updated_at).abortSignal(AbortSignal.timeout(10000))}
+    for(const row of r.data||[]){const result=await processCommerceSource(row,store,read);results.push(result);if(['completed','failed'].includes(result.state))await db.from('global_settings').delete().eq('key',row.key).eq('updated_at',row.updated_at).abortSignal(AbortSignal.timeout(10000))}
     return{processed:results}
 }

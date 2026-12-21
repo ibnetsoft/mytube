@@ -16,7 +16,8 @@ export function productVisualPlan(project:any):any|null {
 }
 export function productVideoForScene(project:any,number:number) {
     const shot=productVisualPlan(project)?.shots.find((s:any)=>s.scene_number===number)
-    return shot?{...shot,engine:shot.ai_video?'flow':'source_photo_motion'}:null
+    if(shot?.source_video){const v=shot.source_video;if(v.reviewed!==true||!/^[a-f0-9]{64}$/.test(v.sha256||'')||typeof v.url!=='string'||!v.source_evidence||!Number.isFinite(v.start_seconds)||!Number.isFinite(v.end_seconds)||v.start_seconds<0||v.end_seconds<=v.start_seconds||v.end_seconds>v.duration_seconds||shot.ai_video!==false)throw Error('원본 상품 영상의 검토·구간·해시 확인이 필요합니다.')}
+    return shot?{...shot,engine:shot.source_video?'source_product_video':shot.ai_video?'flow':'source_photo_motion'}:null
 }
 /** Editor-owned labels stay separate from the immutable source/AI clip. */
 export function productScreenLabels(project:any,scenes:any[],starts:number[],end:number) {

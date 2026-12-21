@@ -27,6 +27,7 @@ MIME = 'application/vnd.air.scene-video-prompt+json'
 GENERATION_MIME = 'application/vnd.air.scene-video-generation+json'
 FLOW_GENERATION_MIME = 'application/vnd.air.scene-video-generation-flow+json'
 SHOPPING_FLOW_GENERATION_MIME = 'application/vnd.air.shopping-scene-video-generation-flow+json'
+SOURCE_VIDEO_GENERATION_MIME = 'application/vnd.air.shopping-source-video-edit+json'
 TABLE = 'std_project_assets'
 log = logging.getLogger(__name__)
 
@@ -151,7 +152,8 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     # Discover IDs using only small scalar columns. Expand JSON only for these
     # bounded IDs, never scan/decompress unrelated multi-megabyte AE payloads.
     scope = {'or':'(metadata->input->shopping_motion_policy->>prepare_from_current_source.eq.true,metadata->input->>execution_scope.eq.shopping_product/v1)'} if apparel_only else {}
-    pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': 'eq.' + mime,
+    mime_filter='in.('+SHOPPING_FLOW_GENERATION_MIME+','+SOURCE_VIDEO_GENERATION_MIME+')' if apparel_only and generation and provider=='flow' else 'eq.'+mime
+    pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': mime_filter,
         'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20, **scope})
     if not pending:
         return False
@@ -159,7 +161,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     if any(not re.fullmatch(r'[a-f0-9-]{36}', identity) for identity in ids):
         raise ValueError('Invalid queued prompt identity')
     rows, _ = store.request('GET', TABLE, params={'select': 'id,project_id,scene_number,metadata,updated_at',
-        'id': 'in.(' + ','.join(ids) + ')', 'mime_type': 'eq.' + mime, 'status': 'eq.uploaded',
+        'id': 'in.(' + ','.join(ids) + ')', 'mime_type': mime_filter, 'status': 'eq.uploaded',
         'or': f'(metadata->>state.eq.queued,and(metadata->>state.eq.processing,updated_at.lt.{stale}))',
         'order': 'created_at.asc', 'limit': 20})
     row = next((row for row in rows if row.get('metadata', {}).get('kind') == kind

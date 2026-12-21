@@ -16,7 +16,7 @@ def validated_brief(value):
     product = value.get('product') or {}
     variant = next((v for v in product.get('variants', []) if v.get('id') == value.get('variant_id')), None)
     images = [a for a in product.get('assets', []) if value.get('variant_id') in a.get('variant_ids', [])]
-    if product.get('contract') != 'commerce_product/v1' or not product.get('name') or not variant or not images or len(images) > 32:
+    if product.get('contract') != 'commerce_product/v1' or not product.get('name') or not variant or not (images or any(value.get('variant_id') in v.get('variant_ids',[]) for v in product.get('source_videos',[]))) or len(images) > 32:
         raise ProductSourceError('선택 상품·옵션·원본 사진을 확인하세요.')
     for image in images:
         import re
@@ -82,7 +82,7 @@ def analyze_product(value, runner, identity, notify, shopping_production=None, s
     for f in catalog.get('facts', []):
         # A catalog assertion remains seller-provided evidence, never an
         # independently tested benefit, review, price or medical claim.
-        if f['field'] not in ('price', 'stock', 'availability', 'review', 'rating'):
+        if not f['field'].startswith('source_') and f['field'] not in ('price', 'stock', 'availability', 'review', 'rating','offer_price','offer_currency','purchase_cost','margin','commission'):
             fact(f['field'], f['value'], f['id'] + ':' + f['source'])
     for option in variant.get('options', []):
         fact('specification', option['name'] + ': ' + option['value'], 'variant:' + variant['id'])
@@ -97,7 +97,7 @@ def analyze_product(value, runner, identity, notify, shopping_production=None, s
     if color:
         selected['color_code'] = color
     product = {'name': catalog['name'], 'description': catalog.get('description', ''), 'evidence': evidence,
-               'images': images, 'offers': [], 'details': {}, 'selected_options': selected,
+               'images': images, 'source_video_status':next((f['value'] for f in catalog.get('facts',[]) if f['field']=='source_video_status'),None), 'source_videos':[copy.deepcopy(v) for v in catalog.get('source_videos',[]) if variant['id'] in v.get('variant_ids',[])], 'offers': [], 'details': {}, 'selected_options': selected,
                'unknown_fields': [], 'extraction_method': 'seller_catalog_snapshot',
                'limitations': ['seller_provided_not_independently_verified', 'source_photos_require_hash_and_pixel_review']}
     notify('확정 상품·옵션·원본 사진 자료 확인')
