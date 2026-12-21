@@ -1,6 +1,6 @@
 import {socialRequest,SocialRemoteError,type SocialAccount,type SocialApp} from './socialPublishingOAuth'
 import {socialFail,type SocialSettings,type SocialSource} from './socialPublishing'
-export type SocialRemote={intent?:string;session_url?:string;offset?:number;container_id?:string;post_id?:string;publish_id?:string;phase?:string;permalink?:string;detail?:string;attempted_at?:number}
+export type SocialRemote={intent?:string;session_url?:string;offset?:number;container_id?:string;post_id?:string;publish_id?:string;phase?:string;permalink?:string;detail?:string;attempted_at?:number;resume_status?:number;resume_location?:boolean;verified_channel_id?:string;verified_privacy?:string;verified_processing?:string;verified_at?:string}
 export type SocialPost={channel:string;settings:SocialSettings;source:SocialSource;content:{title:string;body:string;caption:string};remote:SocialRemote;tiktok?:any;read_only?:boolean}
 const remoteId=(id:unknown)=>{if(typeof id!=='string'||!/^[A-Za-z0-9_-]{3,128}$/.test(id))throw new SocialRemoteError('provider_missing_id',true);return id}
 export class SocialTransport {
@@ -59,7 +59,7 @@ export class SocialTransport {
         await save({...r,post_id:remoteId(published.id),phase:'readback',intent:undefined},'publishing')
     }
     permalink(provider:string,url:string){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&(provider==='instagram'?['www.instagram.com','instagram.com'].includes(u.hostname):['www.threads.net','threads.net','www.threads.com','threads.com'].includes(u.hostname))}catch{return false}}
-    private async raw(url:string,init:RequestInit){try{return await this.fetcher(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})}catch{throw new SocialRemoteError('youtube_transfer_uncertain',true)}}
+    private async raw(url:string,init:RequestInit,phase:string){try{return await this.fetcher(url,{...init,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(25000)})}catch(e:any){const code=String(e?.cause?.code||e?.code||e?.name||'network'),safe=['UND_ERR_REQ_CONTENT_LENGTH_MISMATCH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_SOCKET','ECONNRESET','ETIMEDOUT','ENOTFOUND','AbortError','TimeoutError'].includes(code)?code:'network';throw new SocialRemoteError(`youtube_${phase}_${safe}`,true)}}
     private session(url:string){const u=new URL(url);if(u.protocol!=='https:'||u.hostname!=='www.googleapis.com'||!u.pathname.startsWith('/upload/youtube/v3/videos')||u.username||u.password)throw new SocialRemoteError('youtube_session_invalid');return u.toString()}
     private async youtube(post:SocialPost,a:SocialAccount,save:(remote:SocialRemote,state:string)=>Promise<void>,range:(s:number,e:number)=>Promise<Buffer>){
         const r={...post.remote},total=post.source.size
@@ -69,7 +69,7 @@ export class SocialTransport {
             if(['failed','terminated'].includes(v.processingDetails?.processingStatus)||['failed','rejected','deleted'].includes(v.status?.uploadStatus))throw new SocialRemoteError('youtube_processing_failed')
             if(v.status?.uploadStatus==='processed'||v.processingDetails?.processingStatus==='succeeded'){
                 if(v.status?.privacyStatus!==post.settings.privacy)throw new SocialRemoteError('youtube_privacy_mismatch')
-                await save({...r,phase:'done',intent:undefined,permalink:`https://www.youtube.com/watch?v=${r.post_id}`,detail:'업로드·처리·계정·공개 범위 확인. Shorts 피드 배치는 플랫폼에서 결정합니다.'},'completed');return
+                await save({...r,phase:'done',intent:undefined,permalink:`https://www.youtube.com/watch?v=${r.post_id}`,verified_channel_id:v.snippet.channelId,verified_privacy:v.status.privacyStatus,verified_processing:v.status.uploadStatus||v.processingDetails?.processingStatus,verified_at:new Date().toISOString(),detail:'업로드·처리·계정·공개 범위 확인. Shorts 피드 배치는 플랫폼에서 결정합니다.'},'completed');return
             }
             await save(r,'processing');return
         }
@@ -77,22 +77,23 @@ export class SocialTransport {
         if(!r.session_url){if(r.intent)throw new SocialRemoteError('youtube_session_result_uncertain',true)
             if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 새 업로드를 중지했습니다.'},'cancelled');return}
             await save({...r,intent:'youtube_session',attempted_at:Date.now()},'uploading')
-            const response=await this.raw('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-Upload-Content-Length':String(total),'X-Upload-Content-Type':'video/mp4'},body:JSON.stringify({snippet:{title:post.content.title,description:post.content.body,categoryId:'22'},status:{privacyStatus:post.settings.privacy,selfDeclaredMadeForKids:post.settings.made_for_kids,containsSyntheticMedia:post.settings.synthetic_media}})})
+            const response=await this.raw('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-Upload-Content-Length':String(total),'X-Upload-Content-Type':'video/mp4'},body:JSON.stringify({snippet:{title:post.content.title,description:post.content.body,categoryId:'22'},status:{privacyStatus:post.settings.privacy,selfDeclaredMadeForKids:post.settings.made_for_kids,containsSyntheticMedia:post.settings.synthetic_media}})},'session')
             if(!response.ok)throw new SocialRemoteError('youtube_session_'+response.status,response.status>=500||response.status===429)
             const url=response.headers.get('location');if(!url)throw new SocialRemoteError('youtube_session_missing',true)
             await save({...r,session_url:this.session(url),phase:'upload',offset:0,intent:undefined},'uploading');return
         }
         const url=this.session(r.session_url)
         const complete=async(response:Response)=>{const raw=await response.text();if(raw.length>262144)throw new SocialRemoteError('youtube_response_size',true);let v:any;try{v=JSON.parse(raw)}catch{throw new SocialRemoteError('youtube_response_invalid',true)};await save({...r,post_id:remoteId(v.id),session_url:undefined,phase:'readback',intent:undefined,offset:total},'processing')}
-        const probe=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Length':'0','Content-Range':`bytes */${total}`},body:''})
+        const probe=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Length':'0','Content-Range':`bytes */${total}`}},'probe')
         if(probe.ok){await complete(probe);return}
         if(probe.status!==308)throw new SocialRemoteError('youtube_resume_'+probe.status,true)
+        r.resume_status=probe.status;r.resume_location=!!probe.headers.get('location')
         if(post.read_only){await save({...r,intent:undefined,detail:'채널 설정이 바뀌어 남은 업로드를 중지했습니다. 접수 세션은 보존했습니다.'},'cancelled');return}
         const match=/^bytes=0-(\d+)$/.exec(probe.headers.get('range')||''),start=match?Number(match[1])+1:0
         if(!Number.isSafeInteger(start)||start<0||start>=total)throw new SocialRemoteError('youtube_resume_offset',true)
         const end=Math.min(total-1,start+8*1024*1024-1),buffer=await range(start,end)
         await save({...r,offset:start,intent:'youtube_chunk'},'uploading')
-        const sent=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Type':'video/mp4','Content-Length':String(buffer.length),'Content-Range':`bytes ${start}-${end}/${total}`},body:new Uint8Array(buffer)})
+        const sent=await this.raw(url,{method:'PUT',headers:{...headers,'Content-Type':'video/mp4','Content-Length':String(buffer.length),'Content-Range':`bytes ${start}-${end}/${total}`},body:new Uint8Array(buffer)},'chunk')
         if(sent.ok){await complete(sent);return}
         if(sent.status!==308)throw new SocialRemoteError('youtube_chunk_'+sent.status,true)
         await save({...r,offset:end+1,intent:undefined},'uploading')
