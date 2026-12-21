@@ -81,16 +81,18 @@ def download(source,directory,ffmpeg,check=lambda:None):
         file=candidates[0]
         if not file.stat().st_size or file.stat().st_size>500*1024**2:raise SourceError('원본 파일 크기를 확인하세요.')
         result={'id':source['id'],'url':source['url'],'title':str(info.get('title') or source['title'])[:200],
-                'duration':float(info['duration']),'file':str(file.resolve()),'sha256':digest(file),'width':info.get('width'),'height':info.get('height')}
+                'duration':float(info['duration']),'file':str(file.resolve()),'sha256':digest(file),'width':info.get('width'),'height':info.get('height'),
+                'channel_id':info.get('channel_id'),'channel_title':str(info.get('channel') or info.get('uploader') or '')[:200]}
         receipt.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8');return result
     except SourceError:raise
     except Exception as exc:raise SourceError('YouTube 원본 다운로드 실패 ('+type(exc).__name__+'). 공개 접근·추출기 연결을 확인하세요. 원본 없이 제작 완료로 처리하지 않았습니다.') from None
 
-def transcript(source,directory,run,check=lambda:None):
+def transcript(source,directory,run,check=lambda:None,allow_empty=False):
     path=Path(directory)/'transcript.json'
     if path.exists():
         result=json.loads(path.read_text(encoding='utf-8'))
-        if result.get('source_sha256')==source['sha256']:return result
+        if result.get('source_sha256')==source['sha256'] and (result.get('segments') or allow_empty):return result
+        if result.get('source_sha256')==source['sha256']:raise SourceError('실제 발화가 없는 원본입니다. 내레이션 없는 템플릿을 선택하세요.')
         raise SourceError('전사와 보관 원본의 연결이 바뀌었습니다.')
     segments=[];language='';method='youtube_captions'
     try:
@@ -103,7 +105,7 @@ def transcript(source,directory,run,check=lambda:None):
                 language=track.language_code;segments=[{'start':float(s.start),'end':min(source['duration'],float(s.start+s.duration)),'text':s.text} for s in track.fetch() if s.text.strip() and s.duration>0 and s.start<source['duration']]
     except Exception:segments=[]
     check()
-    if not segments:
+    if not segments and source.get('has_audio') is not False:
         from faster_whisper import WhisperModel
         audio=Path(directory)/'asr.wav';run(['-y','-i',source['file'],'-vn','-ac','1','-ar','16000',str(audio)])
         model=WhisperModel(os.getenv('AIR_FOREIGN_ASR_MODEL','base'),device='cpu',compute_type='int8')
@@ -112,6 +114,7 @@ def transcript(source,directory,run,check=lambda:None):
             check()
             if s.text.strip():segments.append({'start':float(s.start),'end':float(s.end),'text':s.text.strip()})
         language=info.language;method='local_whisper'
-    if not segments or sum(len(s['text']) for s in segments)>60000:raise SourceError('음성·자막이 없거나 전사 분량이 지원 범위를 초과했습니다. 원본을 확인하세요.')
+    if (not segments and not allow_empty) or sum(len(s['text']) for s in segments)>60000:raise SourceError('음성·자막이 없거나 전사 분량이 지원 범위를 초과했습니다. 원본을 확인하세요.')
+    if not segments:method='no_detected_speech' if source.get('has_audio') is not False else 'no_audio_track'
     result={'source_sha256':source['sha256'],'language':language,'method':method,'segments':segments,'quality_notes':['자동 자막·전사는 오인식이 있을 수 있으며 번역 단계에서 원문 근거를 대조합니다.']}
     path.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8');return result

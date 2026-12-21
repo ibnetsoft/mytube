@@ -10425,7 +10425,7 @@ export default function StdPortalPage() {
                                                 {renderSelectedSceneTransitionPicker(!hasSelectedSubtitleSections)}
                                                 <StdSceneVideoBatchControl key={selectedProject.project.id} projectId={selectedProject.project.id} locale={currentLocale} headers={authedUploadHeaders}
                                                     aspect={outputFormatForProject(selectedProject.project).aspect_ratio}
-                                                    disabled={!canEditWuxiaClip(selectedProject.project.status,Boolean(selectedProject.final_scene_delivery))}
+                                                    disabled={Boolean(selectedProject.project.project_payload?.foreign_style)||!canEditWuxiaClip(selectedProject.project.status,Boolean(selectedProject.final_scene_delivery))}
                                                     selected={selectedSubtitleSceneNumbers.map(number=>{
                                                         const group=displayedSubtitleSceneGroups.find(group=>Number(group.scene_number)===number)
                                                         const scene=selectedProject.scenes.find((s:any)=>Number(s.scene_number)===number)

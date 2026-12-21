@@ -22,7 +22,7 @@ export default function StdOutputFormatControl({ project, locale, disabled, onSa
             <select aria-label={text.title} value={`${format.mode}:${format.aspect_ratio}`} disabled={disabled || locked || busy}
                 className="rounded border border-white/15 bg-[#0d1420] p-1.5" onChange={async event => {
                     const selected = event.target.value
-                    const next: OutputFormat = { version: 1, mode: selected.startsWith('shorts:') ? 'shorts' : 'longform', aspect_ratio: selected.endsWith('9:16') ? '9:16' : '16:9' }
+                    const next: OutputFormat = { version: 1, mode: selected.startsWith('shorts:') ? 'shorts' : 'longform', aspect_ratio: selected.endsWith('1:1')?'1:1':selected.endsWith('9:16') ? '9:16' : '16:9' }
                     setBusy(true); setMessage(''); setError('')
                     try { await onSave(next); setMessage(text.saved) }
                     catch (e: any) { setError(e.message) }
@@ -31,6 +31,7 @@ export default function StdOutputFormatControl({ project, locale, disabled, onSa
                 <option value="longform:16:9">{text.long}</option>
                 <option value="longform:9:16">{text.vertical}</option>
                 <option value="shorts:9:16">{text.shorts}</option>
+                {project.project_payload?.foreign_style&&<option value="shorts:1:1">1:1 · 1080 × 1080</option>}
             </select>
         </label>
         <span className="font-mono text-gray-400">{size.width} × {size.height}</span>

@@ -120,7 +120,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
             if (urlDelivery
                 && (asset.metadata?.gcs_path || asset.metadata?.storage_provider === 'gcs')
                 && await isGcsConfiguredAsync()) {
-                const playbackUrl = await createGcsSignedReadUrl({ bucket: gcsBucket, objectPath: gcsPath, expiresInMinutes })
+                const playbackUrl = await createGcsSignedReadUrl({ bucket: gcsBucket, objectPath: gcsPath, expiresInMinutes,...(url.searchParams.get('download')==='1'?{downloadFileName:asset.file_name||'video.mp4'}:{}) })
                 return NextResponse.json({ url: playbackUrl, expires_at: Date.now() + expiresInMinutes * 60000 }, { headers: deliveryHeaders })
             }
             if (urlDelivery

@@ -9,20 +9,22 @@ def ass_time(seconds):
 def ass_text(text):
     return str(text).replace('\\','＼').replace('{','｛').replace('}','｝').replace('\n',r'\N').replace('\r','')
 
-def write_subtitles(path,timeline,language):
+def write_subtitles(path,timeline,language,height=1920,caption_style='explain',panel=False,title=''):
     font='Noto Sans JP' if language=='ja' else 'Noto Sans KR'
     header=f'''[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
-PlayResY: 1920
+PlayResY: {height}
 WrapStyle: 0
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},64,&H00FFFFFF,&H00FFFFFF,&H00101010,&H90101010,-1,0,0,0,100,100,0,0,1,4,1,2,100,150,240,1
+Style: Default,{font},{56 if caption_style=='minimal' else 64},{'&H007FEAFF' if caption_style in ('playful','steps') else '&H00FFFFFF'},&H00FFFFFF,&H00101010,&H90101010,-1,0,0,0,100,100,0,0,1,4,1,2,80,150,{160 if panel else 110 if height==1080 else 240},1
+Style: Header,{font},58,&H00FFFFFF,&H00FFFFFF,&H00101010,&H90101010,-1,0,0,0,100,100,0,0,1,3,1,8,90,150,160,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 '''
     rows=[]
+    if title and timeline:rows.append(f"Dialogue: 0,0:00:00.00,{ass_time(max(t['end'] for t in timeline))},Header,,0,0,0,,"+ass_text(title[:48]))
     # Keep each source-bound utterance intact; split its display into readable rows.
     for row in timeline:
         text=row['text'];width=17 if language=='ja' else 19

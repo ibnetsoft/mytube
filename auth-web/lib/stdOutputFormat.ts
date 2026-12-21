@@ -1,11 +1,11 @@
 /** Project output is independent of whether camera/effects are enabled. */
-export type OutputAspect = '16:9' | '9:16'
+export type OutputAspect = '16:9' | '9:16' | '1:1'
 export type OutputFormat = { version: 1; mode: 'longform' | 'shorts'; aspect_ratio: OutputAspect }
 
 export function normalizeOutputFormat(value: any): OutputFormat {
     if (value?.version !== 1 || !['longform', 'shorts'].includes(value.mode)
-        || !['16:9', '9:16'].includes(value.aspect_ratio)
-        || (value.mode === 'shorts' && value.aspect_ratio !== '9:16')) {
+        || !['16:9', '9:16', '1:1'].includes(value.aspect_ratio)
+        || (value.mode === 'shorts' && !['9:16','1:1'].includes(value.aspect_ratio))) {
         throw new Error('영상 모드와 출력 비율을 확인해 주세요.')
     }
     return { version: 1, mode: value.mode, aspect_ratio: value.aspect_ratio }
@@ -39,7 +39,7 @@ export function outputFormatForTopic(topic: any): OutputFormat {
 }
 
 export function outputDimensions(aspect: OutputAspect) {
-    return aspect === '9:16' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }
+    return aspect === '9:16' ? { width: 1080, height: 1920 } : aspect === '1:1' ? {width:1080,height:1080} : { width: 1920, height: 1080 }
 }
 
 export function outputSubtitleDefaults(aspect: OutputAspect) {

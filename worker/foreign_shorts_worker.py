@@ -45,7 +45,7 @@ class Job:
     def stage(self,name,detail):
         self.checkpoint(stage=name,detail=detail);print('Foreign Shorts',self.row['id'],name,flush=True)
     def process(self,args,cwd=None,timeout=1800):
-        self.check();process=subprocess.Popen(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.check();self.last_process_error='';process=subprocess.Popen(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         start=time.monotonic()
         try:
             while True:
@@ -53,7 +53,12 @@ class Job:
                 try:out,err=process.communicate(timeout=3);break
                 except subprocess.TimeoutExpired:
                     if time.monotonic()-start>timeout:raise SourceError('현재 미디어 단계의 실행 시간이 초과되었습니다. 보관 파일로 재시도하세요.')
-            if process.returncode:raise SourceError('미디어 처리 실패. 해당 단계의 로컬 실행 기록과 파일을 확인하세요.')
+            if process.returncode:
+                self.last_process_error=err.decode('utf-8',errors='replace').strip().splitlines()[-1] if err.strip() else ''
+                if re.fullmatch(r'[a-f0-9-]{36}',self.row['id']):
+                    log=ROOT/'output/foreign-shorts'/self.row['id']/'process-error.log';log.parent.mkdir(parents=True,exist_ok=True)
+                    with log.open('a',encoding='utf-8') as f:f.write('\n'+str(time.time())+' '+str(self.row.get('stage',''))+'\n'+err.decode('utf-8',errors='replace')[-12000:])
+                raise SourceError('미디어 처리 실패. 해당 단계의 로컬 실행 기록과 파일을 확인하세요.')
             return out,err
         finally:
             if process.poll() is None:
@@ -63,7 +68,13 @@ class Job:
     def bridge(self,directory,action,**values):
         directory=Path(directory);inp=directory/('bridge-'+action+'.json');out=directory/('bridge-'+action+'-result.json')
         save(inp,{'job_id':self.row['id'],'lease_token':self.row['lease_token'],'action':action,**values})
-        self.process(['node',str(ROOT/'scripts/foreign_shorts_media.cjs'),str(inp),str(out)],cwd=ROOT)
+        try:self.process(['node',str(ROOT/'scripts/foreign_shorts_media.cjs'),str(inp),str(out)],cwd=ROOT)
+        except SourceError:
+            message=getattr(self,'last_process_error','')
+            if message.startswith(('웹 ','확정 ','선택','재편집','저장','실제','원본','미리보기','내레이션')):
+                message=re.sub(r'https?://\S+|[A-Za-z]:[\\/]\S+','[로컬 기록 참조]',message)
+                raise SourceError(message[:600]) from None
+            raise
         if not out.exists():raise SourceError('미디어 단계의 저장 영수증이 없습니다.')
         return json.loads(out.read_text(encoding='utf-8'))
 
@@ -122,6 +133,9 @@ def prepare_plan(job,source,transcribed,directory,run,runner=None):
     save(path,{'source_sha256':source['sha256'],'settings_hash':job.row['settings_hash'],'plan':plan});return plan
 
 def execute(job,home=None,ports=None):
+    if job.row['settings'].get('contract')=='foreign_shorts/v2':
+        from worker.foreign_shorts_pipeline import execute_v2
+        return execute_v2(job,home)
     home=Path(home or os.getenv('AIR_FOREIGN_SHORTS_HOME',str(ROOT/'output/foreign-shorts')))
     directory=home/job.row['id'];directory.mkdir(parents=True,exist_ok=True);ffmpeg=ffmpeg_path()
     run=lambda args,**kwargs:job.process([ffmpeg,'-hide_banner',*args],**kwargs)
