@@ -23,6 +23,7 @@ export async function consumeFinalPublication(row:SocialRow,service=new SocialPu
         // Job + queue pointer are durable before removing the event.
         await service.store.remove(locked)
         if(r.job&&run)await service.drain({owner:v.owner},r.job.id)
+        if(r.workflow_id&&run){const {CommerceAutopilotService}=await import('./commerceAutopilotService');await new CommerceAutopilotService().tick({owner:v.owner,external:false},r.workflow_id)}
     }catch(e:any){
         if(e.name==='SocialError'&&[400,404].includes(e.status)){await service.store.remove(locked);return}
         await service.store.cas(locked,{...v,lease_until:0,attempts:(v.attempts||0)+1,due_at:Date.now()+Math.min(3600000,30000*2**Math.min(7,v.attempts||0)),detail:'최종 파일과 채널 연결을 확인한 뒤 다시 시도합니다.'})

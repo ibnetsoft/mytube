@@ -117,6 +117,25 @@ export class DomesticMarketTransport{
         if(market==='coupang'){const r=await this.coupang('/v2/providers/seller_api/apis/api/v1/marketplace/seller-products',credentials,'POST',prepared.payload);if(r.code!=='SUCCESS'||!r.data)throw new DomesticTransportError('creation_rejected');return{external_id:String(r.data),channel_id:null}}
         throw new DomesticTransportError('approved_spec_required')
     }
+    async publicationReceipt(market:'naver'|'coupang',credentials:Record<string,string>,externalId:string,product:CommerceProduct){
+        const inventory=await this.inventory(market,credentials,externalId,product)
+        if(inventory.rows.some(r=>!r.on_sale||r.stock<=0||r.price!==Number(product.variants.find(v=>v.id===r.variant_id)?.price)))return{ready:false,reason:'승인·판매 상태·재고 또는 관리자 계산 판매가 확인 대기',verified_at:new Date().toISOString()}
+        let url=''
+        if(market==='naver'){
+            const token=await this.naverToken(credentials),headers={Authorization:'Bearer '+token},r=await this.response('https://api.commerce.naver.com/external/v2/products/origin-products/'+externalId,{headers}),c=r.smartstoreChannelProduct
+            if(!c?.channelProductNo)throw new DomesticTransportError('channel_product_id_missing')
+            const raw=await this.response('https://api.commerce.naver.com/external/v1/seller/channels',{headers}),channels=(Array.isArray(raw)?raw:raw.channels||[raw]).filter((v:any)=>v.channelType==='STOREFARM'&&(!c.channelNo||String(v.channelNo)===String(c.channelNo)))
+            if(channels.length!==1)throw new DomesticTransportError('store_url_unverified')
+            let base:URL;try{base=new URL(channels[0].url)}catch{throw new DomesticTransportError('store_url_unverified')}
+            if(!['http:','https:'].includes(base.protocol)||!['smartstore.naver.com','brand.naver.com'].includes(base.hostname)||base.username||base.password||base.port||base.search||base.hash||!/^\/[a-zA-Z0-9_-]+\/?$/.test(base.pathname)||!Number(c.channelProductNo))throw new DomesticTransportError('store_url_unverified')
+            url='https://'+base.hostname+base.pathname.replace(/\/$/,'')+'/products/'+inventoryId(c.channelProductNo)
+        }else{
+            const r=await this.coupang('/v2/providers/seller_api/apis/api/v1/marketplace/seller-products/'+externalId,credentials),p=r.data,first=p?.items?.find((v:any)=>v.externalVendorSku===product.variants[0].sku)
+            if(r.code!=='SUCCESS'||String(p?.sellerProductId)!==externalId||p?.vendorId!==credentials.vendor_id||!first||!Number(p.productId)||!Number(first.itemId)||!Number(first.vendorItemId))throw new DomesticTransportError('public_product_id_missing')
+            url=`https://www.coupang.com/vp/products/${inventoryId(p.productId)}?itemId=${inventoryId(first.itemId)}&vendorItemId=${inventoryId(first.vendorItemId)}`
+        }
+        return{ready:true,url,external_id:externalId,verified_at:new Date().toISOString()}
+    }
     async status(market:DomesticMarket,credentials:Record<string,string>,externalId:string,product:CommerceProduct){
         if(!/^\d{1,25}$/.test(externalId))throw new DomesticTransportError('invalid_external_id')
         if(market==='naver'){const token=await this.naverToken(credentials),r=await this.response('https://api.commerce.naver.com/external/v2/products/origin-products/'+externalId,{headers:{Authorization:'Bearer '+token}}),p=r.originProduct||r;if(p.detailAttribute?.sellerCodeInfo?.sellerManagementCode!==product.external_id)throw new DomesticTransportError('product_identity_mismatch');return{state:p.statusType==='SALE'?'on_sale':'submitted',remote_status:String(p.statusType||'UNKNOWN'),verified_at:new Date().toISOString()}}

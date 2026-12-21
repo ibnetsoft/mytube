@@ -31,12 +31,15 @@ export class SocialPublishingService {
         if(b.expected_asset_id&&b.expected_asset_id!==preview.source.asset_id)socialFail('선택된 최종 영상이 바뀌었습니다.',409)
         return this.start(p,{preview_id:preview.preview_id,confirmed:true})
     }
+    async publishSaved(p:Principal,b:any){const owner=this.owner(p),channel=socialChannel(b.channel),current=await this.settings(owner,channel);if(SOCIAL_CHANNELS.find(c=>c.id===channel)!.mode!=='automatic')socialFail('이 플랫폼은 영상별 확인 또는 수동 등록이 필요합니다.',409);if(current.revision!==b.expected_revision)socialFail('통합 작업의 게시 정책이 변경됐습니다.',409);const account=await this.oauth.access(owner,channel as SocialProvider);if(account.id!==b.account_id||account.revision!==b.account_revision)socialFail('통합 작업의 게시 계정이 변경됐습니다.',409);const v=await this.preview(p,b);return this.start(p,{preview_id:v.preview_id,confirmed:true})}
+    async prepareSaved(p:Principal,b:any){const owner=this.owner(p),channel=socialChannel(b.channel),mode=SOCIAL_CHANNELS.find(c=>c.id===channel)!.mode;if(mode==='automatic')return this.publishSaved(p,b);const current=await this.settings(owner,channel);if(current.revision!==b.expected_revision)socialFail('통합 작업의 게시 정책이 변경됐습니다.',409);if(mode!=='manual'){const a=await this.oauth.access(owner,channel as SocialProvider);if(a.id!==b.account_id||a.revision!==b.account_revision)socialFail('통합 작업의 게시 계정이 변경됐습니다.',409)}const preview=await this.preview(p,b);if(mode==='manual')return this.start(p,{preview_id:preview.preview_id,confirmed:true});const row=await this.store.get(socialKey(owner,'previews',socialHash(preview.preview_id)));if(!row)socialFail('게시 확인 자료를 다시 준비하세요.');return{job:this.publicJob(await this.enqueue(owner,this.store.unpack(row),'awaiting_confirmation'))}}
     // Only called with an already committed, owner-bound completion receipt.
     async finalCompleted(owner:string,projectId:string,assetId:string,completedAt:string){
         owner=this.owner({owner});const v=await this.settings(owner,'youtube')
         if(!v.settings.enabled||!v.settings.auto_after_render||!v.enabled_since||!Number.isFinite(Date.parse(completedAt))||Date.parse(completedAt)<=Date.parse(v.enabled_since))return{skipped:true}
         if(!await this.source.transmissionAllowed(owner,projectId))return{skipped:true}
         const source=await this.source.resolve(owner,projectId)
+        if(source.publication_workflow_id)return{skipped:true,workflow_id:source.publication_workflow_id}
         if(source.asset_id!==assetId)return{skipped:true}
         await this.source.bytes(source)
         const account=await this.oauth.access(owner,'youtube'),identity=await this.oauth.identity('youtube',account.access_token)
@@ -50,13 +53,14 @@ export class SocialPublishingService {
     private async notify(owner:string,v:any){
         if(!['completed','failed','needs_reconcile'].includes(v.state))return
         if(v.state==='completed'&&v.channel==='youtube'&&(!v.remote?.verified_at||v.remote?.verified_channel_id!==v.account.id||v.remote?.verified_privacy!==v.settings.privacy))return
-        const id=socialHash([v.id,v.state]);await this.store.insert(socialKey(owner,'notices',id),{id,job_id:v.id,project_id:v.source.project_id,title:v.source.title,state:v.state,detail:v.detail,permalink:v.remote?.verified_at?v.remote?.permalink:null,privacy:v.remote?.verified_privacy||null,created_at:new Date().toISOString(),read_at:null})
+        const id=socialHash([v.id,v.state]);await this.store.insert(socialKey(owner,'notices',id),{id,channel:v.channel,job_id:v.id,project_id:v.source.project_id,title:v.source.title,state:v.state,detail:v.detail,permalink:v.remote?.verified_at?v.remote?.permalink:null,privacy:v.remote?.verified_privacy||null,created_at:new Date().toISOString(),read_at:null})
     }
     async projects(p:Principal){const owner=this.owner(p),r=await supabaseAdmin.from('std_projects').select('id,title,topic_queue_id').eq('employee_email',owner).order('updated_at',{ascending:false}).limit(30).abortSignal(AbortSignal.timeout(10000));if(r.error)socialFail('내 쇼츠 목록 조회에 실패했습니다.',503);const rows=r.data||[];if(!rows.length)return{items:[]}
         const assets=await supabaseAdmin.from('std_project_assets').select('project_id,duration:metadata->>duration_seconds').in('project_id',rows.map(p=>p.id)).eq('metadata->>kind','motion_final').eq('metadata->>width','1080').eq('metadata->>height','1920').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(100).abortSignal(AbortSignal.timeout(10000));if(assets.error)socialFail('영상 규격 목록 조회에 실패했습니다.',503);const ids=new Set((assets.data||[]).filter(a=>Number(a.duration)>0&&Number(a.duration)<=180).map(a=>a.project_id));return{items:rows.filter(p=>ids.has(p.id)).map(p=>({id:p.id,title:p.title,topic_queue_id:p.topic_queue_id}))}
     }
     async preview(p:Principal,b:any){const owner=this.owner(p),channel=socialChannel(b.channel),settings=await this.settings(owner,channel);if(!settings.settings.enabled)socialFail('이 채널의 설정을 저장하고 사용을 켜세요.')
         const source=await this.source.resolve(owner,String(b.project_id||''));await this.source.bytes(source)
+        if(source.publication_workflow_id){const r=await this.store.get(socialKey(owner,'commercereleases',source.publication_workflow_id)),release=r?this.store.unpack(r):null;if(!release||release.revoked||release.asset_id!==source.asset_id||release.sha256!==source.sha256||release.project_id!==source.project_id||release.channels?.[channel]!==settings.revision)socialFail('통합 판매 작업의 마켓 등록·구매 링크 확인 후 발행할 수 있습니다.',409);if(!b.edit)b={...b,edit:release.edit};if(Object.values(release.market_links||{}).some((v:any)=>!b.edit?.body?.includes(v.url)))socialFail('확인된 내 마켓 구매 링크를 게시 본문에 포함하세요.',409)}
         const content=socialContent(settings.settings,source,b.edit),mode=SOCIAL_CHANNELS.find(c=>c.id===channel)!.mode
         let account:SocialAccount|null=null,creator:any=null
         if(mode!=='manual'){account=await this.oauth.access(owner,channel as SocialProvider);const identity=await this.oauth.identity(channel as SocialProvider,account.access_token);if(identity.id!==account.id)socialFail('연결된 게시 계정이 변경됐습니다.',409);if(channel==='tiktok')creator=await this.transport.creator(account)}
@@ -68,6 +72,7 @@ export class SocialPublishingService {
         const row=await this.store.get(socialKey(owner,'previews',socialHash(b.preview_id))),v=row?this.store.unpack(row):null;if(!v||v.expires<Date.now())socialFail('게시 미리보기가 만료됐습니다. 다시 확인하세요.',409)
         const current=await this.settings(owner,v.channel);if(!current.settings.enabled||current.revision!==v.settings_revision)socialFail('게시 설정이 바뀌었습니다. 다시 확인하세요.',409)
         await this.source.verify(owner,v.source)
+        if(v.source.publication_workflow_id){const r=await this.store.get(socialKey(owner,'commercereleases',v.source.publication_workflow_id)),release=r?this.store.unpack(r):null;if(!release||release.revoked||release.asset_id!==v.source.asset_id||release.sha256!==v.source.sha256||release.channels?.[v.channel]!==v.settings_revision)socialFail('통합 판매 작업의 발행 허용 상태가 바뀌었습니다.',409)}
         const mode=SOCIAL_CHANNELS.find(c=>c.id===v.channel)!.mode
         if(mode!=='manual'){const account=await this.oauth.access(owner,v.channel);if(account.id!==v.account.id||account.revision!==v.account.revision)socialFail('게시 계정이 바뀌었습니다. 다시 확인하세요.',409)
             if(v.channel==='tiktok'){if(b.upload_consent!==true||b.music_consent!==true||b.tiktok?.brand_content_toggle&&b.branded_consent!==true)socialFail('TikTok 업로드 동의와 음악 사용 확인에 동의하세요.');const creator=await this.transport.creator(account);this.transport.validateTik({...v,tiktok:b.tiktok},creator,await this.oauth.app(owner,'tiktok'))}
@@ -90,7 +95,7 @@ export class SocialPublishingService {
     }
     private async pointer(owner:string,id:string){const key='air_social_queue_v1:'+socialHash([owner,id]),v={owner,id},row=await this.store.get(key);if(row)await this.store.cas(row,v);else await this.store.insert(key,v)}
     private publicSource(s:SocialSource){return{project_id:s.project_id,asset_id:s.asset_id,sha256:s.sha256,title:s.title,width:s.width,height:s.height,duration:s.duration,size:s.size,video_url:`/api/std/projects/${s.project_id}/assets/file?assetId=${s.asset_id}`}}
-    publicJob(v:any){return{id:v.id,channel:v.channel,state:v.state,revision:v.revision,created_at:v.created_at,due_at:v.due_at,detail:v.detail,source:this.publicSource(v.source),content:v.content,account:v.account,remote:{post_id:v.remote?.post_id,publish_id:v.remote?.publish_id,permalink:v.remote?.permalink,offset:v.remote?.offset,phase:v.remote?.phase,session_received:!!v.remote?.session_url,resume_status:v.remote?.resume_status,resume_location:v.remote?.resume_location,verified_channel_id:v.remote?.verified_channel_id,verified_privacy:v.remote?.verified_privacy,verified_processing:v.remote?.verified_processing,verified_at:v.remote?.verified_at},package:v.state==='manual_ready'?socialBlogPackage(v.settings,v.source,v.content):null}}
+    publicJob(v:any){return{id:v.id,channel:v.channel,state:v.state,revision:v.revision,created_at:v.created_at,due_at:v.due_at,detail:v.detail,workflow_id:v.source.publication_workflow_id,source:this.publicSource(v.source),content:v.content,account:v.account,remote:{post_id:v.remote?.post_id,publish_id:v.remote?.publish_id,permalink:v.remote?.permalink,offset:v.remote?.offset,phase:v.remote?.phase,session_received:!!v.remote?.session_url,resume_status:v.remote?.resume_status,resume_location:v.remote?.resume_location,verified_channel_id:v.remote?.verified_channel_id,verified_privacy:v.remote?.verified_privacy,verified_processing:v.remote?.verified_processing,verified_at:v.remote?.verified_at},package:v.state==='manual_ready'?socialBlogPackage(v.settings,v.source,v.content):null}}
     async cancel(p:Principal,b:any){const owner=this.owner(p),row=await this.job(owner,b.id),v=this.store.unpack(row);if(v.revision!==b.expected_revision)socialFail('게시 상태가 바뀌었습니다. 새로 불러오세요.',409);if(v.lease_until>Date.now()||v.remote?.intent||v.remote?.post_id||v.remote?.publish_id||v.state==='completed')socialFail('이미 플랫폼에 접수된 작업입니다. 결과를 확인하고 해당 플랫폼에서 관리하세요.',409);if(!await this.store.cas(row,{...v,state:'cancelled',revision:v.revision+1,detail:'게시 대기를 취소했습니다.'}))socialFail('게시 상태가 바뀌었습니다.',409);return{state:'cancelled'}}
     private async job(owner:string,id:string){if(!/^[a-f0-9]{64}$/.test(id||''))socialFail('게시 작업을 확인하세요.');const row=await this.store.get(socialKey(owner,'jobs',id));if(!row)socialFail('내 게시 작업을 찾지 못했습니다.',404);return row}
     async process(p:Principal,b:any){return this.run(p,b.id,false,b.reconcile_now===true)}
@@ -126,7 +131,8 @@ export class SocialPublishingService {
             if(!sent){await this.source.verify(owner,v.source);await this.source.bytes(v.source)}
             if(!v.media_url&&v.channel!=='youtube'){const url=await this.source.capability(owner,v.id,v.source,socialOrigin());const next={...v,media_url:url};const saved=await this.store.cas(row,next);if(!saved)socialFail('미디어 전달 상태가 변경됐습니다.',409);row=saved;v=next}
             const previous=socialHash(v.remote||{}),hadPost=!!v.remote?.post_id
-            const allowed=!sent||await this.source.transmissionAllowed(owner,v.source.project_id)
+            let allowed=!sent||await this.source.transmissionAllowed(owner,v.source.project_id)
+            if(v.source.publication_workflow_id){const r=await this.store.get(socialKey(owner,'commercereleases',v.source.publication_workflow_id)),release=r?this.store.unpack(r):null;allowed=allowed&&!!release&&!release.revoked&&release.asset_id===v.source.asset_id&&release.sha256===v.source.sha256}
             await this.transport.step({...v,read_only:!allowed||!settings.settings.enabled||settings.revision!==v.settings_revision} as SocialPost,a,app,v.media_url||'',save,(s,e)=>this.source.range(v.source,s,e))
             const advancing=v.channel==='youtube'&&previous!==socialHash(v.remote||{})&&(v.state==='uploading'||!hadPost&&!!v.remote?.post_id)
             v={...v,lease_until:0,lease:null,next_tick_at:advancing?0:Date.now()+30000,attempts:0};await this.store.cas(row,v)
@@ -143,6 +149,7 @@ export class SocialPublishingService {
         const runs=await this.source.completed(owner,cursor,cursorId);let next={at:cursor,id:cursorId}
         for(const run of runs){let source:SocialSource
             try{source=await this.source.resolve(owner,run.project_id)}catch(e:any){if(e.status===400||e.status===404){next={at:run.updated_at,id:run.id};continue}throw e}
+            if(source.publication_workflow_id){next={at:run.updated_at,id:run.id};continue}
             for(const v of enabled){if(run.updated_at<=v.enabled_since)continue;const mode=SOCIAL_CHANNELS.find(c=>c.id===v.settings.channel)!.mode
                 const summary=mode==='manual'?null:await this.oauth.summary(owner,v.settings.channel),account=summary?.account
                 if(mode!=='manual'&&(!account||!account.app_current))continue

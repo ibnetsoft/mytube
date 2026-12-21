@@ -34,6 +34,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const [nonverbal, setNonverbal] = useState(false)
     const [documentary, setDocumentary] = useState(false)
     const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'shopping_shorts'>('longform')
+    useEffect(()=>{if(new URLSearchParams(window.location.search).has('autopilot_job'))setVideoMode('shopping_shorts')},[])
     const shorts = videoMode !== 'longform'
     const shopping = videoMode === 'shopping_shorts'
     const [busy, setBusy] = useState(false)

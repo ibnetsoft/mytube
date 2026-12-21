@@ -61,6 +61,6 @@ export function validatedCommerceBrief(value:any):CommerceBrief{
 // Stock and prices remain catalog data, never automatic advertising claims.
 export function commerceCreativeSource(brief:CommerceBrief){
     const product=brief.product,variant=product.variants.find(v=>v.id===brief.variant_id)!
-    return{name:product.name,brand:product.brand,category:product.category,description:product.description,facts:product.facts,
+    return{name:product.name,brand:product.brand,category:product.category,description:product.description,facts:product.facts.filter(f=>!['offer_price','offer_currency','source_stock','availability','purchase_cost','margin','commission'].includes(f.field)),
         variant:{id:variant.id,sku:variant.sku,options:variant.options},assets:product.assets.filter(a=>a.variant_ids.includes(variant.id))}
 }

@@ -5345,6 +5345,7 @@ export default function DashboardContent() {
                         <div className="px-10 py-6 border-b border-white/5 bg-black/20 flex flex-col sm:flex-row sm:items-center gap-4">
                             <div className="flex-1">
                                 <h3 className="text-sm font-black text-gray-400 uppercase tracking-[0.2em]">시스템 전역 API 키 &amp; 설정</h3>
+                                <a href="/admin/commerce-autopilot" className="mt-3 inline-block text-sm text-violet-300 underline">상품 자동 판매 · 마진 정책</a>
                                 <p className="text-[10px] text-gray-600 mt-1">서버 공용 키는 개인 키가 없는 유저에게 적용됩니다.</p>
                             </div>
                             {/* 서브 탭 */}

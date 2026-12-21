@@ -30,7 +30,7 @@ export function socialSettings(input:any):SocialSettings {
     if(out.enabled&&SOCIAL_CHANNELS.find(c=>c.id===channel)!.mode==='manual'&&!out.blog_id)socialFail('게시 패키지를 받을 블로그 ID를 입력하세요.')
     return out
 }
-export type SocialSource={project_id:string;asset_id:string;sha256:string;title:string;product_name:string;product_url:string;width:number;height:number;duration:number;size:number;bucket:string;path:string;generation:string;images:{id:string;url:string}[]}
+export type SocialSource={project_id:string;asset_id:string;sha256:string;title:string;product_name:string;product_url:string;width:number;height:number;duration:number;size:number;bucket:string;path:string;generation:string;images:{id:string;url:string}[];publication_workflow_id?:string}
 export function socialContent(settings:SocialSettings,source:SocialSource,edit?:any){
     const render=(s:string)=>s.replace(/\{(title|product_name|product_url)\}/g,(_,k)=>String((source as any)[k]||''))
     const title=text(edit?.title??render(settings.title_template),100,'게시 제목'),body=text(edit?.body??[render(settings.body_template),settings.disclosure,settings.tags].filter(Boolean).join('\n\n'),5000,'게시 본문')

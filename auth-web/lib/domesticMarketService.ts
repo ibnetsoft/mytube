@@ -6,6 +6,7 @@ import {protectYoutubeCredentials,readYoutubeCredentials} from './stdYoutubeChan
 import {ACCOUNT_FIELDS,DOMESTIC_MARKETS,domesticMarket,domesticListingIssues,validatedDomesticListing,type DomesticListing} from './domesticMarketCatalog'
 import {DomesticRecordStore,domesticPrefix,domesticHash,type DomesticStored} from './domesticMarketStore'
 import {DomesticMarketTransport,DomesticTransportError} from './domesticMarketTransport'
+import {loadAutopilotPolicy,adminRegistrationPrices} from './commerceAutopilotPolicy'
 import {classifyCommerceProduct,rankNaverCategories} from './commerceCategoryClassifier'
 import type {CommerceProduct} from './commerceCatalog'
 import {coupangIdentityIssues} from './coupangProductIdentity'
@@ -47,20 +48,22 @@ export class DomesticMarketService{
         if(b.expected_product_revision!==undefined&&b.expected_product_revision!==current.revision)fail('상품 버전이 변경됐습니다. 판매글 설정을 다시 확인하세요.',409)
         if(b.expected_revision!==(prior?.revision||0))fail('판매글 설정이 변경됐습니다. 다시 불러오세요.',409)
         if(b.account_id){const a=await this.account(p,b.account_id);if(a.value.market!==config.market)fail('선택 마켓과 판매자 계정이 다릅니다.')}
-        const next={product_id:current.id,market:config.market,account_id:b.account_id||null,revision:(prior?.revision||0)+1,product_revision:current.revision,config}
+        let registration_pricing:any=null
+        if(b.use_admin_pricing===true){if(!['naver','coupang'].includes(config.market))fail('관리자 가격 정책의 지원 마켓을 확인하세요.');const q=adminRegistrationPrices(current.product,config.market as 'naver'|'coupang',await loadAutopilotPolicy(this.store),b.purchase_costs);registration_pricing={costs:b.purchase_costs,policy_revision:q.policy_revision,policy_hash:q.policy_hash}}
+        const next={product_id:current.id,market:config.market,account_id:b.account_id||null,revision:(prior?.revision||0)+1,product_revision:current.revision,config,registration_pricing}
         const saved=row?await this.store.cas(row,next):await this.store.insert(key,next);if(!saved)fail('판매글 설정이 먼저 변경됐습니다.',409)
         return{listing:next,issues:domesticListingIssues(current.product,config)}
     }
     async preview(p:Principal,b:any){
         const current=await this.product(p,b.product_id);if(!Array.isArray(b.markets)||!b.markets.length||b.markets.length>4||new Set(b.markets).size!==b.markets.length)fail('등록할 국내 마켓을 선택하세요.')
-        const targets=[]
+        const targets:any[]=[]
         for(const name of b.markets){const market=domesticMarket(name),row=await this.store.get(domesticPrefix(p.owner,'listings')+current.id+':'+market)
             if(!row){targets.push({market,name:DOMESTIC_MARKETS[market].name,issues:['마켓 판매글 설정 저장 필요']});continue}
-            const listing=decode(row),issues=domesticListingIssues(current.product,listing.config),account=listing.account_id?await this.account(p,listing.account_id):null
+            const listing=decode(row),pricing=listing.registration_pricing?adminRegistrationPrices(current.product,market as 'naver'|'coupang',await loadAutopilotPolicy(this.store),listing.registration_pricing.costs):null,priced=pricing?.product||current.product,issues=domesticListingIssues(priced,listing.config),account=listing.account_id?await this.account(p,listing.account_id):null
             if(!account)issues.push('판매자 계정 연결 필요');else if(account.value.market!==market||account.value.state!=='authenticated')issues.push('판매자 API 인증 확인 필요')
             if(listing.product_revision!==current.revision)issues.push('상품이 변경됐습니다. 최신 상품으로 판매글 설정을 다시 저장하세요.')
             if(market==='coupang'&&listing.config.coupang?.brand_mode==='named'&&listing.config.coupang.brand_id&&account?.value.state==='authenticated'){try{const brand=await this.cachedBrand(p,account.value,listing.config.coupang.brand_id);issues.push(...coupangIdentityIssues(current.product,listing.config.coupang,brand))}catch{issues.push('쿠팡 공식 브랜드·필수 식별코드 정책 조회 필요')}}
-            targets.push({market,name:DOMESTIC_MARKETS[market].name,account_id:listing.account_id,account_revision:account?.value.revision||null,listing_revision:listing.revision,title:listing.config.title,category_id:listing.config.category_id,issues,config:listing.config})
+            targets.push({market,name:DOMESTIC_MARKETS[market].name,account_id:listing.account_id,account_revision:account?.value.revision||null,listing_revision:listing.revision,title:listing.config.title,category_id:listing.config.category_id,issues,config:listing.config,...(pricing?{priced_product:priced,pricing:{costs:listing.registration_pricing.costs,policy_revision:pricing.policy_revision,policy_hash:pricing.policy_hash,quote:pricing.quote}}:{})})
         }
         const body={product_id:current.id,product_revision:current.revision,product_hash:current.sha256,targets}
         return{...body,preview_hash:domesticHash(body),ready:targets.every(t=>!t.issues.length),summary:{product_name:current.product.name,sku_count:current.product.variants.length,total_stock:current.product.variants.reduce((n:any,v:any)=>n+(v.stock||0),0),variants:current.product.variants.map((v:any)=>({sku:v.sku,options:v.options,price:v.price,currency:v.currency,stock:v.stock})),public_registration:true,voice_generation:false,video_generation:false,video_attachment:'마켓별 영상 첨부는 별도 지원 확인 필요'}}
@@ -75,11 +78,11 @@ export class DomesticMarketService{
             if(linked&&(!prior?.external_id||prior.external_id!==decode(linked).external_id))fail('기존 마켓 상품이 연결돼 있습니다. 가격·재고 동기화를 이용하세요. 중복 신규 등록은 하지 않습니다.',409)
             const identityKey=domesticPrefix(p.owner,'marketidentity')+current.id+':'+target.market,identityClaim=await this.store.insert(identityKey,{mode:'registration',account_id:target.account_id}),identityRow=identityClaim||await this.store.get(identityKey)
             if(!identityRow||decode(identityRow).account_id!==target.account_id||decode(identityRow).mode==='binding'&&(!prior?.external_id||prior.external_id!==decode(identityRow).external_id))fail('기존 판매글 등록·연결이 있습니다. 중복 생성 대신 기존 결과를 확인하세요.',409)
-            const content_hash=domesticHash({product_hash:current.sha256,config:target.config,account_id:target.account_id,account_revision:target.account_revision})
+            const content_hash=domesticHash({product_hash:current.sha256,config:target.config,account_id:target.account_id,account_revision:target.account_revision,...(target.pricing?{pricing:target.pricing}:{})})
             const mayRetry=prior?.state==='failed'&&!prior.external_id&&b.retry_failed===true
             if(prior&&!mayRetry){if(prior.content_hash!==content_hash)fail('이 상품·마켓에 기존 등록 요청이 있습니다. 결과를 확인하세요. 중복 신규 등록은 하지 않습니다.',409);if(['queued','preparing','submitted'].includes(prior.state))await this.store.insert('domestic_market_queue_v1:'+id,{key});items.push(publicJob(prior));continue}
             const snapshot_key=domesticPrefix(p.owner,'snapshots')+id+':'+content_hash,account_key=domesticPrefix(p.owner,'accounts')+target.account_id
-            const snapshot={owner:p.owner,product:current.product,product_id:current.id,product_revision:current.revision,product_hash:current.sha256,config:target.config,account_id:target.account_id,account_revision:target.account_revision}
+            const snapshot={owner:p.owner,product:target.priced_product||current.product,product_id:current.id,product_revision:current.revision,product_hash:current.sha256,config:target.config,account_id:target.account_id,account_revision:target.account_revision,...(target.pricing?{pricing:target.pricing}:{})}
             const frozen=await this.store.insert(snapshot_key,{encrypted:protectYoutubeCredentials(snapshot,secret())});if(!frozen){const old=await this.store.get(snapshot_key);if(!old)fail('상품 원본 저장 확인 실패',503);const saved=readYoutubeCredentials(decode(old).encrypted,secret());if(domesticHash(saved)!==domesticHash(snapshot))fail('기존 등록 스냅샷과 다릅니다. 등록 이력을 확인하세요.',409)}
             const job={id,owner:p.owner,product_id:current.id,product_revision:current.revision,market:target.market,account_id:target.account_id,account_revision:target.account_revision,snapshot_key,account_key,content_hash,preview_hash:preview.preview_hash,state:'queued',attempt:(prior?.attempt||0)+1,external_id:null,channel_id:null,created_at:new Date().toISOString(),error_code:null}
             if(mayRetry)await this.store.insert(domesticPrefix(p.owner,'history')+id+':'+prior.attempt,prior)
@@ -89,6 +92,8 @@ export class DomesticMarketService{
         return{items}
     }
     async jobs(p:Principal){return{items:(await this.store.list(domesticPrefix(p.owner,'jobs'))).map(r=>publicJob(decode(r)))}}
+    async cancelPending(p:Principal,id:string){if(!/^[a-f0-9]{64}$/.test(id))fail('등록 요청을 확인하세요.');const r=await this.store.get(domesticPrefix(p.owner,'jobs')+id);if(!r)fail('내 등록 요청을 찾지 못했습니다.',404);const v=decode(r);if(v.external_id)return{pending:false,accepted:true};if(['sending','needs_reconcile'].includes(v.state))return{pending:true};if(['queued','preparing'].includes(v.state))return{pending:!await this.store.cas(r,{...v,state:'cancelled',cancel_requested:true,lease_until:null})};return{pending:false}}
+    async publicationReceipt(p:Principal,id:string){if(!/^[a-f0-9]{64}$/.test(id))fail('상품 등록 작업을 확인하세요.');const row=await this.store.get(domesticPrefix(p.owner,'jobs')+id);if(!row)fail('내 등록 작업을 찾지 못했습니다.',404);const job=decode(row);if(!job.external_id||!job.verified_at)return{ready:false,reason:'마켓 실제 등록 결과 확인 대기'};const account=await this.account(p,job.account_id),frozen=await this.store.get(job.snapshot_key);if(!frozen||account.value.revision!==job.account_revision)fail('등록 당시 계정·상품 버전을 확인하세요.',409);const source=readYoutubeCredentials(decode(frozen).encrypted,secret());return this.transport.publicationReceipt(job.market,credentials(account.value,p.owner),job.external_id,source.product)}
     async reconcile(p:Principal,b:any){
         if(!/^[a-f0-9]{64}$/.test(b.id||'')||!/^\d{1,25}$/.test(b.external_id||''))fail('등록 요청과 실제 마켓 상품번호를 확인하세요.')
         const row=await this.store.get(domesticPrefix(p.owner,'jobs')+b.id);if(!row)fail('내 마켓 등록 요청을 찾지 못했습니다.',404);const job=decode(row)
@@ -138,6 +143,7 @@ export class DomesticMarketService{
             if(domesticPrefix(frozen.owner,'jobs')+job.id!==key||a.id!==job.account_id||a.market!==job.market||a.revoked_at||a.state!=='authenticated'||a.revision!==job.account_revision)throw new DomesticTransportError('account_changed')
             const values=credentials(a,frozen.owner)
             if(!job.external_id){
+                if(frozen.pricing){const policy=await loadAutopilotPolicy(this.store);if(!policy.enabled||policy.revision!==frozen.pricing.policy_revision||domesticHash(policy)!==frozen.pricing.policy_hash)throw new DomesticTransportError('pricing_policy_changed')}
                 const identityGuard=await this.store.get(domesticPrefix(frozen.owner,'marketidentity')+frozen.product_id+':'+job.market),bound=await this.store.get(domesticPrefix(frozen.owner,'syncbindings')+frozen.product_id+':'+job.market)
                 if(bound||identityGuard&&decode(identityGuard).mode==='binding')throw new DomesticTransportError('existing_listing_linked_no_create')
                 const current=await this.product({owner:frozen.owner,external:false},frozen.product_id);if(current.revision!==frozen.product_revision||current.sha256!==frozen.product_hash)throw new DomesticTransportError('product_changed')

@@ -83,7 +83,7 @@ export async function fetchPublicProduct(value: string, kind:'page'|'image'='pag
     } finally { clearTimeout(timer) }
 }
 
-export function extractShoppingProduct(raw: Buffer, finalUrl: string, providedDetails = '', contentType = ''): ShoppingProduct {
+export function extractShoppingProduct(raw: Buffer, finalUrl: string, providedDetails = '', contentType = '', commerce = false): ShoppingProduct {
     const charset = /charset=["\s']*([\w-]+)/i.exec(contentType)?.[1]
     const $ = loadBuffer(raw, { encoding: { defaultEncoding: 'utf-8', ...(charset ? { transportLayerEncodingLabel: charset } : {}) } }), candidates: any[] = []
     const text = (v: any, limit = 2400) => typeof v === 'string' || typeof v === 'number' ? load(String(v).replace(/<br\s*\/?>/gi,' ')).text().replace(/\s+/g, ' ').trim().slice(0, limit) : ''
@@ -112,8 +112,13 @@ export function extractShoppingProduct(raw: Buffer, finalUrl: string, providedDe
     let description = text(p.description) || meta('og:description') || meta('description')
     if (/^smarter shopping,? better living!?\s*aliexpress\.com\.?$/i.test(description)) description = ''
     add('description', description, p.description ? `${source}:description` : 'meta:description')
-    for (const field of ['category','sku','model','material','size','brand','color','weight','width','height','depth']) for (const v of rows(p[field]).slice(0,6)) add(field, typeof v==='object' ? v?.name || v?.value : v, `${source}:${field}`)
+    for (const field of ['category','sku','model','material','size','brand','color','weight','width','height','depth',...(commerce?['manufacturer','countryOfOrigin','productionDate','gtin14','gtin13','gtin12','gtin8','mpn']:[])]) for (const v of rows(p[field]).slice(0,6)) add(field, typeof v==='object' ? v?.name || v?.value : v, `${source}:${field}`)
     for (const prop of rows(p.additionalProperty).slice(0,20)) if (prop?.name && prop?.value != null) add('specification', `${text(prop.name)}: ${text(prop.value)} ${text(prop.unitText)}`, `${source}:additionalProperty`)
+    const offers=rows(p.offers).filter(o=>o&&typeof o==='object')
+    if(commerce&&offers.length===1){const o=offers[0];if(/^\d+(?:\.\d+)?$/.test(String(o.price??''))&&/^[A-Z]{3}$/.test(String(o.priceCurrency??''))){add('offer_price',o.price,`${source}:offers.price`);add('offer_currency',o.priceCurrency,`${source}:offers.priceCurrency`)}
+        const qty=typeof o.inventoryLevel==='object'?o.inventoryLevel?.value:o.inventoryLevel;if(/^\d+$/.test(String(qty??''))&&Number.isSafeInteger(Number(qty)))add('source_stock',qty,`${source}:offers.inventoryLevel`)
+        if(o.availability)add('availability',o.availability,`${source}:offers.availability`)
+    }
     const extra = text(providedDetails,12000)
     for(let start=0;start<extra.length;start+=2400) evidence.push({ id:`provided-${start/2400+1}`,field:'provided_detail',value:extra.slice(start,start+2400),source:'user_submission:product_details_not_page_verified' })
     const images = new Set<string>()

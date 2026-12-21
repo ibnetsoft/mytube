@@ -28,6 +28,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{
     else if(req.method==='POST'&&path==='process')result=await service.process(p,b)
     else return Response.json({error:'채널 게시 경로를 확인하세요.'},{status:404,headers})
     if(req.method==='POST'&&['start','publish'].includes(path)&&result?.job?.channel==='youtube')waitUntil(service.drain(p,result.job.id).catch(()=>{}))
+    if(req.method==='POST'&&path==='start'&&result?.job?.workflow_id)waitUntil((async()=>{const {CommerceAutopilotService}=await import('@/lib/commerceAutopilotService');const c=new CommerceAutopilotService();await c.platformConfirmed(p,result.job.workflow_id);await c.tick(p,result.job.workflow_id)})().catch(()=>{}))
     return Response.json({...result,...(result?.job?{status_url:'/api/commerce/social/job?id='+result.job.id}:{})},{status:req.method==='POST'&&['start','publish'].includes(path)?202:200,headers})
 }catch(e:any){return Response.json({error:e.name==='SocialError'||e.name==='SocialRemoteError'?e.message:'채널 연결과 게시 자료를 확인하세요.'},{status:e.status||400,headers})}}
 export const GET=handle

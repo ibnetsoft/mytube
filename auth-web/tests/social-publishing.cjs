@@ -114,3 +114,25 @@ test('project cancellation stops remaining accepted upload bytes while preservin
  assert.equal((await s.service.drain(principal,j.id)).job.state,'cancelled')
  const f=sourceFixture();f.p.status='canceled';await assert.rejects(f.reader.resolve(owner,project),e=>e.status===409);assert.equal(await f.reader.transmissionAllowed(owner,project),false)
 })
+
+test('orchestrated finals cannot be auto-discovered or manually published before verified market release',async()=>{
+ const s=fixture(),c=await configure(s,{auto_after_render:true}),workflow='77777777-7777-4777-8777-777777777777'
+ s.reader.resolve=async()=>({...source(),publication_workflow_id:workflow})
+ await assert.rejects(s.service.preview(principal,{channel:'youtube',project_id:project}),/구매 링크/)
+ const event=await s.service.finalCompleted(owner,project,asset,new Date(Date.parse(c.enabled_since)+1000).toISOString());assert.equal(event.workflow_id,workflow);assert.equal((await s.service.state(principal)).jobs.length,0)
+ s.reader.completed=async()=>[{project_id:project,id:project,updated_at:new Date(Date.parse(c.enabled_since)+1000).toISOString()}]
+ await s.service.discover(owner,c.enabled_since);assert.equal((await s.service.state(principal)).jobs.length,0)
+})
+
+test('verified purchase links survive the per-post preview; revoking a commerce release stops queued uploads',async()=>{
+ const s=fixture(),c=await configure(s),workflow='77777777-7777-4777-8777-777777777777',link='https://smartstore.naver.com/own-store/products/123'
+ s.reader.resolve=async()=>({...source(),publication_workflow_id:workflow})
+ const k=key(owner,'commercereleases',workflow);await s.store.insert(k,{project_id:project,asset_id:asset,sha256:source().sha256,channels:{youtube:c.revision},market_links:{naver:{url:link}},edit:{title:'상품 안내',body:'구매 링크 '+link}})
+ const preview=await s.service.preview(principal,{channel:'youtube',project_id:project});assert(preview.content.body.includes(link));assert(!preview.content.body.includes(source().product_url))
+ await assert.rejects(s.service.preview(principal,{channel:'youtube',project_id:project,edit:{title:'상품 안내',body:'다른 링크'}}),/구매 링크/)
+ const j=(await s.service.start(principal,{preview_id:preview.preview_id,confirmed:true})).job
+ const r=await s.store.get(k);await s.store.cas(r,{...s.store.unpack(r),revoked:true})
+ s.transport.step=async(p,a,app,url,save)=>{assert.equal(p.read_only,true);await save({},'cancelled')}
+ assert.equal((await s.service.drain(principal,j.id)).job.state,'cancelled');assert.equal(s.sends(),0)
+ await assert.rejects(s.service.start(principal,{preview_id:preview.preview_id,confirmed:true}),/허용/)
+})

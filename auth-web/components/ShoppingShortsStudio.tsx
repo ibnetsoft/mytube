@@ -6,6 +6,7 @@ import {defaultAssetSelection} from '@/lib/shoppingAssetLibrary'
 import {SHOPPING_AUTOMATION_CONTRACT,SHOPPING_LOOKS,automaticShoppingDuration,shoppingSettingsSummary,type ShoppingVideoSettings} from '@/lib/stdShoppingSettings'
 import ShoppingAssetLibrary from './ShoppingAssetLibrary'
 import CommerceShoppingConnections from './CommerceShoppingConnections'
+import CommerceAutopilotPanel from './CommerceAutopilotPanel'
 
 type Run={id:string;plan_id:string;state:string;stage:string;revision:number;title:string;detail:string;project_id:string|null;video_url:string|null;quality_notes:string[]}
 const stages=[['script','상품 분석·대본'],['images','이미지'],['voice','음성·자막'],['postproduction','영상·커버'],['render','최종 MP4'],['done','완료']]
@@ -51,6 +52,8 @@ export default function ShoppingShortsStudio({headers,locale='ko'}:{headers:Reco
     }
     const input='mt-2 w-full rounded-2xl border border-white/10 bg-white/[.045] px-4 py-3 text-sm text-white outline-none focus:border-violet-400'
     return <section aria-label="쇼핑쇼츠 자동 제작" className="space-y-6">
+        <CommerceAutopilotPanel headers={headers}/>
+        <details className="rounded-2xl border border-white/10 p-4"><summary className="cursor-pointer font-semibold">영상만 제작 · 기존 쇼핑쇼츠 설정</summary>
         <div className="overflow-hidden rounded-[26px] border border-white/10 bg-[#101217] lg:grid lg:grid-cols-[.85fr_1fr]">
             <div className="relative flex flex-col items-center justify-between gap-6 bg-gradient-to-br from-[#353447] via-[#202331] to-[#12151d] p-7 text-center sm:p-10">
                 <div><p className="text-xs font-semibold tracking-[.2em] text-violet-200">AIR STUDIO · SHOPPING SHORTS</p><h2 className="mt-3 text-3xl font-bold sm:text-4xl">상품 링크로<br/><span className="text-violet-300">쇼츠 만들기</span></h2><p className="mt-3 text-sm text-gray-300">상품에 맞는 구성으로, 최종 영상까지 한 번에.</p></div>
@@ -81,6 +84,7 @@ export default function ShoppingShortsStudio({headers,locale='ko'}:{headers:Reco
             </form>
         </div>
         {error&&<p role="alert" className="rounded-xl bg-red-500/10 p-4 text-sm text-red-300">{error}</p>}{notice&&<p role="status" className="rounded-xl bg-emerald-500/10 p-4 text-sm text-emerald-200">{notice}</p>}
+        </details>
         <CommerceShoppingConnections headers={headers}/>
         <section aria-label="내 쇼핑쇼츠 제작" className="rounded-2xl border border-white/10 p-5"><div className="flex items-center justify-between"><h3 className="font-semibold">내 쇼핑쇼츠 제작</h3><button type="button" onClick={()=>void refresh()} className="text-sm text-violet-300">새로고침</button></div>
             {!runs.length&&<p className="py-5 text-sm text-gray-500">상품 URL을 입력하고 첫 쇼핑쇼츠를 만들어보세요.</p>}
