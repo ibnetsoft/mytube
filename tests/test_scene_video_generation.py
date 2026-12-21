@@ -94,6 +94,15 @@ class SceneVideoGenerationTests(unittest.TestCase):
             self.assertAlmostEqual(reviewer.payload['actual_clip_duration_seconds'],1.6,delta=.05)
             self.assertGreater(reviewer.payload['detail_times_seconds'][-1],1.5)
             self.assertTrue((directory/'review-detail-2.png').is_file())
+            class Rejector:
+                def _stage(self,*_):
+                    return dict(passed=False,anatomy_passed=False,action_passed=False,identity_passed=True,notes=['실제 손끝 잘림'])
+            with self.assertRaises(video.VideoOutputRejected) as rejected:
+                video.review_video(Rejector(),'job',{'duration':5,'source':{'sha256':'a'*64},'instructions':'hold'},'source',source,clip,directory,'b'*64)
+            self.assertEqual(rejected.exception.review['disposition'],'rejected')
+            self.assertEqual(rejected.exception.review['source_sha256'],'a'*64)
+            self.assertEqual(rejected.exception.review['output_sha256'],'b'*64)
+            self.assertFalse(rejected.exception.review['anatomy_passed'])
 
     def test_nonzero_provider_pts_preserves_all120_frames_in_five_seconds(self):
         import subprocess,cv2
