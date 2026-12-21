@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "aspect_ratio": "9:16",
+  "width": 1080,
+  "height": 1920,
+  "source_url": "https://drive.google.com/file/d/1O5lrm205kmxRlieYL-kfSbaUzM5vnA7o/view",
+  "source_sheet": "https://docs.google.com/spreadsheets/d/1-um6V4eJS3S_SCnU5RTNx1BvI73i38irUaRQpJw1Iuk/edit",
+  "archive_sha256": "6bc28be561bf4626e3868d87315d0834191cc4729ac45a1755a78cd3d032263f",
+  "categories": [
+    {
+      "id": "engineered_within_3d",
+      "label": "3D 기계·공학 해부",
+      "image_style": "3d",
+      "structure": "explain",
+      "direction": "Explain a mechanism through causal steps, cutaways, exploded views, meshed gears and readable energy or fluid paths. Preserve geometry and contact.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/engineered_within_3d/SKILL.md",
+      "source_sha256": "2cc6cbfe413c811af1cecabc2ef4d5f994608111a86bf64a770b6fd91ffaa30a"
+    },
+    {
+      "id": "minutephysics_explainer",
+      "label": "화이트보드·손그림 과학",
+      "image_style": "illustration",
+      "structure": "explain",
+      "direction": "Pose a question, sketch an intuitive setup, compare alternatives and end with a visual proof. Use warm paper, charcoal marker strokes and sparse semantic colors; plan progressive editable diagrams.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/minutephysics_explainer/SKILL.md",
+      "source_sha256": "3b665eb6e912a39a1b2ef6adc1112a0724cb111faca426117d238a1bbf60a6ba"
+    },
+    {
+      "id": "3d-map-explainer",
+      "label": "3D 지도·지리 설명",
+      "image_style": "3d",
+      "structure": "explain",
+      "direction": "Explain geography or sourced data with relief maps, cobalt blueprint panels, layered stickers, region fills and readable editable labels. Use source-grounded geography and measurements.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/3d-map-explainer/SKILL.md",
+      "source_sha256": "7a25bab0b2803d4798315c7a00c673e532218ff9aa5d5bc16ec08c7dfc31980e"
+    },
+    {
+      "id": "fern_3d_documentary",
+      "label": "3D 미스터리·탐사 다큐",
+      "image_style": "3d",
+      "structure": "story_turn",
+      "direction": "Build an evidence-led investigation with atmospheric noir dioramas, restrained stylized figures, tactical maps and investigative overlays. Distinguish documented facts from reconstructions.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/fern_3d_documentary/SKILL.md",
+      "source_sha256": "990b72a7094030c3fc19b6045fc59edff9f9a1f53809433ad91542daf56c28f6"
+    },
+    {
+      "id": "all_answers_science",
+      "label": "과학·논리 퍼즐",
+      "image_style": "minimal",
+      "structure": "explain",
+      "direction": "Present a paradox, its constraints, the intuitive trap and a step-by-step visual solution. Use navy blueprint diagrams, stable counters and amber/red/teal semantic coding.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/all_answers_science/SKILL.md",
+      "source_sha256": "d392b82782e290ab0b239e15b214dac1ac377498685ed6e641ba590677208273"
+    },
+    {
+      "id": "zelva_parallax_story",
+      "label": "2.5D 패럴랙스 스토리",
+      "image_style": "illustration",
+      "structure": "story_turn",
+      "direction": "Build a consequential story turn with expressive ink-wash illustration, warm vintage colors and consistent characters. Plan genuinely separated foreground, subject and background with clean underlying artwork.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/zelva_parallax_story/SKILL.md",
+      "source_sha256": "7b0678c67be92686fb800aa0472ae5171d061efaf52485717bdeec9d21513493"
+    },
+    {
+      "id": "zackd_films_explainer",
+      "label": "3D 원리·현상 설명",
+      "image_style": "3d",
+      "structure": "explain",
+      "direction": "Start with a precise what-if question, show short causal steps and close with an insight. Use uncluttered stylized 3D subjects, cutaways, X-ray shells and legible physical relationships.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/zackd_films_explainer/SKILL.md",
+      "source_sha256": "a3a54de3b461d5ca1dfec9e02a536fd07a091dd1f48f2b617082eb272b0527c1"
+    },
+    {
+      "id": "paint_explainer",
+      "label": "페인트·코믹 설명",
+      "image_style": "illustration",
+      "structure": "explain",
+      "direction": "Explain a concise list or comparison using expressive flat-painted comic figures, simple backdrops and editable outlined stat callouts. Keep the top entry banner and subtitles readable.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/paint_explainer/SKILL.md",
+      "source_sha256": "dcddccf536e2212bd962c50605dfbb8e34b4d056f208d644d7229a3f30fc00bd"
+    },
+    {
+      "id": "cgp-grey-style",
+      "label": "벡터 캐릭터·지식 설명",
+      "image_style": "minimal",
+      "structure": "explain",
+      "direction": "Build a clear argument with deadpan conversational narration, original flat-vector characters, lecture panels, maps, charts and diagrams. Preserve logical cause and effect rather than decorative motion.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/cgp-grey-style/SKILL.md",
+      "source_sha256": "744b552544b9eaed391368bf6e23947312955abe7e30f94066a6fd53f0bb73a5"
+    },
+    {
+      "id": "vox_style_explainer",
+      "label": "뉴스·데이터 콜라주",
+      "image_style": "illustration",
+      "structure": "explain",
+      "direction": "Answer a concrete sourced question through editorial mixed-media collage, maps, charts and yellow highlighter accents. Keep source attribution and editable text separate from image pixels.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/vox_style_explainer/SKILL.md",
+      "source_sha256": "dc07467fd4d4bbb0c606ea1e1f72706f36b32dcc79d92c73e56781a86dc82135"
+    },
+    {
+      "id": "roblox_style_3d",
+      "label": "블록형 3D 이야기",
+      "image_style": "3d",
+      "structure": "story_turn",
+      "direction": "Tell an original consequential story using articulated block-shaped characters, expressive replaceable faces and simple coherent town sets. Favor stationary gestures, pose changes and motivated cuts.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/roblox_style_3d/SKILL.md",
+      "source_sha256": "aad27e8ee1990851f89292bec9678fdcb1945ce7aecb998a98861d574bae9a75"
+    },
+    {
+      "id": "rick_clips_3d_explainer",
+      "label": "2D 캐릭터·3D 공간",
+      "image_style": "illustration",
+      "structure": "explain",
+      "direction": "Explain one event with original comic ink-outline characters inside hand-painted contour-lined 3D environments. Preserve a coherent palette, contact shadows, layered depth and readable cause and reaction.",
+      "source_path": "resources/shorts/viral-toolkit/source/Viral Shorts Toolkit with Free DeepSeek/Skills/rick_clips_3d_explainer/SKILL.md",
+      "source_sha256": "29892dc012e0882b3935c76ee1afd937e51eaaf8b5d26a21debdca2c7691dfc1"
+    }
+  ]
+}

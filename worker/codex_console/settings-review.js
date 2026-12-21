@@ -1,9 +1,9 @@
 'use strict';
 // These are the real form controls, including controls added by later scripts.
 window.scriptSettingsQuestions=[
- ['어떤 방식의 대본을 만들까요?',['production_mode','script_style']],
+ ['어떤 방식의 대본을 만들까요?',['output_mode','shorts_resource_category','production_mode','script_style']],
  ['어떤 주제와 자료를 사용할까요?',['title','category','custom_category','youtube_url']],
- ['얼마나 긴 이야기로 만들까요?',['duration','chapter_minutes']],
+ ['얼마나 긴 이야기로 만들까요?',['target_seconds','shorts_structure','duration','chapter_minutes']],
  ['어떤 언어와 배경으로 만들까요?',['language','setting_country','custom_country','era_region']],
  ['어떤 그림과 연출을 사용할까요?',['image_style','direction_profile']],
  ['영상 씬과 분리 레이어는 어떻게 준비할까요?',['parallax_mode','required_video_scene_count','image_layer_mode','image_layer_scene_start','image_layer_scene_end']],

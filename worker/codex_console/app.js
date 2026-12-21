@@ -236,7 +236,8 @@ $('new-form').onsubmit=async e=>{
     image_style:setting.image_style,
     generate_publish_package:form.get('generate_publish_package')==='on',
     generate_bgm_prompt:form.get('generate_bgm_prompt')==='on',
-    notes:form.get('notes')
+    notes:form.get('notes'),
+    ...(window.shortsResourceSettings ? window.shortsResourceSettings(e.target) : {})
   });
 };
 $('repair-start').onclick=()=>{if(!currentSource||busy)return;if(!confirm('이 대본의 Astra 수정안을 생성할까요? 원본은 보존하고 결과를 Database에 저장합니다.'))return;start({production_mode:$('repair-production-mode').value,mode:'repair',kind:currentSource.kind,source_id:currentSource.id,notes:$('repair-notes').value});};

@@ -6,6 +6,7 @@ import type { OutputFormat } from './stdOutputFormat'
 import type { ShortsProduction } from './stdShortsProduction'
 import { shoppingSelection, type ShoppingSelection } from './shoppingShorts'
 import { normalizeShoppingAssets, resolveShoppingAssets, type ShoppingAssetSelection } from './shoppingAssetLibrary'
+import { shortsResourceSelection, shortsResourceCategory, type ShortsResourceSelection } from './shortsResources'
 export type TopicSubmission = {
     title: string; youtube_url: string; story: string; character_notes: string;
     requirements: string; category: string; duration_minutes: number;
@@ -13,6 +14,7 @@ export type TopicSubmission = {
     script_style: string; production_mode: string; ae_scene_delivery: 'gcs'; transcript: string; historical_source_notes: string;
     character_images: { name: string; data: string }[];
     output_format?: OutputFormat; shorts_production?: ShortsProduction; duration_seconds?: number;
+    shorts_resource?: ShortsResourceSelection;
     content_type?: 'shopping_shorts'; product_url?: string; product_details?: string; shopping_production?: ShoppingSelection; shopping_asset_selection?: ShoppingAssetSelection;
 }
 
@@ -42,6 +44,8 @@ export function validateTopicSubmission(input: any): TopicSubmission {
     const content_type = text('content_type', 40)
     if (content_type && content_type !== 'shopping_shorts') throw new Error('콘텐츠 유형을 확인하세요.')
     const shopping = content_type === 'shopping_shorts'
+    const shorts_resource = shortsResourceSelection(input.shorts_resource)
+    if (shorts_resource && (!shorts || shopping || input.production_mode !== 'standard')) throw new Error('리소스 카테고리는 일반 쇼츠·기존 영상 모드에서 선택하세요.')
     if (!shopping && input.shopping_production != null) throw new Error('쇼핑 영상 구성은 쇼핑 쇼츠에서 선택하세요.')
     const shopping_production = shopping ? shoppingSelection(input.shopping_production) : undefined
     if (!shopping && input.shopping_asset_selection != null) throw new Error('쇼핑 모델·템플릿은 쇼핑 쇼츠에서 선택하세요.')
@@ -79,7 +83,7 @@ export function validateTopicSubmission(input: any): TopicSubmission {
         if (!signature || bytes.length > 512000) throw new Error('이미지 형식 또는 크기가 올바르지 않습니다.')
         return { name: image.name.trim(), data: image.data }
     })
-    const image_style = text('image_style', 80, true)
+    const image_style = shorts_resource ? shortsResourceCategory(shorts_resource).image_style : text('image_style', 80, true)
     const nonverbal = production_mode === NONVERBAL_MODE
     if (nonverbal && duration_minutes > 10) throw new Error('논버벌 유아 애니메이션은 1~10분입니다.')
     if (nonverbal && ['jp_domestic_watercolor', 'sumi_e_ukiyo_e', 'jidaigeki_cel', 'realistic', 'cinematic', '3d'].includes(image_style)) throw new Error('논버벌 관절 애니메이션은 2D 애니메이션·일러스트 스타일을 선택하세요.')
@@ -93,5 +97,6 @@ export function validateTopicSubmission(input: any): TopicSubmission {
         setting_country: domestic || documentary || folktale ? '일본' : text('setting_country', 80, true), era_region: domestic ? '현대 일본 · 도쿄 근교 주거지역' : documentary && ['', '현대', '현대 지방 소도시'].includes(text('era_region', 120)) ? '주제 인물의 실제 생존 시대·지역' : text('era_region', 120, true),
         historical_source_notes: documentary ? text('historical_source_notes', 12000) : '',
         image_style, transcript: text('transcript', 40000), character_images, ...output,
+        ...(shorts_resource ? { shorts_resource } : {}),
         ...(shopping ? { content_type: 'shopping_shorts' as const, product_url, product_details:text('product_details',12000), shopping_production, ...(shopping_asset_selection ? {shopping_asset_selection} : {}) } : {}) }
 }

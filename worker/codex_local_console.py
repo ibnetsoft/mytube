@@ -744,9 +744,15 @@ def chat_popup():
 
 @app.get('/assets/{name}')
 def asset(name: str):
-    if name not in ('chat-popup.js', 'chat-popup.css', 'app.js', 'style.css', 'grounded.js', 'topics.js', 'management.js', 'refresh.js', 'submissions.js', 'guidelines.js', 'settings.js', 'settings-review.js', 'settings-review.css', 'manual-stages.js', 'modern_japan_watercolor.json'):
+    if name not in ('shorts-resources.js', 'chat-popup.js', 'chat-popup.css', 'app.js', 'style.css', 'grounded.js', 'topics.js', 'management.js', 'refresh.js', 'submissions.js', 'guidelines.js', 'settings.js', 'settings-review.js', 'settings-review.css', 'manual-stages.js', 'modern_japan_watercolor.json'):
         raise HTTPException(404)
     return FileResponse(ASSETS / name)
+
+
+@app.get('/api/shorts-resources')
+def shorts_resources_catalog():
+    from worker.shorts_resources import catalog
+    return catalog()
 
 
 SCRIPT_SETTING_FIELDS = frozenset(('category', 'category_id', 'duration_minutes', 'language',

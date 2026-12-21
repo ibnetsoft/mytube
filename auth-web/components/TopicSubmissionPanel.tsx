@@ -7,6 +7,7 @@ import TopicYoutubeExplorer from './TopicYoutubeExplorer'
 import ShoppingShortsPlanner from './ShoppingShortsPlanner'
 import ShoppingShortsStudio from './ShoppingShortsStudio'
 import { SHORTS_STRUCTURES } from '@/lib/stdShortsProduction'
+import { SHORTS_RESOURCE_CATEGORIES, SHORTS_RESOURCE_SOURCE } from '@/lib/shortsResources'
 
 const imageStyles = [
     { key: 'jidaigeki_cel', name: '일본 옛날이야기 · 시대극 애니메이션' },
@@ -36,6 +37,8 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'shopping_shorts'>('longform')
     const shorts = videoMode !== 'longform'
     const shopping = videoMode === 'shopping_shorts'
+    const [resourceId, setResourceId] = useState('')
+    const resource = videoMode === 'shorts' ? SHORTS_RESOURCE_CATEGORIES.find(item => item.id === resourceId) : undefined
     const [busy, setBusy] = useState(false)
     const [reading, setReading] = useState(false)
     const [error, setError] = useState('')
@@ -97,8 +100,9 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             let shoppingAssets
             try { shoppingAssets=shopping&&data.shopping_asset_selection ? JSON.parse(String(data.shopping_asset_selection)) : undefined }
             catch { setError('쇼핑 모델·착장 템플릿 선택을 확인하세요.'); return }
-            const body = JSON.stringify({ ...data, language: documentary ? 'ja' : data.language,
-                production_mode: documentary ? 'standard' : data.production_mode,
+            const body = JSON.stringify({ ...data, language: documentary && !resource ? 'ja' : data.language,
+                production_mode: resource || documentary ? 'standard' : data.production_mode,
+                ...(resource ? { image_style:resource.image_style, shorts_resource:{version:1,category_id:resource.id,source_sha256:resource.source_sha256} } : {}),
                 ae_scene_delivery: 'gcs', input_language: locale, duration_minutes: Number(data.duration_minutes), character_images: images,
                 ...(shorts ? { output_format: {version:1,mode:'shorts',aspect_ratio:'9:16'}, shorts_production: {version:1,target_seconds:Number(data.target_seconds),structure:shopping ? data.shopping_structure : data.shorts_structure} } : {}),
                 ...(shopping ? { content_type: 'shopping_shorts', shopping_production:{version:1,format:data.shopping_format,visual_style:data.shopping_visual_style}, ...(shoppingAssets ? {shopping_asset_selection:shoppingAssets} : {}) } : {}) })
@@ -107,12 +111,27 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             try {
                 const res = await fetch('/api/std/topic-submissions', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': submission.current.key }, body })
                 const result = await res.json(); if (!res.ok) throw new Error(result.error)
-                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setVideoMode('longform'); submission.current = { key: '', body: '' }
+                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setVideoMode('longform'); setResourceId(''); submission.current = { key: '', body: '' }
                 setNotice(ui('토픽을 등록했습니다. 승인 대기 중입니다.')); await load()
             } catch (e) { setError(e instanceof Error ? e.message : '등록 실패') }
             finally { inFlight.current = false; setBusy(false) }
         }}>
             <fieldset disabled={busy} className="space-y-5">
+                {videoMode === 'shorts' && <div className="space-y-3 rounded-xl border border-cyan-400/25 bg-cyan-400/5 p-4">
+                    <label className="block">쇼츠 생성 카테고리<select aria-label="쇼츠 생성 카테고리" value={resourceId} onChange={event=>{
+                        const id=event.target.value;setResourceId(id);setNonverbal(false);setDocumentary(false)
+                        const selected=SHORTS_RESOURCE_CATEGORIES.find(item=>item.id===id)
+                        const form=topicForm.current
+                        if(selected && form){
+                            const structure=form.elements.namedItem('shorts_structure') as HTMLSelectElement | null
+                            if(structure)structure.value=selected.structure
+                            const mode=form.elements.namedItem('production_mode') as HTMLSelectElement | null
+                            if(mode)mode.value='standard'
+                        }
+                    }} className={input}><option value="">기본 쇼츠 · 직접 설정</option>{SHORTS_RESOURCE_CATEGORIES.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+                    <p className="text-sm text-gray-300">{resource ? `${resource.label} · 세로 9:16 · 1080×1920. 선택한 제작 지침을 대본·이미지·연출 준비에 적용합니다.` : '설명형·화이트보드·3D·패럴랙스 등 12가지 리소스 카테고리를 선택하세요.'}</p>
+                    <a href={SHORTS_RESOURCE_SOURCE} target="_blank" rel="noopener noreferrer" className="text-xs text-cyan-200 underline">원본 제작 리소스</a>
+                </div>}
                 {shopping && <ShoppingShortsPlanner headers={headers} locale={locale} busy={busy}/>}
                 {shorts && <div className="grid gap-4 rounded-lg border border-cyan-500/30 p-4 sm:grid-cols-2">
                     <label>{ui('목표 길이 (초)')}<input aria-label="쇼츠 목표 길이" name="target_seconds" type="number" min={10} max={180} step={1} defaultValue={60} required className={input}/></label>
@@ -154,7 +173,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                     }}><option value="ko">{ui('한국어')}</option><option value="en">{ui('영어')}</option><option value="ja">{ui('일본어')}</option><option value="es">{ui('스페인어')}</option></select></label>
                     <label>{ui('배경 국가 *')}<input name="setting_country" readOnly={documentary} required defaultValue={ui('한국')} maxLength={80} className={input} /></label>
                     <label>{ui('시대·지역 *')}<input name="era_region" required defaultValue={ui('현대 지방 소도시')} maxLength={120} className={input} /></label>
-                    <label>{ui('제작 모드')}<select name="production_mode" disabled={documentary} className={input} onChange={event => {
+                    <label>{ui('제작 모드')}<select name="production_mode" disabled={documentary || !!resource} className={input} onChange={event => {
                         const enabled = event.target.value === 'nonverbal_preschool'; setNonverbal(enabled)
                         if (enabled) setDocumentary(false)
                         if (enabled && topicForm.current) {
@@ -167,7 +186,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                     }}><option value="standard">{ui('기존 영상')}</option><option value="moving_comic">{ui('무빙툰')}</option><option value="nonverbal_preschool">{ui('논버벌 유아 애니메이션')}</option></select></label>
                 </div>
                 {nonverbal && <p role="status" className="rounded-lg bg-cyan-500/10 p-3 text-cyan-200">{ui('대사·나레이션 없이 행동 이야기, 이미지·부품 프롬프트와 시간별 관절 연출을 만듭니다. 권장 3분, 최대 10분입니다.')}</p>}
-                <fieldset>
+                {resource ? <input type="hidden" name="image_style" value={resource.image_style}/> : <fieldset>
                     <legend className="font-semibold">{ui('이미지 스타일 *')}</legend>
                     <p className="mt-1 text-sm text-gray-400">{ui('원하는 분위기의 썸네일을 선택하세요.')}</p>
                     <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-10">
@@ -199,7 +218,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                             <span aria-hidden="true" className="absolute right-1 top-1 hidden rounded-full bg-indigo-500 px-1.5 py-0.5 text-xs font-semibold text-white peer-checked:block">✓</span>
                         </label>)}
                     </div>
-                </fieldset>
+                </fieldset>}
                 {documentary && <div className="space-y-3 rounded-lg border border-indigo-400/30 bg-indigo-500/10 p-4">
                     <p role="status">{ui('일본어 30분 역사 다큐멘터리입니다. 공공기관·원사료·학술 자료를 조사하고 최종 대본을 출처와 대조합니다. 사료가 부족하면 보완이 필요합니다.')}</p>
                     <p className="text-sm text-gray-300">{ui('수묵화·우키요에 재현화로 제작합니다. 확인된 사실과 이설·해석을 구분하고, 근거 없는 대사·사적 장면은 만들지 않습니다.')}</p>
