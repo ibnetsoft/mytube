@@ -35,6 +35,7 @@ export class SocialPublishingService {
     async finalCompleted(owner:string,projectId:string,assetId:string,completedAt:string){
         owner=this.owner({owner});const v=await this.settings(owner,'youtube')
         if(!v.settings.enabled||!v.settings.auto_after_render||!v.enabled_since||!Number.isFinite(Date.parse(completedAt))||Date.parse(completedAt)<=Date.parse(v.enabled_since))return{skipped:true}
+        if(!await this.source.transmissionAllowed(owner,projectId))return{skipped:true}
         const source=await this.source.resolve(owner,projectId)
         if(source.asset_id!==assetId)return{skipped:true}
         await this.source.bytes(source)
@@ -125,7 +126,8 @@ export class SocialPublishingService {
             if(!sent){await this.source.verify(owner,v.source);await this.source.bytes(v.source)}
             if(!v.media_url&&v.channel!=='youtube'){const url=await this.source.capability(owner,v.id,v.source,socialOrigin());const next={...v,media_url:url};const saved=await this.store.cas(row,next);if(!saved)socialFail('미디어 전달 상태가 변경됐습니다.',409);row=saved;v=next}
             const previous=socialHash(v.remote||{}),hadPost=!!v.remote?.post_id
-            await this.transport.step({...v,read_only:!settings.settings.enabled||settings.revision!==v.settings_revision} as SocialPost,a,app,v.media_url||'',save,(s,e)=>this.source.range(v.source,s,e))
+            const allowed=!sent||await this.source.transmissionAllowed(owner,v.source.project_id)
+            await this.transport.step({...v,read_only:!allowed||!settings.settings.enabled||settings.revision!==v.settings_revision} as SocialPost,a,app,v.media_url||'',save,(s,e)=>this.source.range(v.source,s,e))
             const advancing=v.channel==='youtube'&&previous!==socialHash(v.remote||{})&&(v.state==='uploading'||!hadPost&&!!v.remote?.post_id)
             v={...v,lease_until:0,lease:null,next_tick_at:advancing?0:Date.now()+30000,attempts:0};await this.store.cas(row,v)
         }catch(e:any){const remote=v.remote||{},uncertain=e instanceof SocialRemoteError&&e.uncertain,accepted=!!(remote.post_id||remote.publish_id||remote.session_url||remote.container_id),attempts=(v.attempts||0)+1

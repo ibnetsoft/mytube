@@ -11,7 +11,7 @@ const creator=()=>({creator_nickname:'QA Creator',privacy_level_options:['SELF_O
 function fixture(channel='youtube'){
     const store=new MemoryStore(),account={id:'UC_fixture_account',name:'QA 채널',username:'qa',revision:1,app_revision:1,access_token:'test-only-token',expires_at:Date.now()+3600000},app={revision:1,client_id:'test-client',client_secret:'test-secret',public_access:true,domain_verified:true};let verifyError=false,revoked=false,sends=0
     const oauth={access:async()=>{if(revoked)throw new model.SocialError('연결 해제',409);return account},app:async()=>app,summary:async()=>({app:{configured:true,revision:1},account:revoked?null:{...account,app_current:true}}),identity:async()=>({id:account.id})}
-    const reader={resolve:async()=>source(),bytes:async()=>Buffer.from('fixture-video'),verify:async()=>{if(verifyError)throw new model.SocialError('최종 영상 변경',409)},capability:async()=> 'https://studio.airing.work/api/commerce/social/media/test-only',range:async()=>Buffer.alloc(1),completed:async()=>[]}
+    const reader={transmissionAllowed:async()=>true,resolve:async()=>source(),bytes:async()=>Buffer.from('fixture-video'),verify:async()=>{if(verifyError)throw new model.SocialError('최종 영상 변경',409)},capability:async()=> 'https://studio.airing.work/api/commerce/social/media/test-only',range:async()=>Buffer.alloc(1),completed:async()=>[]}
     const transport={creator:async()=>creator(),validateTik:(p,c,a)=>new SocialTransport().validateTik(p,c,a),step:async(p,a,app,url,save)=>{sends++;await save({post_id:'published_123',permalink:'https://www.youtube.com/watch?v=published_123'},'completed')}}
     const service=new serviceModule.SocialPublishingService(store,oauth,reader,transport)
     return{store,oauth,reader,transport,service,account,app,channel,failVerify:()=>verifyError=true,revoke:()=>revoked=true,sends:()=>sends}
@@ -104,3 +104,13 @@ test('worker receipt queries authenticate first and derive owner/final from comm
 test('uncertain create errors stop the immediate loop and preserve one receipt for recovery',async()=>{const s=fixture(),j=await enqueue(s);let calls=0;s.transport.step=async(p,a,app,url,save)=>{calls++;await save({intent:'youtube_session'},'uploading');throw new oauthModule.SocialRemoteError('provider_connection',true)};await s.service.drain(principal,j.id);assert.equal(calls,1);assert.equal((await s.service.status(principal,j.id)).job.state,'needs_reconcile');assert.equal((await s.service.notifications(principal)).items.length,1)})
 
 test('final outbox is leased, retries temporary adoption failures and retires only after durable enqueue',async()=>{const s=fixture(),events=mod('lib/socialPublishingEvents.ts',{'@vercel/functions':{waitUntil:()=>{}},'./supabaseAdmin':{},'./socialPublishingService':serviceModule,'./socialPublishingStore':storeModule}),k='air_social_event_v1:'+hash('final');let calls=0;s.service.finalCompleted=async()=>{calls++;if(calls===1)throw new model.SocialError('adoption pending',503);return{skipped:true}};await s.store.insert(k,{owner,project_id:project,asset_id:asset,completed_at:new Date().toISOString()});await events.consumeFinalPublication(await s.store.get(k),s.service,false);const pending=s.store.unpack(await s.store.get(k));assert.equal(pending.attempts,1);assert(pending.due_at>Date.now());await events.consumeFinalPublication(await s.store.get(k),s.service,false);assert.equal(calls,1);const row=await s.store.get(k);await s.store.cas(row,{...pending,due_at:0});await events.consumeFinalPublication(await s.store.get(k),s.service,false);assert.equal(await s.store.get(k),null);assert.equal(calls,2)})
+
+
+test('project cancellation stops remaining accepted upload bytes while preserving remote readback',async()=>{
+ const s=fixture(),j=await enqueue(s),r=await s.store.get(key(owner,'jobs',j.id)),v=s.store.unpack(r)
+ await s.store.cas(r,{...v,remote:{session_url:'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=qa'},due_at:0})
+ s.reader.transmissionAllowed=async()=>false
+ s.transport.step=async(p,a,app,url,save)=>{assert.equal(p.read_only,true);await save(p.remote,'cancelled')}
+ assert.equal((await s.service.drain(principal,j.id)).job.state,'cancelled')
+ const f=sourceFixture();f.p.status='canceled';await assert.rejects(f.reader.resolve(owner,project),e=>e.status===409);assert.equal(await f.reader.transmissionAllowed(owner,project),false)
+})

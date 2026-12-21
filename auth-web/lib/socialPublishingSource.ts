@@ -11,8 +11,9 @@ export class SocialSourceReader {
     constructor(private readonly db:any=supabaseAdmin,private readonly store=new SocialStore()){}
     async resolve(owner:string,projectId:string):Promise<SocialSource>{
         if(!uuid(projectId))socialFail('게시할 쇼츠 프로젝트를 선택하세요.')
-        const p=await read(this.db.from('std_projects').select('id,title,shopping_final:progress_payload->>shopping_final_asset_id,format:project_payload->render_settings->output_format,planned_format:project_payload->structure->render_settings->output_format').eq('id',projectId).eq('employee_email',owner).maybeSingle())
+        const p=await read(this.db.from('std_projects').select('id,title,status,list_deleted_at,shopping_final:progress_payload->>shopping_final_asset_id,format:project_payload->render_settings->output_format,planned_format:project_payload->structure->render_settings->output_format').eq('id',projectId).eq('employee_email',owner).maybeSingle())
         if(!p)socialFail('내 쇼츠 프로젝트를 찾지 못했습니다.',404)
+        if(['cancelled','canceled'].includes(p.status)||p.list_deleted_at)socialFail('취소되거나 삭제된 프로젝트는 새로 게시하지 않습니다.',409)
         const format=p.format||p.planned_format;if(format&&(format.mode!=='shorts'||format.aspect_ratio!=='9:16'))socialFail('현재 쇼츠 모드인 프로젝트만 게시할 수 있습니다. 롱폼은 변경하지 않습니다.')
         const runs=await read(this.db.from('std_ai_chat_production_runs').select('id,plan_id,final_asset_id,final_sha256,updated_at').eq('owner_email',owner).eq('project_id',projectId).eq('state','completed').not('final_asset_id','is',null).order('updated_at',{ascending:false}).limit(1)),run=runs?.[0]
         const renders=await read(this.db.from('remote_render_queue').select('id,updated_at,sha256:metadata->>sha256,bucket:metadata->>gcs_bucket,path:metadata->>gcs_path,shopping_run:metadata->>shopping_production_run_id').eq('email',owner).eq('status','completed').contains('metadata',{std_web_project_id:projectId}).order('updated_at',{ascending:false}).limit(1)),render=renders?.[0]
@@ -33,6 +34,11 @@ export class SocialSourceReader {
         return{project_id:p.id,asset_id:a.id,sha256:m.sha256,title:String(p.title||'쇼핑쇼츠').slice(0,100),product_name:String(product.name||p.title||'').slice(0,200),product_url,width:m.width,height:m.height,duration:m.duration_seconds,size:storage.size,bucket:m.gcs_bucket,path:m.gcs_path,generation:storage.generation,images:(images||[]).map((i:any)=>({id:i.id,url:`/api/std/projects/${p.id}/assets/file?assetId=${i.id}`}))}
     }
     async verify(owner:string,source:SocialSource){const current=await this.resolve(owner,source.project_id);if(current.asset_id!==source.asset_id||current.sha256!==source.sha256||current.generation!==source.generation||current.path!==source.path||current.bucket!==source.bucket)socialFail('최종 영상 버전이 변경됐습니다. 새 영상을 확인하고 요청하세요.',409)}
+    async transmissionAllowed(owner:string,projectId:string){
+        const p=await read(this.db.from('std_projects').select('id,status,list_deleted_at,format:project_payload->render_settings->output_format,planned_format:project_payload->structure->render_settings->output_format').eq('id',projectId).eq('employee_email',owner).maybeSingle())
+        const f=p?.format||p?.planned_format
+        return !!p&&!p.list_deleted_at&&!['canceled','cancelled'].includes(p.status)&&(!f||f.mode==='shorts'&&f.aspect_ratio==='9:16')
+    }
     async bytes(source:SocialSource){const parts:Buffer[]=[];for(let start=0;start<source.size;start+=8*1024*1024)parts.push(await this.range(source,start,Math.min(source.size-1,start+8*1024*1024-1)));const bytes=Buffer.concat(parts);if(socialHash(bytes)!==source.sha256)socialFail('최종 영상의 파일 해시가 다릅니다.',409);const info=shoppingMp4Info(bytes);if(Math.abs(info.duration_seconds-source.duration)>.1)socialFail('최종 영상의 재생 길이가 다릅니다.',409);return bytes}
     async range(source:SocialSource,start:number,end:number){return readGcsPublicationRange({bucket:source.bucket,objectPath:source.path,generation:source.generation,start,end})}
     async capability(owner:string,jobId:string,source:SocialSource,origin:string){const token=randomBytes(32).toString('base64url'),key=socialKey(owner,'media',socialHash(token));if(!await this.store.insert(key,{owner,job_id:jobId,source,expires:Date.now()+86400000}))socialFail('미디어 전달 주소 생성에 실패했습니다.');return`${origin}/api/commerce/social/media/${socialHash(owner.toLowerCase())}.${token}`}

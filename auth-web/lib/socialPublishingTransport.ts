@@ -75,7 +75,7 @@ export class SocialTransport {
         }
         const headers={Authorization:'Bearer '+a.access_token}
         if(!r.session_url){if(r.intent)throw new SocialRemoteError('youtube_session_result_uncertain',true)
-            if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 새 업로드를 중지했습니다.'},'cancelled');return}
+            if(post.read_only){await save({...r,detail:'프로젝트 또는 게시 설정이 바뀌어 새 업로드를 중지했습니다.'},'cancelled');return}
             await save({...r,intent:'youtube_session',attempted_at:Date.now()},'uploading')
             const response=await this.raw('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-Upload-Content-Length':String(total),'X-Upload-Content-Type':'video/mp4'},body:JSON.stringify({snippet:{title:post.content.title,description:post.content.body,categoryId:'22'},status:{privacyStatus:post.settings.privacy,selfDeclaredMadeForKids:post.settings.made_for_kids,containsSyntheticMedia:post.settings.synthetic_media}})},'session')
             if(!response.ok)throw new SocialRemoteError('youtube_session_'+response.status,response.status>=500||response.status===429)
@@ -89,7 +89,7 @@ export class SocialTransport {
         if(probe.status!==308)throw new SocialRemoteError('youtube_resume_'+probe.status,true)
         r.resume_status=probe.status;r.resume_location=!!probe.headers.get('location')
         if(probe.headers.get('location')){url=this.session(new URL(probe.headers.get('location')!,url).toString());r.session_url=url}
-        if(post.read_only){await save({...r,intent:undefined,detail:'채널 설정이 바뀌어 남은 업로드를 중지했습니다. 접수 세션은 보존했습니다.'},'cancelled');return}
+        if(post.read_only){await save({...r,intent:undefined,detail:'프로젝트 또는 게시 설정이 바뀌어 남은 업로드를 중지했습니다. 접수 세션은 보존했습니다.'},'cancelled');return}
         const match=/^bytes=0-(\d+)$/.exec(probe.headers.get('range')||''),start=match?Number(match[1])+1:0
         if(!Number.isSafeInteger(start)||start<0||start>=total)throw new SocialRemoteError('youtube_resume_offset',true)
         const end=Math.min(total-1,start+8*1024*1024-1),buffer=await range(start,end)

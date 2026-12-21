@@ -1,5 +1,7 @@
 # AIR Studio 채널 설정과 쇼츠 게시
 
+유튜브 후속 개선: 최종 MP4 완료 신호로 즉시 자동 실행하고 실제 채널·비공개/공개 범위·처리 결과를 확인한 뒤 웹 알림을 저장한다. 기존 완성 쇼츠도 저장 설정으로 한 번 요청할 수 있다. [단일 API와 실제 신규 비공개 QA 기록](YOUTUBE_FINAL_AUTO_PUBLISH_QA_20261221.md) 참조.
+
 사용 위치: 유저웹 **설정 → 채널 · 자동 게시**.
 
 바로가기: https://studio.airing.work/std?tab=settings&settings_tab=publishing
