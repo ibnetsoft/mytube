@@ -35,4 +35,13 @@ The legacy API document labels the method free, but this is not a guarantee of t
 
 ## Verification record
 
-Pending final test/build/deployment and authenticated settings-screen verification. Mock response tests are functional checks, not proof of live API authorization or supplier inventory. No market registration, payment, voice or video generation is part of this connection task.
+- Code source: `c8b74d22b755e676d50d10c9eeb525f3d0c1ee56`.
+- Final targeted supplier, commerce URL, form, integration, operations, domestic listing, stock/price sync, order and egress regression suites: **179 passed, zero failed**. This includes encrypted owner isolation, single-use OAuth nonce/origin/revision checks, refresh concurrency and expiry, explicit zero/unknown inventory, sparse SKU combinations, source IDs, image mapping, oversized catalog rejection and API errors without public-worker substitution.
+- Final frozen-source production build: passed, including TypeScript validation and the new AliExpress API route. Existing project lint skipping remains unchanged.
+- Only the dedicated product-source worker was refreshed to the new reader contract `commerce_url_options/v2`; no media/voice worker was restarted.
+- Read-only preservation checks: #3457 full project/progress payload hash and updated_at unchanged; existing NEWBANG catalog remains revision 2, Naver draft revision 3, 84 variants, each domestic allocation 1.
+- Production deployment `dpl_AfJzNDrczwzJxPaCnjQBniYNPxvU` reached **READY**, alias `studio.airing.work`, exact source `c8b74d22b755e676d50d10c9eeb525f3d0c1ee56`. The Vercel build also completed successfully.
+- Actual authenticated production UI verified at **2026-12-21 12:15 UTC**: selected Settings → 상품 수집·공급처; correct production callback; blank App Key/Secret fields without autofilled credentials; KR/KRW/EN defaults; setup/cost guidance; saved-app-absent state; disabled account/product verification until configuration; both upper app form and lower connection/URL sections visibly laid out within the scroll area. The existing product editor tab was preserved and no app settings were saved using dummy credentials.
+- Production unauthenticated GET state and POST verify both returned **401** with private/no-store headers. These probes did not call AliExpress or modify catalog/project data.
+
+Mock response tests are functional checks, not proof of live API authorization or supplier inventory. No market registration, payment, voice or video generation is part of this connection task. Current live blocker is developer/app permission issuance; no fabricated keys or simulated API connection were saved.
