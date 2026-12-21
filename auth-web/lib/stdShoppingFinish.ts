@@ -17,6 +17,7 @@ import {enqueueStdProjectRender} from './stdRenderQueue'
 import {shoppingHash,shoppingId,shoppingMp4Info,shoppingSource} from './stdShoppingMedia'
 import {cancelledShoppingRenderCanResume} from './stdShoppingRenderRecovery'
 import {productVisualPlan} from './shoppingProductVisuals'
+import {ugcRenderDisclosure} from './shoppingUgc'
 
 async function read(q:any){const r=await q;if(r.error)throw new Error('쇼핑쇼츠 제작 기록을 저장하지 못했습니다.');return r.data}
 const call=(name:string,args:any)=>read(db.rpc(name,args))
@@ -59,7 +60,8 @@ export function shoppingCoverTitle(raw:string){
 export async function shoppingCoverFrames(project:any,original:Buffer){
     const rawBackground=await sharp(original,{limitInputPixels:30_000_000}).resize(1080,1920,{fit:'contain',background:'#111827'}).png().toBuffer()
     const screenText=(project.project_payload?.structure?.scenes||[])[0]?.screen_text
-    const rawTitle=String((Array.isArray(screenText)?screenText[0]:screenText)||project.title).trim()
+    const ugc=ugcRenderDisclosure(project,1).shopping_ugc_disclosure
+    const rawTitle=String((Array.isArray(screenText)?screenText.find((v:any)=>!ugc||v!==ugc.text):screenText)||project.title).trim()
     const title=shoppingCoverTitle(Array.from(rawTitle).length>120?Array.from(rawTitle).slice(0,119).join('')+'…':rawTitle)
     const escaped=title.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!))
     const fontfile=[join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(process.cwd(),'auth-web/public/fonts/NotoSansKR-Bold.ttf')].find(existsSync)
@@ -77,7 +79,8 @@ export async function shoppingCoverFrames(project:any,original:Buffer){
     // Saved covers return above and retain their original editable placement.
     const shadeTop=productVisualPlan(project)||['tops','outerwear'].includes(apparel)?1920-64-shadeHeight:80,textTop=shadeTop+40
     const background=await sharp(rawBackground).composite([{input:Buffer.from(`<svg width="1080" height="${shadeHeight}"><rect width="1080" height="${shadeHeight}" fill="#111827" fill-opacity=".87"/></svg>`),left:0,top:shadeTop}]).png().toBuffer()
-    const final=await sharp(background).composite([{input:text,left:Math.round((1080-tm.width!)/2),top:textTop}]).png().toBuffer()
+    const badges=ugc?[{input:await sharp({text:{text:`<span foreground="white">${ugc.text}</span>`,font:'Noto Sans KR Bold 30',fontfile,rgba:true}}).png().toBuffer(),left:40,top:40}]:[]
+    const final=await sharp(background).composite([{input:text,left:Math.round((1080-tm.width!)/2),top:textTop},...badges]).png().toBuffer()
     return {background,final,title,fontSize,textTop,textHeight:tm.height!}
 }
 export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:any[]){
@@ -88,7 +91,7 @@ export async function makeShoppingCover(run:any,project:any,scenes:any[],assets:
     const bg=await imageAsset(run,project,'shopping_cover_background',background,{source_asset_id:source.image.id}),fg=await imageAsset(run,project,'shopping_cover_final',final,{source_asset_id:bg.id})
     const url=(id:string)=>`/api/std/projects/${project.id}/assets/file?assetId=${id}`
     const design={contract:'shorts-cover/v1',production_run_id:run.id,revision:shoppingId(run.id,'cover-revision'),width:1080,height:1920,background_asset_id:bg.id,final_asset_id:fg.id,background_url:url(bg.id),url:url(fg.id),fit:'contain',focus_x:.5,focus_y:.5,
-        text_layers:[{id:'hook',text:title,fontSize:fontSize/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+textHeight/2)/1920*100}],saved_at:new Date().toISOString()}
+        text_layers:[{id:'hook',text:title,fontSize:fontSize/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:0,x:50,y:(textTop+textHeight/2)/1920*100},...(ugcRenderDisclosure(project,1).shopping_ugc_disclosure?[{id:'ugc-disclosure',text:ugcRenderDisclosure(project,1).shopping_ugc_disclosure!.text,fontSize:30/2.25,fontFamily:'Noto Sans KR',color:'#ffffff',strokeColor:'#111827',strokeWidth:1,x:20,y:3}]:[])],saved_at:new Date().toISOString()}
     await shoppingBoundary(run,project,{shorts_cover_design:design},{shorts_cover_completed:true},{},[bg,fg])
     return true
 }

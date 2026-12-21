@@ -39,6 +39,7 @@ export class SocialPublishingService {
         if(!v.settings.enabled||!v.settings.auto_after_render||!v.enabled_since||!Number.isFinite(Date.parse(completedAt))||Date.parse(completedAt)<=Date.parse(v.enabled_since))return{skipped:true}
         if(!await this.source.transmissionAllowed(owner,projectId))return{skipped:true}
         const source=await this.source.resolve(owner,projectId)
+        if(source.auto_publish_disabled)return{skipped:true,reason:'save_only'}
         if(source.publication_workflow_id)return{skipped:true,workflow_id:source.publication_workflow_id}
         if(source.asset_id!==assetId)return{skipped:true}
         await this.source.bytes(source)
@@ -149,7 +150,7 @@ export class SocialPublishingService {
         const runs=await this.source.completed(owner,cursor,cursorId);let next={at:cursor,id:cursorId}
         for(const run of runs){let source:SocialSource
             try{source=await this.source.resolve(owner,run.project_id)}catch(e:any){if(e.status===400||e.status===404){next={at:run.updated_at,id:run.id};continue}throw e}
-            if(source.publication_workflow_id){next={at:run.updated_at,id:run.id};continue}
+            if(source.publication_workflow_id||source.auto_publish_disabled){next={at:run.updated_at,id:run.id};continue}
             for(const v of enabled){if(run.updated_at<=v.enabled_since)continue;const mode=SOCIAL_CHANNELS.find(c=>c.id===v.settings.channel)!.mode
                 const summary=mode==='manual'?null:await this.oauth.summary(owner,v.settings.channel),account=summary?.account
                 if(mode!=='manual'&&(!account||!account.app_current))continue

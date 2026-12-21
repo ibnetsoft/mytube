@@ -15,7 +15,8 @@
     "before_after":{"label":"전후 비교형","structure":"problem_solution","beats":["비교 기준과 사용 전 상태","동일 조건의 실제 사용 과정","확인 가능한 사용 후 차이"]},
     "feature_focus":{"label":"핵심 기능 설명형","structure":"explain","beats":["필요한 상황·질문 제시","근거가 있는 핵심 사양·기능 설명","적합한 사용 목적 정리"]},
     "styling":{"label":"코디·공간 활용형","structure":"explain","beats":["착용·배치할 상황 제시","제품과 주변 요소의 조합 설명","크기·소재·선택 포인트 정리"]},
-    "purchase_check":{"label":"구매 전 확인형","structure":"explain","beats":["구매 전 확인할 질문","확인된 정보와 미확인 항목 구분","옵션·사양 확인 안내"]}
+    "purchase_check":{"label":"구매 전 확인형","structure":"explain","beats":["구매 전 확인할 질문","확인된 정보와 미확인 항목 구분","옵션·사양 확인 안내"]},
+    "ugc_review":{"label":"리뷰형 UGC","structure":"explain","beats":["일상적인 구매·사용 상황의 질문","원본 상품과 AI 소개·착장 장면의 관찰","근거가 있는 디테일·사용법","취향과 용도에 맞는 선택 팁"]}
   },
   "visual_styles": {
     "product_closeup":{"label":"실제 상품 이미지·클로즈업","direction":"Use actual reviewed product imagery and motivated close details. Preserve product geometry, color and markings; do not invent invisible surfaces."},

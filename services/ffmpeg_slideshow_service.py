@@ -304,6 +304,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if text and math.isfinite(start) and math.isfinite(end) and 0<=start<end<=86400:
                 tags=rf"{{\an8\pos({width/2:.3f},40)\fs{width*.037:.3f}\bord0\shad0\b1\1c&H202020&\1a&H00&}}"
                 events.append(f"Dialogue: 2,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{tags}{text}")
+    ugc=settings.get('shopping_ugc_disclosure')
+    if isinstance(ugc,dict):
+        start,end=float(ugc.get('start',0)),float(ugc.get('end',0))
+        text=_ass_text(str(ugc.get('text',''))[:80])
+        if text and math.isfinite(start) and math.isfinite(end) and 0<=start<end<=86400:
+            tags=rf"{{\an7\pos(40,40)\fs{width*.026:.3f}\bord2\shad0\b1\1c&HFFFFFF&\3c&H171717&\1a&H00&}}"
+            events.append(f"Dialogue: 3,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{tags}{text}")
     Path(path).write_text(header + "\n".join(events) + "\n", encoding="utf-8-sig")
 
 
@@ -799,7 +806,7 @@ def render_ffmpeg_slideshow(
         header_height=round(height*.1041667)
         filters.append(f'[{current_label}]scale={width}:{height-header_height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:{header_height}:color=0xf4f3ef,setsar=1[productlayout]')
         current_label='productlayout'
-    if subtitles or product_labels:
+    if subtitles or product_labels or (subtitle_settings or {}).get('shopping_ugc_disclosure'):
         fonts_dir = _prepare_fonts_dir(temp_dir, subtitle_settings or {})
         _write_ass_file(ass_path, subtitles, subtitle_settings or {}, (width, height), fonts_dir)
         filters.append(

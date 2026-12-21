@@ -1,4 +1,5 @@
 import catalog from './shoppingShortsCatalog.json'
+import {shoppingUgcDirection} from './shoppingUgc'
 import { inferApparelGender, inferApparelKind, SHOPPING_ASSET_LIBRARY, shoppingAssetsForProject } from './shoppingAssetLibrary'
 
 export const SHOPPING_CATALOG = catalog
@@ -50,6 +51,7 @@ export function recommendShopping(product: ShoppingProduct, raw?: unknown) {
             ...(!product.images.length ? ['상품 이미지 자료가 없어 설명 그래픽 중심으로 추천합니다.'] : [])],
         available_material: { image_candidates: product.images.length, pixel_reviewed: false, verified_usage_footage: false },
         missing_material: [...new Set(missing)], guardrails: catalog.guardrails,
+        ...(format==='ugc_review'?{ugc:shoppingUgcDirection(format,category.id)}:{}),
     }
 }
 export type ShoppingPlan = ReturnType<typeof recommendShopping>

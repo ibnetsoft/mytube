@@ -72,6 +72,8 @@ def shot_scope_task(request, workflow):
 
 def validate_shot_scope(index, value, request, workflow):
     scope=(request.get('web_brief') or {}).get('shopping_automation') or {}
+    from worker.shopping_ugc import validate_output
+    validate_output(index,value,workflow.get('shopping_product_analysis'),scope)
     product_plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_product_visual_plan')
     count=len(product_plan['shots']) if product_plan else scope.get('image_count')
     if count is None:
@@ -137,7 +139,8 @@ def prepare_media(report, request, runner, identity):
     if not candidates:
         raise ValueError('상품 사진을 읽지 못했습니다. 공개 상품 URL 또는 상품 사진이 있는 상세정보를 확인하세요.')
     from worker.shopping_product_visuals import source_first,prepare_plan
-    if source_first(request):
+    scope=(request.get('web_brief') or {}).get('shopping_automation')
+    if source_first(request) or (isinstance(scope,dict) and scope.get('format')=='ugc_review' and not plan):
         prepare_plan(report,candidates,runner,identity,request)
         return
     required=plan.get('source_requirements') or ['product']

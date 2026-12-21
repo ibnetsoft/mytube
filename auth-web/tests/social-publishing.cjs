@@ -136,3 +136,6 @@ test('verified purchase links survive the per-post preview; revoking a commerce 
  assert.equal((await s.service.drain(principal,j.id)).job.state,'cancelled');assert.equal(s.sends(),0)
  await assert.rejects(s.service.start(principal,{preview_id:preview.preview_id,confirmed:true}),/허용/)
 })
+
+
+test('save-only UGC finals never enter global auto upload or discovery while explicit publishing remains separate',async()=>{const s=fixture(),c=await configure(s,{auto_after_render:true}),resolve=s.reader.resolve;s.reader.resolve=async(...args)=>({...await resolve(...args),auto_publish_disabled:true});const at=new Date(Date.parse(c.enabled_since)+1000).toISOString();const result=await s.service.finalCompleted(owner,project,asset,at);assert(result.skipped);assert.equal(result.reason,'save_only');s.reader.completed=async()=>[{id:project,project_id:project,updated_at:at}];await s.service.discover(owner,c.enabled_since);assert.equal((await s.service.state(principal)).jobs.length,0);assert.equal(s.sends(),0)});
