@@ -75,6 +75,7 @@ import { acknowledgeTtsNotice } from '@/lib/stdTtsNoticeAcknowledgement'
 import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/components/StdSubmissionNotice'
 import StdCollapsibleSidebar from '@/components/StdCollapsibleSidebar'
 import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
+import SocialPublishingPanel from '@/components/SocialPublishingPanel'
 import { aiChatContext } from '@/lib/stdAiChatContext'
 import { stdUiText } from '@/lib/stdUiText'
 import { topicUiText } from '@/lib/topicUiText'
@@ -1102,7 +1103,7 @@ export default function StdPortalPage() {
     const [currentNav, setCurrentNavRaw] = useState<StdNavKey>(() => {
         if (typeof window === 'undefined') return 'topics'
         const params = new URLSearchParams(window.location.search)
-        return normalizeStdNav(params.get('tab') || params.get('page'))
+        return (params.has('social_oauth') ? 'settings' : normalizeStdNav(params.get('tab') || params.get('page')))
             || normalizeStdNav(localStorage.getItem('std_current_nav'))
             || 'topics'
     })
@@ -1404,7 +1405,7 @@ export default function StdPortalPage() {
     const renderedVideoUrl = latestPlayableRender?.url || ''
     const { progress: renderProgress, logs: renderLogList } = stdRenderDisplay(renderVersions)
 
-    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>('basic')
+    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('social_oauth')?'publishing':'basic')
     const [settingName, setSettingName] = useState('김호')
     const [settingNationality, setSettingNationality] = useState('대한민국')
     const [settingPhone, setSettingPhone] = useState('010-0000-0000')
@@ -14159,6 +14160,7 @@ export default function StdPortalPage() {
                                 <div className="flex flex-wrap gap-x-1 sm:flex-nowrap sm:space-x-2 sm:overflow-x-auto">
                                     {[
                                         { id: 'basic', label: ui("■■ 기본 설정") },
+                                        { id: 'publishing', label: '채널 · 자동 게시' },
                                         { id: 'orgchart', label: ui("조직도") },
                                         { id: 'history', label: ui("수당 내역 (History)") },
                                         { id: 'withdrawal', label: ui("지갑 / 출금 (Wallet)") },
@@ -14473,6 +14475,8 @@ export default function StdPortalPage() {
                                         </div>
                                     </div>
                                 )}
+
+                                {settingsSubTab === 'publishing' && <SocialPublishingPanel headers={authedJsonHeaders} projectId={selectedProject?.project?.id}/>}
 
                                 {/* [탭 2: 조직도] */}
                                 {settingsSubTab === 'orgchart' && (
