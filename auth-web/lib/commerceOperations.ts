@@ -9,6 +9,7 @@ export function applyShippingTemplate(config:DomesticListing,template:ShippingTe
     return{config:next,changes}
 }
 export function marketFailureHelp(code:string){
+    if(code==='registration_readback_mismatch')return{title:'상세페이지·옵션 저장 결과 불일치',action:'같은 상품번호의 상세 이미지·고시·옵션·가격·재고·배송 설정을 등록 원본과 대조하세요. 새 판매글을 만들지 마세요.',retry:false}
     if(/^http_(401|403)$|authentication|account_changed|account_missing/.test(code))return{title:'판매자 연결 확인',action:'해당 마켓 API 인증·권한·허용 IP를 확인하고 연결을 다시 검증하세요.',retry:false}
     if(/create_result_unknown|missing_product_id|needs_reconcile/.test(code))return{title:'실제 등록 결과 대조',action:'판매자센터에서 기존 상품번호를 확인해 원래 요청에 연결하세요. 신규 등록을 반복하지 마세요.',retry:false}
     if(/brand|uid|identifier/.test(code))return{title:'쿠팡 브랜드·식별코드 보완',action:'공식 브랜드를 조회하고 해당 SKU의 실제 GTIN/MPN·필수 유형을 확인하세요.',retry:false}

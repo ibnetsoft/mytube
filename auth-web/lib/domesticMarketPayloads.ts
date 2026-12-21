@@ -3,9 +3,11 @@ import type {CommerceProduct} from './commerceCatalog'
 import {coupangItemAttributes} from './coupangProductIdentity'
 
 // Pure conversion: never infer certificates, origin, stock, delivery fees or sales claims.
-export function domesticPayload(product:CommerceProduct,c:DomesticListing,credentials:Record<string,string>,imageUrls?:string[]){
+export function domesticPayload(product:CommerceProduct,c:DomesticListing,credentials:Record<string,string>,imageUrls?:string[],detailImages?:{asset_index:number;url:string}[]){
     const issues=domesticListingIssues(product,c);if(issues.length)throw Error(issues.join(' · '))
-    const s=c.shipping,num=(k:string)=>Number(s[k]),photos=imageUrls||product.assets.map(a=>a.url),detail=domesticDetailHtml({...product,assets:product.assets.map((a,i)=>({...a,url:photos[i]||a.url}))}),first=product.variants[0],base=Number(first.price),stock=product.variants.reduce((n,v)=>n+(v.stock||0),0)
+    if(imageUrls&&imageUrls.length!==product.assets.length)throw Error('업로드된 상품 사진 수가 원본과 다릅니다.')
+    if(detailImages&&(detailImages.some(a=>!Number.isInteger(a.asset_index)||!product.assets[a.asset_index]||!/^https:\/\//.test(a.url))||product.assets.some((_,i)=>!detailImages.some(a=>a.asset_index===i))))throw Error('상세 이미지 원본 연결이 누락됐습니다.')
+    const s=c.shipping,num=(k:string)=>Number(s[k]),photos=imageUrls||product.assets.map(a=>a.url),detail=domesticDetailHtml({...product,assets:detailImages?detailImages.map(a=>({...product.assets[a.asset_index],url:a.url})):product.assets.map((a,i)=>({...a,url:photos[i]||a.url}))}),first=c.market==='naver'?product.variants.find(v=>(v.stock||0)>0)||product.variants[0]:product.variants[0],base=Number(first.price),stock=product.variants.reduce((n,v)=>n+(v.stock||0),0)
     if(c.market==='naver'){
         const axes=first.options.map(o=>o.name),wear=Object.fromEntries(c.notices.map(n=>[n.name,n.value]))
         const combinations=product.variants.map(v=>({...Object.fromEntries(v.options.map((o,i)=>['optionName'+(i+1),o.value])),stockQuantity:v.stock,price:Number(v.price)-base,usable:true,sellerManagerCode:v.sku}))

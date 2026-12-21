@@ -59,13 +59,20 @@ export function domesticListingIssues(product:CommerceProduct,config:DomesticLis
     if(config.certification_required===null)errors.push('인증 대상 여부 확인 필요');if(config.certification_required===true)errors.push('인증 대상 상품은 해당 마켓의 인증 제출 연동이 필요합니다.')
     if(!config.notices.length||config.notices.some(n=>!n.name||!n.value))errors.push('상품군별 고시 항목·실제 값 필요')
     if(config.market==='naver'){
+        if(product.facts.some(f=>/aliexpress\.com\/item\//i.test(f.value))&&!product.facts.some(f=>f.field==='source_options_status'&&f.value==='complete'))errors.push('AliExpress 원본의 전체 SKU 확인 필요: 이전 수동 조합은 공식 수집 결과와 대조한 뒤 등록하세요.')
         if(config.notice_type!=='WEAR')errors.push('현재 네이버 자동 변환은 의류(WEAR) 고시만 지원합니다. 다른 상품군 고시 매핑 필요')
         const names=['material','color','size','manufacturer','caution','packDateText','warrantyPolicy','afterServiceDirector'];for(const n of names)if(!config.notices.some(v=>v.name===n&&v.value))errors.push('네이버 의류 고시 '+n+' 필요')
         if(product.variants.some(v=>v.options.length>3))errors.push('네이버 조합 옵션은 최대 3개 옵션축으로 구성하세요.')
         const axes=product.variants[0]?.options.map(o=>o.name)||[];if(product.variants.some(v=>v.options.map(o=>o.name).join('|')!==axes.join('|')))errors.push('모든 SKU의 옵션명·순서를 통일하세요.')
+        if(new Set(product.variants.map(v=>JSON.stringify(v.options.map(o=>o.value)))).size!==product.variants.length)errors.push('네이버 옵션 조합이 중복됩니다. 실제 SKU와 옵션값을 확인하세요.')
+        if(new Set(axes.map(a=>config.option_names[a]?.trim())).size!==axes.length)errors.push('네이버에 표시할 옵션명을 서로 다르게 입력하세요.')
+        if(product.variants.some(v=>Number(v.price)<10||Number(v.price)>999999990))errors.push('네이버 판매가는 10원 이상 999999990원 이하로 입력하세요.')
+        if(product.variants.some(v=>v.stock!==null&&(!Number.isSafeInteger(v.stock)||v.stock<0||v.stock>99999999))||product.variants.reduce((sum,v)=>sum+(v.stock||0),0)>99999999)errors.push('네이버 옵션별·전체 재고는 0 이상 99999999 이하 정수여야 합니다.')
+        if(!product.variants.some(v=>(v.stock||0)>0))errors.push('판매를 시작할 옵션의 실제 재고가 필요합니다. 전체 품절 상품은 판매 중으로 신규 등록하지 않습니다.')
+        const base=Number(product.variants.find(v=>(v.stock||0)>0)?.price);if(config.notice_type==='WEAR'&&base>0&&product.variants.some(v=>{const delta=Number(v.price)-base;return base<2000?delta<0||delta>base:2*delta< -base||(base<10000?delta>base:2*delta>base)}))errors.push('네이버 의류 옵션가 허용 범위를 벗어났습니다. 판매가를 임의 변경하지 않으며 상품 분리·옵션 가격 구성을 확인해야 합니다.')
     }
     if(config.market==='gmarket'||config.market==='elevenst')errors.push(DOMESTIC_MARKETS[config.market].note)
     if(config.market==='coupang'){errors.push(...coupangIdentityIssues(product,config.coupang));for(const v of product.variants){if(Number(v.price)%10)errors.push(v.sku+': 쿠팡 판매가는 10원 단위로 입력하세요.');if(v.stock!==null&&v.stock>99999)errors.push(v.sku+': 쿠팡 최초 등록 재고는 99999 이하로 입력하세요.')}}
     return[...new Set(errors)]
 }
-export function domesticDetailHtml(product:CommerceProduct){const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));return '<section><h2>'+escape(product.name)+'</h2><p>'+escape(product.description).replace(/\r?\n/g,'<br>')+'</p>'+product.assets.map(a=>'<img src="'+escape(commercePublicUrl(a.url))+'" alt="'+escape(a.role)+'">').join('')+'</section>'}
+export function domesticDetailHtml(product:CommerceProduct){const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!)),facts=product.facts.filter(f=>['brand','material','model','specification','care'].includes(f.field));return '<section style="max-width:100%;margin:0 auto;line-height:1.7;overflow-wrap:anywhere"><h2>'+escape(product.name)+'</h2><p>'+escape(product.description).replace(/\r?\n/g,'<br>')+'</p>'+(facts.length?'<ul>'+facts.map(f=>'<li>'+escape(f.value)+'</li>').join('')+'</ul>':'')+product.assets.map(a=>{const names=a.role==='variant'?[...new Set(product.variants.filter(v=>a.variant_ids.includes(v.id)).map(v=>v.options.map(o=>o.value).join(' / ')))].filter(Boolean):[];return '<figure style="margin:0"><img style="display:block;max-width:100%;height:auto;margin:0 auto" src="'+escape(commercePublicUrl(a.url))+'" alt="'+escape(names.join(', ')||product.name)+'">'+(names.length?'<figcaption>'+escape(names.join(', '))+'</figcaption>':'')+'</figure>'}).join('')+'</section>'}

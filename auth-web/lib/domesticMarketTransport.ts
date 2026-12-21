@@ -1,5 +1,6 @@
 import {createHmac} from 'node:crypto'
-import {domesticSquarePhoto,publishDomesticPhoto} from './domesticMarketImages'
+import {domesticNaverPhotos,publishDomesticPhoto} from './domesticMarketImages'
+import {naverRegistrationCheck} from './naverRegistrationCheck'
 import {domesticPayload} from './domesticMarketPayloads'
 import type {CommerceProduct} from './commerceCatalog'
 import type {DomesticListing,DomesticMarket} from './domesticMarketCatalog'
@@ -123,13 +124,15 @@ export class DomesticMarketTransport{
             for(const item of notice.noticeCategoryDetailNames){const name=typeof item==='string'?item:item.noticeCategoryDetailName;if(name&&!c.notices.some(n=>n.name===name&&n.value))throw new DomesticTransportError('required_category_notice_missing')}
         }
         if(c.market==='naver'){
-            const token=await this.naverToken(credentials),images:string[]=[]
-            for(let offset=0;offset<product.assets.length;offset+=10){const batch=product.assets.slice(offset,offset+10),form=new FormData()
-                for(const a of batch){if(Date.now()>deadline)throw new DomesticTransportError('photo_preparation_timeout');const jpg=await domesticSquarePhoto(a);form.append('imageFiles',new Blob([new Uint8Array(jpg)],{type:'image/jpeg'}),a.id.replace(/[^\w-]/g,'_')+'.jpg')}
+            const token=await this.naverToken(credentials),images:string[]=[],files:Buffer[]=[],gallery:number[]=[],details:{asset_index:number;index:number}[]=[]
+            for(let i=0;i<product.assets.length;i++){if(Date.now()>deadline)throw new DomesticTransportError('photo_preparation_timeout');const a=await domesticNaverPhotos(product.assets[i]),index=files.length;gallery.push(index);files.push(a.square);for(const part of a.details){const n=part.equals(a.square)?index:files.length;if(n===files.length)files.push(part);details.push({asset_index:i,index:n})}if(files.length>96)throw new DomesticTransportError('detail_image_limit')}
+            for(let offset=0;offset<files.length;){const batch:Buffer[]=[];let bytes=0;while(offset+batch.length<files.length&&batch.length<10&&bytes+files[offset+batch.length].length<=8*1024*1024){const file=files[offset+batch.length];batch.push(file);bytes+=file.length}if(!batch.length)throw new DomesticTransportError('image_upload_size');const form=new FormData()
+                for(let i=0;i<batch.length;i++){if(Date.now()>deadline)throw new DomesticTransportError('photo_preparation_timeout');form.append('imageFiles',new Blob([new Uint8Array(batch[i])],{type:'image/jpeg'}),'product-'+(offset+i)+'.jpg')}
                 const r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v1/product-images/upload',{method:'POST',headers:{Authorization:'Bearer '+token},body:form})
                 if(!Array.isArray(r.images)||r.images.length!==batch.length||r.images.some((a:any)=>!/^https:\/\//.test(a.url||'')))throw new DomesticTransportError('image_upload_failed');images.push(...r.images.map((a:any)=>a.url))
+                offset+=batch.length
             }
-            return{token,payload:domesticPayload(product,c,credentials,images)}
+            return{token,payload:domesticPayload(product,c,credentials,gallery.map(i=>images[i]),details.map(a=>({asset_index:a.asset_index,url:images[a.index]})))}
         }
         if(c.market==='coupang'){
             if(!context?.owner)throw new DomesticTransportError('image_owner_required');const images:string[]=[]
@@ -162,9 +165,9 @@ export class DomesticMarketTransport{
         }
         return{ready:true,url,external_id:externalId,verified_at:new Date().toISOString()}
     }
-    async status(market:DomesticMarket,credentials:Record<string,string>,externalId:string,product:CommerceProduct){
+    async status(market:DomesticMarket,credentials:Record<string,string>,externalId:string,product:CommerceProduct,expected?:any){
         if(!/^\d{1,25}$/.test(externalId))throw new DomesticTransportError('invalid_external_id')
-        if(market==='naver'){const token=await this.naverToken(credentials),r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v2/products/origin-products/'+externalId,{headers:{Authorization:'Bearer '+token}}),p=r.originProduct||r;if(p.detailAttribute?.sellerCodeInfo?.sellerManagementCode!==product.external_id)throw new DomesticTransportError('product_identity_mismatch');return{state:p.statusType==='SALE'?'on_sale':'submitted',remote_status:String(p.statusType||'UNKNOWN'),verified_at:new Date().toISOString()}}
+        if(market==='naver'){const token=await this.naverToken(credentials),r=await this.naverResponse(credentials,'https://api.commerce.naver.com/external/v2/products/origin-products/'+externalId,{headers:{Authorization:'Bearer '+token}}),p=r.originProduct||r;if(p.detailAttribute?.sellerCodeInfo?.sellerManagementCode!==product.external_id)throw new DomesticTransportError('product_identity_mismatch');const check=expected?naverRegistrationCheck(r,expected,product,externalId):null;return{state:check&&!check.complete?'needs_reconcile':p.statusType==='SALE'?'on_sale':'submitted',remote_status:String(p.statusType||'UNKNOWN'),verified_at:new Date().toISOString(),...(check?{registration_verification:check,...(!check.complete?{error_code:'registration_readback_mismatch'}:{})}:{})}}
         if(market==='coupang'){const r=await this.coupang('/v2/providers/seller_api/apis/api/v1/marketplace/seller-products/'+externalId,credentials),p=r.data;if(r.code!=='SUCCESS'||!p||String(p.sellerProductId)!==externalId||p.vendorId!==credentials.vendor_id||!Array.isArray(p.items)||product.variants.some(v=>!p.items.some((i:any)=>i.externalVendorSku===v.sku)))throw new DomesticTransportError('product_identity_mismatch');return{state:'submitted',remote_status:String(p.statusName||p.status||'REGISTERED'),verified_at:new Date().toISOString()}}
         throw new DomesticTransportError('approved_spec_required')
     }
