@@ -1,0 +1,4 @@
+# The existing AIR script/TTS environment is reused; no hosted ASR API.
+yt-dlp==2026.8.19
+faster-whisper==1.2.1
+imageio-ffmpeg==0.6.0

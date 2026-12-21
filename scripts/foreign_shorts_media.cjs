@@ -1,0 +1,3 @@
+// Source-bound local worker bridge. No authentication material is in arguments.
+const fs=require('node:fs'),path=require('node:path'),rt=require('./std_web_runtime.cjs')
+;(async()=>{const [inputFile,outputFile]=process.argv.slice(2),input=JSON.parse(fs.readFileSync(inputFile,'utf8'));const result=await rt.load('stdForeignShortsMedia').foreignShortsMedia(input);fs.writeFileSync(outputFile+'.tmp',JSON.stringify(result));fs.renameSync(outputFile+'.tmp',outputFile);console.log('Foreign Shorts media step saved.')})().catch(error=>{console.error(String(error.message||'Foreign Shorts media step failed').slice(0,600));process.exitCode=1})

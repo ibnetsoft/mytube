@@ -2695,7 +2695,7 @@ class CodexStagedContentRunner:
                        "Apply legacy_stage_directives and legacy_quality_contract when actually supplied in the context; absent legacy fields impose no additional requirements. "
                        + reference_rule + task + retry + " Return JSON only. Do not create or save media files or modify repository files.")
             command = [self.config.executable, "exec", "--ephemeral", "--sandbox", "read-only", "--color", "never", "-C", str(PROJECT_ROOT), "--output-last-message", str(response_path)]
-            if inline_detail or name in {'02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review', '02_shopping_media_review', 'webtoon_review_direction'}:
+            if inline_detail or name.startswith('video_toon_foreign_') or name in {'02_scene_video_prompt', '02_scene_video_output_review', '02_shopping_motion_plan', '02_shopping_motion_mask_review', '02_shopping_media_review', 'webtoon_review_direction'}:
                 # Remote creative notes must not become local file, browser or
                 # computer actions. The source pixels are explicit --image inputs.
                 for feature in ('shell_tool', 'view_image', 'computer_use', 'browser_use', 'browser_use_external', 'in_app_browser', 'image_generation', 'multi_agent'):
