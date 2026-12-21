@@ -103,6 +103,19 @@ concurrent changes, and reverify if application source differs from this build.
 
 ## Scheduled follow-up and migration preparation
 
+### Additional Vercel optimization verified on C: (19:15 KST)
+
+The user's later instruction to prepare TTS, title translation and duplicate-build
+optimization is implemented in `e4880a4348d4565f84abc98fcf7f0ca0fc715498`, a
+descendant of the earlier validated polling/count commit. The expanded C: build
+passed at 19:15:58 KST and 37 relevant Node tests passed. See
+`docs/VERCEL_COST_OPTIMIZATION_PREP_20261221.md` and
+`docs/verification/vercel-optimization-20261221/` for the current source manifest,
+build result and tests. These newer receipts cover the additional code; the
+earlier C: build above remains evidence for its narrower commit. The reviewable
+patch was regenerated for the combined changes. Adoption remains at the same
+scheduled time and must preserve newer production changes.
+
 1. Compare these changes against the newest production deployment before use.
    Apply only after appropriate web build/runtime checks; do not replace other
    local work. Verify exact worker adoption and measure comparable request/error

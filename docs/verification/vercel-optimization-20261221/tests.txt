@@ -1,0 +1,46 @@
+✔ same SHA reuses ready production or waits for its running build, never builds another (3.0425ms)
+✔ dry run and main Git path never create; one codex apply creates one exact-SHA deployment (0.5965ms)
+✔ production drift and failed history reads prevent writes and release the lock (2.9606ms)
+✔ concurrent guarded operations cannot schedule two builds (0.6734ms)
+✔ explicit Korean commands select one existing renderer action and preserve an explicit scene (5.056ms)
+✔ questions, quoted examples, negation and compound commands do not silently execute (0.7056ms)
+✔ repeated transport delivery shares a single in-flight production and rejects request mutation (1.3524ms)
+✔ stale project/scene, missing editor and arbitrary actions never reach execution (0.6494ms)
+✔ status polling remains fresh beyond the mutation replay bound (3.8734ms)
+✔ render only queues; applying and playback require separate explicit commands (1.074ms)
+✔ disabled Motion authorization and dirty editor settings never dispatch mutation (0.91ms)
+✔ server asset and SHA failures remain preparation-required instead of fabricated success (0.6065ms)
+✔ AE explicit production reuses the no-sound path and never invokes Native (0.4916ms)
+✔ unverified application and absent AE output cannot be shown as complete (0.7205ms)
+✔ TTS hidden tabs pause, active jobs stay responsive, completed jobs slow down and notify once (504.9945ms)
+✔ failed reads back off; cleanup aborts observation without publishing a stale completion (71.5486ms)
+✔ saved list is scoped, expires, omits private payloads, and tolerates storage errors (21.2919ms)
+✔ startup and modal share a request only within the same session and return independent bodies (59.8911ms)
+✔ same-language titles stay completed across list refresh and reload, but not a rename or owner change (0.5533ms)
+✔ refresh and independent requests read durable title without another model call (143.3958ms)
+✔ reuse existing topic/project DB translations before calling the model (61.7966ms)
+✔ changed topic title is not reused for a different project title (31.738ms)
+✔ ownership/deletion restrictions and failed persistence never return unsaved success (29.59ms)
+✔ model outage preserves saved translations in a mixed request (39.7215ms)
+✔ title credential overrides stale deployment key on the configured model and router fallback (212.6056ms)
+✔ explicit title fallback also uses the resolved title credential without another DB read (34.1967ms)
+✔ absent or blank title configuration preserves the caller credential (59.0102ms)
+✔ a failed fallback remains a real failure (91.3035ms)
+✔ actual title hook pauses hidden tabs, tolerates rerenders, and retries only the missing partial result (438.5898ms)
+✔ switching owner/language aborts the old observation and discards its late result (153.9522ms)
+✔ overlapping and reordered batches share per-title locks; partial results defer only missing items (4.5123ms)
+✔ invalid sources and unknown ids never poison the cache; retries back off across effect restarts (0.5718ms)
+✔ owner, impersonation/session, language and renamed source have independent requests (0.2487ms)
+PASS: topic titles use saved locale translations with prepared Japanese fallbacks
+✔ tests\std-topic-title.cjs (1485.8431ms)
+✔ slow requests serialize, hidden tabs stop, and visible tabs resume once (292.0418ms)
+✔ errors back off to two minutes and successful reads reset the interval (68.8024ms)
+✔ hidden startup does not query, idle jobs use a slower interval, timeout aborts (53.2441ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2280.6959
