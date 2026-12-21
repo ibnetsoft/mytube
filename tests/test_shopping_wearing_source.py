@@ -15,7 +15,8 @@ def test_exact_reuse_is_explicit_and_does_not_replace_a_new_pose_request():
     assert not reuse.requests_exact_reuse('이미지를 그대로 재사용','missing')
 
 
-def test_owned_selected_first_image_is_bound_and_reused_byte_for_byte(tmp_path,monkeypatch):
+@pytest.mark.parametrize('number',[1,5])
+def test_owned_selected_first_image_is_bound_and_reused_byte_for_byte(tmp_path,monkeypatch,number):
     from worker import cowork_scene_assets
     raw=io.BytesIO();Image.new('RGB',(1080,1920),'#343434').save(raw,format='PNG');raw=raw.getvalue();sha=hashlib.sha256(raw).hexdigest()
     selection={'asset_id':'asset','request_id':'first','attempt':1,'sha256':sha}
@@ -36,7 +37,7 @@ def test_owned_selected_first_image_is_bound_and_reused_byte_for_byte(tmp_path,m
     executor=SimpleNamespace(workspace=tmp_path,record={'id':'last','owner_email':'owner','context':{'project_id':'project','shopping_automation':True}},store=Store(),check_cancel=lambda:None)
     bundle={'candidate':{'structure':{'manual_image_prompts':{'cuts':[{'cut_id':'firstcut'}]}}},'request':{'shopping_asset_plan':{'model':{'id':'model'},'product_fingerprint':'product'}}}
     handoff={'image_prompt':'firstcut 이미지를 그대로 재사용한다'}
-    def source():return {'script_request_id':'script','scene_number':5,'shopping_handoff':{'shot_role':'on_model_front','referenced_image_paths':['product.png']}}
+    def source():return {'script_request_id':'script','scene_number':number,'shopping_handoff':{'shot_role':'on_model_front','referenced_image_paths':['product.png']}}
     actual=source();reuse.bind_wearing_source(executor,actual,bundle,handoff)
     assert actual['shopping_handoff']['exact_wearing_reuse']
     output,info=reuse.prepare_reuse(executor,actual,tmp_path)

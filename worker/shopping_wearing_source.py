@@ -13,7 +13,7 @@ def requests_exact_reuse(prompt, first_cut_id):
 
 def bind_wearing_source(executor, result, bundle, handoff):
     current=result['shopping_handoff']
-    if current.get('shot_role')!='on_model_front' or result['scene_number']==1:return
+    if current.get('shot_role')!='on_model_front':return
     record=executor.record;store=executor.store;owner=record['owner_email'];script=result['script_request_id']
     def read(table,params):
         rows,_=store.request('GET',table,params={**params,'limit':'1'})
@@ -23,6 +23,9 @@ def bind_wearing_source(executor, result, bundle, handoff):
     if not link or link['project_id']!=project:raise ValueError('첫 착장과 현재 프로젝트의 소유 연결이 다릅니다.')
     scene=read('std_project_scenes',{'select':'id,metadata,updated_at','project_id':'eq.'+project,'scene_number':'eq.1'})
     meta=(scene or {}).get('metadata') or {};selected=meta.get('ai_chat_image_selection') or {}
+    # The initial cut has no wearing asset yet. A versioned repair of that same
+    # cut must use its already selected image as an identity reference as well.
+    if result['scene_number']==1 and not selected:return
     if meta.get('ai_chat_source_request_id')!=script or not selected.get('asset_id') or meta.get('image_asset_id')!=selected['asset_id']:
         raise ValueError('검수·선택된 첫 착장 이미지가 필요합니다.')
     registered=read('std_ai_chat_image_links',{'select':'asset_id,artifact_id,sha256','request_id':'eq.'+selected['request_id'],

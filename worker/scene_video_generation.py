@@ -18,6 +18,12 @@ class VideoNeedsAttention(RuntimeError):
     pass
 
 
+class VideoOutputRejected(VideoNeedsAttention):
+    def __init__(self,message,review):
+        super().__init__(message)
+        self.review=review
+
+
 def register_shopping_video(body,root):
     node=shutil.which('node')
     if not node:raise VideoNeedsAttention('의류 영상 등록용 Node 실행 환경을 확인하세요.')
@@ -273,8 +279,9 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
     safe=required_visual_identity_passed(spec,review)
     ordinary_notes=spec.get('provider')=='flow' and spec.get('quality_policy')=='anatomy_identity_required_quality_notes_allowed/v1' and safe and isinstance(review.get('notes'),list) and bool(review['notes']) and all(isinstance(n,str) and n.strip() for n in review['notes'])
     if not safe or (any(review.get(key) is not True for key in ('passed','action_passed')) and not ordinary_notes):
+        review={**review,'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'disposition':'rejected'}
         (directory/'output-review.json').write_text(json.dumps(review,ensure_ascii=False,indent=2),encoding='utf-8')
-        raise VideoNeedsAttention('생성 결과 검토에서 확인이 필요합니다. '+ '; '.join(str(n) for n in review.get('notes',[]))[:500])
+        raise VideoOutputRejected('생성 결과 검토에서 확인이 필요합니다. '+ '; '.join(str(n) for n in review.get('notes',[]))[:500],review)
     return {**review,'disposition':'passed' if review.get('passed') is True and review.get('action_passed') is True else 'usable_with_quality_notes',
             'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'sample_rate_fps':8,'sample_count':len(frames),
             **({'consecutive_eye_frame_count':eye_frame_count,'consecutive_eye_frame_rate':float(clip_info['fps'])} if eye_sheets else {})}
@@ -332,7 +339,11 @@ def generate_and_register(store,runner,job,meta,source,save,current):
         video,preserved=protect_video(source,video,directory/'protected-motion',spec['shopping_motion_preservation'],info['duration'],_ffmpeg_executable(),visible_duration=spec.get('scene_duration'))
         info={**info,'sha256':preserved['output_sha256'],'size':video.stat().st_size,'duration':preserved['duration']}
         spec['_shopping_preservation_report']={k:v for k,v in preserved.items() if k not in ('tracking','manifest')}
-    review=review_video(runner,job['id'],spec,prompt,source,video,directory,info['sha256'])
+    try:
+        review=review_video(runner,job['id'],spec,prompt,source,video,directory,info['sha256'])
+    except VideoOutputRejected as issue:
+        save(output_review=issue.review)
+        raise
     if spec.get('_source_photo_motion_receipt'):
         review['source_photo_motion']=spec['_source_photo_motion_receipt']
     if spec.get('_shopping_preservation_report'):
