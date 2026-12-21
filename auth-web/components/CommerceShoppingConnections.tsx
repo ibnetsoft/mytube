@@ -5,6 +5,7 @@ import CommerceProductForm from './CommerceProductForm'
 import DomesticMarketPanel from './DomesticMarketPanel'
 import CommerceExcelImportPanel from './CommerceExcelImportPanel'
 import CommerceOperationsPanel from './CommerceOperationsPanel'
+import CommerceOrdersPanel from './CommerceOrdersPanel'
 import type {DomesticMarket} from '@/lib/domesticMarketCatalog'
 type Connection={id:string;external_store_id:string;label:string;expires_at:string;revoked_at:string|null}
 export default function CommerceShoppingConnections({headers}:{headers:Record<string,string>}){
@@ -29,6 +30,7 @@ export default function CommerceShoppingConnections({headers}:{headers:Record<st
     return <details className="rounded-2xl border border-white/10 p-5"><summary className="cursor-pointer font-semibold">국내 마켓 상품관리 · 쇼핑쇼츠</summary>
         <button type="button" disabled={busy} className="mt-4 rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold disabled:opacity-50" onClick={()=>{if(busy)return;setBusy(true);setError('');void(async()=>{try{const local=connections.find(c=>c.external_store_id==='air-domestic-catalog'&&!c.revoked_at&&Date.parse(c.expires_at)>Date.now());if(local){selectConnection(local.id);return}const data=await api('connections',{external_store_id:'air-domestic-catalog',label:'국내 판매 상품원장'});await refresh();selectConnection(data.connection.id)}catch(e){setError(e instanceof Error?e.message:'국내 상품원장 연결 실패')}finally{setBusy(false)}})()}}>국내 판매 상품관리 열기</button>
         {selected&&<div className="mt-5"><CommerceOperationsPanel key={'ops-'+selected} connectionId={selected} headers={headers} version={version} onEdit={edit} onMarket={(row,market)=>setMarketFocus({row,market,nonce:Date.now()})}/></div>}
+        {selected&&<div className="mt-5"><CommerceOrdersPanel key={'orders-'+selected} headers={headers}/></div>}
         {selected&&<div className="mt-5"><DomesticMarketPanel key={selected} headers={headers} products={marketFocus&&!products.some(p=>p.id===marketFocus.row.id)?[marketFocus.row,...products]:products} focusSelection={marketFocus}/></div>}
         {selected&&<div className="mt-5"><CommerceExcelImportPanel key={'excel-'+selected} connectionId={selected} headers={headers} onChanged={()=>setVersion(v=>v+1)} onEdit={edit}/></div>}
         <p className="mt-3 text-sm leading-6 text-gray-400">상품관리 프로그램의 상품·옵션·원본 사진을 연결합니다. 상품별 최종 제작 설정을 확인하고 시작하면 아래에서 진행 상태를 확인할 수 있습니다.</p>
