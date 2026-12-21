@@ -46,6 +46,7 @@ import { scanDialogueQuoteState } from '@/lib/stdDialogueQuoteState'
 import { subtitleSpeakerProgress, missingSpeakerSubtitleIndexes } from '@/lib/stdSubtitleSpeakerProgress'
 import { subtitleMouthPreview } from '@/lib/stdMouthPreview'
 import { fetchCachedProject } from '@/lib/stdBrowserProjectCache'
+import { fetchStdAssetFile } from '@/lib/stdAssetFileFetch'
 import { savedStdOutputStepStatus } from '@/lib/stdOutputStepStatus'
 import { listedProjectStepStatus, projectListThumbnailCandidates, advanceProjectListThumbnail } from '@/lib/stdProjectListDisplay'
 import { projectListScope, readProjectListSnapshot, writeProjectListSnapshot, clearProjectListSnapshot, saveProjectListTitleTranslations, fetchSharedProjectList } from '@/lib/stdBrowserProjectListCache'
@@ -70,6 +71,7 @@ import { localizeStdActionError } from '@/lib/stdActionFeedback'
 import { localizeSubtitleStatus } from '@/lib/stdSubtitleStatus'
 import { isTemplateBackgroundTransparent } from '@/lib/stdTemplateBackground'
 import StdBackgroundTts from '@/components/StdBackgroundTts'
+import { useStdTitleTranslations } from '@/components/useStdTitleTranslations'
 import StdTtsNotice, { TtsNotice, ttsNoticeCopy } from '@/components/StdTtsNotice'
 import { acknowledgeTtsNotice } from '@/lib/stdTtsNoticeAcknowledgement'
 import StdSubmissionNotice, { SubmissionNotice, submissionNoticeCopy } from '@/components/StdSubmissionNotice'
@@ -859,10 +861,7 @@ export default function StdPortalPage() {
         writeProjectListSnapshot(localStorage, scope, list)
     }
     const [projectTitleTranslations, setProjectTitleTranslations] = useState<Record<string, string>>({})
-    const projectTitleRequests = useRef(new Map<string, Promise<any>>())
-    const [projectTitleRetry, setProjectTitleRetry] = useState(0)
     const [topicTitleTranslations, setTopicTitleTranslations] = useState<Record<string, string>>({})
-    const [topicTitleRetry, setTopicTitleRetry] = useState(0)
     const [projectsLoadError, setProjectsLoadError] = useState('')
     const [projectsRefreshing, setProjectsRefreshing] = useState(false)
     const [projectsRefreshKey, setProjectsRefreshKey] = useState(0)
@@ -1994,47 +1993,25 @@ export default function StdPortalPage() {
         return () => { active = false }
     }, [topicProjectOpen, token, authedJsonHeaders, projectsRefreshKey])
 
-    useEffect(() => {
-        if (!token) return
-        const selected = selectedProject?.project
-        const candidates: any[] = [...(topicProjectOpen ? projects : []), ...(selected ? [selected] : [])]
-        const unique = [...new Map(candidates.filter(project => project?.id && project?.title).map(project => [String(project.id), project])).values()]
-        const missing = unique.filter((project: any) => !localizedProjectTitle(project, currentLocale)
-            && projectTitleTranslations[JSON.stringify([currentLocale, project.id, project.title])] === undefined).slice(0, 100)
-        if (!missing.length) return
-        let active = true
-        let retryTimer: number | undefined
-        const scope = projectListScopeRef.current
-        const requestKey = JSON.stringify([scope, currentLocale, missing.map(project => [project.id, project.title])])
-        let request = projectTitleRequests.current.get(requestKey)
-        if (!request) {
-            request = fetch('/api/std/projects/title-translations', {
-                method: 'POST', headers: authedJsonHeaders,
-                body: JSON.stringify({ locale: currentLocale, ids: missing.map(project => project.id) }),
-            }).then(response => {
-                if (!response.ok) throw new Error(`Title translation request failed (${response.status})`)
-                return response.json()
-            })
-            projectTitleRequests.current.set(requestKey, request)
-            void request.finally(() => {
-                if (projectTitleRequests.current.get(requestKey) === request) projectTitleRequests.current.delete(requestKey)
-            }).catch(() => {})
-        }
-        void request.then(result => {
-            if (projectListScopeRef.current !== scope) return
-            if (!Array.isArray(result?.translations) || !result.translations.length) throw new Error('Incomplete title translations')
-            saveProjectListTitleTranslations(localStorage, scope, currentLocale, result.translations)
+    const projectTitleCandidates: any[] = [...(topicProjectOpen ? projects : []), ...(selectedProject?.project ? [selectedProject.project] : [])]
+    const missingProjectTitles = [...new Map(projectTitleCandidates.filter(project => project?.id && project?.title)
+        .map(project => [String(project.id), project])).values()].filter((project: any) => !localizedProjectTitle(project, currentLocale)
+            && !String(project.title_translations?.[currentLocale] || '').trim()
+            && projectTitleTranslations[JSON.stringify([currentLocale, project.id, project.title])] === undefined)
+        .map((project: any) => ({ id: String(project.id), source: String(project.title) }))
+    const titleOwnerScope = projectListScopeRef.current
+    useStdTitleTranslations({ enabled: Boolean(token), scope: titleOwnerScope, locale: currentLocale,
+        candidates: missingProjectTitles, headers: authedJsonHeaders, url: '/api/std/projects/title-translations',
+        onTranslations: translations => {
+            if (projectListScopeRef.current !== titleOwnerScope) return
+            saveProjectListTitleTranslations(localStorage, titleOwnerScope, currentLocale, translations)
             setProjectTitleTranslations(previous => {
                 const next = { ...previous }
-                for (const item of result.translations) next[JSON.stringify([currentLocale, item.id, item.source])] = item.title
-                return result.translations.some((item: any) => previous[JSON.stringify([currentLocale, item.id, item.source])] !== item.title) ? next : previous
+                for (const item of translations) next[JSON.stringify([currentLocale, item.id, item.source])] = item.title
+                return next
             })
-        }).catch(error => {
-            console.warn('[STD project title translation]', error?.message || 'Request failed')
-            if (active) retryTimer = window.setTimeout(() => setProjectTitleRetry(value => value + 1), 10000)
-        })
-        return () => { active = false; if (retryTimer) window.clearTimeout(retryTimer) }
-    }, [topicProjectOpen, token, projects, selectedProject?.project?.id, selectedProject?.project?.title, currentLocale, authedJsonHeaders, projectTitleTranslations, projectTitleRetry])
+        },
+    })
 
     const openProjectList = () => { setProjectsRefreshing(true); setTopicProjectOpen(true) }
     const refreshProjectList = () => {
@@ -3759,7 +3736,7 @@ export default function StdPortalPage() {
     }
 
     const fetchVrewAudioBlobUrl = async (audioUrl: string, signal?: AbortSignal) => {
-        const res = await fetch(audioUrl, {
+        const res = await fetchStdAssetFile(audioUrl, {
             signal,
             headers: {
                 ...authedJsonHeaders,
@@ -4387,7 +4364,10 @@ export default function StdPortalPage() {
                     : `driveFileId=${encodeURIComponent(driveFileId)}`
                 const videoDelivery = asset.asset_type === 'video' ? '&delivery=url' : ''
                 const sceneImageUrl = asset.scene_media_url ? `${asset.scene_media_url}&preview=960` : ''
-                const res = await fetch(sceneImageUrl || `/api/std/projects/${encodeURIComponent(projectId)}/assets/file?${query}${videoDelivery}`, { headers })
+                const endpoint = sceneImageUrl || `/api/std/projects/${encodeURIComponent(projectId)}/assets/file?${query}${videoDelivery}`
+                // Preserve resized scene previews and range-based video URLs.
+                const res = await (sceneImageUrl || asset.asset_type === 'video'
+                    ? fetch(endpoint, { headers }) : fetchStdAssetFile(endpoint, { headers }))
                 if (!res.ok) throw new Error(`씬 ${asset.scene_number} ${asset.asset_type} 로딩 실패 (${res.status})`)
                 if (asset.asset_type === 'video' && res.headers.get('content-type')?.includes('application/json')) {
                     const result = await res.json()
@@ -8401,33 +8381,18 @@ export default function StdPortalPage() {
 
     const missingTopicTitles = displayedTopics.filter(topic => topicSourceTitle(topic) && !localizedTopicTitle(topic, currentLocale)
         && topicTitleTranslations[JSON.stringify([currentLocale, String(topic.id), topicSourceTitle(topic)])] === undefined).slice(0, 50)
-    const missingTopicTitleSignature = JSON.stringify(missingTopicTitles.map(topic => [topic.id, topicSourceTitle(topic)]))
-    useEffect(() => {
-        if (!token) return
-        const missing = missingTopicTitles
-        if (!missing.length) return
-        let active = true
-        let retryTimer: number | undefined
-        void fetch('/api/std/topics/title-translations', {
-            method: 'POST', headers: authedJsonHeaders,
-            body: JSON.stringify({ locale: currentLocale, ids: missing.map(topic => Number(topic.id)) }),
-        }).then(response => {
-            if (!response.ok) throw new Error(`Topic title translation request failed (${response.status})`)
-            return response.json()
-        }).then(result => {
-            if (!active) return
-            if (!Array.isArray(result?.translations) || !result.translations.length) throw new Error('Incomplete topic title translations')
+    useStdTitleTranslations({ enabled: Boolean(token), scope: titleOwnerScope, locale: currentLocale,
+        candidates: missingTopicTitles.map(topic => ({ id: String(topic.id), source: topicSourceTitle(topic) })),
+        headers: authedJsonHeaders, url: '/api/std/topics/title-translations', numericIds: true,
+        onTranslations: translations => {
+            if (projectListScopeRef.current !== titleOwnerScope) return
             setTopicTitleTranslations(previous => {
                 const next = { ...previous }
-                for (const item of result.translations) next[JSON.stringify([currentLocale, String(item.id), item.source])] = item.title
+                for (const item of translations) next[JSON.stringify([currentLocale, item.id, item.source])] = item.title
                 return next
             })
-        }).catch(error => {
-            console.warn('[STD topic title translation]', error?.message || 'Request failed')
-            if (active) retryTimer = window.setTimeout(() => setTopicTitleRetry(value => value + 1), 10000)
-        })
-        return () => { active = false; if (retryTimer) window.clearTimeout(retryTimer) }
-    }, [token, missingTopicTitleSignature, currentLocale, authedJsonHeaders, topicTitleRetry])
+        },
+    })
 
     const translatedTopicTitle = (topic: any) => {
         const source = topicSourceTitle(topic)

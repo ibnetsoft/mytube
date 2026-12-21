@@ -1,0 +1,27 @@
+{
+  "checked_at": "2026-12-21T10:29:13.911Z",
+  "read_only": true,
+  "bucket": "air-studio-prod",
+  "cors": [
+    {
+      "origin": [
+        "https://studio.airing.work"
+      ],
+      "method": [
+        "HEAD",
+        "GET",
+        "PUT"
+      ],
+      "responseHeader": [
+        "Content-Type",
+        "Range",
+        "ETag",
+        "x-goog-generation",
+        "x-goog-hash"
+      ],
+      "maxAgeSeconds": 3600
+    }
+  ],
+  "uniform_bucket_access": true,
+  "mutated": false
+}

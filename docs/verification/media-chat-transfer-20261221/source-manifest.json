@@ -1,0 +1,28 @@
+{
+  "source_commit": "837d382048bb98cbec053bbb5e97fdb93eb447a9",
+  "source_root": "G:\\AIRStudio\\Projects\\LongformGenerator\\_dev\\supabase-usage-prep-20261221",
+  "validation_root": "C:\\Users\\kimse\\.codex\\tmp\\media-chat-prep-20261221-837d3820",
+  "physical_drive": "C:",
+  "archive_sha256": "2f7d2a25b152a11d110107705b265bbc6e0ff59d6f140b2dddca4071241e450f",
+  "dependencies_reused_from": "C:\\Users\\kimse\\.codex\\tmp\\supabase-build-20261221-9a2d97c7\\auth-web\\node_modules",
+  "dependency_manifests_match": true,
+  "files": {
+    "auth-web/app/std/page.tsx": "dd9d6e1c000002434137f4e10496c081c87d4c6f86a7e1e36ccc535ee9224d33",
+    "auth-web/components/StdBackgroundTts.tsx": "6ca35f5045d79b5f639e2a69c14d16d0d924f8e6fa3c7b4f919a58741faddeaf",
+    "auth-web/components/StdAiChatWindow.tsx": "d34ba245930e3b136d62e05ea3954a69613bf2a834b02ba0452aebce34e4e2d8",
+    "auth-web/components/useStdTitleTranslations.ts": "609856c26ec2488ab9e2c3524cfaecf23a4396ca8ba53c73d9a75196f77aad12",
+    "auth-web/lib/stdTitleTranslationQueue.ts": "b1f5b28aab4e89c871258afd36be747164eb14677b8b6a898e9eab4e192e4704",
+    "auth-web/lib/stdBrowserProjectListCache.ts": "aad164f988cfedd64c8c12b422b29005d0c09abb0a45ddd7cb6f38e026a1b8a8",
+    "auth-web/lib/stdVisiblePolling.ts": "68029c20c6ddf60b281e7047acc9c3ce1b9cb6a1aaafd5f10dd019c35b70b149",
+    "auth-web/vercel.json": "84050c1aeb2baeb5d222ddbcbbb9ddc5b7fd993bcfea164d40271605abe5b4b4",
+    "auth-web/package.json": "fd35cf4ce7546ab7b5adf5e2e439b306694fa24d402275cfe5b258070148ed7c",
+    "auth-web/package-lock.json": "0d3939aaba49b92e2cfdbcf4c7b205ff0b34b46f392408b7c8a33e7dc5565cac",
+    "auth-web/next.config.mjs": "f958552757b9256f5ba769cd3f8de39f9664ee796c325565eac589991f3d56a1",
+    "scripts/vercel_production_once.cjs": "9f564f8984046989be2dd48d0c3462010e51b8301ea6eac286d5d9307eaebafc",
+    "auth-web/lib/stdAiChatServer.ts": "af5cf3f3f7c32ec8fe6cfbf9990c49502ca43517550ad158d4a9f50a45b91b22",
+    "auth-web/lib/stdAiChatSnapshot.ts": "ded23ce490d9a5951be05e6cf11bc1fe129e805874f0ee9a029d75c49bb57f92",
+    "auth-web/lib/stdAiChatDeltaServer.ts": "1a52851f85693f5f2d277390be70b8205077c5ea819a082b249868fc9285eaef",
+    "auth-web/lib/stdAssetFileFetch.ts": "eff68d06cca435fc6609ec8ed3647dbb40ff9ced81c11f9e4cc45db701bdfd5c",
+    "auth-web/app/api/std/projects/[projectId]/assets/file/route.ts": "f263ae2486c2a4f6a0a3733789d05e5e1aa51672b99158ce2bf0b027c8930ae2"
+  }
+}

@@ -37,7 +37,9 @@ export function writeProjectListSnapshot(storage: StorageLike, scope: string, pr
             if (Array.isArray(project.thumbnail_fallback_urls)) project.thumbnail_fallback_urls = project.thumbnail_fallback_urls
                 .filter((url: unknown) => typeof url === 'string' && url.startsWith('/api/std/'))
             const old: any = previous.get(project.id)
-            if (old?.title !== project.title || !old?.title_localization?.title_translations) continue
+            if (old?.title !== project.title) continue
+            project.title_translations = { ...old?.title_translations, ...project.title_translations }
+            if (!old?.title_localization?.title_translations) continue
             project.title_localization = { ...project.title_localization, title_translations: {
                 ...old.title_localization.title_translations, ...project.title_localization?.title_translations,
             } }
@@ -59,7 +61,9 @@ export function saveProjectListTitleTranslations(storage: StorageLike, scope: st
             && typeof item?.title === 'string' && item.title.trim()).map(item => [item.id, item]))
         for (const project of projects) {
             const item: any = byId.get(project.id)
-            if (!item || item.source !== project.title || item.title === item.source) continue
+            if (!item || item.source !== project.title) continue
+            // An unchanged title is also a completed translation, not a cache miss.
+            project.title_translations = { ...project.title_translations, [locale]: item.title.trim() }
             project.title_localization = { ...project.title_localization, title_translations: {
                 ...project.title_localization?.title_translations, [locale]: item.title.trim(),
             } }

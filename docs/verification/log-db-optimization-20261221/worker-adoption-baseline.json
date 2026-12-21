@@ -1,0 +1,13 @@
+{
+  "observed_at": "2026-12-21T11:16:16.170814+00:00",
+  "read_only": true,
+  "process_adoption_verified": false,
+  "baseline_source_root": "G:\\AIRStudio\\Projects\\LongformGenerator\\_dev\\unified-worker-server",
+  "files": {
+    "worker/script_worker_store.py": "12af1c91474bad7436bc1a7ccf23520b7bb16c5be0c036025e9112d31309c489",
+    "worker/codex_local_console.py": "67125c415a21406c7bed0c63768ac953236e1d9ac859a3d9aef570dee5382df4",
+    "worker/codex_chat_production.py": "f330a01351900143e12ebf8c5ba03e34e6134decd4694a6160268b4d232cbb73",
+    "worker/codex_cloud_chat.py": "44de87a0a5633e2a68353004d0d4d982df7edeeb3b9b61cf238c9fcd7f834bc0",
+    "worker/scene_video_prompt_worker.py": "59e59e43b30d4d4d502c15aa9c34f286ef5520eaebd3c64dd57262eaa06ea841"
+  }
+}

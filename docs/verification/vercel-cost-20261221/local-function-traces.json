@@ -1,0 +1,95 @@
+{
+  "note": "Local Windows dependency traces, deduplicated by resolved file path; not Vercel compressed bundle/storage measurements.",
+  "trace_count": 243,
+  "unique_input_bytes": 126125165,
+  "largest_traces": [
+    {
+      "route": "app\\api\\std\\projects\\[projectId]\\scene-ae\\route.js.nft.json",
+      "deduplicated_trace_bytes": 119296443,
+      "large_inputs": [
+        {
+          "name": "libvips-42.dll",
+          "bytes": 19018240
+        },
+        {
+          "name": "NotoSerifJP-Bold.woff",
+          "bytes": 21160200
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\std\\projects\\[projectId]\\scene-work\\route.js.nft.json",
+      "deduplicated_trace_bytes": 119296443,
+      "large_inputs": [
+        {
+          "name": "libvips-42.dll",
+          "bytes": 19018240
+        },
+        {
+          "name": "NotoSerifJP-Bold.woff",
+          "bytes": 21160200
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\std\\projects\\[projectId]\\scene-panels\\route.js.nft.json",
+      "deduplicated_trace_bytes": 97857177,
+      "large_inputs": [
+        {
+          "name": "NotoSerifJP-Bold.woff",
+          "bytes": 21160200
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\std\\projects\\[projectId]\\scene-ae-settings\\route.js.nft.json",
+      "deduplicated_trace_bytes": 78770636,
+      "large_inputs": [
+        {
+          "name": "NotoSerifJP-Bold.woff",
+          "bytes": 21160200
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\std\\ai-chat\\route.js.nft.json",
+      "deduplicated_trace_bytes": 30717802,
+      "large_inputs": [
+        {
+          "name": "libvips-42.dll",
+          "bytes": 19018240
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\std\\ai-chat\\[...parts]\\route.js.nft.json",
+      "deduplicated_trace_bytes": 30717802,
+      "large_inputs": [
+        {
+          "name": "libvips-42.dll",
+          "bytes": 19018240
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\cron\\ai-chat-production\\route.js.nft.json",
+      "deduplicated_trace_bytes": 30703431,
+      "large_inputs": [
+        {
+          "name": "libvips-42.dll",
+          "bytes": 19018240
+        }
+      ]
+    },
+    {
+      "route": "app\\api\\cron\\commerce-imports\\route.js.nft.json",
+      "deduplicated_trace_bytes": 30702978,
+      "large_inputs": [
+        {
+          "name": "libvips-42.dll",
+          "bytes": 19018240
+        }
+      ]
+    }
+  ]
+}

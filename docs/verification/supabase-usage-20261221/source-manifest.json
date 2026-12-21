@@ -1,0 +1,13 @@
+{
+  "source_commit": "9a2d97c7760216b11bd0c4bcb455f4e0dd59b095",
+  "source_root": "G:\\AIRStudio\\Projects\\LongformGenerator\\_dev\\supabase-usage-prep-20261221",
+  "validation_root": "C:\\Users\\kimse\\.codex\\tmp\\supabase-build-20261221-9a2d97c7",
+  "drive": "C:",
+  "files": {
+    "auth-web/components/StdAiChatWindow.tsx": "9cbc45fc747f63533c178514e75db7461a7f38a9ad6d535094615db225fe83c2",
+    "auth-web/lib/stdVisiblePolling.ts": "c92df3868175b2a449a38bfaec53c5d44377fc97ef1f4e141339a0c5dfacdc06",
+    "auth-web/package.json": "fd35cf4ce7546ab7b5adf5e2e439b306694fa24d402275cfe5b258070148ed7c",
+    "auth-web/package-lock.json": "0d3939aaba49b92e2cfdbcf4c7b205ff0b34b46f392408b7c8a33e7dc5565cac",
+    "auth-web/next.config.mjs": "f958552757b9256f5ba769cd3f8de39f9664ee796c325565eac589991f3d56a1"
+  }
+}

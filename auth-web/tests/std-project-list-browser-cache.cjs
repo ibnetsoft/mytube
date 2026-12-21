@@ -27,3 +27,14 @@ test('startup and modal share a request only within the same session and return 
   const another=list.fetchSharedProjectList('/api/std/projects',{Authorization:'Bearer b'});assert.equal(calls,2);release();await another
  } finally {global.fetch=old}
 })
+
+test('same-language titles stay completed across list refresh and reload, but not a rename or owner change', () => {
+ const store=storage(), scope=list.projectListScope('owner@test')
+ list.writeProjectListSnapshot(store,scope,[{id:'p',title:'원문'}],1000)
+ list.saveProjectListTitleTranslations(store,scope,'ko',[{id:'p',source:'원문',title:'원문'}],1001)
+ list.writeProjectListSnapshot(store,scope,[{id:'p',title:'원문'}],1002)
+ assert.equal(list.readProjectListSnapshot(store,scope,1003)[0].title_translations.ko,'원문')
+ list.writeProjectListSnapshot(store,scope,[{id:'p',title:'새 원문'}],1004)
+ assert.equal(list.readProjectListSnapshot(store,scope,1005)[0].title_translations,undefined)
+ assert.equal(list.readProjectListSnapshot(store,list.projectListScope('other@test'),1005),null)
+})
