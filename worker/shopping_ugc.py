@@ -33,7 +33,7 @@ def tailor_assets(report,plan):
                 'Stationary front medium shot, hands fully visible beside the torso and clear of the garment details. '
                 'Reserve at least 10 percent of the frame width between every fingertip and the side edges across the entire planned gesture, including its furthest endpoint. '
                 'Compose the resting hand inward enough for that full motion envelope; do not start an outward gesture with fingers already near the border. '
-                'Bend both elbows so the presenting palm and the quiet relaxed hand are around waist height, entirely above 75 percent of image height. Keep every hand out of the bottom 25 percent and bottom-right provider-mark/caption area; do not leave a hanging hand near that corner. '
+                'Repose BOTH arms, do not copy the reference arm pose: bend both elbows and hold both complete hands at lower-chest/upper-abdomen height, around 55–65 percent of image height. All fingertips and their motion envelope must remain above 70 percent, with the bottom 25 percent completely hand-free. Keep the quiet hand beside the upper abdomen, not hanging near the lower-right provider-mark/caption corner. '
                 'Frame only the source-supported upper garment; if the seller hem is tucked/occluded, end the frame above it and never invent an untucked hem, garment length or back view. '
                 'One small open-palm presentation gesture, then a natural hold. No walking, body turn, pulling/stretching '
                 'fabric, talking lips without synchronized speech, or eyes-only substitute. AI wearing example, not a measured fit.')

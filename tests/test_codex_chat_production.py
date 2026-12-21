@@ -9,6 +9,17 @@ from worker.codex_cloud_chat import CloudExecutor
 from test_codex_cloud_chat import record, Store, ID
 
 
+def test_excluded_native_image_reports_its_source_bound_preflight_reason(tmp_path):
+    from worker.codex_chat_images import native_image_result
+    row=record()
+    failure={'contract':'ai_chat_image_review_failure/v1','request_id':row['id'],'attempt':row['attempt'],
+             'attempt_id':row['attempt_id'],'excluded':True,'review_notes':'Observed source. FAILURE: fingertips below safe area'}
+    path=tmp_path/'image-review-failed.json';path.write_text(json.dumps(failure),encoding='utf8')
+    with pytest.raises(ValueError,match='fingertips below safe area'):native_image_result(tmp_path,row)
+    failure['attempt']=2;path.write_text(json.dumps(failure),encoding='utf8')
+    with pytest.raises(ValueError,match='영수증'):native_image_result(tmp_path,row)
+
+
 def image_fixture(tmp_path):
     row=record();row.update(mode='image_generate')
     path=tmp_path/'image.png';Image.new('RGB',(128,96),'blue').save(path)

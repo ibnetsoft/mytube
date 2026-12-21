@@ -192,7 +192,7 @@ class CloudExecutor(LocalChat):
                 if not rows or rows[0]['status']!='awaiting_approval' or rows[0]['job_record'].get('ai_chat_request_id')!=identity or saved!=result['script'] or hashlib.sha256(saved.encode()).hexdigest()!=result['sha256']:raise ValueError('저장된 대본 재조회가 생성 결과와 다릅니다.')
                 reply='대본 초안을 생성하고 저장했습니다. 아래 작업 카드에서 전체 대본을 확인할 수 있습니다.'
             else:
-                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source
+                from worker.codex_chat_images import image_prompt,register_image,verify_native_generation,script_source,native_image_result
                 executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
                 command=[executable,'--ask-for-approval','never','exec','--sandbox','workspace-write','--add-dir',str(directory),'-c','sandbox_workspace_write.network_access=true','--color','never','-C',str(self.workspace),'--json','-']
                 source=script_source(self)
@@ -230,7 +230,7 @@ class CloudExecutor(LocalChat):
                     finish_owned()
                     if failed:raise ValueError('기본 이미지 생성 실행에 실패했습니다.')
                     # The native event stream is independent evidence, not a model-written receipt.
-                    manifest=json.loads((directory/'image-result.json').read_text(encoding='utf-8'))
+                    manifest=native_image_result(directory,self.record)
                     native=verify_native_generation(self.task.get('_production_thread_id'),manifest.get('sha256'))
                     self.task['_native_image_receipt']=native;self.save()
                     result=register_image(self,directory)

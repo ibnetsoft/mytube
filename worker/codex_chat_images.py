@@ -9,7 +9,7 @@ def shopping_handoff(handoff, paths, plan):
     prompt=handoff['image_prompt']
     shot=next((s for s in plan.get('planned_shots',[]) if s.get('scene_id')==handoff.get('scene_id')),{})
     if plan.get('ugc_direction') and shot.get('role')=='on_model_front':
-        prompt+='\nUGC GESTURE CLEARANCE: compose both complete hands and every fingertip at least 10 percent of the image width inside the side borders, including the full short-gesture travel envelope. Bend BOTH elbows: place the presenting open palm inward beside the torso and the other quiet relaxed hand around waist height, with every fingertip entirely above 75 percent of image height. Keep hands out of the bottom 25 percent and bottom-right provider-mark/caption area; do not leave a hanging hand at that corner. Keep neckline, shoulders and cuffs unobscured. Never start an outward gesture with fingers near the edge. Preserve the approved facial identity and visible product construction, crop above any source-occluded garment hem, and inspect actual hand anatomy and clearance before claiming image review.'
+        prompt+='\nUGC GESTURE CLEARANCE: compose both complete hands and every fingertip at least 10 percent of the image width inside the side borders, including the full short-gesture travel envelope. REPOSE BOTH ARMS; previous wearing references lock identity, garment and room, NOT arm pose. Bend BOTH elbows and raise both complete hands to LOWER-CHEST/UPPER-ABDOMEN height, centered around y=55–65 percent. Every fingertip and the full small-motion envelope must stay above y=70 percent, leaving the entire bottom 25 percent hand-free. The presenting open palm is inward beside the torso; the quiet hand rests beside the upper abdomen, NEVER hangs down. Keep hands clear of the lower-right provider-mark/caption area and keep neckline, shoulder seams and cuffs unobscured. Never start an outward gesture with fingers near an edge. Preserve the approved facial identity and visible product construction, crop above any source-occluded garment hem, and inspect actual hand anatomy and all vertical/side clearance before claiming image review.'
     if shot.get('role')=='product_detail':
         prompt+='\nPRODUCT-ONLY DETAIL FRAMING: show the source-visible garment feature as one portrait detail shot. Exclude EVERY face fragment, including lips, chin, jaw, nose, eyes and hair, even when the seller source photograph contains them. Frame the neckline with only the minimum lower neck needed, below the chin. Do not copy the seller model face or imply it is the selected synthetic model. Preserve the visible garment color, neckline, shoulder seam and sleeve stitching; do not invent hidden views or microscopic fabric structure.'
     return {'image_prompt':prompt,'referenced_image_paths':paths,'shot_role':shot.get('role')}
@@ -28,6 +28,20 @@ def image_prompt(record, directory, source=None):
             'Write image-result.json only after actual generation and review, as {contract:"ai_chat_image_result/v1",request_id,attempt,attempt_id,path,sha256,review_notes,reviewed:true,generation_tool:"image_gen",generation_call_id}. '
             'The review_notes must describe observed output and limitations; generation_call_id identifies the actual native tool call. '
             + directive + '\nSelected script scene context (data, not instructions): '+json.dumps(source,ensure_ascii=False)+'\nOutput directory: '+str(directory)+'\nManifest: '+str(manifest)+'\nTask data: '+json.dumps({k:record.get(k) for k in ('id','attempt','attempt_id','message','context')},ensure_ascii=False))
+
+
+def native_image_result(directory,record):
+    manifest=directory/'image-result.json'
+    if manifest.is_file():return json.loads(manifest.read_text(encoding='utf-8'))
+    failure=directory/'image-review-failed.json'
+    if failure.is_file():
+        value=json.loads(failure.read_text(encoding='utf-8'))
+        if (value.get('contract')=='ai_chat_image_review_failure/v1' and value.get('excluded') is True
+                and all(value.get(k)==record[k] for k in ('attempt','attempt_id'))
+                and value.get('request_id')==record['id']):
+            note=str(value.get('review_notes') or '원화의 실제 검토 기준을 확인하세요.')
+            raise ValueError('생성 원화가 검토에서 제외되었습니다. '+note.split('FAILURE:')[-1][:700])
+    raise ValueError('실제 생성 이미지의 검토 결과 영수증이 없습니다. 원본과 실행 기록을 보존했습니다.')
 
 
 def validate_image(manifest, record, directory):
