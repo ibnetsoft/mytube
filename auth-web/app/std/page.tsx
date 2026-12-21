@@ -46,6 +46,7 @@ import { scanDialogueQuoteState } from '@/lib/stdDialogueQuoteState'
 import { subtitleSpeakerProgress, missingSpeakerSubtitleIndexes } from '@/lib/stdSubtitleSpeakerProgress'
 import { subtitleMouthPreview } from '@/lib/stdMouthPreview'
 import { fetchCachedProject } from '@/lib/stdBrowserProjectCache'
+import { fetchStdAssetFile } from '@/lib/stdAssetFileFetch'
 import { savedStdOutputStepStatus } from '@/lib/stdOutputStepStatus'
 import { listedProjectStepStatus, projectListThumbnailCandidates, advanceProjectListThumbnail } from '@/lib/stdProjectListDisplay'
 import { projectListScope, readProjectListSnapshot, writeProjectListSnapshot, clearProjectListSnapshot, saveProjectListTitleTranslations, fetchSharedProjectList } from '@/lib/stdBrowserProjectListCache'
@@ -3733,7 +3734,7 @@ export default function StdPortalPage() {
     }
 
     const fetchVrewAudioBlobUrl = async (audioUrl: string, signal?: AbortSignal) => {
-        const res = await fetch(audioUrl, {
+        const res = await fetchStdAssetFile(audioUrl, {
             signal,
             headers: {
                 ...authedJsonHeaders,
@@ -4361,7 +4362,10 @@ export default function StdPortalPage() {
                     : `driveFileId=${encodeURIComponent(driveFileId)}`
                 const videoDelivery = asset.asset_type === 'video' ? '&delivery=url' : ''
                 const sceneImageUrl = asset.scene_media_url ? `${asset.scene_media_url}&preview=960` : ''
-                const res = await fetch(sceneImageUrl || `/api/std/projects/${encodeURIComponent(projectId)}/assets/file?${query}${videoDelivery}`, { headers })
+                const endpoint = sceneImageUrl || `/api/std/projects/${encodeURIComponent(projectId)}/assets/file?${query}${videoDelivery}`
+                // Preserve resized scene previews and range-based video URLs.
+                const res = await (sceneImageUrl || asset.asset_type === 'video'
+                    ? fetch(endpoint, { headers }) : fetchStdAssetFile(endpoint, { headers }))
                 if (!res.ok) throw new Error(`씬 ${asset.scene_number} ${asset.asset_type} 로딩 실패 (${res.status})`)
                 if (asset.asset_type === 'video' && res.headers.get('content-type')?.includes('application/json')) {
                     const result = await res.json()

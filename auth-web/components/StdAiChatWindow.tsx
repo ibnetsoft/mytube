@@ -13,6 +13,8 @@ import type {SupportedLocale} from '@/lib/i18n'
 import styles from './StdAiChatWindow.module.css'
 import {supabase} from '@/lib/supabaseClient'
 import {startVisiblePolling} from '@/lib/stdVisiblePolling'
+import {fetchStdAssetFile} from '@/lib/stdAssetFileFetch'
+import {chatCursorHeader,mergeChatSnapshot} from '@/lib/stdAiChatSnapshot'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
 import type {AiChatContext} from '@/lib/stdAiChatContext'
 import {parseSceneCommand, sceneCommandStateLabel, type SceneCommand, type SceneCommandResult} from '@/lib/stdAiChatSceneCommands'
@@ -22,12 +24,12 @@ let impersonation=''
 const labels:Record<string,string>={queued:'통합워커 수신 대기',checking:'저장 지시 확인 중',working:'작업 중',reviewing:'결과 확인 중',awaiting_result:'응답 도착 · 결과 확인 대기',completed:'완료',failed:'실행 실패',interrupted:'실행 중단',result_failed:'결과 확인 필요',cancelling:'취소 중',cancelled:'취소됨',cancel_pending:'취소 확인 필요'}
 const active=['queued','checking','working','reviewing','awaiting_result','cancelling','cancel_pending']
 function RunningDots(){return <span className={styles.runningDots} aria-hidden="true" data-running-indicator><span>.</span><span>.</span><span>.</span><span>.</span></span>}
-async function api(path='',body?:any,raw=false,signal?:AbortSignal){
+async function api(path='',body?:any,raw=false,signal?:AbortSignal,extraHeaders?:Record<string,string>){
     const scope=impersonation
     const storedToken=localStorage.getItem('std_session_token')||''
     const token=storedToken||(await supabase.auth.getSession()).data.session?.access_token||''
     if(!token)throw Error('로그인 후 AI채팅을 이용해 주세요.')
-    const response=await fetch('/api/std/ai-chat'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(scope?{'x-impersonate-email':scope}:{})},cache:'no-store',
+    const response=await fetch('/api/std/ai-chat'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(scope?{'x-impersonate-email':scope}:{}),...extraHeaders},cache:'no-store',
         ...(body?{method:'POST',body:JSON.stringify(body)}:{}),signal:signal||AbortSignal.timeout(30000)})
     const data=raw&&response.ok?null:await response.json()
     if(scope!==impersonation||storedToken!==(localStorage.getItem('std_session_token')||''))throw Error('사용자 선택이 바뀌었습니다. 현재 대화를 다시 확인해 주세요.')
@@ -47,7 +49,7 @@ function VerifiedVideo({id,version,label}:{id:string;version:'before'|'after';la
             const media=await api('/requests/'+id+'/media?version='+version)
             controller.current?.abort();controller.current=new AbortController()
             const mediaUrl=new URL(media.url,location.origin)
-            const response=await fetch(mediaUrl,{signal:AbortSignal.any([controller.current.signal,AbortSignal.timeout(120000)]),
+            const response=await fetchStdAssetFile(mediaUrl.toString(),{signal:AbortSignal.any([controller.current.signal,AbortSignal.timeout(120000)]),
                 ...(mediaUrl.origin===location.origin?{headers:{Authorization:'Bearer '+(localStorage.getItem('std_session_token')||''),...(impersonation?{'x-impersonate-email':impersonation}:{})}}:{})})
             if(!response.ok)throw Error('영상을 불러오지 못했습니다.')
             const blob=await response.blob(),bytes=await blob.arrayBuffer()
@@ -155,13 +157,14 @@ export function StdAiChatWindow(){
     const [data,setData]=useState<any>({messages:[],tasks:{},actions:[],state:'idle'}),[context,setContext]=useState<AiChatContext|null>(null),[text,setText]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState(false),[connected,setConnected]=useState(false),[scope,setScope]=useState('')
     const source=useRef<Window|null>(null),bridge=useRef(''),pending=useRef(new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>()),operation=useRef<any>(null),mutation=useRef(0),list=useRef<HTMLElement>(null),conversation=useRef<HTMLElement>(null),contextAt=useRef(0)
     const knownTasks=useRef<string[]>([])
+    const pollSnapshot=useRef<any>(null)
     const follow=useRef(true),scrollIntentUntil=useRef(0)
     const noteScrollIntent=()=>{scrollIntentUntil.current=performance.now()+1000}
     const [commandResult,setCommandResult]=useState<{target:string;result:SceneCommandResult}|null>(null),[commandBusy,setCommandBusy]=useState(false)
     const commandFlight=useRef(false),commandOperation=useRef<{key:string;id:string}|null>(null),commandTarget=useRef(''),commandMedia=useRef('')
     const clearCommandMedia=()=>{if(commandMedia.current.startsWith('blob:'))URL.revokeObjectURL(commandMedia.current);commandMedia.current=''}
     useEffect(()=>()=>clearCommandMedia(),[])
-    useEffect(()=>{knownTasks.current=Object.keys(data.tasks).slice(-100)},[data.tasks])
+    useEffect(()=>{knownTasks.current=Object.keys(data.tasks).slice(-100);pollSnapshot.current=data},[data])
     useEffect(()=>{if(follow.current&&list.current)list.current.scrollTop=list.current.scrollHeight},[data.messages,data.tasks,data.actions])
     useEffect(()=>{
         if(!conversation.current)return
@@ -170,9 +173,7 @@ export function StdAiChatWindow(){
         if(list.current)observer.observe(list.current)
         return()=>observer.disconnect()
     },[])
-    const merge=useCallback((next:any,older=false)=>setData((old:any)=>({...next,messages:[...new Map((older?[...next.messages,...old.messages]:[...old.messages,...next.messages]).map((m:any)=>[m.seq,m])).values()].sort((a:any,b:any)=>a.seq-b.seq),tasks:{...old.tasks,...next.tasks},
-        older_cursor:older?next.older_cursor:old.older_cursor===null?null:old.older_cursor||next.older_cursor,
-        actions:[...new Map([...(old.actions||[]),...next.actions].map((a:any)=>[a.id,a])).values()].sort((a:any,b:any)=>b.created_at-a.created_at)})),[])
+    const merge=useCallback((next:any,older=false)=>setData((old:any)=>mergeChatSnapshot(old,next,older)),[])
     const selected=useCallback((task:Task)=>{if(source.current&&!source.current.closed)source.current.postMessage({type:task.project_registered?'air:chat:project-registered':'air:chat:media-selected',bridge:bridge.current,project_id:task.context?.project_id,scene_number:task.context?.scene_number},location.origin)},[])
     useEffect(()=>{
         bridge.current=new URLSearchParams(location.hash.slice(1)).get('bridge')||''
@@ -201,9 +202,10 @@ export function StdAiChatWindow(){
         const stop=startVisiblePolling(async signal=>{
             const version=mutation.current
             try{
-                const next=await api(knownTasks.current.length?'?requests='+encodeURIComponent(knownTasks.current.join(',')):'',undefined,false,signal)
+                const cursor=chatCursorHeader(pollSnapshot.current||{},knownTasks.current)
+                const next=await api(knownTasks.current.length?'?requests='+encodeURIComponent(knownTasks.current.join(',')):'',undefined,false,signal,cursor?{'x-std-chat-cursor':cursor}:undefined)
                 if(!stopped&&!signal.aborted&&version===mutation.current)merge(next)
-                return next.state==='running'||Object.values(next.tasks||{}).some((task:any)=>active.includes(task.state))||(next.actions||[]).some((task:any)=>active.includes(task.state))?2000:10000
+                return next.has_more||next.state==='running'||Object.values(next.tasks||{}).some((task:any)=>active.includes(task.state))||(next.actions||[]).some((task:any)=>active.includes(task.state))?2000:10000
             }catch(e){
                 if(!stopped&&!signal.aborted)setError(e instanceof Error?e.message:'채팅 연결 실패')
                 throw e
