@@ -119,5 +119,22 @@ class SceneVideoGenerationTests(unittest.TestCase):
                 self.assertEqual(info['duration'],5)
             finally:cap.release()
 
+    def test_ugc_review_crops_preserve_native_pixels_and_include_last_frame(self):
+        import subprocess
+        from PIL import Image
+        from worker.ae_highlight_worker import _ffmpeg_executable
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory);clip=directory/'fixture.mp4';source=directory/'source.png'
+            subprocess.run([_ffmpeg_executable(),'-v','error','-y','-f','lavfi','-i','color=c=blue:s=720x1280:d=1:r=24','-c:v','libx264',str(clip)],check=True)
+            Image.new('RGB',(1080,1920),'red').save(source)
+            paths,evidence=video.ugc_review_details(source,clip,directory)
+            self.assertFalse(evidence['resized'])
+            self.assertEqual(evidence['frame_numbers'],[0,3,6,9,12,15,18,21,23])
+            self.assertEqual(evidence['sample_count'],9)
+            with Image.open(paths[1]) as sheet:
+                self.assertEqual(sheet.width,1296)
+                self.assertGreater(sheet.height,1400)
+            self.assertEqual(len(paths),4)
+
 
 if __name__=='__main__':unittest.main()
