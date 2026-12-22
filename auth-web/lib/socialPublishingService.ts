@@ -175,11 +175,28 @@ export class SocialPublishingService {
     }
     async cleanup(owner:string){for(const kind of ['previews','oauth','media']){const rows=await this.store.list(socialKey(owner,kind,''),5);for(const row of rows){const v=this.store.unpack(row);if(v.expires&&v.expires<Date.now()-86400000)await this.store.remove(row)}}}
 }
+const unreadableWatches=new Map<string,{revision:string;until:number}>()
 export async function processSocialPublishingQueue(service=new SocialPublishingService()){
     const processed:any[]=[],pointers=await service.store.list('air_social_queue_v1:',3)
     await Promise.allSettled(pointers.map(async pointer=>{try{const v=service.store.unpack(pointer),row=await service.store.get(socialKey(v.owner,'jobs',v.id));if(!row){if(Date.now()-Date.parse(pointer.updated_at)>300000)await service.store.remove(pointer);return}const result=await service.drain({owner:v.owner},v.id);processed.push({id:v.id,state:result.job?.state||'busy'});if(result.job&&stopped.includes(result.job.state))await service.store.remove(pointer);else await service.store.cas(pointer,v)}catch{processed.push({state:'retry'})}}))
     // Bounded owner cursor, no project payload expansion and no retroactive publication.
     const watches=await service.store.list('air_social_watch_v1:',2)
-    for(const watch of watches){const v=service.store.unpack(watch);try{const cursor=await service.discover(v.owner,v.cursor,v.cursor_id||'');await service.cleanup(v.owner);await service.store.cas(watch,{...v,cursor:cursor.at,cursor_id:cursor.id,last_error:null});processed.push({state:'discovered'})}catch{await service.store.cas(watch,{...v,last_error:'완성 쇼츠 조회를 다시 시도합니다.'})}break}
+    for(const watch of watches){
+        const blocked=unreadableWatches.get(watch.key)
+        if(blocked?.revision===watch.updated_at&&blocked.until>Date.now()){processed.push({state:'credential_recovery_required'});continue}
+        let v:any
+        try{v=service.store.unpack(watch)}catch{
+            // Preserve unreadable originals. One owner's old envelope must not starve other owners.
+            if(unreadableWatches.size>=100)unreadableWatches.delete(unreadableWatches.keys().next().value!)
+            unreadableWatches.set(watch.key,{revision:watch.updated_at,until:Date.now()+900000})
+            console.warn('[social-watch] credential_read_failed')
+            processed.push({state:'credential_recovery_required'});continue
+        }
+        unreadableWatches.delete(watch.key)
+        if(Number(v.retry_after||0)>Date.now())continue
+        try{const cursor=await service.discover(v.owner,v.cursor,v.cursor_id||'');await service.cleanup(v.owner);await service.store.cas(watch,{...v,cursor:cursor.at,cursor_id:cursor.id,last_error:null,retries:0,retry_after:0});processed.push({state:'discovered'})}
+        catch{const retries=Math.min(6,Number(v.retries||0)+1);await service.store.cas(watch,{...v,retries,retry_after:Date.now()+Math.min(3600000,60000*2**retries),last_error:'완성 쇼츠 조회를 다시 시도합니다.'});processed.push({state:'discovery_retry'})}
+        break
+    }
     return{processed}
 }

@@ -7,6 +7,15 @@ const managedGoogle={socialGoogleApp:async()=>({client_id:'qa.apps.googleusercon
 const recoveryModule=mod('lib/socialPublishingRecovery.ts',{'./socialPublishingStore':storeModule,'./socialGoogleApp':managedGoogle})
 const serviceModule=mod('lib/socialPublishingService.ts',{'./supabaseAdmin':{},'./socialPublishingStore':storeModule,'./socialPublishingOAuth':oauthModule,'./socialPublishingSource':{},'./socialPublishingTransport':transportModule,'./socialPublishingRecovery':recoveryModule,'./socialGoogleApp':managedGoogle})
 class MemoryStore extends storeModule.SocialStore {rows=new Map();counter=0;async get(k){return this.rows.get(k)||null}async insert(k,v){if(this.rows.has(k))return null;const r={key:k,value:this.pack(k,v),updated_at:String(++this.counter)};this.rows.set(k,r);return r}async cas(before,v){if(this.rows.get(before.key)?.updated_at!==before.updated_at)return null;const r={key:before.key,value:this.pack(before.key,v),updated_at:String(++this.counter)};this.rows.set(r.key,r);return r}async list(p,n=50,desc=false){return[...this.rows.values()].filter(r=>r.key.startsWith(p)).sort((a,b)=>(Number(a.updated_at)-Number(b.updated_at))*(desc?-1:1)).slice(0,n)}async remove(r){if(this.rows.get(r.key)?.updated_at===r.updated_at)this.rows.delete(r.key)}}
+test('unreadable watch preserves its original and does not block healthy owners; discovery failures back off',async()=>{
+ const store=new MemoryStore(),bad={key:'air_social_watch_v1:bad',value:'preserve-unreadable',updated_at:'0'};store.rows.set(bad.key,bad)
+ await store.insert('air_social_watch_v1:good',{owner:'good',cursor:'now'});let calls=0,fail=true
+ const service={store,discover:async()=>{calls++;if(fail)throw Error('temporary');return {at:'next',id:''}},cleanup:async()=>{}}
+ await serviceModule.processSocialPublishingQueue(service);assert.equal(calls,1);assert.deepEqual(store.rows.get(bad.key),bad)
+ await serviceModule.processSocialPublishingQueue(service);assert.equal(calls,1,'Not due yet')
+ const r=await store.get('air_social_watch_v1:good');await store.cas(r,{...store.unpack(r),retry_after:0});fail=false
+ await serviceModule.processSocialPublishingQueue(service);assert.equal(calls,2);assert.equal(store.unpack(await store.get(r.key)).last_error,null)
+})
 const owner='social-qa@example.invalid',principal={owner},project='11111111-1111-4111-8111-111111111111',asset='22222222-2222-4222-8222-222222222222'
 test('unreadable owner connection exposes recovery without exposing credentials or losing other channels',async()=>{
  const f=fixture();for(const kind of ['apps','accounts','settings']){const k=key(owner,kind,'youtube');f.store.rows.set(k,{key:k,value:'unreadable-original-'+kind,updated_at:'1'})}

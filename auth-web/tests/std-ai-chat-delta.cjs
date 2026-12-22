@@ -11,7 +11,7 @@ const blank = () => ({ messages: [], tasks: {}, actions: [], state: 'idle' })
 function fixture(count = 60) {
     const queries = [], now = '2026-12-21T00:00:00Z', row = { id: requestId, owner_email: 'owner@test', mode: 'script_generate', state: 'completed', attempt: 1,
         context: { project_title: 'Project', direction: 'protected direction' }, receipt: { settings: { confirmed: true } },
-        progress: { result: { script: '대본'.repeat(30000), sha256: 'a'.repeat(64) }, timeline: [{ detail: 'verified' }] }, created_at: now, updated_at: now }
+        progress: { result: { script: '대본'.repeat(30000), sha256: 'a'.repeat(64) }, timeline: [{ detail: 'verified' }] }, created_at: now, updated_at: now, poll_revision:'revision-one' }
     const tables = {
         std_ai_chat_messages: Array.from({ length: count }, (_, i) => ({ seq: i + 1, role: 'assistant', text: '대화'.repeat(200), request_id: requestId, owner_email: 'owner@test', created_at: now })),
         std_ai_chat_requests: [row, { ...row, id: '33333333-3333-4333-8333-333333333333', owner_email: 'other@test' }],
@@ -19,7 +19,7 @@ function fixture(count = 60) {
     }
     const db = { from(table) {
         const filters = [], record = { table }; let order, limit
-        const query = { select: () => query, eq: (key, value) => { filters.push(x => x[key] === value); return query },
+        const query = { select: columns => {record.columns=columns;return query}, eq: (key, value) => { filters.push(x => x[key] === value); return query },
             in: (key, values) => { filters.push(x => values.includes(x[key])); return query },
             not: (key, _, values) => { const omitted = values.slice(1, -1).split(','); filters.push(x => !omitted.includes(x[key])); return query },
             lt: (key, value) => { record.lt = value; filters.push(x => x[key] < Number(value)); return query },
@@ -31,7 +31,10 @@ function fixture(count = 60) {
             then: (resolve, reject) => Promise.resolve().then(() => {
                 queries.push(record); let rows = (tables[table] || []).filter(row => filters.every(filter => filter(row)))
                 if (order) rows = [...rows].sort((a, b) => (a[order[0]] < b[order[0]] ? -1 : a[order[0]] > b[order[0]] ? 1 : 0) * (order[1] ? 1 : -1))
-                return { data: structuredClone(limit ? rows.slice(0, limit) : rows), error: null }
+                rows=limit?rows.slice(0,limit):rows
+                rows=rows.map(row=>Object.fromEntries(record.columns.split(',').map(k=>[k,row[k]])))
+                record.bytes=Buffer.byteLength(JSON.stringify(rows))
+                return { data: structuredClone(rows), error: null }
             }).then(resolve, reject),
         }; return query
     } }
@@ -39,6 +42,7 @@ function fixture(count = 60) {
     const server = load('lib/stdAiChatServer.ts', Object.fromEntries([
         ['./supabaseAdmin', { supabaseAdmin: db }], ['./stdWeb', { requireStdUser: async () => ({ ok: true, requester: { email: 'owner@test' } }) }],
         ['./stdAiChatSnapshot', snapshot], ['./stdAiChatDeltaServer', delta],
+        ['./stdAiChatRowCache', {chatRowCache:load('lib/stdAiChatRowCache.ts').createChatRowCache()}],
         ['./stdExecutionServer', { pairExecutionServer: async () => {}, executionConnection: () => ({ worker_online: true }) }],
         ...['./stdAiChatProduction', './stdAiChatProductionRuns', './stdAiChatVoiceFinish'].map(name => [name, {}]),
         ['./stdAiChatDelivery', { ChatDeliveryError: DeliveryError }], ['./stdAiChatProductionPlans', { ProductionPlanError: DeliveryError }],
@@ -50,6 +54,8 @@ test('unchanged snapshots omit heavy history and results; changed delivery still
     const f = fixture(), full = await f.get(), ids = [requestId]
     const state = snapshot.mergeChatSnapshot(blank(), full), cursor = snapshot.readChatCursor(snapshot.chatCursorHeader(state, ids), ids)
     const idle = await f.get(cursor)
+    assert.equal(f.queries.filter(q=>q.table==='std_ai_chat_requests'&&q.columns.includes('context')).length,1,'Warm polling only reads revision heads')
+    assert(f.queries.filter(q=>q.table==='std_ai_chat_requests'&&q.columns==='id,poll_revision').every(q=>q.bytes<1000))
     assert.deepEqual(idle.messages, []); assert.deepEqual(idle.tasks, {}); assert.deepEqual(idle.actions, [])
     assert(Buffer.byteLength(JSON.stringify(idle)) < Buffer.byteLength(JSON.stringify(full)) / 100)
     console.log('chat_delta_fixture_bytes', JSON.stringify({ full: Buffer.byteLength(JSON.stringify(full)), idle_delta: Buffer.byteLength(JSON.stringify(idle)) }))
@@ -87,6 +93,7 @@ test('history API ignores delta cursors, malformed cursors fall back, and versio
     const merged = snapshot.mergeChatSnapshot(state, next), again = snapshot.readChatCursor(snapshot.chatCursorHeader(merged, ids), ids)
     assert.equal((await f.get(again)).actions.length, 0)
     f.tables.std_ai_chat_requests.at(-1).state = 'failed'
+    f.tables.std_ai_chat_requests.at(-1).poll_revision = 'revision-action-two'
     assert.equal((await f.get(again)).actions[0].state, 'failed')
     assert.equal(snapshot.chatCursorHeader(blank(), ids), undefined, 'A reset account starts with a full snapshot')
 })
@@ -95,6 +102,7 @@ test('worker UPSERT replies refresh at their existing seq without dropping older
     const f = fixture(), ids = [requestId], state = await f.get()
     const cursor = snapshot.readChatCursor(snapshot.chatCursorHeader(state, ids), ids)
     f.row.updated_at = '2026-12-21T00:00:00.000001Z'
+    f.row.poll_revision = 'revision-two'
     f.tables.std_ai_chat_messages[19].text = '수정된 실제 작업 응답'
     const next = await f.get(cursor), merged = snapshot.mergeChatSnapshot(state, next)
     assert.equal(merged.messages.find(message => message.seq === 20).text, '수정된 실제 작업 응답')
