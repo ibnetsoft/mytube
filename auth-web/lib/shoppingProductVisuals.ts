@@ -22,10 +22,15 @@ export function productVisualPlan(project:any):any|null {
     return plan
 }
 export function productVideoForScene(project:any,number:number) {
-    const shot=productVisualPlan(project)?.shots.find((s:any)=>s.scene_number===number)
+    const plan=productVisualPlan(project),shot=plan?.shots.find((s:any)=>s.scene_number===number)
     if(shot?.source_video){const v=shot.source_video;if(v.reviewed!==true||!/^[a-f0-9]{64}$/.test(v.sha256||'')||typeof v.url!=='string'||!v.source_evidence||!Number.isFinite(v.start_seconds)||!Number.isFinite(v.end_seconds)||v.start_seconds<0||v.end_seconds<=v.start_seconds||v.end_seconds>v.duration_seconds||shot.ai_video!==false)throw Error('원본 상품 영상의 검토·구간·해시 확인이 필요합니다.')}
-    return shot?{...shot,engine:shot.source_video?'source_product_video':shot.ai_video?'flow':'source_photo_motion'}:null
+    if(!shot)return null
+    const engine=shot.source_video?'source_product_video':shot.ai_video?'flow':'source_photo_motion'
+    if(engine==='source_photo_motion'&&plan.concise_edit?.contract==='shopping_concise_edit/v1')return{...shot,engine,
+        video_prompt:sourcePhotoExecutionPrompt(shot),camera_execution:{contract:'shopping_source_camera/v1',kind:shot.camera.kind,maximum_zoom:1.06,full_source_plane_from_first_frame:true,authored_prompt_preserved_in_original_plan:true}}
+    return{...shot,engine}
 }
+export function sourcePhotoExecutionPrompt(shot:any){return `Use ONLY the reviewed seller photograph. Execute the encoded ${shot.camera.kind} camera accent with the full framed source plane visible from the first frame, a maximum 1.06 zoom and a short reading hold. Every source edge and the complete sales product remain visible. This renderer cannot hide a device initially then reveal it, synthesize motion, or invent a new view. Different details or contexts are introduced by cuts to the other reviewed source shots. Source-visible purpose: ${shot.label||'product detail'}. Evidence: ${shot.source_evidence}. No generated geometry, physical demonstration, audio or baked captions.`}
 /** Editor-owned labels stay separate from the immutable source/AI clip. */
 export function productScreenLabels(project:any,scenes:any[],starts:number[],end:number) {
     const plan=productVisualPlan(project)

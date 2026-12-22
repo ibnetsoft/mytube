@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 CONTRACT = 'shopping_editorial/v1'
 PROFILE = ('Open within two seconds on actual product motion or a source-visible reveal and a short specific hook. '
- 'Make the named product feature large; remove empty source margins using reviewed crop bounds, never stretching geometry. '
+ 'Make the named SALES PRODUCT large; a host laptop/phone/monitor or its logo must not dominate an accessory opening. The host may be intentionally partial while the complete sales item stays readable. Remove empty source margins using reviewed crop bounds, never stretching geometry. '
  'Use a new cut for new information, not one long photo under several explanatory sentences. '
  'Keep factual caveats and uncertainty in quality notes; omit unsupported claims rather than narrating a disclaimer. '
  'New speech must be concise and conversational. Existing approved recordings may only be excerpted with explicit edit authorization; never resynthesize or change speed. '
@@ -53,7 +53,7 @@ def concise_script_task(request):
 
 def validate_concise_script(value,request,plan):
     policy=concise_policy(request)
-    if not policy or not plan or plan.get('editorial_profile')!='concise_source/v1':return
+    if not policy or not plan or plan.get('editorial_profile')!='concise_source/v1' or (plan.get('concise_edit') or {}).get('contract')!='shopping_concise_edit/v1':return
     scenes=value.get('scenes') or []
     if not scenes:raise ValueError('짧은 상품 편집의 첫 장면이 필요합니다.')
     compact=lambda s:''.join(c for c in str(s) if c.isalnum())

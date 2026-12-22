@@ -16,7 +16,7 @@ def script():
 
 
 def plan():
-    return {'editorial_profile':'concise_source/v1','shots':[{'scene_id':'product_'+str(i)} for i in range(1,4)]}
+    return {'editorial_profile':'concise_source/v1','concise_edit':concise_policy(request()),'shots':[{'scene_id':'product_'+str(i)} for i in range(1,4)]}
 
 
 def test_new_source_first_contract_preserves_locked_longform_and_other_modes():
@@ -29,6 +29,7 @@ def test_new_source_first_contract_preserves_locked_longform_and_other_modes():
         assert concise_policy(r) is None
         original=copy.deepcopy(script());validate_concise_script(original,r,plan());assert original==script()
     validate_concise_script({},request(),{'shots':[]})  # pre-existing untagged plan
+    validate_concise_script({},request(),{'editorial_profile':'concise_source/v1','shots':[]})  # saved pre-contract plan
 
 
 def test_concise_script_accepts_short_product_hook_without_altering_words():
