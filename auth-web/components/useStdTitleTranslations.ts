@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef } from 'react'
-import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import { startVisiblePolling, PollingAuthenticationError } from '@/lib/stdVisiblePolling'
 import { createTitleTranslationQueue, type TitleCandidate, type TitleTranslation } from '@/lib/stdTitleTranslationQueue'
 
 export function useStdTitleTranslations({ enabled, scope, locale, candidates, headers, url, numericIds, onTranslations }: {
@@ -16,8 +16,10 @@ export function useStdTitleTranslations({ enabled, scope, locale, candidates, he
     const signature = JSON.stringify([...new Map(candidates.map(item => [item.id, item])).values()]
         .sort((a, b) => a.id.localeCompare(b.id)))
     const requestScope = JSON.stringify([scope, headers.Authorization || '', headers['x-impersonate-email'] || ''])
+    const deniedScope = useRef<string | null>(null)
     useEffect(() => {
         if (!enabled || !scope || signature === '[]') return
+        if (deniedScope.current === requestScope) return
         const targets: TitleCandidate[] = JSON.parse(signature)
         const accept = publish.current
         const state = queue.current!
@@ -29,6 +31,7 @@ export function useStdTitleTranslations({ enabled, scope, locale, candidates, he
                     method: 'POST', headers, signal,
                     body: JSON.stringify({ locale, ids: claims.map(({ candidate }) => numericIds ? Number(candidate.id) : candidate.id) }),
                 })
+                if (response.status === 401) { deniedScope.current = requestScope; throw new PollingAuthenticationError('Session expired') }
                 if (!response.ok) throw new Error(`Title translation request failed (${response.status})`)
                 const result = await response.json()
                 if (result.success !== true || !Array.isArray(result.translations)) throw new Error('Invalid title translations')

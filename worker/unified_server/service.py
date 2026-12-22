@@ -27,6 +27,7 @@ class Server:
         self.journal=Journal(self.home);self.admission=Admission(total=total);self.children={}
         self.connect,self.accept_users=connect,accept_users;self.poll=max(1,poll);self.store=store
         self.factory=child_factory;self.stop_event=threading.Event();self.last_contact=0;self.next_poll=0
+        self._idle_polls=0
         self.last_error='';self.draining=False;self.thread=None;self._lock=threading.RLock();self._seen={};self._caps=None;self.waiting=[]
         self.journal.recover()
         # Never silently restart an execution whose process stop is uncertain.
@@ -171,6 +172,7 @@ class Server:
         if not self.connect:raise ValueError('Remote job control is unavailable offline')
         result,_=self.store.request('POST','rpc/std_execution_server_control',body={
             'p_worker':self.worker_id,'p_id':identity,'p_attempt':attempt,'p_action':action})
+        self.next_poll=0;self._idle_polls=0
         return result
 
     def snapshot(self):
@@ -192,18 +194,23 @@ class Server:
             if time.time()-self.last_contact>15:self.heartbeat()
             if now>=self.next_poll:
                 self.reconcile_recovery()
-                self.next_poll=now+self.poll
+                started=False
                 # A bounded burst fills genuinely available slots; it never
                 # starts another job when an earlier admission failed.
                 for _ in range(self.admission.total):
                     record=self.claim()
                     if not record or not self.start_record(record):break
+                    started=True
                 pending,_=self.store.request('POST','rpc/std_execution_server_queue',body={'p_worker':self.worker_id})
                 from worker.codex_chat_progress import safe_report
                 self.waiting=[{'request_id':r['id'],'user':tenant_key(r['owner_email'])[:12],'project':r.get('project_id'),
                     'command':safe_report(r.get('message','')),'mode':r['mode'],'created_at':r['created_at']} for r in (pending or [])]
+                idle=not (started or self.children or self.recovery or self.waiting)
+                self._idle_polls=min(2,self._idle_polls+1) if idle else 0
+                self.next_poll=now+max(self.poll,min(15,self.poll*(1+self._idle_polls)))
             self.last_error=''
         except Exception as error:
+            self._idle_polls=0
             self.last_error=type(error).__name__+': 연결/큐 응답 확인 필요'
             self.next_poll=time.monotonic()+min(60,self.poll*3)
 
@@ -230,4 +237,5 @@ class Server:
     def resume(self):
         if self.stop_event.is_set():raise ValueError('Server is stopping')
         self.draining=False;self.admission.paused=False;self.next_poll=0
+        self._idle_polls=0
         for lane in self.lanes.values():lane.resume()

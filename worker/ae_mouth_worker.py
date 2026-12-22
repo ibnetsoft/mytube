@@ -290,13 +290,22 @@ def process_one(report=None, should_stop=None, job_id=None) -> bool:
     should_stop = should_stop or (lambda: False)
     base, headers = ae._supabase()
     from worker.workflow_roles import POSTPRODUCTION, asset_query, belongs
-    jobs = ae._request('GET', base + '/rest/v1/std_project_assets', headers, params=asset_query(POSTPRODUCTION, {
-        'select': '*', 'metadata->>kind': 'eq.ae_mouth_job',
+    discovery = {
+        'select': 'id', 'metadata->>kind': 'eq.ae_mouth_job',
         'or': claimable_filter(),
         'order': 'created_at.asc', 'limit': '1',
         'metadata->>pipeline_version':'eq.2',
         **({'id': 'eq.' + str(job_id)} if job_id else {}),
-    })).json()
+    }
+    jobs = ae._request('GET', base + '/rest/v1/std_project_assets', headers,
+                       params=asset_query(POSTPRODUCTION, discovery)).json()
+    if not jobs:
+        return False
+    # Recheck the same eligibility and submitted-project boundary by exact ID.
+    # The existing updated_at CAS below still owns the actual claim.
+    jobs = ae._request('GET', base + '/rest/v1/std_project_assets', headers,
+                       params=asset_query(POSTPRODUCTION, {**discovery, 'select': '*',
+                                                          'id': 'eq.' + jobs[0]['id']})).json()
     if not jobs:
         return False
     job = jobs[0]

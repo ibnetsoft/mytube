@@ -5,7 +5,7 @@ function harness(hidden = false) {
     const exports = {};
     new Function('exports','document','setTimeout','clearTimeout',ts.transpileModule(fs.readFileSync('lib/stdVisiblePolling.ts','utf8'),{compilerOptions:{module:1,target:9}}).outputText)(exports,document,
         (fn,ms)=>{timers.set(++id,{fn,ms});return id}, key=>timers.delete(key));
-    return { start:exports.startVisiblePolling, timers, document, listeners,
+    return { start:exports.startVisiblePolling, AuthenticationError:exports.PollingAuthenticationError, timers, document, listeners,
         tick(ms) { const match=[...timers].find(([,t])=>t.ms===ms); assert(match,`Missing ${ms}ms timer`);timers.delete(match[0]);match[1].fn() },
         visibility(hidden) {document.hidden=hidden;listeners.get('visibilitychange')?.()} };
 }
@@ -19,6 +19,12 @@ test('slow requests serialize, hidden tabs stop, and visible tabs resume once',a
     h.visibility(true);finish();await flush();assert.equal(h.timers.size,0);
     h.visibility(false);assert.equal(calls,3);stop();assert(signal.aborted);
     finish();await flush();assert.equal(h.timers.size,0);assert.equal(h.listeners.size,0);
+});
+test('expired authentication stops retries and visibility wakeups; a new session observation resumes',async()=>{
+ const h=harness();let calls=0
+ const stop=h.start(async()=>{calls++;throw new h.AuthenticationError('expired')},10000)
+ await flush();assert.equal(h.timers.size,0);h.visibility(true);h.visibility(false);await flush();assert.equal(calls,1)
+ stop();const fresh=h.start(async()=>{calls++},10000);await flush();assert.equal(calls,2);fresh()
 });
 test('errors back off to two minutes and successful reads reset the interval',async()=>{
     const h=harness();let fail=true;

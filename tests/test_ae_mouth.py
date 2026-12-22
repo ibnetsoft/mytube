@@ -12,6 +12,24 @@ import ae_mouth_worker as worker
 import ae_highlight_worker as ae
 
 
+def test_discovery_reads_only_ids_and_rechecks_eligibility_before_full_input(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(worker.ae,'_supabase',lambda:('https://example.invalid',{}))
+    class Response:
+        def __init__(self,rows):self.rows=rows
+        def json(self):return self.rows
+    def request(method,url,headers,*,params):
+        calls.append(params)
+        return Response([{'id':'candidate'}] if len(calls)==1 else [])
+    monkeypatch.setattr(worker.ae,'_request',request)
+    assert worker.process_one() is False  # Cancelled between discovery and hydration.
+    assert calls[0]['select'].startswith('id,workflow_project:')
+    assert calls[1]['select'].startswith('*,workflow_project:')
+    assert calls[1]['id']=='eq.candidate'
+    for field in ('or','metadata->>kind','workflow_project.submitted_at','metadata->>pipeline_version'):
+        assert calls[0][field]==calls[1][field]
+
+
 def test_partial_tracking_plan_limits_motion_and_preserves_original_afterward():
     rows=[{'speaker':'大五郎','start':10,'end':14,'text':'誰だ。'}]
     plan=mouth.direction_text([{'speaker':'大五郎','visible_from_seconds':0,

@@ -4,7 +4,7 @@ import { TtsNotice, ttsNoticeCopy } from './StdTtsNotice'
 import { ttsNoticeAcknowledged } from '@/lib/stdTtsNoticeAcknowledgement'
 import { formatTtsErrorMessage } from '@/lib/stdTtsErrorMessage'
 import { localizeStdActionError } from '@/lib/stdActionFeedback'
-import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import { startVisiblePolling, PollingAuthenticationError } from '@/lib/stdVisiblePolling'
 
 export default function StdBackgroundTts({ projectId, projectTitle, headers, locale, refreshKey, onBusy, onNotice, onComplete }: {
     projectId: string; projectTitle: string; headers: Record<string, string>; locale: string; refreshKey: number
@@ -14,11 +14,15 @@ export default function StdBackgroundTts({ projectId, projectTitle, headers, loc
     const delivered = useRef('')
     const completion = useRef(onComplete)
     completion.current = onComplete
+    const authScope = JSON.stringify([headers.Authorization || '', headers['x-impersonate-email'] || ''])
+    const deniedScope = useRef<string | null>(null)
     useEffect(() => {
         if (!projectId) { onBusy(false); return }
+        if (deniedScope.current === authScope) return
         let stopped = false
         const stop = startVisiblePolling(async signal => {
             const res = await fetch(`/api/std/projects/${projectId}/tts/jobs`, { headers, cache: 'no-store', signal })
+            if (res.status === 401) { deniedScope.current = authScope; throw new PollingAuthenticationError('Session expired') }
             if (!res.ok) throw new Error('Status unavailable')
             const result = await res.json()
             if (result.success !== true || !Object.prototype.hasOwnProperty.call(result, 'job')) throw new Error('Invalid TTS status')
@@ -41,6 +45,6 @@ export default function StdBackgroundTts({ projectId, projectTitle, headers, loc
         }, 10000)
         // Pausing observation never cancels the durable server job.
         return () => { stopped = true; stop(); onBusy(false) }
-    }, [projectId, projectTitle, headers, locale, refreshKey, onBusy, onNotice])
+    }, [projectId, projectTitle, headers, authScope, locale, refreshKey, onBusy, onNotice])
     return null
 }
