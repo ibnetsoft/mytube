@@ -7,6 +7,13 @@ export function productVisualPlan(project:any):any|null {
     if(outputFormatForProject(project).mode!=='shorts')return null
     const plan=(project.project_payload?.structure||project.pregenerated_structure||project.structure||{}).shopping_product_visual_plan
     if(plan?.contract!==PRODUCT_VISUAL_CONTRACT)return null
+    if(plan.concise_edit!==undefined){
+        const p=plan.concise_edit
+        if(plan.editorial_profile!=='concise_source/v1'||p?.contract!=='shopping_concise_edit/v1'||p.hook_seconds!==2
+            ||p.max_hook_spoken_units!==10||p.product_first!==true||p.repeat_to_fill!==false
+            ||!Number.isInteger(p.target_seconds)||p.target_seconds<10||p.target_seconds>180
+            ||p.max_spoken_units!==Math.max(30,Math.round(p.target_seconds*5)))throw Error('짧은 상품 편집의 훅·분량·원본 보존 설정을 확인하세요.')
+    }
     if(!Array.isArray(plan.shots)||!plan.shots.length||plan.shots.length>24)throw Error('상품 원본 영상 계획을 확인하세요.')
     const numbers=plan.shots.map((s:any)=>s.scene_number)
     if(new Set(numbers).size!==numbers.length||plan.shots.some((s:any)=>!Number.isSafeInteger(s.scene_number)||s.scene_number<1

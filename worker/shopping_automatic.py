@@ -67,8 +67,8 @@ def settings_for(value, message, owner=None):
 
 def shot_scope_task(request, workflow):
     scope=(request.get('web_brief') or {}).get('shopping_automation') or {}
-    from worker.shopping_editorial import concise_profile
-    editorial=concise_profile(request)
+    from worker.shopping_editorial import concise_profile,concise_script_task
+    editorial=concise_profile(request)+concise_script_task(request)
     product_plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_product_visual_plan')
     if product_plan and product_plan.get('strategy')=='original_video_first':
         from worker.shopping_source_video import DIRECTIVE
@@ -103,6 +103,8 @@ def validate_shot_scope(index, value, request, workflow):
         actual=[s['scene_id'] for s in value.get('scenes',[])]
         if len(actual)!=count or ids and actual!=ids:
             raise ValueError(f'승인한 이미지 {count}컷을 각각 독립 씬으로 구성하세요: {ids}')
+        from worker.shopping_editorial import validate_concise_script
+        validate_concise_script(value,request,product_plan)
     elif index == 1:
         expected=[s['scene_id'] for s in workflow['stages'][0]['output']['scenes']]
         if [c['scene_id'] for c in value.get('cuts',[])] != expected:

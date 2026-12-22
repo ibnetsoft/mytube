@@ -166,6 +166,8 @@ def prepare_plan(report,videos,photos,runner,identity,request,_attempt=0):
     report['shopping_product_visual_plan']={'contract':CONTRACT,'strategy':'original_video_first','shots':result,'quality_notes':value.get('quality_notes',[]),'product_fingerprint':report['input_fingerprint']}
     if concise_profile(request) and not request['web_brief'].get('existing_scenes'):
         report['shopping_product_visual_plan']['editorial_profile']='concise_source/v1'
+        from worker.shopping_editorial import concise_policy
+        report['shopping_product_visual_plan']['concise_edit']=concise_policy(request)
     report['shopping_shot_scope']={'contract':'shopping_shot_scope/v1','image_count':count}
     report['automatic_media']={'product_views':{},'referenced_image_paths':list(dict.fromkeys(s['source']['local_file'] for s in result)),'quality_notes':value.get('quality_notes',[])}
     report['source_video_selection'].update(state='selected',selected_video_shots=sum(bool(s.get('source_video')) for s in result),reason=str(value.get('reason',''))[:800])

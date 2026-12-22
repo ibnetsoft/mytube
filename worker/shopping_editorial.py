@@ -24,6 +24,56 @@ def concise_profile(request):
     return PROFILE if settings.get('source_strategy') == 'product_originals' else ''
 
 
+def concise_policy(request):
+    """Only new source-first shopping opts in; locked projects keep their clock."""
+    brief=request.get('web_brief') or {}
+    output=request.get('output_format') or {}
+    if not concise_profile(request) or brief.get('existing_scenes') or output.get('mode','shorts')!='shorts':
+        return None
+    seconds=(brief.get('shopping_automation') or {}).get('target_seconds',30)
+    return {'contract':'shopping_concise_edit/v1','hook_seconds':2,
+            'max_hook_spoken_units':10,'max_spoken_units':max(30,round(seconds*5)),
+            'target_seconds':seconds,'product_first':True,'repeat_to_fill':False}
+
+
+def concise_script_task(request):
+    policy=concise_policy(request)
+    if not policy:return ''
+    return ('\nExecutable concise edit policy: '+json.dumps(policy)+
+        '. Start on the actual product, not a greeting, logo slate or generic introduction. '
+        'The first scene must have screen_text containing one concrete short question or source-supported product point, '
+        'target_duration_seconds between 1 and 2, and at most 10 spoken letters/digits excluding spaces and punctuation '
+        '(a short phrase such as 노트북을 세우면?; choose words for THIS product, never copy this example). '
+        'Put further explanation in following scenes. Each scene introduces a different visible detail or state; '
+        'avoid repeating an utterance, repeating the hook as a closing explanation, or filler disclaimers. '
+        'Total spoken letters/digits must fit max_spoken_units; this is a ceiling, never a quota. '
+        'Do not speed up speech or fill the target with repeated footage/empty holds. '
+        'Keep the first product silhouette large and complete, then reveal a meaningful source-visible detail. ')
+
+
+def validate_concise_script(value,request,plan):
+    policy=concise_policy(request)
+    if not policy or not plan or plan.get('editorial_profile')!='concise_source/v1':return
+    scenes=value.get('scenes') or []
+    if not scenes:raise ValueError('짧은 상품 편집의 첫 장면이 필요합니다.')
+    compact=lambda s:''.join(c for c in str(s) if c.isalnum())
+    first=scenes[0];spoken=[compact(b.get('text','')) for s in scenes for b in s.get('spoken_blocks',[])]
+    hook=''.join(compact(b.get('text','')) for b in first.get('spoken_blocks',[]))
+    labels=first.get('screen_text') or []
+    if not isinstance(labels,list) or not labels or not all(isinstance(s,str) for s in labels) or not 1<=len(compact(''.join(labels)))<=24:
+        raise ValueError('첫 2초에 즉시 읽히는 짧고 구체적인 상품 훅 screen_text가 필요합니다.')
+    if len(hook)>policy['max_hook_spoken_units'] or hook.startswith(('안녕하세요','오늘은','오늘소개할','이번영상','제품을소개')):
+        raise ValueError('첫 훅 발화는 인사·긴 설명 없이 10글자 이내로 줄이고 설명을 다음 씬에 배치하세요.')
+    duration=first.get('target_duration_seconds')
+    if type(duration) not in (int,float) or not math.isfinite(duration) or not 1<=duration<=2:
+        raise ValueError('첫 상품 훅의 target_duration_seconds는 1~2초여야 합니다.')
+    if sum(map(len,spoken))>policy['max_spoken_units']:
+        raise ValueError(f"목표 {policy['target_seconds']}초의 설명량을 초과했습니다. 반복 조언을 빼고 발화 {policy['max_spoken_units']}글자 이내로 압축하세요.")
+    utterances=[s for s in spoken if len(s)>=8]
+    if len(utterances)!=len(set(utterances)):
+        raise ValueError('같은 발화를 반복하지 말고 각 컷의 새로운 상품 정보만 설명하세요.')
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
