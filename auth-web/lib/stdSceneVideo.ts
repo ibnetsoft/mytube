@@ -3,7 +3,7 @@ export function isWorkerSceneVideo(asset: any): boolean {
     const m = asset?.metadata || {}
     return asset?.asset_type === 'video' && Boolean(
         m.ae_mouth_fingerprint || m.lipsync_fingerprint || m.region_motion_plan_id
-        || ['after_effects', 'region_motion'].includes(m.postprocess_mode),
+        || m.kind === 'blender_scene_video' || ['after_effects', 'region_motion'].includes(m.postprocess_mode),
     )
 }
 
