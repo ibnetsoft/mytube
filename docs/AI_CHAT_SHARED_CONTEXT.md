@@ -90,3 +90,20 @@ Queries are owner-scoped and bounded. Project details select required JSON field
 once for at most three known IDs; never expand the complete project payload per
 subtitle. Prompt data is private runtime input and is not copied into public job
 progress. Failed reads remain explicit warnings instead of invented facts.
+
+## 2026-12-22 AIR Studio shopping hooks
+
+The owner requested category-specific hook candidates and automatic selection
+from product facts and actual reviewed sources, connected to the opening frame
+and script. Implemented as `shopping_hook/v1`: proposed web candidates, then a
+source-SHA-bound worker selection with exact first screen text/utterance/clock
+and continuation fact IDs. Existing scripts, scene revisions, approved audio and
+longform are preserved. Testimonial/before-after hooks cannot be enabled by
+seller text or AI review tone. Code commit `47c69a2f` is live on
+studio.airing.work, deployment `dpl_FtwbpyVS6XJc8my59X8gAsSGVYkG` READY. The
+fresh shopping-child runtime at `C:/Projects/air-shopping-asset-library` adopted
+the five verified dependency/consumer files and passed 22 hook tests, without a
+shared-worker restart. The production build and web regression checks passed;
+public deployed-code readback and unauthenticated API protection were verified.
+No new product media was generated for this feature check. Full evidence:
+`docs/SHOPPING_CATEGORY_HOOKS_20261222.md` in the task worktree and owner workspace.

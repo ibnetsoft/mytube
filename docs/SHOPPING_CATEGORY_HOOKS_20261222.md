@@ -49,3 +49,30 @@ Local verification: Python shopping/source/editorial suite 74 passed, then the
 focused hook suite including the additional active script/image integration
 fixture 22 passed; web shopping regressions 44 passed. The production Next build
 and its type check passed using the existing commerce dependency installation.
+
+## Adoption and production readback
+
+Code commit `47c69a2fa75a1b05f2de7bb56213a1895d21c278` is deployed to the
+existing `mytube` project in the existing team, region icn1. Production deployment
+`dpl_FtwbpyVS6XJc8my59X8gAsSGVYkG` is READY and aliased to
+`https://studio.airing.work`. A public HTTP readback of `/std` returned 200 and
+the served JavaScript contained this exact commit, automatic hook explanation,
+candidate display and `shopping_hook/v1`. Unauthenticated product-plan POST
+remains 401. This is deployed-code/authentication evidence, not an authenticated
+product generation or completed-media review.
+
+The actual fresh shopping-child runtime is
+`C:/Projects/air-shopping-asset-library`. Before adoption, the three existing
+Python/catalog files were compared with the deployed baseline and backed up
+privately. The new hook catalog/module and three consumers were installed with
+atomic individual replacements, dependencies first. All five actual file hashes
+matched the reviewed source. The installed runtime imported its own new module
+and passed the 22 hook tests. No shared voice/longform worker was restarted.
+Private adoption backups/readback are in that runtime's
+`.runtime/category-hook-adoption-20261222/`; public-web proof is in the task
+worktree's `.runtime/hook-web-proof.json`.
+
+No new script, recording, image, video, project, external publication or upload
+was created for this feature verification. End-to-end new-product media evidence
+will belong to a separately confirmed production request. Existing completed
+projects/scripts/approved recordings retain their saved hook and source clocks.
