@@ -70,7 +70,7 @@ def shot_scope_task(request, workflow):
     product_plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_product_visual_plan')
     if product_plan and product_plan.get('strategy')=='original_video_first':
         from worker.shopping_source_video import DIRECTIVE
-        return DIRECTIVE+'\nFrozen product shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene per exact scene_id. source_video shots use the reviewed native source intervals; photo-only shots use source-photo motion. AI selections remain false. Keep labels editable and preserve approved audio.'
+        return DIRECTIVE+'\nFrozen product shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene per exact scene_id. source_video shots use the reviewed native source intervals; photo-only shots use source-photo motion. When authoring new speech, keep each video scene and its narration within end_seconds minus start_seconds (allow one frame of guard); use a brief phrase or silent observation where needed and place remaining explanation in photo scenes. Never stretch or loop native video to fit narration. AI selections remain false. Keep labels editable and preserve approved audio.'
     if product_plan:
         from worker.shopping_product_visuals import DIRECTIVE
         return DIRECTIVE+'\nFrozen original-photo shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene/image cut per source shot in exact scene_id order. AI video selections must exactly match ai_video=true; every other shot is source-photo camera motion, never an unchanged static hold. AE text remains editable. No music/SFX.'

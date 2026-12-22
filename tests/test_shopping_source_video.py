@@ -67,3 +67,27 @@ def test_interval_review_rejects_a_different_variant_before_the_plan_can_use_it(
  report={'product':{'name':'test'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
  assert not prepare_plan(report,[video],[photo],Runner(),'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10,'image_count':1}}})
  assert report['source_video_selection']['state']=='rejected' and 'shopping_product_visual_plan' not in report
+ assert len(report['source_video_selection']['rejected_interval_attempts'])==3
+
+
+def test_failed_interval_is_replanned_from_actual_feedback_and_independently_reviewed_again(media,tmp_path):
+ from worker.shopping_source_video import prepare_plan
+ source,image,spec,fetcher=media
+ video={'id':'video-1','local_file':str(source),'url':'https://media.example.com/product.mp4','sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'duration_seconds':4.,'width':320,'height':240,'samples':[{'seconds':0.,'path':str(image)}]}
+ photo={'id':1,'local_file':str(image),'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+ class Runner:
+  plans=0
+  reviews=0
+  def _stage(self,identity,stage,context,task):
+   if stage=='shopping_detail_original_video_edit_plan':
+    self.plans+=1
+    if self.plans==2:assert context['rejected_interval_attempts'][0]['reason']=='wrong color after transition'
+    return {'use_original_video':True,'reason':'matching source interval','shots':[{'source_id':'video-1','start_seconds':0. if self.plans==1 else 2.,'end_seconds':1. if self.plans==1 else 3.,'source_evidence':'actual pattern','label':'detail'}]}
+   self.reviews+=1
+   return {'passed':self.reviews==2,'evidence':'wrong color after transition' if self.reviews==1 else 'actual interval matches'}
+ runner=Runner();report={'product':{'name':'test'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
+ assert prepare_plan(report,[video],[photo],runner,'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10,'image_count':1}}})
+ assert runner.plans==runner.reviews==2
+ assert report['source_video_selection']['state']=='selected'
+ selected=report['shopping_product_visual_plan']['shots'][0]['source_video']
+ assert selected['start_seconds']==2. and selected['interval_review']['passed']

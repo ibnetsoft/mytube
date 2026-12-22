@@ -81,13 +81,14 @@ def acquire(report,directory,fetcher=fetch_product_video):
     return ready
 
 
-def prepare_plan(report,videos,photos,runner,identity,request):
+def prepare_plan(report,videos,photos,runner,identity,request,_attempt=0):
     """Review actual source samples and product photos before accepting any trim."""
     from worker.shopping_product_visuals import CONTRACT,frame_original
     from PIL import Image
     scope=request['web_brief']['shopping_automation'];count=scope.get('image_count') or max(4,min(24,round(scope['target_seconds']/6)))
     sources={v['id']:v for v in videos};images={f'photo-{i+1}':v for i,v in enumerate(photos)}
     context={'product':report['product'],'scene_count':count,'target_seconds':scope['target_seconds'],
+        'rejected_interval_attempts':report['source_video_selection'].get('rejected_interval_attempts',[]),
         'videos':[{k:v for k,v in s.items() if k not in ('local_file',)} for s in videos],
         'photos':[{'id':i,'sha256':s['sha256']} for i,s in images.items()],
         '_local_image_paths':[str(p['local_file']) for p in photos]+[v['path'] for s in videos for v in s['samples']]}
@@ -100,7 +101,9 @@ def prepare_plan(report,videos,photos,runner,identity,request):
         'Use photos for missing details or insufficient native duration. For photo shots source_id is photo-N, start/end are 0. '
         'Preserve the full video frame, branding, hands, product and existing lettering. No new AI footage. '
         'Narration/subtitles are separate; never claim actual use or measured performance. Record baked foreign captions/unsupported claims and product mismatch. '
-        'Each source_evidence is a nonempty observation STRING. Aim for enough original material for each planned scene; short material will fall back to the approved photo rather than stretch.')
+        'Each source_evidence is a nonempty observation STRING. Aim for enough original material for each planned scene; short material will fall back to the approved photo rather than stretch. '
+        'If rejected_interval_attempts is present, independently re-inspect the actual samples and select different, shorter, fully matching intervals away from the observed mismatch/transition; use photos for the rejected shots. '
+        'Never approve a rejected interval unchanged or override uncertainty merely to include video. If no matching interval is supported, return use_original_video=false.')
     if value.get('use_original_video') is not True:
         report['source_video_selection'].update(state='rejected',reason=str(value.get('reason','상품·옵션 일치 확인 실패'))[:800]);return False
     shots=value.get('shots');used={};result=[]
@@ -142,7 +145,12 @@ def prepare_plan(report,videos,photos,runner,identity,request):
         'Do not approve from metadata, filenames or planning text. Source lettering/brand marks stay intact. This is source-video suitability review, not audio review. '
         'Record exact reasons if original intervals cannot safely be used; the pipeline will use the matching source photographs.')
     if review.get('passed') is not True or not str(review.get('evidence','')).strip():
-        report['source_video_selection'].update(state='rejected',reason=str(review.get('evidence','선택한 상품과 원본 영상 구간 대조 실패'))[:800]);return False
+        reason=str(review.get('evidence','선택한 상품과 원본 영상 구간 대조 실패'))[:800]
+        attempts=report['source_video_selection'].setdefault('rejected_interval_attempts',[])
+        attempts.append({'reason':reason,'intervals':[{'source_video_sha256':s['source_video']['sha256'],'start_seconds':s['source_video']['start_seconds'],'end_seconds':s['source_video']['end_seconds']} for s in result if s.get('source_video')]})
+        if _attempt<2:
+            return prepare_plan(report,videos,photos,runner,identity,request,_attempt+1)
+        report['source_video_selection'].update(state='rejected',reason=reason);return False
     for shot in result:
         if shot.get('source_video'):shot['source_video']['interval_review']={'passed':True,'evidence':review['evidence'],'source_video_sha256':shot['source_video']['sha256'],'start_seconds':shot['source_video']['start_seconds'],'end_seconds':shot['source_video']['end_seconds']}
     report['shopping_product_visual_plan']={'contract':CONTRACT,'strategy':'original_video_first','shots':result,'quality_notes':value.get('quality_notes',[]),'product_fingerprint':report['input_fingerprint']}
