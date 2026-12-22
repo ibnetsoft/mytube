@@ -7,6 +7,27 @@ import {foreignMp4Info} from './foreignShortsMp4'
 const sha=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex')
 async function read(q:any){const r=await q;if(r.error)throw Error('뉴스 롱폼 저장 정보를 확인하지 못했습니다.');return r.data}
 async function active(input:any){const j=await read(db.from('std_news_longform_jobs').select('*').eq('id',input.job_id).eq('lease_token',input.lease_token).maybeSingle());if(!j||j.state!=='running'||j.cancel_requested||Date.parse(j.lease_until)<=Date.now())throw Error('뉴스 롱폼 제작이 취소되었거나 실행 권한이 바뀌었습니다.');return j}
+async function reuseNarration(j:any,project:any,doc:any){
+ if(!j.settings.reuse_job_id)return null
+ const parent=await read(db.from('std_news_longform_jobs').select('id,state,project_id,document,output').eq('id',j.settings.reuse_job_id).eq('owner_email',j.owner_email).single())
+ if(parent?.state!=='completed'||parent.document?.script!==doc.script||parent.document.voice_id!==doc.voice_id||parent.document.tts_model_id!==doc.tts_model_id||parent.document.tts_speed!==doc.tts_speed)throw Error('재편집 원본의 확정 대본·성우 연결이 다릅니다.')
+ const prior=await read(db.from('std_projects').select('id,project_payload,progress_payload').eq('id',parent.project_id).eq('employee_email',j.owner_email).single())
+ if(prior.project_payload?.script!==doc.script||prior.project_payload.voice_id!==doc.voice_id||JSON.stringify((prior.project_payload.subtitles||[]).map((s:any)=>[s.text,s.voice_id]))!==JSON.stringify(doc.subtitles.map((s:any)=>[s.text,s.voice_id])))throw Error('원본 프로젝트의 사용자 수정본을 보존했습니다. 녹음 재사용을 중단합니다.')
+ const original=await read(db.from('std_project_assets').select('*').eq('id',prior.progress_payload?.tts_asset_id).eq('project_id',prior.id).eq('asset_type','audio').single())
+ const final=await read(db.from('std_project_assets').select('metadata').eq('id',parent.output?.asset_id).eq('project_id',prior.id).eq('asset_type','video').single())
+ if(original.metadata?.sha256!==final.metadata?.audio_sha256)throw Error('원본 완성본에서 사용한 녹음과 현재 선택 녹음이 다릅니다.')
+ const bytes=await downloadGcsObject({bucket:original.metadata.gcs_bucket,objectPath:original.metadata.gcs_path})
+ if(sha(bytes)!==original.metadata.sha256)throw Error('재사용할 실제 녹음 해시가 다릅니다.')
+ const h=sha(j.id+'reused-narration'),id=`${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`
+ const asset={id,project_id:project.id,asset_type:'audio',status:'uploaded',file_name:'news-reused-narration.mp3',mime_type:original.mime_type,file_size:bytes.length,metadata:{...original.metadata,reused_from_project:prior.id,reused_from_asset:original.id,reused_for_news_job:j.id}}
+ await active({job_id:j.id,lease_token:j.lease_token})
+ await read(db.from('std_project_assets').upsert(asset,{onConflict:'id'}))
+ const timeline=asset.metadata.subtitle_timeline
+ if(!Array.isArray(timeline)||timeline.length!==doc.subtitles.length||timeline.some((s:any,i:number)=>s.text!==doc.subtitles[i].text))throw Error('재사용 녹음의 실제 발화 시계가 다릅니다.')
+ const changed=await read(db.from('std_projects').update({progress_payload:{...project.progress_payload,tts_asset_id:id},project_payload:{...project.project_payload,subtitles:doc.subtitles.map((s:any,i:number)=>({...s,start:timeline[i].start,end:timeline[i].end}))}}).eq('id',project.id).eq('employee_email',j.owner_email).eq('updated_at',project.updated_at).select('id').maybeSingle())
+ if(!changed)throw Error('재편집 프로젝트가 변경되어 사용자 수정본을 보존했습니다.')
+ return asset
+}
 function documentFor(j:any){
  const p=j.plan,voice='FGY2WhTYpPnrIDTdsKH5'
  if(!p||!Array.isArray(p.scenes)||p.scenes.length<6||p.scenes.length>180)throw Error('근거 검토를 마친 뉴스 대본이 필요합니다.')
@@ -26,6 +47,7 @@ export async function newsLongformMedia(input:any){
  if(scenes.length!==doc.structure.scenes.length||scenes.some((s:any,i:number)=>s.scene_text!==doc.structure.scenes[i].scene_text||JSON.stringify(s.metadata?.citations)!==JSON.stringify(doc.structure.scenes[i].citations)||JSON.stringify(s.metadata?.news_graphic)!==JSON.stringify(doc.structure.scenes[i].news_graphic)))throw Error('웹 뉴스 장면·근거·그래픽이 변경되었습니다. 수정본을 보존했습니다.')
  if(input.action==='voice'){
   let asset=project.progress_payload?.tts_asset_id?await read(db.from('std_project_assets').select('*').eq('id',project.progress_payload.tts_asset_id).eq('project_id',project.id).eq('asset_type','audio').in('status',['uploaded','assigned']).maybeSingle()):null
+  if(!asset&&j.settings.reuse_job_id)asset=await reuseNarration(j,project,doc)
   if(!asset){const response=await runTts({provider:'elevenlabs',model_id:doc.tts_model_id,voice_id:doc.voice_id,speed:1,voice_segments:doc.subtitles.map((s:any)=>({text:s.text,voice_id:s.voice_id})),preserve_existing_audio:true,spoken_gap_seconds:.17,news_longform_job:j.id,news_longform_lease:j.lease_token},{requester:{email:j.owner_email,user:{id:project.user_id}}},project,true),result=await response.json();if(!response.ok||!result.asset?.id)throw Error('뉴스 내레이션 생성·저장을 확인하지 못했습니다. 보관 녹음을 보존합니다.');asset=await read(db.from('std_project_assets').select('*').eq('id',result.asset.id).eq('project_id',project.id).single())}
   await active(input);const timeline=asset.metadata?.subtitle_timeline
   if(!Array.isArray(timeline)||timeline.length!==doc.subtitles.length||timeline.some((s:any,i:number)=>s.text!==doc.subtitles[i].text)||!asset.metadata?.gcs_path)throw Error('실제 뉴스 녹음·발화 시계가 대본과 다릅니다.')
@@ -39,12 +61,21 @@ export async function newsLongformMedia(input:any){
  if(audio.metadata.sha256!==r.audio_sha256)throw Error('선택한 뉴스 녹음이 변경되었습니다.')
  const info=foreignMp4Info(bytes,'landscape');if(info.duration_seconds>5400||Math.abs(info.duration_seconds-r.duration)>.15)throw Error('뉴스 최종 영상의 실제 길이를 확인하세요.')
  if(info.duration_seconds<j.settings.target_seconds*.9||info.duration_seconds>j.settings.target_seconds*1.1)throw Error('실제 녹음 길이가 목표 분량의 허용 범위(±10%)를 벗어났습니다. 녹음·출력 후보를 보존했으니 기사 근거와 분량을 확인하세요.')
- for(const v of r.visuals){if(!['graphic','public_video'].includes(v.kind))throw Error('뉴스 화면 유형을 확인하세요.');if(v.kind==='public_video'){const source=j.sources.find((s:any)=>s.id===v.source_id);if(j.settings.visual_mode==='graphics'||!source||!['KOGL-0','KOGL-1'].includes(source.license)||source.license!==v.license||!source.license_evidence||!/^[a-f0-9]{64}$/.test(v.source_sha256))throw Error('공공영상의 실제 이용 근거를 확인하세요.')}}
+ for(const v of r.visuals){
+  if(!['graphic','public_video','licensed_media'].includes(v.kind))throw Error('뉴스 화면 유형을 확인하세요.')
+  if(j.settings.visual_mode==='media_first'&&v.kind!=='licensed_media')throw Error('자료화면 우선 제작을 설명 카드로 대체할 수 없습니다.')
+  if(v.kind==='licensed_media'){
+   if(j.settings.visual_mode!=='media_first'||!Array.isArray(v.shots)||v.shots.length<3||v.shots.length>5||Math.abs(v.shots.reduce((n:number,s:any)=>n+s.duration,0)-v.duration)>.05)throw Error('실제 자료화면의 편집 구간을 확인하세요.')
+   for(const s of v.shots){const a=j.plan.media_catalog?.find((x:any)=>x.id===s.asset_id);if(!a||a.sampled_review?.usable!==true||a.full_decode_passed!==true||a.sha256!==s.source_sha256||a.credit!==s.credit||a.license!==s.license||a.kind!==s.kind||a.source_id!==s.source_id||a.license!=='NASA-media-guidelines'||a.policy_url!=='https://www.nasa.gov/nasa-brand-center/images-and-media/'||!/^https:\/\/(assets.science.nasa.gov|images-assets.nasa.gov|science.nasa.gov|www.nasa.gov)\//.test(a.url)||!/^https:\/\/(science.nasa.gov|www.nasa.gov|images-api.nasa.gov)\//.test(a.page_url)||!/^[a-f0-9]{64}$/.test(a.policy_sha256)||!/^[a-f0-9]{64}$/.test(a.page_sha256)||s.start<0||s.duration<=0||s.duration>12||s.kind==='video'&&s.start+s.duration>a.duration+.05||s.kind==='image'&&s.start!==0)throw Error('자료화면의 실제 원본·검토·이용 근거가 다릅니다.')}
+  }
+  if(v.kind==='public_video'){const source=j.sources.find((s:any)=>s.id===v.source_id);if(j.settings.visual_mode==='graphics'||!source||!['KOGL-0','KOGL-1'].includes(source.license)||source.license!==v.license||!source.license_evidence||!/^[a-f0-9]{64}$/.test(v.source_sha256))throw Error('공공영상의 실제 이용 근거를 확인하세요.')}
+ }
  const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/news-longform/${r.sha256}.mp4`,data:bytes,contentType:'video/mp4'})
  if(sha(await downloadGcsObject({bucket:stored.bucket,objectPath:stored.path}))!==r.sha256)throw Error('저장된 뉴스 MP4 재조회 해시가 다릅니다.')
  j=await active(input)
  const h=sha(j.id+r.sha256),id=`${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`
- const output={project_id:project.id,asset_id:id,title:project.title,duration:info.duration_seconds,public_video_scenes:r.visuals.filter((v:any)=>v.kind==='public_video').length,graphic_scenes:r.visuals.filter((v:any)=>v.kind==='graphic').length,sources:j.sources.map((s:any)=>({id:s.id,url:s.url,title:s.title,published_at:s.published_at,license:s.license}))}
+ const shots=r.visuals.flatMap((v:any)=>v.shots||[])
+ const output={project_id:project.id,asset_id:id,title:project.title,duration:info.duration_seconds,public_video_scenes:r.visuals.filter((v:any)=>v.kind==='public_video').length,graphic_scenes:r.visuals.filter((v:any)=>v.kind==='graphic').length,media_scenes:r.visuals.filter((v:any)=>v.kind==='licensed_media').length,video_shots:shots.filter((s:any)=>s.kind==='video').length,photo_shots:shots.filter((s:any)=>s.kind==='image').length,media_credits:(j.plan.media_catalog||[]).map(({id,credit,page_url,policy_url,license}:any)=>({id,credit,page_url,policy_url,license})),sources:j.sources.map((s:any)=>({id:s.id,url:s.url,title:s.title,published_at:s.published_at,license:s.license}))}
  const metadata={kind:'news_longform_final',news_longform_job:j.id,evidence_sha256:j.evidence_hash,settings_hash:j.settings_hash,audio_sha256:r.audio_sha256,sha256:r.sha256,full_decode_passed:true,duration_seconds:info.duration_seconds,width:info.width,height:info.height,storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path,visuals:r.visuals,sources:output.sources,review:{method:'source_claim_review_and_recording_clock',perceptual_audio_review:'not_performed',quality_notes:r.quality_notes}}
  const ok=await read(db.rpc('std_news_longform_commit',{p_id:j.id,p_lease:j.lease_token,p_project_revision:project.updated_at,p_asset:{id,asset_type:'video',file_name:'news-longform.mp4',mime_type:'video/mp4',file_size:bytes.length,metadata},p_output:output}))
  if(ok!==true)throw Error('저장 중 뉴스 작업 또는 웹 프로젝트가 변경되었습니다. 출력 후보를 보존했습니다.')

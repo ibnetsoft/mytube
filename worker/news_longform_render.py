@@ -51,6 +51,9 @@ def subtitles(path,timeline,language):
 
 
 def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:None):
+    if settings.get('visual_mode')=='media_first':
+        from worker.news_media_render import render as render_media
+        return render_media(plan,sources,settings,voice,audio,media,directory,run,check)
     if settings.get('contract')!='news_longform/v1' or settings.get('visual_mode')!='graphics' or settings.get('output_format')!={'version':1,'mode':'longform','aspect_ratio':'16:9'}:
         raise SourceError('뉴스 롱폼의 가로 16:9 제작 설정을 확인하세요.')
     return render_news(plan,sources,settings,voice,audio,{},directory,run,check,graphic=graphic_image,subtitles=subtitles,max_seconds=5400,fonts_directory=font_directory()[0])

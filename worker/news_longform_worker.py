@@ -1,5 +1,5 @@
 """News URL to final landscape MP4 through the existing news voice/assembly pipeline."""
-import argparse,os,time,uuid
+import argparse,os,time,uuid,json
 from pathlib import Path
 from worker.political_shorts_worker import PoliticalJob,once
 from worker.foreign_shorts_worker import ROOT,save
@@ -7,6 +7,7 @@ from worker.news_article_sources import collect_articles
 from worker.news_longform_plan import prepare_plan
 from worker.news_longform_render import render
 from worker.foreign_shorts_source import SourceError
+from worker.political_news_plan import fingerprint
 
 
 class NewsLongformJob(PoliticalJob):
@@ -18,12 +19,27 @@ class NewsLongformJob(PoliticalJob):
     source_collector=staticmethod(collect_articles)
     planner=staticmethod(prepare_plan)
     renderer=staticmethod(render)
+    def reuse_evidence(self,directory):
+        old=self.store.request('GET',self.queue,params={'id':'eq.'+self.row['settings']['reuse_job_id'],'owner_email':'eq.'+self.row['owner_email'],'select':'state,settings,sources,plan'})[0]
+        if not old or old[0]['state']!='completed':raise SourceError('재편집할 원본 작업의 소유권·완료 상태를 확인하세요.')
+        p=old[0]
+        if any(self.row['settings'].get(k)!=p['settings'].get(k) for k in ['source_urls','topic','language','target_seconds','as_of','music','publish']) or fingerprint(self.row.get('sources'))!=fingerprint(p['sources']) or fingerprint(self.row.get('plan'))!=fingerprint(p['plan']):raise SourceError('재편집 원본 대본·기사·녹음 설정이 변경됐습니다.')
+        return {'sources':p['sources'],'reused_plan':p['plan'],'quality_notes':['기존 완성본의 대본·한국어 녹음을 보존하는 자료화면 재편집 버전입니다.']}
+    def prepare_visual_edit(self,plan,sources,directory,runner,run):
+        if self.row['settings']['visual_mode']!='media_first':return plan
+        from worker.news_media_sources import collect_media
+        from worker.news_media_edit import prepare_edit
+        self.stage('visuals','관련 사진·짧은 클립의 이용 근거와 실제 화면 검토 중')
+        self.row['sources']=sources
+        assets=collect_media(sources,self.row['settings'],directory,self.check)
+        return prepare_edit(self,plan,assets,directory,runner,run)
     def validate_voice_duration(self,voice):
         duration=voice.get('timeline',[{}])[-1].get('end',0)
         target=self.row['settings']['target_seconds']
         if not target*.9<=duration<=target*1.1:
             raise SourceError(f'실제 내레이션 {duration:.1f}초가 목표 {target}초의 허용 범위(±10%)를 벗어났습니다. 녹음·대본을 보존했습니다. 분량을 보정한 새 제작 버전이 필요합니다.')
     def stage(self,name,detail):
+        if name=='render' and self.row['settings']['visual_mode']=='media_first':detail='사진·짧은 자료 클립을 내레이션에 맞춰 가로형 영상으로 편집 중'
         detail=detail.replace('주제·기준일에 맞는 공식 원문','뉴스 URL의 원문·게시일·출처').replace('공공영상·정보 그래픽','가로형 정보 그래픽').replace('사용 가능한 공공영상 확인 · 장면별 자체 그래픽','16:9 장면별 자체 정보 그래픽')
         self.checkpoint(stage=name,detail=detail);print('News Longform',self.row['id'],name,flush=True)
 

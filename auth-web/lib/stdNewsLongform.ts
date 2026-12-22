@@ -9,6 +9,19 @@ export async function newsLongformJobs(owner:string){
 }
 export async function newsLongformAction(owner:string,body:any){
  if(!uuid.test(body?.id))throw Error('뉴스 제작 요청 ID를 확인하세요.')
+ if(body.action==='recut'){
+  if(!uuid.test(body.parent_id)||!Number.isSafeInteger(body.expected_revision))throw Error('재편집 원본 버전을 확인하세요.')
+  const prior=await db.from('std_news_longform_jobs').select('id,revision,settings,sources,plan,state').eq('id',body.parent_id).eq('owner_email',owner).single()
+  if(prior.error||prior.data?.state!=='completed'||prior.data.revision!==body.expected_revision||!prior.data.plan)throw Error('완성된 원본 작업의 현재 버전을 확인하세요.')
+  const settings=newsLongformSettings({...prior.data.settings,visual_mode:'media_first',media_source_urls:body.media_source_urls||[],reuse_job_id:prior.data.id}),hash=createHash('sha256').update(JSON.stringify(settings)).digest('hex')
+  const r=await db.from('std_news_longform_jobs').insert({id:body.id,owner_email:owner,settings,settings_hash:hash,sources:prior.data.sources,plan:prior.data.plan}).select('id').single()
+  if(r.error?.code==='23505'){
+   const old=await db.from('std_news_longform_jobs').select('id,settings_hash').eq('owner_email',owner).eq('settings_hash',hash).in('state',['queued','running','cancelling']).limit(1).maybeSingle()
+   if(old.data)return {id:old.data.id,reused:true}
+  }
+  if(r.error)throw Error('자료화면 재편집 접수를 저장하지 못했습니다.')
+  return {id:r.data.id}
+ }
  if(['cancel','retry'].includes(body.action)){
   if(!Number.isSafeInteger(body.expected_revision))throw Error('작업 버전을 확인하세요.')
   const r=await db.rpc('std_news_longform_control',{p_owner:owner,p_id:body.id,p_revision:body.expected_revision,p_action:body.action})
@@ -17,6 +30,7 @@ export async function newsLongformAction(owner:string,body:any){
  }
  if(body.action!=='start'||body.confirmed!==true)throw Error('최종 설정을 확인한 뒤 제작 시작을 눌러 주세요.')
  const settings=newsLongformSettings(body.settings),hash=createHash('sha256').update(JSON.stringify(settings)).digest('hex')
+ if(settings.reuse_job_id)throw Error('기존 대본·녹음 재사용은 완성본의 자료화면 재편집 버튼을 사용하세요.')
  const profile=await db.from('profiles').select('id').eq('email',owner).maybeSingle()
  if(profile.error||!profile.data)throw Error('등록된 제작 계정으로 로그인하세요.')
  const r=await db.from('std_news_longform_jobs').insert({id:body.id,owner_email:owner,settings,settings_hash:hash}).select('id').single()

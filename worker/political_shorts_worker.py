@@ -78,9 +78,10 @@ def execute(job,home=None,runner=None):
         sources=job.row['sources'];plan=job.row['plan']
     else:
         job.stage('research','주제·기준일에 맞는 공식 원문 확인 중')
-        packet=job.source_collector(settings,directory,runner,job.check);sources=packet['sources']
+        packet=job.reuse_evidence(directory) if hasattr(job,'reuse_evidence') and settings.get('reuse_job_id') else job.source_collector(settings,directory,runner,job.check);sources=packet['sources']
         job.stage('plan','사실·주장·인용 대조와 뉴스 구성 중')
-        plan=job.planner(job,sources,directory,runner)
+        plan=packet.get('reused_plan') or job.planner(job,sources,directory,runner)
+        if hasattr(job,'prepare_visual_edit'):plan=job.prepare_visual_edit(plan,sources,directory,runner,run)
         plan['quality_notes']=list(dict.fromkeys(plan['quality_notes']+packet['quality_notes']))
         job.checkpoint(sources=sources,plan=plan,quality_notes=plan['quality_notes'])
         job.bridge(directory,'register',evidence_sha256=fingerprint({'sources':sources,'plan':plan,'settings_hash':job.row['settings_hash']}))
@@ -96,7 +97,8 @@ def execute(job,home=None,runner=None):
             if source['id'] not in ids or not source.get('media_url'):continue
             try:media[source['id']]=review_media(job,source,download_video(source,directory,job.check),directory,runner,run)
             except (SourceError,requests.RequestException) as exc:notes.append('공공영상 대신 자체 그래픽 사용: '+(str(exc)[:250] if isinstance(exc,SourceError) else type(exc).__name__))
-    if not media:notes.append('현재 작업에 적합한 이용 가능 공공영상이 없어 자체 정보 그래픽으로 제작했습니다.' if settings['visual_mode']!='graphics' else '선택한 자체 그래픽 전용 설정으로 제작했습니다.')
+    if settings['visual_mode']=='media_first':notes.append('이용 근거와 실제 표본 화면을 확인한 사진·짧은 자료 영상으로 편집했습니다.')
+    elif not media:notes.append('현재 작업에 적합한 이용 가능 공공영상이 없어 자체 정보 그래픽으로 제작했습니다.' if settings['visual_mode']!='graphics' else '선택한 자체 그래픽 전용 설정으로 제작했습니다.')
     plan={**plan,'quality_notes':plan['quality_notes']+notes}
     job.stage('render','실제 녹음에 맞춰 공공영상·정보 그래픽·자막 렌더 중')
     receipt=job.renderer(plan,sources,settings,voice,audio,media,directory,run,job.check)

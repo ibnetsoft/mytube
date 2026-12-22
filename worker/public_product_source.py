@@ -79,8 +79,9 @@ def _connection(parts, address, timeout):
     return cls(parts.hostname, timeout=timeout)
 
 
-def _fetch_product_source(url, *, image=False, video=False, json_source=False):
-    max_bytes = 64 * 1024 * 1024 if video else MAX_BYTES
+def _fetch_product_source(url, *, image=False, video=False, json_source=False, video_max_bytes=64*1024**2):
+    if type(video_max_bytes) is not int or not 1<=video_max_bytes<=128*1024**2:raise ProductSourceError('미디어 용량 제한을 확인하세요.')
+    max_bytes = video_max_bytes if video else MAX_BYTES
     requested = public_url(url)
     current = requested
     deadline = time.monotonic() + 30
@@ -190,8 +191,8 @@ def fetch_product_image(url):
     return result
 
 
-def fetch_product_video(url):
-    return _fetch_product_source(url, video=True)
+def fetch_product_video(url, *, max_bytes=64*1024**2):
+    return _fetch_product_source(url, video=True, video_max_bytes=max_bytes)
 
 
 def fetch_product_json(url):

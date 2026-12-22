@@ -3,6 +3,8 @@ const rt=require('../../scripts/std_web_runtime.cjs'),{newsLongformSettings:sett
 const base={topic:'검증용 정치 뉴스',source_urls:['https://news.example.org/article'],language:'ko',target_seconds:300,as_of:'2026-12-22',visual_mode:'graphics',style:'briefing',music:'none',publish:'save_only',contract:'news_longform/v1',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}}
 test('settings reject unsafe sources, missing production choices and automatic publication',()=>{
  assert.equal(settings(base).contract,'news_longform/v1')
+ assert.equal(settings({...base,visual_mode:'media_first',media_source_urls:['https://science.nasa.gov/svs/example/']}).visual_mode,'media_first')
+ assert.throws(()=>settings({...base,media_source_urls:['http://127.0.0.1/a']}))
  for(const patch of [{source_urls:['https://127.0.0.1/']},{source_urls:[]},{source_urls:['https://user:pass@news.example.org/a']},{target_seconds:999},{as_of:'2026-02-31'},{as_of:'2099-01-01'},{publish:'youtube'},{music:'stock'},{style:'propaganda'}])assert.throws(()=>settings({...base,...patch}))
 })
 test('real PostgreSQL engine enforces owner, lease, cancellation, selected audio and atomic final registration',async()=>{
@@ -14,6 +16,7 @@ test('real PostgreSQL engine enforces owner, lease, cancellation, selected audio
  create table std_project_assets(id uuid primary key,project_id uuid,asset_type text,status text,file_name text,mime_type text,file_size bigint,metadata jsonb);
  create table std_project_scenes(project_id uuid,scene_number integer,scene_title text,scene_text text,metadata jsonb);`)
  await db.exec(fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261222132747_news_url_longform.sql'),'utf8'))
+ await db.exec(fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20261222155000_news_longform_media_first.sql'),'utf8'))
  const sql=async(q,args=[])=>db.query(q,args),scalar=async(q,args=[])=>(await sql(q,args)).rows[0].v
  const id=randomUUID(),owner='news-test@example.invalid'
  await sql('insert into profiles values($1,$2)',[randomUUID(),owner])

@@ -2,7 +2,7 @@ export const NEWS_LONGFORM_CONTRACT = 'news_longform/v1'
 export type NewsLongformSettings = {
     contract: typeof NEWS_LONGFORM_CONTRACT; source_urls: string[]; topic: string;
     language: 'ko' | 'ja'; target_seconds: number; as_of: string;
-    visual_mode: 'graphics'; style: 'briefing' | 'timeline' | 'compare';
+    visual_mode: 'graphics' | 'media_first'; media_source_urls?: string[]; reuse_job_id?: string; style: 'briefing' | 'timeline' | 'compare';
     music: 'none'; publish: 'save_only'; output_format: {version: 1; mode: 'longform'; aspect_ratio: '16:9'};
 }
 
@@ -23,9 +23,13 @@ export function newsLongformSettings(value: any): NewsLongformSettings {
     const source_urls = [...new Set<string>(value.source_urls.map(newsArticleUrl))]
     if (!['ko', 'ja'].includes(value.language) || !Number.isInteger(value.target_seconds) || value.target_seconds < 300 || value.target_seconds > 3600 || value.target_seconds % 60) throw Error('대본 언어와 5~60분 목표 길이를 확인하세요.')
     if (typeof value.topic !== 'string' || value.topic.trim().length > 200) throw Error('추가 설명은 200자 이내로 입력하세요.')
-    if (!['briefing', 'timeline', 'compare'].includes(value.style) || value.visual_mode !== 'graphics' || value.music !== 'none' || value.publish !== 'save_only') throw Error('뉴스 화면 구성·음악·완성본 저장 설정을 확인하세요.')
+    if (!['briefing', 'timeline', 'compare'].includes(value.style) || !['graphics','media_first'].includes(value.visual_mode) || value.music !== 'none' || value.publish !== 'save_only') throw Error('뉴스 화면 구성·음악·완성본 저장 설정을 확인하세요.')
+    const media_source_urls=value.media_source_urls===undefined?[]:value.media_source_urls
+    if(!Array.isArray(media_source_urls)||media_source_urls.length>5)throw Error('자료화면 참고 URL은 최대 5개입니다.')
+    const references=[...new Set<string>(media_source_urls.map(newsArticleUrl))]
+    if(value.reuse_job_id!==undefined&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value.reuse_job_id))throw Error('재편집 원본 작업을 확인하세요.')
     if (!/^\d{4}-\d\d-\d\d$/.test(value.as_of || '') || !Number.isFinite(Date.parse(value.as_of + 'T00:00:00Z')) || new Date(value.as_of + 'T00:00:00Z').toISOString().slice(0,10) !== value.as_of || value.as_of > new Date(Date.now()+9*3600000).toISOString().slice(0,10)) throw Error('뉴스 기준일을 확인하세요.')
     if (value.output_format?.version !== 1 || value.output_format.mode !== 'longform' || value.output_format.aspect_ratio !== '16:9') throw Error('뉴스 롱폼은 가로 16:9로 제작합니다.')
     return {contract: NEWS_LONGFORM_CONTRACT, source_urls, topic: value.topic.trim(), language: value.language, target_seconds: value.target_seconds,
-        as_of: value.as_of, visual_mode: 'graphics', style: value.style, music: 'none', publish: 'save_only', output_format: {version:1,mode:'longform',aspect_ratio:'16:9'}}
+        as_of: value.as_of, visual_mode: value.visual_mode, ...(references.length?{media_source_urls:references}:{}),...(value.reuse_job_id?{reuse_job_id:value.reuse_job_id}:{}), style: value.style, music: 'none', publish: 'save_only', output_format: {version:1,mode:'longform',aspect_ratio:'16:9'}}
 }

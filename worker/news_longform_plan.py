@@ -39,7 +39,7 @@ def prepare_plan(job,sources,directory,runner):
         'Narrator voiceover only, no presenter or character dialogue. For Japanese, make explanations accessible to seniors without inventing Japan connections. '
         'Create chapter 0 introduction, chapters 1-4 substantive explanation and chapter 5 conclusion, in that order. '
         'Each scene is one readable idea with 1-3 points for a native landscape 1920x1080 information graphic. '
-        'Use briefing, timeline or compare layouts. No generated event images, copied screenshots or unlicensed article images/video. No BGM/SFX in this version. '
+        'Use briefing, timeline or compare layouts as supporting explanations. For media_first, actual licensed photos and short clips are selected separately and form the main full-screen visuals; do not plan a bullet-slide video. No generated event images, copied screenshots or unlicensed article images/video. No BGM/SFX in this version. '
         'Budget target_seconds at natural speed, about 8 Korean or 4-7 Japanese characters per second INCLUDING spaces and punctuation; use about .17 seconds between actual utterances. The Korean rate is calibrated from a real 1491-character, 184.84-second recording using this production voice. '
         'The numeric narration_budget is mandatory: total narration text length, INCLUDING spaces and punctuation, must stay between minimum_characters and maximum_characters. '
         'Aim near recommended_characters, with ample room below the maximum. Split that budget across scenes before writing; do not spend the whole budget on every chapter. '
