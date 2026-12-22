@@ -1,5 +1,6 @@
 import { changeMp3Tempo } from '@/lib/stdNarrationMp3'
 import {storyNarrationClock} from './stdStoryNarrationClock'
+import {shoppingNarrationClock} from './stdShoppingNarrationClock'
 import {productVisualPlan} from './shoppingProductVisuals'
 import {assertChatTtsActive} from './stdAiChatTtsGuard'
 import { preserveAudioAnchors } from '@/lib/stdAudioAnchors'
@@ -997,7 +998,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
             }
             const assembled = await assembleStoredNarration(voiceSegments, narrationIo, { allowGenerate: !assembleOnly,
                 ...(body.spoken_gap_seconds===.17||shortsSelectedVideoScenes(project) !== null ? {spokenGapSeconds:.17} : {}),
-                ...(body.production_run_id?{storyClock:storyNarrationClock(project)}:{}) })
+                ...(body.production_run_id?{storyClock:storyNarrationClock(project)??shoppingNarrationClock(project)}:{}) })
             if('sceneTimingStarts' in assembled&&assembled.sceneTimingStarts)storyTiming={durationSeconds:assembled.durationSeconds!,sceneTimingStarts:assembled.sceneTimingStarts}
             audioBuffer = assembled.audioBuffer
             subtitleTimeline = assembled.timeline
