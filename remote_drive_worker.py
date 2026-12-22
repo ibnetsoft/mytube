@@ -755,6 +755,8 @@ class RemoteDriveWorker:
         print(f"[GcsRenderWorker] Started as {self.worker_id}")
         while True:
             try:
+                from worker.portrait_render_lifecycle import refresh_connection
+                refresh_connection(self)  # Only portrait, between completed jobs; no active render mutation.
                 job = self.fetch_next_job()
                 if not job:
                     time.sleep(self.poll_interval)

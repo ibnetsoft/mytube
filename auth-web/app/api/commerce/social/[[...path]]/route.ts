@@ -19,6 +19,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{
     else if(req.method==='POST'&&path==='configure')result=await service.configure(p,b)
     else if(req.method==='POST'&&path==='app')result=await service.oauth.configure(p.owner,b)
     else if(req.method==='POST'&&path==='app/managed')result=await service.oauth.useManaged(p.owner,b)
+    else if(req.method==='POST'&&path==='reconnect/prepare')result=await service.prepareReconnect(p,b)
     else if(req.method==='POST'&&path==='disconnect'){await service.oauth.disconnect(p.owner,socialProvider(b.channel),b.expected_revision);result={disconnected:true}}
     else if(req.method==='POST'&&path==='oauth/start'){const r=await service.oauth.start(p.owner,socialProvider(b.channel),socialOrigin(req));return Response.json({url:r.url},{headers:{...headers,'Set-Cookie':`air_social_oauth_v2=${r.nonce}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=600${socialOrigin(req).startsWith('https:')?'; Secure':''}`}})}
     else if(req.method==='POST'&&path==='preview')result=await service.preview(p,b)

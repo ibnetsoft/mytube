@@ -1,6 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript')
 const load=require('./load-ts-module.cjs'),settings=load('lib/stdShoppingSettings.ts'),assets=load('lib/shoppingAssetLibrary.ts')
 const base=()=>({contract:settings.SHOPPING_AUTOMATION_CONTRACT,product_url:'https://shop.example.com/product/1',audience:'출근하는 30대',selling_points:'가벼운 구성',product_details:'',format:'auto',visual_style:'auto',look:'clean_studio',length_mode:'fixed',target_seconds:30,assets:assets.defaultAssetSelection(),paid_voice_review:false,music:'none'})
+
+test('explicit save-only applies to original-video campaigns while omitted commerce publication policy is preserved',()=>{
+    const value={...base(),source_strategy:'product_originals',source_video_policy:'auto'}
+    assert.equal(settings.validatedShoppingSettings({...value,publication_scope:'save_only'}).publication_scope,'save_only')
+    assert.equal(settings.validatedShoppingSettings(value).publication_scope,undefined)
+    assert.throws(()=>settings.validatedShoppingSettings({...value,publication_scope:'publish_everywhere'}))
+})
 test('shopping settings validate scope, length and public URL without changing normal script rules',()=>{
     assert.equal(settings.validatedShoppingSettings(base()).target_seconds,30)
     assert.equal(settings.validatedShoppingSettings({...base(),length_mode:'auto',selling_points:'a\nb\nc\nd',target_seconds:120}).target_seconds,45)
@@ -30,7 +37,7 @@ test('studio explicit start is idempotent, sends all creative settings and does 
     const ui=studio();ui.change('상품 페이지 URL','https://shop.example.com/product/1')
     const nodes=ui.render();assert(nodes.some(n=>n.props?.['aria-label']==='최종 제작 설정'))
     await Promise.all([ui.submit(),ui.submit()]);assert.equal(ui.requests.length,1)
-    const first=ui.requests[0];assert.equal(first.confirmed,true);assert.equal(first.settings.paid_voice_review,false);assert.equal(first.settings.product_url,'https://shop.example.com/product/1');assert.equal(first.settings.target_seconds,30)
+    const first=ui.requests[0];assert.equal(first.confirmed,true);assert.equal(first.settings.paid_voice_review,false);assert.equal(first.settings.publication_scope,'save_only');assert.equal(first.settings.product_url,'https://shop.example.com/product/1');assert.equal(first.settings.target_seconds,30)
     await ui.submit();assert.equal(ui.requests[1].id,first.id)
     ui.succeed();await ui.submit();assert.equal(ui.requests[2].id,first.id)
     ui.change('상품 페이지 URL','https://shop.example.com/product/2');await ui.submit();assert.notEqual(ui.requests[3].id,first.id)

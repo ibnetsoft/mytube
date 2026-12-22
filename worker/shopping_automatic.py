@@ -67,13 +67,15 @@ def settings_for(value, message, owner=None):
 
 def shot_scope_task(request, workflow):
     scope=(request.get('web_brief') or {}).get('shopping_automation') or {}
+    from worker.shopping_editorial import concise_profile,concise_script_task
+    editorial=concise_profile(request)+concise_script_task(request)
     product_plan=(workflow.get('shopping_product_analysis') or {}).get('shopping_product_visual_plan')
     if product_plan and product_plan.get('strategy')=='original_video_first':
         from worker.shopping_source_video import DIRECTIVE
-        return DIRECTIVE+'\nFrozen product shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene per exact scene_id. source_video shots use the reviewed native source intervals; photo-only shots use source-photo motion. AI selections remain false. Keep labels editable and preserve approved audio.'
+        return DIRECTIVE+editorial+'\nFrozen product shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene per exact scene_id. source_video shots use the reviewed native source intervals; photo-only shots use source-photo motion. When authoring new speech, keep each video scene and its narration within end_seconds minus start_seconds (allow one frame of guard); use a brief phrase or silent observation where needed and place remaining explanation in photo scenes. Never stretch or loop native video to fit narration. AI selections remain false. Keep labels editable and preserve approved audio.'
     if product_plan:
         from worker.shopping_product_visuals import DIRECTIVE
-        return DIRECTIVE+'\nFrozen original-photo shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene/image cut per source shot in exact scene_id order. AI video selections must exactly match ai_video=true; every other shot is source-photo camera motion, never an unchanged static hold. AE text remains editable. No music/SFX.'
+        return DIRECTIVE+editorial+'\nFrozen original-photo shots: '+json.dumps(product_plan,ensure_ascii=False)+'\nOne script scene/image cut per source shot in exact scene_id order. AI video selections must exactly match ai_video=true; every other shot is source-photo camera motion, never an unchanged static hold. Source-photo movement retains the entire framed image from its first frame with at most 1.06 zoom; describe only that supported short camera accent, never hidden-to-visible object reveals or invented product action. A wider context is disclosed by the next actual source shot, not by promising an unsupported camera viewport. AE text remains editable. No music/SFX.'
     count=scope.get('image_count')
     if count is None:
         return ''
@@ -101,6 +103,8 @@ def validate_shot_scope(index, value, request, workflow):
         actual=[s['scene_id'] for s in value.get('scenes',[])]
         if len(actual)!=count or ids and actual!=ids:
             raise ValueError(f'승인한 이미지 {count}컷을 각각 독립 씬으로 구성하세요: {ids}')
+        from worker.shopping_editorial import validate_concise_script
+        validate_concise_script(value,request,product_plan)
     elif index == 1:
         expected=[s['scene_id'] for s in workflow['stages'][0]['output']['scenes']]
         if [c['scene_id'] for c in value.get('cuts',[])] != expected:

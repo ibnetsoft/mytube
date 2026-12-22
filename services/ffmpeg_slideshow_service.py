@@ -295,14 +295,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 continue
             events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{text}")
     if settings.get('shopping_product_frame_clock') == 'source_photo_motion/v1':
-        label_size=width*.037
+        editorial=any(label.get('editorial_profile')=='concise_source/v1' for label in (settings.get('shopping_product_labels') or [])) and height>width
+        label_size=width*(.062 if editorial else .037)
         label_font=_subtitle_layout_font(fonts_dir or _prepare_fonts_dir(Path(path).parent,settings),font_name,label_size)
         for label in (settings.get('shopping_product_labels') or [])[:24]:
             start,end=float(label['start']),float(label['end'])
             label_lines=_wrap_ass_lines(str(label.get('text') or '')[:400],label_font,width*.9)[:3]
             text=_ass_text('\n'.join(label_lines))
             if text and math.isfinite(start) and math.isfinite(end) and 0<=start<end<=86400:
-                tags=rf"{{\an8\pos({width/2:.3f},40)\fs{width*.037:.3f}\bord0\shad0\b1\1c&H202020&\1a&H00&}}"
+                y=height*.065 if editorial else 40
+                color='FFFFFF' if editorial else '202020'
+                tags=rf"{{\an8\pos({width/2:.3f},{y:.3f})\fs{label_size:.3f}\bord0\shad0\b1\1c&H{color}&\1a&H00&}}"
                 events.append(f"Dialogue: 2,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{tags}{text}")
     ugc=settings.get('shopping_ugc_disclosure')
     if isinstance(ugc,dict):
@@ -803,8 +806,10 @@ def render_ffmpeg_slideshow(
     if product_labels:
         # Separate editable product labels get their own header; retain every
         # source pixel below it instead of covering faces or garment details.
-        header_height=round(height*.1041667)
-        filters.append(f'[{current_label}]scale={width}:{height-header_height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:{header_height}:color=0xf4f3ef,setsar=1[productlayout]')
+        editorial=any(label.get('editorial_profile')=='concise_source/v1' for label in product_labels) and height>width
+        header_height=round(height*(.20 if editorial else .1041667))
+        header_color='0x111d27' if editorial else '0xf4f3ef'
+        filters.append(f'[{current_label}]scale={width}:{height-header_height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:{header_height}:color={header_color},setsar=1[productlayout]')
         current_label='productlayout'
     if subtitles or product_labels or (subtitle_settings or {}).get('shopping_ugc_disclosure'):
         fonts_dir = _prepare_fonts_dir(temp_dir, subtitle_settings or {})

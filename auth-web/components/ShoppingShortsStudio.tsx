@@ -19,7 +19,7 @@ export default function ShoppingShortsStudio({headers,locale='ko'}:{headers:Reco
     const request=useRef({id:'',body:''}),inFlight=useRef(false)
     const selectedSeconds=lengthMode==='auto'?automaticShoppingDuration(points):seconds
     const settings:ShoppingVideoSettings={contract:SHOPPING_AUTOMATION_CONTRACT,product_url:url.trim(),audience,selling_points:points,product_details:'',format,
-        visual_style:'auto',look,length_mode:lengthMode,target_seconds:selectedSeconds,source_strategy:format==='ugc_review'?'ugc_auto':sourceStrategy,assets:defaultAssetSelection(),paid_voice_review:false,music:'none'}
+        visual_style:'auto',look,length_mode:lengthMode,target_seconds:selectedSeconds,source_strategy:format==='ugc_review'?'ugc_auto':sourceStrategy,publication_scope:'save_only',assets:defaultAssetSelection(),paid_voice_review:false,music:'none'}
     const summary=shoppingSettingsSummary(settings)
     const refresh=useCallback(async()=>{
         try{const r=await fetch('/api/std/shopping-videos',{headers});const data=await r.json();if(!r.ok)throw Error(data.error);setRuns(data.items||[])}

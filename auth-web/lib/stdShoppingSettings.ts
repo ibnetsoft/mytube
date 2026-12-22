@@ -31,6 +31,7 @@ export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
     if(!Number.isInteger(target_seconds)||target_seconds<10||target_seconds>180)throw Error('쇼핑쇼츠 길이는 10~180초입니다.')
     if(value.paid_voice_review!==false||value.music!=='none')throw Error('이번 자동 제작은 유료 음성 검수·배경음악 없이 진행합니다.')
     if(value.source_video_policy!==undefined&&!['auto','images_only'].includes(value.source_video_policy))throw Error('원본 영상 활용 설정을 확인하세요.')
+    if(value.publication_scope!==undefined&&value.publication_scope!=='save_only')throw Error('쇼핑쇼츠 저장 범위를 확인하세요.')
     const source_strategy=selection.format==='ugc_review'?'ugc_auto':value.source_strategy||'product_originals'
     const original=source_strategy==='product_originals'
     if(value.image_count!==undefined&&(!Number.isInteger(value.image_count)||value.image_count<(original?1:4)||value.image_count>(original?24:6)))throw Error(original?'상품 원본 컷 수는 1~24컷입니다.':'착장 이미지 수는 4~6컷입니다.')
@@ -39,7 +40,7 @@ export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
     if(value.image_count!==undefined&&value.video_scene_count>value.image_count)throw Error('AI 생성 영상 수는 전체 상품 컷 수 이하여야 합니다.')
     if(selection.format==='ugc_review'&&value.image_count===undefined&&value.video_scene_count>5)throw Error('UGC 기본 5컷보다 많은 동작 영상은 전체 컷 수도 함께 설정하세요.')
     return {contract:SHOPPING_AUTOMATION_CONTRACT,product_url,audience,selling_points,product_details,format:selection.format,visual_style:selection.visual_style,
-        look:value.look,length_mode:value.length_mode,target_seconds,source_video_policy:value.source_video_policy||'auto',source_strategy,...(selection.format==='ugc_review'?{publication_scope:'save_only' as const}:{}),assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:'none',...(product_source?{product_source}: {}),...(value.image_count===undefined?(selection.format==='ugc_review'?{image_count:5}:{}):{image_count:value.image_count}),...(value.video_scene_count===undefined?{}:{video_scene_count:value.video_scene_count})}
+        look:value.look,length_mode:value.length_mode,target_seconds,source_video_policy:value.source_video_policy||'auto',source_strategy,...(selection.format==='ugc_review'||value.publication_scope==='save_only'?{publication_scope:'save_only' as const}:{}),assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:'none',...(product_source?{product_source}: {}),...(value.image_count===undefined?(selection.format==='ugc_review'?{image_count:5}:{}):{image_count:value.image_count}),...(value.video_scene_count===undefined?{}:{video_scene_count:value.video_scene_count})}
 }
 export function shoppingSettingsSummary(settings:ShoppingVideoSettings) {
     return {url:settings.product_url,audience:settings.audience||'상품에 맞춰 구성',selling_points:settings.selling_points||'판매페이지의 확인된 정보에서 선택',

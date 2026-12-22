@@ -247,7 +247,8 @@ class CloudExecutor(LocalChat):
                 self.task['_execution_stopped']=True;self.save()
             if self.record['mode']=='script_generate' and self.task.get('state')!='completed' and self.task.get('_execution_stopped'):
                 # Retain a partial candidate, but never leave a cancelled child marked running.
-                job_id=uuid.uuid5(uuid.UUID(identity),str(attempt)).hex
+                shopping=(((self.record.get('receipt') or {}).get('settings') or {}).get('shopping') or {}).get('contract')=='shopping_video_settings/v1'
+                job_id=uuid.uuid5(uuid.UUID(identity),'shopping-plan' if shopping else str(attempt)).hex
                 try:
                     from worker.script_store_recovery import can_reconcile_child
                     directory=self.workspace/'output/codex-local-console'/job_id

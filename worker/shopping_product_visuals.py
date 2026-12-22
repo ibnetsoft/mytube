@@ -12,6 +12,7 @@ DIRECTIVE=('Use the attached SELLER PRODUCT ORIGINALS as the primary visual asse
  'Build a product-specific promotional sequence: a readable hero, source-visible details, supported use/option information, and a closing product view. '
  'Never require a synthetic model, eyes-only animation, a fixed number of AI videos, or one unchanged still per scene. '
  'Use source_photo_motion for source-preserving editorial camera reveals; label it as photo animation, NOT AI footage or a real demonstration. '
+ 'The source_photo_motion executor keeps the complete selected source plane visible from the FIRST frame and provides only a bounded 1.00–1.06 camera accent. Its executable data is camera.kind; video_prompt is not a synthetic scene specification for this engine. Do not promise an initially hidden host/device, an offscreen reveal, a large crop-to-wide move or object motion. Introduce new details/context by cutting to another reviewed source shot. '
  'Use Flow only when a separately justified source-supported action benefits the message. Multiple AI cuts are allowed; do not invent hidden product views, features or performance. '
  'Preserve every spoken word and recording when revising an existing project. Screen labels are separate editable text, not baked into source imagery. ')
 
@@ -33,6 +34,11 @@ def validate_plan(value,candidates,count,video_count=None):
   if any(type(box.get(k)) is not int for k in ('x','y','width','height')):raise ValueError('상품 원본 정수 크롭이 필요합니다.')
   x,y,bw,bh=(box[k] for k in ('x','y','width','height'))
   if min(x,y)<0 or min(bw,bh)<128 or x+bw>w or y+bh>h:raise ValueError('상품 구도가 원본 범위를 벗어났습니다.')
+  subject=c.get('studio_subject_box')
+  if subject and i in (1,count) and bw*bh>subject['width']*subject['height']*1.8:
+   raise ValueError(f'shots[{i-1}] retains excessive empty studio margins. Use the measured studio_subject_box as a framing hint, preserve the complete hero and inspect actual edges; do not shrink the product under a generic title.')
+  if subject and i in (1,count) and not (x<=subject['x'] and y<=subject['y'] and x+bw>=subject['x']+subject['width'] and y+bh>=subject['y']+subject['height']):
+   raise ValueError(f'shots[{i-1}] cuts the measured complete hero envelope. Preserve the full product and its edge clearance; use another source for a detail.')
   if 1<i<count:
    for fx,fy,fw,fh in c.get('detail_face_exclusions',[]):
     overlaps=x<fx+fw and x+bw>fx and y<fy+fh and y+bh>fy
@@ -44,6 +50,11 @@ def validate_plan(value,candidates,count,video_count=None):
   if s['ai_video'] and (not str(s.get('video_prompt','')).strip() or not str(s.get('action_evidence','')).strip()):raise ValueError('AI 상품 영상은 실제 원본이 뒷받침하는 동작 근거가 필요합니다.')
   result.append({**copy.deepcopy(s),'scene_number':i,'scene_id':'product_'+str(i),'source_sha256':c['sha256'],
    'source_box':box,'source':copy.deepcopy(c),'camera':{'kind':camera['kind']},'label':str(s.get('label',''))[:100]})
+  if subject:
+   scale=min(1080/bw,1920/bh)
+   result[-1]['framing_metrics']={'method':'neutral_studio_envelope_not_segmentation','source_sha256':c['sha256'],
+       'subject_width_fraction':round(subject['width']*scale/1080,4),'subject_height_fraction':round(subject['height']*scale/1920,4),
+       'actual_pixel_review_required':True}
  if video_count is not None and sum(s['ai_video'] for s in result)!=video_count:raise ValueError('지정한 AI 생성 영상 수와 원본 계획이 다릅니다.')
  return {'contract':CONTRACT,'strategy':'product_originals','shots':result,'quality_notes':value.get('quality_notes',[])}
 
@@ -53,6 +64,9 @@ def prepare_plan(report,candidates,runner,identity,request):
  apparel=(report.get('shopping_video_plan') or {}).get('apparel_kind') in ('tops','outerwear')
  for candidate in candidates:
   with Image.open(candidate['local_file']) as original:candidate['width'],candidate['height']=original.size
+  if not apparel and not request['web_brief'].get('existing_scenes'):
+   from worker.shopping_editorial import studio_subject_box
+   candidate['studio_subject_box']=studio_subject_box(candidate['local_file'])
   if apparel:
    import cv2
    pixels=cv2.imread(candidate['local_file']);detector=cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml')
@@ -66,16 +80,21 @@ def prepare_plan(report,candidates,runner,identity,request):
   'requested_format':settings.get('format'),'target_seconds':settings['target_seconds'],'camera_kinds':list(MOVES),
   '_local_image_paths':[c['local_file'] for c in candidates]}
  from worker.generation_validation import validated_stage
- task=(DIRECTIVE+
+ from worker.shopping_editorial import concise_profile,concise_policy
+ task=(DIRECTIVE+concise_profile(request)+
   ' Inspect ALL attached actual photos. Return {shots:[{candidate_id:INTEGER,box:{x:INTEGER,y:INTEGER,width:INTEGER,height:INTEGER},label:STRING,source_evidence:STRING,camera:{kind:STRING},ai_video:BOOLEAN,video_prompt:STRING,action_evidence:STRING}],quality_notes:[STRING]}. '
   'candidate_id MUST exactly equal an integer in allowed_candidate_ids (e.g. 1). It is NOT a new shot ID; never use source-1-hero or similar names. source_evidence MUST be one plain string of actual observations, not an array of IDs. '
   'Exactly scene_count shots in narrative order. Each source photo includes its EXACT original-pixel width and height; use these dimensions, never the attachment display size or guessed dimensions. Every integer crop must remain inside its original photo. Favor different relevant source photos; when one source is available use its genuinely visible details. '
+  'The hero is the ACTUAL ITEM FOR SALE, not an accompanying laptop/phone/monitor, packaging or another brand logo. For a stand/accessory, tightly frame its complete feet/arc/contact structure, allowing the HOST DEVICE to be intentionally partial when needed; do not insist on preserving a whole laptop at the cost of a tiny stand. Start with the sales item itself dominating the product area; reserve the wider device/desk setup for the closing context. '
   'For clothing specifications, exact-source camera reveals usually preserve seams better than synthetic cloth motion. For electronics/cosmetics use only visible controls/package/surface, never a fabricated test. '
   'No face replacement, synthetic wearing requirement, stitched collage, tiny unreadable crop, or invented rear view. For apparel, prefer product-only details with no face fragments. If the complete neckline/shoulder cannot survive that crop, retain the WHOLE original face as a coherent source portrait rather than cutting the garment or leaving isolated lips/chin. The supplied detail_face_exclusions must be wholly outside or wholly inside each detail crop, never partially cut. For cosmetics a source-supported face/lip detail can be appropriate. Select AI cuts from supported visual purpose, not a quota; honor explicit_ai_video_count only when grounded. '
   'When locked_scenes are supplied, preserve their order, narration and feature purpose; no new script is requested. Leave enough margin around every intended feature for the planned small camera move. ')
  accepted={}
  def verify(value):
   plan=validate_plan(value,candidates,count,settings.get('video_scene_count'));previews=[]
+  if concise_profile(request) and not request['web_brief'].get('existing_scenes'):
+   plan['editorial_profile']='concise_source/v1'
+   plan['concise_edit']=concise_policy(request)
   for shot in plan['shots']:
    raw=Path(shot['source']['local_file']).read_bytes()
    if hashlib.sha256(raw).hexdigest()!=shot['source_sha256']:raise ValueError('기획 중 상품 원본이 변경되었습니다.')
@@ -86,6 +105,8 @@ def prepare_plan(report,candidates,runner,identity,request):
    '_local_image_paths':[c['local_file'] for c in candidates]+previews},
    'Independently inspect the attached original photographs followed by every framed promotional shot in order. Return {passed:boolean,evidence:string,issues:[string],quality_notes:[string]}. '
    'Verify every intended source-visible feature and selected color remains readable, full named seams/edges are not cut, no synthetic detail/face replacement, no invalid claims, varied motivated framing and camera clearance. '
+   'For a new concise_source/v1 plan, inspect the actual portrait previews: the first hero must be immediately recognizable and fill the available product area, with essential edges intact; reject excessive empty seller margins, a tiny hero under a large title, or consecutive shots that reveal no new feature. A detail must really exist in the original. Do not invent a mask or tighten a pale/lifestyle image from a speculative pixel envelope. '
+   'Identify the exact sales item from product.name. Reject an opening dominated by a host laptop/phone/monitor or its logo while the actual stand/accessory is a small subordinate detail. A host device can be intentionally partial; keep the complete sales product, its feet and contact geometry. Require a closer source-supported product-first opening and leave the full desk/device view for context later. '
    'For locked narration check each shot actually shows that same feature. For apparel, reject isolated partial facial fragments, including lips/chin, but a coherent WHOLE source-face portrait is valid for any shot when needed to retain the complete neckline or shoulder. Do not demand a face-free crop that necessarily cuts the named garment feature. A source-supported cosmetics face/lip detail can be appropriate. A partial source needs truthful limits. Fail uncertain or unsuitable crops with specific scene numbers and source-pixel corrections. ')
   if review.get('passed') is not True or not str(review.get('evidence','')).strip():raise ValueError('상품 원본 기획 구도 재검토 필요: '+json.dumps(review,ensure_ascii=False))
   for shot in plan['shots']:shot['frame_review']={**review,'source_sha256':shot['source_sha256'],'framed_sha256':shot['framed_sha256']}

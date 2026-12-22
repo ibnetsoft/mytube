@@ -62,8 +62,80 @@ def test_interval_review_rejects_a_different_variant_before_the_plan_can_use_it(
  class Runner:
   def _stage(self,identity,stage,context,task):
    if stage=='shopping_detail_original_video_edit_plan':return {'use_original_video':True,'reason':'candidate','shots':[{'source_id':'video-1','start_seconds':0.,'end_seconds':1.,'source_evidence':'candidate pattern','label':'detail'}]}
+   if stage=='shopping_detail_original_video_window_review':return {'windows':[{'id':w['id'],'passed':False,'evidence':'wrong variant'} for w in context['windows']]}
    assert stage=='shopping_detail_original_video_interval_review' and len(context['_local_image_paths'])>=4
    return {'passed':False,'evidence':'different product color'}
  report={'product':{'name':'test'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
  assert not prepare_plan(report,[video],[photo],Runner(),'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10,'image_count':1}}})
  assert report['source_video_selection']['state']=='rejected' and 'shopping_product_visual_plan' not in report
+ assert len(report['source_video_selection']['rejected_interval_attempts'])==3
+
+
+def test_failed_interval_is_replanned_from_actual_feedback_and_independently_reviewed_again(media,tmp_path):
+ from worker.shopping_source_video import prepare_plan
+ source,image,spec,fetcher=media
+ video={'id':'video-1','local_file':str(source),'url':'https://media.example.com/product.mp4','sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'duration_seconds':4.,'width':320,'height':240,'samples':[{'seconds':0.,'path':str(image)}]}
+ photo={'id':1,'local_file':str(image),'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+ class Runner:
+  plans=0
+  reviews=0
+  def _stage(self,identity,stage,context,task):
+   if stage=='shopping_detail_original_video_edit_plan':
+    self.plans+=1
+    if self.plans==2:assert context['rejected_interval_attempts'][0]['reason']=='wrong color after transition'
+    return {'use_original_video':True,'reason':'matching source interval','shots':[{'source_id':'video-1','start_seconds':0. if self.plans==1 else 2.,'end_seconds':1. if self.plans==1 else 3.,'source_evidence':'actual pattern','label':'detail'}]}
+   self.reviews+=1
+   return {'passed':self.reviews==2,'evidence':'wrong color after transition' if self.reviews==1 else 'actual interval matches'}
+ runner=Runner();report={'product':{'name':'test'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
+ assert prepare_plan(report,[video],[photo],runner,'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10,'image_count':1}}})
+ assert runner.plans==runner.reviews==2
+ assert report['source_video_selection']['state']=='selected'
+ selected=report['shopping_product_visual_plan']['shots'][0]['source_video']
+ assert selected['start_seconds']==2. and selected['interval_review']['passed']
+
+
+def test_reviewed_window_recovery_uses_only_passed_frames_and_keeps_photo_storyboard(media,tmp_path,monkeypatch):
+ from worker.shopping_source_video import recover_reviewed_window
+ from worker import shopping_product_visuals
+ source,image,spec,fetcher=media
+ video={'id':'video-1','local_file':str(source),'url':'https://media.example.com/product.mp4','sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'duration_seconds':4.,'width':320,'height':240,'samples':[]}
+ photo={'id':1,'local_file':str(image),'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+ def photo_plan(report,*args):
+  report['shopping_product_visual_plan']={'strategy':'product_originals','shots':[{'scene_number':1,'scene_id':'product_1','source':photo},{'scene_number':2,'scene_id':'product_2','source':photo}]}
+  report['automatic_media']={'referenced_image_paths':[str(image)]}
+  return report['shopping_product_visual_plan']
+ monkeypatch.setattr(shopping_product_visuals,'prepare_plan',photo_plan)
+ class Runner:
+  def _stage(self,identity,stage,context,task):
+   assert stage=='shopping_detail_original_video_window_review'
+   assert all(Path(p).is_file() for p in context['_local_image_paths'])
+   return {'windows':[{'id':w['id'],'passed':w['start_seconds'] in (1.,2.),'evidence':'actual matching window' if w['start_seconds'] in (1.,2.) else 'different variant'} for w in context['windows']]}
+ report={'product':{'name':'fixture'},'input_fingerprint':'fixture','source_video_selection':{'state':'rejected'}}
+ assert recover_reviewed_window(report,[video],[photo],Runner(),'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10}}})
+ plan=report['shopping_product_visual_plan'];assert plan['strategy']=='original_video_first'
+ assert plan['shots'][1]['source']==photo
+ selected=plan['shots'][0]['source_video'];assert selected['start_seconds']==1. and selected['end_seconds']==3.
+ assert selected['interval_review']['method']=='actual_window_frames'
+
+
+def test_new_native_plan_crops_studio_whitespace_and_reviews_framed_pixels_but_locked_plan_keeps_source(media,tmp_path):
+ from worker.shopping_source_video import prepare_plan
+ from PIL import Image,ImageDraw
+ source,image,spec,fetcher=media
+ product=tmp_path/'studio.png';im=Image.new('RGB',(600,800),'#f4f3ef');ImageDraw.Draw(im).rectangle((170,200,430,690),fill='#242424');im.save(product)
+ video={'id':'video-1','local_file':str(source),'url':'https://media.example.com/product.mp4','sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'duration_seconds':4.,'width':320,'height':240,'samples':[{'seconds':0.,'path':str(image)}]}
+ photo={'id':1,'local_file':str(product),'sha256':hashlib.sha256(product.read_bytes()).hexdigest()}
+ class Runner:
+  def _stage(self,identity,stage,context,task):
+   if stage=='shopping_detail_original_video_edit_plan':return {'use_original_video':True,'reason':'source matched','shots':[{'source_id':'video-1','start_seconds':0.,'end_seconds':1.,'source_evidence':'actual pattern','label':'opening'},{'source_id':'photo-1','source_evidence':'complete dark product','label':'detail'}]}
+   assert all(Path(p).is_file() for p in context['_local_image_paths'])
+   assert sum('selected-portrait-' in p for p in context['_local_image_paths'])==2
+   return {'passed':True,'evidence':'Actual framed photos and interval inspected'}
+ for locked in [False,True]:
+  report={'product':{'name':'fixture'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
+  request={'web_brief':{'shopping_automation':{'source_strategy':'product_originals','target_seconds':10,'image_count':2},**({'existing_scenes':[{'scene_number':1}]} if locked else {})}}
+  assert prepare_plan(report,[video],[photo],Runner(),'fixture',request)
+  plan=report['shopping_product_visual_plan'];box=plan['shots'][1]['source_box']
+  if locked:assert box=={'x':0,'y':0,'width':600,'height':800} and 'editorial_profile' not in plan
+  else:assert box['width']<400 and box['height']<600 and plan['editorial_profile']=='concise_source/v1'
+  assert plan['shots'][1]['frame_review']['independent_storyboard_review'] is True
