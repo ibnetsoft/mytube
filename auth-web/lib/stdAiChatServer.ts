@@ -1,4 +1,6 @@
 import {ChatDeliveryError,chatDelivery,registerChatProject,registerChatImage} from './stdAiChatDelivery'
+import { readChatCursor, type ChatCursor } from './stdAiChatSnapshot'
+import { chatSnapshotResponse } from './stdAiChatDeltaServer'
 import { validatedScriptSettings } from './stdAiChatProduction'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { requireStdUser } from './stdWeb'
@@ -35,13 +37,14 @@ export async function ownedChat(owner:string,id:string,privateData=false):Promis
 function task(row:any) {
     const labels:Record<string,string>={queued:'통합워커 수신 대기',checking:'요청 확인 중',cancelling:'통합워커에 취소를 요청했습니다.',cancelled:'요청 실행이 취소됐습니다.',interrupted:'작업자 연결이 끊겼습니다. 종료 확인 후 재시도할 수 있습니다.',cancel_pending:'기존 작업자의 실제 종료 확인이 필요합니다.'}
     return {...row.progress,id:row.id,mode:row.mode,context:row.context,receipt:row.receipt,state:row.state,attempt:row.attempt,reply_locale:row.reply_locale,
-        created_at:Date.parse(row.created_at)/1000,updated_at:Date.parse(row.updated_at)/1000,
+        created_at:Date.parse(row.created_at)/1000,updated_at:Date.parse(row.updated_at)/1000,source_revision:row.updated_at,
         detail:labels[row.state]||row.progress?.detail||'통합워커 작업 중'}
 }
-export async function chatState(owner:string,before?:string|null,includeIds:string[]=[]) {
+export async function chatState(owner:string,before?:string|null,includeIds:string[]=[],cursor:ChatCursor|null=null) {
     try{await pairExecutionServer(db,owner)}catch{throw new ChatError('작업 서버 연결 상태를 확인하지 못했습니다.',503)}
-    let query=db.from('std_ai_chat_messages').select('seq,role,text,request_id,attempt,created_at').eq('owner_email',owner).order('seq',{ascending:false}).limit(60)
+    let query=db.from('std_ai_chat_messages').select('seq,role,text,request_id,attempt,created_at').eq('owner_email',owner).order('seq',{ascending:Boolean(cursor)}).limit(60)
     if(before&&/^\d+$/.test(before)) query=query.lt('seq',before)
+    if(cursor) query=query.gt('seq',cursor.after)
     const {data:messages,error}=await query
     if(error) throw new ChatError('채팅 기록을 읽지 못했습니다.',503)
     const ids=[...new Set([...(messages||[]).map(m=>m.request_id),...includeIds.filter(id=>uuid.test(id)).slice(0,100)])]
@@ -64,11 +67,26 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     ])
     if(deliveryLinks.error||imageLinks.error)throw new ChatError('프로젝트 등록 연결을 읽지 못했습니다.',503)
     const delivery=(r:any)=>{const link=(deliveryLinks.data||[]).find((l:any)=>l.source_request_id===(r.mode==='script_generate'?r.id:r.receipt?.source_script_request_id)),image=(imageLinks.data||[]).find((l:any)=>l.request_id===r.id&&l.attempt===r.attempt);return {project_id:image?.project_id||link?.project_id||(r.mode==='image_generate'?r.context?.project_id:null),registered:r.mode==='script_generate'?Boolean(link):Boolean(image),scene_number:image?.scene_number||r.receipt?.source_scene_number||r.context?.scene_number||1}}
-    return {messages:[...(messages||[])].reverse().map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
+    const response=chatSnapshotResponse({messages:(cursor?[...(messages||[])]:[...(messages||[])].reverse()).map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
         tasks:Object.fromEntries([...rows.values()].filter(r=>r.mode!=='version').map(r=>[r.id,{...task(r),delivery:delivery(r)}])),
         actions:(actions.data||[]).map(r=>({...task(r),parent_request_id:r.parent_request_id})),
         state:active.data?.length?'running':'idle',error:'',...executionConnection(workerIds,workers.data||[]),worker_paired:workerIds.length>0,
-        older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null}
+        ...(cursor?{has_more:messages?.length===60}:{older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null})},cursor)
+    if(cursor){
+        const changedIds=[...Object.keys(response.tasks),...response.actions.map((a:any)=>a.id)]
+        if(changedIds.length){
+            // Worker replies can UPSERT the same seq. Refresh affected visible replies as well as inserts.
+            const edited=await db.from('std_ai_chat_messages').select('seq,role,text,request_id,attempt,created_at')
+                .eq('owner_email',owner).eq('role','assistant').in('request_id',changedIds)
+                .gte('seq',cursor.window_start).lte('seq',cursor.after).order('seq',{ascending:true}).limit(60)
+            if(edited.error)throw new ChatError('작업 응답 변경을 읽지 못했습니다.',503)
+            response.messages=[...(edited.data||[]).map(m=>{
+                const row=rows.get(m.request_id)||(actions.data||[]).find((a:any)=>a.id===m.request_id)
+                return {...m,at:Date.parse(m.created_at)/1000,context:row?.context,mode:row?.mode}
+            }),...response.messages]
+        }
+    }
+    return response
 }
 export async function enqueueChat(owner:string,body:any,motionGrant?:string) {
     const locale=body?.locale??'ko'
@@ -144,7 +162,7 @@ export async function videoComparison(owner:string,id:string) {
         before:{asset_id:beforeId,sha256:before.sha256},after:{asset_id:afterId,sha256:after.sha256},_media:{before,after},_row:row}
 }
 export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
-    const headers={'Cache-Control':'private, no-store'}
+    const headers={'Cache-Control':'private, no-store','Vary':'Authorization, Cookie, x-impersonate-email, x-std-chat-cursor'}
     try{
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
         const owner=auth.requester.email.toLowerCase()
@@ -180,7 +198,12 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
             if(req.method==='POST')return Response.json(await saveProductionPlan(owner,await req.json()),{headers})
         }
         if(!parts.length){
-            if(req.method==='GET'){const url=new URL(req.url);return Response.json(await chatState(owner,url.searchParams.get('before'),(url.searchParams.get('requests')||'').split(',')),{headers})}
+            if(req.method==='GET'){
+                const url=new URL(req.url),ids=(url.searchParams.get('requests')||'').split(',')
+                const before=url.searchParams.get('before')
+                const cursor=before?null:readChatCursor(req.headers.get('x-std-chat-cursor'),ids)
+                return Response.json(await chatState(owner,before,ids,cursor),{headers})
+            }
             if(req.method==='POST'){
                 const body=await req.json();let motionGrant:string|undefined
                 // Impersonation and unverified email/profile matches never delegate Native.

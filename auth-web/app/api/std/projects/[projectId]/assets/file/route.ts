@@ -90,10 +90,12 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
 
     const etag = `"${asset.id}-${String(asset.updated_at || '').replace(/[^0-9]/g, '')}"`
     const requestedRange = req.headers.get('range')
-    if (!requestedRange && req.headers.get('if-none-match') === etag) {
+    const urlDelivery = url.searchParams.get('delivery') === 'url'
+        && (/^(audio|video|image)\//.test(asset.mime_type || '') || ['audio', 'video', 'image', 'thumbnail'].includes(asset.asset_type))
+    if (!urlDelivery && !requestedRange && req.headers.get('if-none-match') === etag) {
         return new NextResponse(null, {
             status: 304,
-            headers: { ETag: etag, 'Cache-Control': 'private, max-age=86400' },
+            headers: { ETag: etag, 'Cache-Control': 'private, max-age=86400', 'Vary': 'Authorization, Cookie, x-impersonate-email' },
         })
     }
 
@@ -111,21 +113,27 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
         return NextResponse.json({ success: false, error: 'Asset does not have a storage path' }, { status: 404 })
     }
     try {
-        // Resolve a private playback URL after project and asset ownership checks.
-        // Video elements can then request byte ranges directly instead of downloading a full blob.
-        if (url.searchParams.get('delivery') === 'url' && asset.asset_type === 'video'
-            && (asset.metadata?.gcs_path || asset.metadata?.storage_provider === 'gcs')
-            && await isGcsConfiguredAsync()) {
-            const playbackUrl = await createGcsSignedReadUrl({ bucket: gcsBucket, objectPath: gcsPath, expiresInMinutes: 1440 })
-            return NextResponse.json({ url: playbackUrl }, { headers: { 'Cache-Control': 'private, no-store' } })
-        }
-        if (url.searchParams.get('delivery') === 'url' && asset.asset_type === 'video'
-            && asset.metadata?.storage_provider !== 'gcs') {
-            // Legacy videos must also return a playback URL. Returning the file
-            // here makes project restoration download every clip as a blob.
-            const { data, error } = await supabaseAdmin.storage.from(storage.bucket).createSignedUrl(storage.path, 86400)
-            if (error || !data?.signedUrl) throw new Error('Legacy video playback URL unavailable')
-            return NextResponse.json({ url: data.signedUrl }, { headers: { 'Cache-Control': 'private, no-store' } })
+        // Owned images/audio can bypass function byte transfer too. Legacy/default readers remain available.
+        const expiresInMinutes = asset.asset_type === 'video' ? 1440 : 60
+        const deliveryHeaders = { 'Cache-Control': 'private, no-store', 'Vary': 'Authorization, Cookie, x-impersonate-email', 'Referrer-Policy': 'no-referrer' }
+        try {
+            if (urlDelivery
+                && (asset.metadata?.gcs_path || asset.metadata?.storage_provider === 'gcs')
+                && await isGcsConfiguredAsync()) {
+                const playbackUrl = await createGcsSignedReadUrl({ bucket: gcsBucket, objectPath: gcsPath, expiresInMinutes,...(url.searchParams.get('download')==='1'?{downloadFileName:asset.file_name||'video.mp4'}:{}) })
+                return NextResponse.json({ url: playbackUrl, expires_at: Date.now() + expiresInMinutes * 60000 }, { headers: deliveryHeaders })
+            }
+            if (urlDelivery
+                && asset.metadata?.storage_provider !== 'gcs') {
+                // Legacy media can use a private storage URL after the same ownership checks.
+                const { data, error } = await supabaseAdmin.storage.from(storage.bucket).createSignedUrl(storage.path, expiresInMinutes * 60)
+                if (error || !data?.signedUrl) throw new Error('Legacy media URL unavailable')
+                return NextResponse.json({ url: data.signedUrl, expires_at: Date.now() + expiresInMinutes * 60000 }, { headers: deliveryHeaders })
+            }
+        } catch {
+            if (req.signal.aborted) throw req.signal.reason
+            // A signing outage can still use the existing authenticated primary/archive reader.
+            console.warn('[STD Asset File] private URL unavailable; using authenticated reader')
         }
         // Prefer GCS for new primary recordings and older archived recordings.
         if ((asset.metadata?.gcs_path || asset.metadata?.storage_provider === 'gcs') && await isGcsConfiguredAsync()) {
@@ -166,7 +174,7 @@ export async function GET(req: Request, { params }: { params: { projectId: strin
                     apikey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
                     Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY!}`,
                     ...(requestedRange ? { Range: requestedRange } : {}),
-                }, cache: 'no-store',
+                }, cache: 'no-store', signal: req.signal,
             })
             if (upstream.status === 416) return new NextResponse(null, { status: 416,
                 headers: upstream.headers.has('content-range') ? { 'Content-Range': upstream.headers.get('content-range')! } : {} })

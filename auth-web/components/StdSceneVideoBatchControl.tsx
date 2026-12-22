@@ -7,7 +7,7 @@ import {videoBatchUi} from '@/lib/stdSceneVideoBatchCopy'
 import type {VideoBatch,VideoBatchInput} from '@/lib/stdSceneVideoBatchState'
 
 type Target={scene_number:number;scene_seconds?:number;instructions?:string;retry_of?:string|null}
-type Props={projectId:string;selected:Target[];headers:Record<string,string>;locale:SupportedLocale;disabled?:boolean;aspect?:'16:9'|'9:16'}
+type Props={projectId:string;selected:Target[];headers:Record<string,string>;locale:SupportedLocale;disabled?:boolean;aspect?:'16:9'|'9:16'|'1:1'}
 type Source={scene_number:number;title:string;image_url:string;error:string}
 function Artwork({url,headers,label,onError,aspect}:{url:string;headers:Record<string,string>;label:string;onError:()=>void;aspect:string}){
     const [src,setSrc]=useState(''),headerKey=JSON.stringify(headers),error=useRef(onError);error.current=onError

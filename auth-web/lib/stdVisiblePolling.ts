@@ -1,5 +1,5 @@
 /** Serial polling: hidden tabs pause; slow requests cannot overlap; errors back off. */
-export function startVisiblePolling(task: (signal: AbortSignal) => Promise<number | void>, intervalMs: number) {
+export function startVisiblePolling(task: (signal: AbortSignal) => Promise<number | void>, intervalMs: number, options: { timeoutMs?: number } = {}) {
     let stopped = false, running = false, failures = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let controller: AbortController | undefined
@@ -7,7 +7,7 @@ export function startVisiblePolling(task: (signal: AbortSignal) => Promise<numbe
         if (stopped || running || document.hidden) return
         running = true
         controller = new AbortController()
-        const timeout = setTimeout(() => controller?.abort(), 20000)
+        const timeout = setTimeout(() => controller?.abort(), options.timeoutMs ?? 20000)
         let delay = intervalMs
         try {
             const nextDelay = await task(controller.signal)

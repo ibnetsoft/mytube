@@ -1,9 +1,9 @@
 'use strict';
 // These are the real form controls, including controls added by later scripts.
 window.scriptSettingsQuestions=[
- ['어떤 방식의 대본을 만들까요?',['production_mode','script_style']],
+ ['어떤 방식의 대본을 만들까요?',['output_mode','shorts_resource_category','production_mode','script_style']],
  ['어떤 주제와 자료를 사용할까요?',['title','category','custom_category','youtube_url']],
- ['얼마나 긴 이야기로 만들까요?',['duration','chapter_minutes']],
+ ['얼마나 긴 이야기로 만들까요?',['target_seconds','shorts_structure','duration','chapter_minutes']],
  ['어떤 언어와 배경으로 만들까요?',['language','setting_country','custom_country','era_region']],
  ['어떤 그림과 연출을 사용할까요?',['image_style','direction_profile']],
  ['영상 씬과 분리 레이어는 어떻게 준비할까요?',['parallax_mode','required_video_scene_count','image_layer_mode','image_layer_scene_start','image_layer_scene_end']],
@@ -21,7 +21,8 @@ window.reviewScriptSettings=function(form,canStart=()=>true){
   const cancel=make('button','취소'),back=make('button','이전'),next=make('button','이 설정으로 다음');
   for(const b of [cancel,back,next])b.type='button';next.className='primary';nav.className='settings-review-actions';nav.append(cancel,back,next);
   dialog.append(progress,heading,body,message,nav);document.body.append(dialog);
-  const questions=window.scriptSettingsQuestions.map(([title,names])=>[title,names.filter(name=>form.elements.namedItem(name)&&!form.elements.namedItem(name).disabled)]).filter(([,names])=>names.length);
+  const currentQuestions=()=>window.scriptSettingsQuestions.map(([title,names])=>[title,names.filter(name=>form.elements.namedItem(name)&&!form.elements.namedItem(name).disabled)]).filter(([,names])=>names.length);
+  let questions=currentQuestions();
   let step=0,finished=false;
   const field=name=>form.elements.namedItem(name);
   const label=c=>{const l=c.closest('label');return l?[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim():c.name;};
@@ -29,6 +30,7 @@ window.reviewScriptSettings=function(form,canStart=()=>true){
   const availability=setInterval(()=>{if(step===questions.length){next.disabled=!canStart();message.textContent=canStart()?'':'현재 대본 작업이 끝난 뒤 시작할 수 있습니다. 설정은 먼저 확인할 수 있습니다.';}},1000);
   function finish(confirmed){if(finished)return;finished=true;clearInterval(availability);delete form.dataset.settingsReview;dialog.close();dialog.remove();resolve(confirmed);}
   function render(){
+   questions=currentQuestions();step=Math.min(step,questions.length);
    body.replaceChildren();message.textContent='';progress.textContent=`대본 생성 전 설정 확인 · ${step+1}/${questions.length+1}`;
    back.disabled=step===0;next.disabled=false;
    if(step===questions.length){

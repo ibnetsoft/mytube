@@ -57,7 +57,7 @@ def generation_request(row):
         'required_video_scene_count': 0 if data.get('production_mode') == 'nonverbal_preschool' else int(data.get('required_video_scene_count') or 0),
         'mode': 'new', 'notes': data['story'], 'web_topic_id': row['id'],
         'web_brief': data, 'ae_scene_delivery': ae_scene_delivery,
-        **{k:data[k] for k in ('duration_seconds','source_duration_seconds','source_duration_verified','source_video_id','output_format','shorts_production') if k in data},
+        **{k:data[k] for k in ('duration_seconds','source_duration_seconds','source_duration_verified','source_video_id','output_format','shorts_production','shorts_resource') if k in data},
     }
 
 

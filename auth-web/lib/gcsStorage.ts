@@ -177,6 +177,7 @@ export async function createGcsSignedReadUrl(input: {
     bucket?: string
     objectPath: string
     expiresInMinutes?: number
+    downloadFileName?: string
 }) {
     await getGcsConfig().catch(() => null)
     const bucket = input.bucket ? getStorageClient()?.bucket(input.bucket) : getBucket()
@@ -186,6 +187,7 @@ export async function createGcsSignedReadUrl(input: {
         version: 'v4',
         action: 'read',
         expires: expiresAt,
+        ...(input.downloadFileName?{responseDisposition:`attachment; filename="${input.downloadFileName.replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,120)}"`}:{}),
     })
     return signedUrl
 }

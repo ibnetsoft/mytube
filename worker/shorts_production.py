@@ -61,6 +61,8 @@ def stage_task(index, request):
     plan = planning(request)
     if not plan: return ''
     common = f"\n[Shorts planning] Target {plan['target_seconds']} seconds; {plan['structure_direction']}. "
+    from worker.shorts_resources import stage_task as resource_task
+    common += resource_task(index, request)
     if index == 0:
         return common + ('Write an original hook -> core -> payoff with one central promise and a consequential ending. '
             'No long intro, repeated recap, filler or forced cliffhanger. Each scene must include shorts_beat '
@@ -95,6 +97,12 @@ def validate_image_handoff(value, workflow):
 def attach(package, request):
     if not is_shorts(request): return package
     selected = profile(request); structure = package.setdefault('structure', {})
+    from worker.shorts_resources import selection
+    resource = selection(request)
+    if resource:
+        structure['shorts_resource'] = copy.deepcopy(resource)
+        structure.setdefault('render_settings', {})['shorts_resource'] = copy.deepcopy(resource)
+        package.setdefault('render_settings', {})['shorts_resource'] = copy.deepcopy(resource)
     structure['shorts_production'] = copy.deepcopy(selected)
     structure.setdefault('render_settings', {}).update(output_format=copy.deepcopy(request['output_format']), shorts_production=copy.deepcopy(selected), subtitle_pos_y=20, subtitle_max_chars='20', subtitle_font_size='8')
     package.setdefault('render_settings', {}).update(output_format=copy.deepcopy(request['output_format']), shorts_production=copy.deepcopy(selected))

@@ -25,6 +25,7 @@ function form() {
         if (id === 'react/jsx-runtime') return require(id)
         if (id.endsWith('topicUiText')) return { topicUiText: (_locale, text) => text }
         if (id.endsWith('stdShortsProduction')) return load('lib/stdShortsProduction.ts')
+        if (id.endsWith('shortsResources')) return load('lib/shortsResources.ts')
         if (id.endsWith('ShoppingShortsPlanner')) return { __esModule:true, default:function ShoppingShortsPlanner(){} }
         if (id.endsWith('ShoppingShortsStudio')) return { __esModule:true, default:function ShoppingShortsStudio(){} }
         return { __esModule: true, default: () => null }
@@ -62,5 +63,22 @@ test('ordinary Shorts and longform submissions retain their previous payloads', 
         assert.equal('product_url' in payload, false); assert.equal('content_type' in payload, false);assert.equal('shopping_asset_selection' in payload,false)
         if (mode === 'shorts') assert.equal(payload.duration_seconds, 35)
         else { assert.equal(payload.duration_minutes, 15); assert.equal('output_format' in payload, false) }
+    }
+})
+
+test('all downloaded resource categories submit their selected source through the real form validator', async () => {
+    const catalog = require('../lib/shortsResourceCatalog.json')
+    for (const item of catalog.categories) {
+        const f = form(); f.mode('shorts')
+        const select = f.nodes().find(n => n.props['aria-label'] === '쇼츠 생성 카테고리')
+        assert(select)
+        select.props.onChange({ target:{ value:item.id } }); f.render()
+        assert(f.nodes().some(n=>n.type==='input'&&n.props.name==='image_style'&&n.props.value===item.image_style))
+        await f.submit({ ...fields, shorts_structure:item.structure })
+        const payload=f.requests[0].payload
+        assert.deepEqual(payload.shorts_resource,{version:1,category_id:item.id,source_sha256:item.source_sha256})
+        assert.equal(payload.image_style,item.image_style)
+        assert.equal(payload.output_format.aspect_ratio,'9:16')
+        assert.equal(payload.language,'ko')
     }
 })

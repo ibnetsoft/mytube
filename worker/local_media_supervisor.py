@@ -99,6 +99,13 @@ def _scan_queues(session,scene_only,roles,errors):
         roles.append('scene_ae')
     if scene_only:
         return roles
+    # Advisory CPU slices run only after existing production roles are serviced.
+    try:
+        if exists('std_speech_timing_reviews',{'state':'in.(queued,retry_wait,processing)',
+                'or':f'(and(state.in.(queued,retry_wait),next_run_at.lte.{now()}),and(state.eq.processing,lease_until.lt.{now()}))'}):
+            roles.append('speech_timing')
+    except requests.HTTPError as error:
+        if error.response.status_code!=404:errors.append(error)
     if exists('std_project_assets',asset_query(PREPARATION,{'metadata->>kind':'eq.motion2d_render','or':simple_filter()})):
         roles.append('motion2d')
     for role,kind in [('filmcraft','filmcraft_automation'),('webtoon','horizontal_webtoon_automation'),('effectcraft','effectcraft_automation'),('motion_automation','motion_automation'),('motion_preview','motion_preview'),('region','region_motion_plan'),('ae','ae_mouth_job')]:
@@ -147,6 +154,7 @@ def role_command(role):
     if role=='region': return [sys.executable,'-u',str(ROOT/'worker/ae_region_motion_worker.py'),'--once']
     if role=='ae': return [sys.executable,'-u',str(ROOT/'worker/ae_mouth_worker.py'),'--once','--mouth-only']
     if role=='render': return [sys.executable,'-u',str(ROOT/'remote_drive_worker.py'),'--once']
+    if role=='speech_timing': return [sys.executable,'-X','utf8','-u',str(ROOT/'worker/speech_timing_worker.py'),'--once']
     raise ValueError('Unknown media role')
 
 def busy_processes():
@@ -194,7 +202,8 @@ class Supervisor:
     def choose(self,roles):
         if (HOME/'pause-render').exists():roles=[r for r in roles if r!='render']
         # Legacy topic/highlight discovery cannot bypass user submission.
-        roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','scene_ae','motion_preview','motion2d','story_supervision')]
+        roles=[r for r in roles if r in ('filmcraft','ae','render','region','webtoon','effectcraft','motion_automation','scene_ae','motion_preview','motion2d','story_supervision','speech_timing')]
+        if any(r!='speech_timing' for r in roles):roles=[r for r in roles if r!='speech_timing']
         available=[r for r in roles if time.monotonic()>=self.retry_after.get(r,0)]
         # Keep final assembly prompt while allowing one preparation between renders.
         if 'render' in available and self.last_role!='render':return 'render'

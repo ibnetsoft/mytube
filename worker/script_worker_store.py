@@ -7,6 +7,8 @@ import copy
 import threading
 import re
 import time
+import weakref
+import logging
 import requests
 from concurrent.futures import ThreadPoolExecutor, Future
 from worker.script_worker_media import media_summary, unknown_media, thumbnail
@@ -21,14 +23,40 @@ class StoreUnavailable(RuntimeError):
     pass
 
 
+class StoreRevisionConflict(StoreUnavailable):
+    def __init__(self, details=None, remote_row=None):
+        super().__init__('저장 버전이 충돌했습니다. 로컬 결과를 보존했고 반복 저장을 중지했습니다. 원격 버전과 비교해 복구하세요.')
+        self.details = dict(details or {})
+        self.remote_row = remote_row
+
+
+_CONFLICTS = {}
+_SAVE_LOCKS = weakref.WeakValueDictionary()
+_SAVE_GUARD = threading.Lock()
+_LOCAL_FIELDS = ('sync_error', 'sync_status', 'sync_conflict', 'sync_conflict_snapshot', 'storage_revision')
+
+
+def _save_lock(key):
+    with _SAVE_GUARD:
+        lock = _SAVE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _SAVE_LOCKS[key] = lock
+        return lock
+
+
 class ScriptStore:
     def __init__(self):
         self._stats = None
         self._stats_at = 0
+        self._stats_epoch = 0
+        self._stats_lock = threading.Lock()
         self._history_cache = {}
         self._history_inflight = {}
         self._history_lock = threading.Lock()
         self._history_epoch = 0
+        self._saved_summaries = {}
+        self._history_invalidated_at = 0
 
     def invalidate_history(self):
         with self._history_lock:
@@ -36,7 +64,7 @@ class ScriptStore:
             self._history_cache.clear()
             self._history_inflight.clear()
 
-    def request(self, method, table, *, params=None, body=None, prefer='count=exact', session=None, timeout=15):
+    def request(self, method, table, *, params=None, body=None, prefer='', session=None, timeout=15):
         url = (os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL') or '').rstrip('/')
         key = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '')
         if not url or not key:
@@ -58,6 +86,14 @@ class ScriptStore:
                     if attempt + 1 == attempts:
                         raise
                     time.sleep(0.5 * (2 ** attempt))
+            if table == 'rpc/save_script_worker_job' and response.status_code >= 400:
+                try:
+                    failure = response.json()
+                except ValueError:
+                    failure = {}
+                if (failure.get('code') == '40001' and failure.get('message') in (
+                    'Script job changed on another worker; reload before saving', 'Script job no longer exists')):
+                    raise StoreRevisionConflict()
             if response.status_code == 409:
                 raise StoreUnavailable('다른 대본 작업이 실행 중이거나 저장 버전이 충돌했습니다.')
             if table == 'rpc/std_script_worker_deliver' and response.status_code >= 400:
@@ -74,19 +110,78 @@ class ScriptStore:
             raise StoreUnavailable('Database 읽기/저장 실패. 연결을 확인한 뒤 다시 시도하세요.') from exc
 
     def save(self, bundle):
+        key = ((os.getenv('NEXT_PUBLIC_SUPABASE_URL') or os.getenv('SUPABASE_URL') or '').rstrip('/'), bundle['job']['id'])
+        with _save_lock(key):
+            return self._save_bundle(bundle, key)
+
+    @staticmethod
+    def _row(bundle):
         job = dict(bundle['job'])
-        job.pop('sync_error', None)
-        job.pop('sync_status', None)
-        revision = job.pop('storage_revision', None)
-        row = {'id': job['id'], 'title': job['title'], 'mode': job['mode'],
+        for field in _LOCAL_FIELDS:
+            job.pop(field, None)
+        return {'id': job['id'], 'title': job['title'], 'mode': job['mode'],
                'status': job['status'], 'worker_id': job.get('worker_id', ''),
                'created_at': job['created_at'], 'updated_at': job['updated_at'],
                'job_record': job, 'request_data': bundle.get('request', {}),
                'source_snapshot': bundle.get('source', {}),
                'candidate': bundle.get('candidate', {}), 'reference_sources': bundle.get('references', [])}
-        saved_revision, _ = self.request('POST', 'rpc/save_script_worker_job',
-            body={'p_row': row, 'p_expected_revision': revision})
+    def _save_bundle(self, bundle, key):
+        row = self._row(bundle)
+        job = row['job_record']
+        revision = bundle['job'].get('storage_revision')
+        if revision is not None and (type(revision) is not int or revision < 0):
+            raise ValueError('잘못된 저장 버전입니다.')
+        gate_key = (*key, revision)
+        marker = bundle['job'].get('sync_conflict')
+        with _SAVE_GUARD:
+            cached = copy.deepcopy(_CONFLICTS.get(gate_key))
+        if cached is None and isinstance(marker, dict) and marker.get('expected_revision') == revision:
+            cached = marker
+        if cached and (cached.get('remote_checked') or time.time() < cached.get('retry_after', 0)):
+            bundle['job']['sync_conflict'] = dict(cached)
+            raise StoreRevisionConflict(cached)
+
+        def reconcile():
+            details = {'job_id': row['id'], 'worker_id': job.get('worker_id', ''), 'expected_revision': revision,
+                       'remote_checked': False, 'detected_at': time.time(), 'retry_after': time.time() + 60}
+            remote = None
+            try:
+                rows, _ = self.request('GET', TABLE, params={'select': '*', 'id': 'eq.' + row['id'], 'limit': 1}, timeout=5)
+                if not isinstance(rows, list) or len(rows) > 1 or (rows and not isinstance(rows[0], dict)):
+                    raise StoreUnavailable('저장 버전 재조회 응답을 확인하지 못했습니다.')
+                remote = rows[0] if rows else None
+                details.update(remote_checked=True, remote_revision=remote.get('revision') if remote else None, remote_missing=remote is None)
+                remote_revision = remote.get('revision') if remote else None
+                # A lost response is recoverable only after exact readback of ALL saved fields.
+                if (type(remote_revision) is int and remote_revision > (revision if revision is not None else -1)
+                    and all(remote.get(field) == value for field, value in row.items())):
+                    with _SAVE_GUARD:
+                        _CONFLICTS.pop(gate_key, None)
+                    bundle['job'].pop('sync_conflict', None)
+                    return remote_revision
+            except StoreUnavailable:
+                pass  # Retain the stale-write fence; retry only this read after its cooldown.
+            with _SAVE_GUARD:
+                first_conflict = gate_key not in _CONFLICTS
+                if len(_CONFLICTS) >= 256:
+                    _CONFLICTS.pop(next(iter(_CONFLICTS)))
+                _CONFLICTS[gate_key] = dict(details)
+            if first_conflict:
+                logging.warning('Script sync conflict fenced (job=%s, worker=%s, expected=%s, remote=%s)',
+                                row['id'], job.get('worker_id', ''), revision, details.get('remote_revision'))
+            bundle['job']['sync_conflict'] = dict(details)
+            raise StoreRevisionConflict(details, remote)
+
+        if cached:
+            saved_revision = reconcile()
+        else:
+            try:
+                saved_revision, _ = self.request('POST', 'rpc/save_script_worker_job',
+                    body={'p_row': row, 'p_expected_revision': revision})
+            except StoreRevisionConflict:
+                saved_revision = reconcile()
         # Preserve the committed version even if a secondary write fails.
+        bundle['job'].pop('sync_conflict', None)
         bundle['job']['storage_revision'] = saved_revision
         if row['candidate'] and job['mode'] != 'topics':
             from worker.script_guidelines import record_outcome
@@ -104,24 +199,41 @@ class ScriptStore:
                 'id': 'eq.' + web_topic_id, 'status': 'eq.approved',
                 'job_id': 'in.(' + ','.join(linked_ids) + ')'},
                 body={'job_id': job['id']}, prefer='return=minimal')
-        self._stats_at = 0
-        self.invalidate_history()
+        summary = tuple(job.get(field) for field in ('status', 'title', 'mode', 'candidate_hash', 'registered_topic_id', 'registered_project_id', 'published'))
+        changed = self._saved_summaries.get(job['id']) != summary
+        if len(self._saved_summaries) >= 256 and job['id'] not in self._saved_summaries:
+            self._saved_summaries.pop(next(iter(self._saved_summaries)))
+        self._saved_summaries[job['id']] = summary
+        if changed:
+            self._stats_epoch += 1
+            self._stats_at = 0
+        # Progress heartbeats must not defeat the existing stats/history read caches.
+        if changed or time.monotonic() - self._history_invalidated_at >= 15:
+            self.invalidate_history()
+            self._history_invalidated_at = time.monotonic()
         return saved_revision
 
     def stats(self):
-        if self._stats is not None and time.monotonic() - self._stats_at < 15:
+        with self._stats_lock:
+            return self._read_stats()
+
+    def _read_stats(self):
+        if self._stats is not None and self._stats_at > 0 and time.monotonic() - self._stats_at < 15:
             return dict(self._stats)
-        _, total = self.request('GET', 'script_worker_history', params={'select': 'id', 'limit': 1, 'job_type': HISTORY_FILTER})
-        _, approvals = self.request('GET', TABLE, params={'select': 'id', 'status': 'eq.awaiting_approval', 'limit': 1})
+        epoch = self._stats_epoch
+        _, total = self.request('GET', 'script_worker_history', params={'select': 'id', 'limit': 1, 'job_type': HISTORY_FILTER}, prefer='count=exact')
+        _, approvals = self.request('GET', TABLE, params={'select': 'id', 'status': 'eq.awaiting_approval', 'limit': 1}, prefer='count=exact')
         active = self.active()
-        self._stats = {'total': total, 'approvals': approvals, 'active': len(active), 'checked_at': time.time()}
-        self._stats_at = time.monotonic()
-        return dict(self._stats)
+        result = {'total': total, 'approvals': approvals, 'active': len(active), 'checked_at': time.time()}
+        if epoch == self._stats_epoch:
+            self._stats = result
+            self._stats_at = time.monotonic()
+        return dict(result)
 
     def get(self, identity):
         if not re.fullmatch(r'[a-f0-9]{32}', identity):
             raise ValueError('잘못된 작업 ID입니다.')
-        rows, _ = self.request('GET', TABLE, params={'select': '*', 'id': f'eq.{identity}'})
+        rows, _ = self.request('GET', TABLE, params={'select': 'revision,job_record,request_data,source_snapshot,candidate,reference_sources', 'id': f'eq.{identity}', 'limit': 1})
         if not rows:
             raise ValueError('저장된 작업을 찾지 못했습니다.')
         row = rows[0]
@@ -130,7 +242,7 @@ class ScriptStore:
                 'references': row['reference_sources']}
 
     def active(self):
-        rows, _ = self.request('GET', TABLE, params={'select': 'id,worker_id,job_record',
+        rows, _ = self.request('GET', TABLE, params={'select': 'id,worker_id',
             'status': 'in.(queued,running)'})
         return rows
 
@@ -176,7 +288,7 @@ class ScriptStore:
         if q.strip():
             from worker.console_title_search import history_filter
             params['or'] = history_filter(q, self, translation_root)
-        rows, count = self.request('GET', 'script_worker_history', params=params)
+        rows, count = self.request('GET', 'script_worker_history', params=params, prefer='count=exact')
         self.enrich_media(rows)
         return {'items': rows, 'total': count, 'page': page,
                 'has_more': len(rows) == 40 if count is None else (page + 1) * 40 < count}

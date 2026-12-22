@@ -15,6 +15,7 @@ class StartRequest(BaseModel):
     duration_seconds: int | None = Field(default=None, ge=1, le=3600)
     output_format: dict | None = None
     shorts_production: dict | None = None
+    shorts_resource: dict | None = None
     language: Literal['ko', 'en', 'ja', 'es'] = 'ko'
     setting_country: str = Field(default='', max_length=80)
     era_region: str = Field(default='현대 지방 소도시', max_length=120)
@@ -52,6 +53,11 @@ class StartRequest(BaseModel):
 
     @model_validator(mode='after')
     def validate_image_layer_scene_range(self):
+        from worker.shorts_resources import selected, selection
+        resource = selected(self.model_dump())
+        if resource:
+            self.shorts_resource = selection(self.model_dump())
+            self.image_style = resource['image_style']
         from worker.shorts_production import is_shorts, profile
         if is_shorts(self.model_dump()):
             selected = profile(self.model_dump())

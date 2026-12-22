@@ -1,0 +1,383 @@
+{
+  "query": {
+    "metric": "vercel.function_invocation.fot_total_bytes",
+    "aggregation": "sum",
+    "groupBy": [
+      "route"
+    ],
+    "startTime": "2026-12-20T00:00:00.000Z",
+    "endTime": "2026-12-21T00:00:00.000Z",
+    "granularity": {
+      "days": 1
+    }
+  },
+  "summary": [
+    {
+      "route": "/api/std/projects/[projectId]/tts/jobs",
+      "vercel_function_invocation_fot_total_bytes_sum": 42429820
+    },
+    {
+      "route": "/api/std/projects/title-translations",
+      "vercel_function_invocation_fot_total_bytes_sum": 17906076
+    },
+    {
+      "route": "/api/std/ai-chat",
+      "vercel_function_invocation_fot_total_bytes_sum": 3507189125
+    },
+    {
+      "route": "/api/std/ai-chat/[...parts]",
+      "vercel_function_invocation_fot_total_bytes_sum": 28152823
+    },
+    {
+      "route": "/api/std/topic-submissions",
+      "vercel_function_invocation_fot_total_bytes_sum": 15905681
+    },
+    {
+      "route": "/api/std/projects/[projectId]/scene-video",
+      "vercel_function_invocation_fot_total_bytes_sum": 19144844
+    },
+    {
+      "route": "/api/commerce/v1/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 2950835
+    },
+    {
+      "route": "/api/commerce/domestic/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 1770495
+    },
+    {
+      "route": "/api/std/shopping-videos",
+      "vercel_function_invocation_fot_total_bytes_sum": 3886413
+    },
+    {
+      "route": "/api/cron/ai-chat-production",
+      "vercel_function_invocation_fot_total_bytes_sum": 900828
+    },
+    {
+      "route": "/api/cron/tts",
+      "vercel_function_invocation_fot_total_bytes_sum": 845175
+    },
+    {
+      "route": "/api/worker-central/jobs/claim",
+      "vercel_function_invocation_fot_total_bytes_sum": 925134
+    },
+    {
+      "route": "/api/std/projects/[projectId]/subtitle-translations",
+      "vercel_function_invocation_fot_total_bytes_sum": 11246448
+    },
+    {
+      "route": "/api/std/projects/[projectId]/motion-automation",
+      "vercel_function_invocation_fot_total_bytes_sum": 554811
+    },
+    {
+      "route": "/api/std/projects/[projectId]/assets/file",
+      "vercel_function_invocation_fot_total_bytes_sum": 4652857286
+    },
+    {
+      "route": "/api/cron/domestic-markets",
+      "vercel_function_invocation_fot_total_bytes_sum": 263636
+    },
+    {
+      "route": "/api/std/projects/[projectId]/scene-ae",
+      "vercel_function_invocation_fot_total_bytes_sum": 5732401
+    },
+    {
+      "route": "/api/std/voices",
+      "vercel_function_invocation_fot_total_bytes_sum": 1679841
+    },
+    {
+      "route": "/api/std/projects/[projectId]/speaker-coordinates",
+      "vercel_function_invocation_fot_total_bytes_sum": 3720600
+    },
+    {
+      "route": "/api/std/legal",
+      "vercel_function_invocation_fot_total_bytes_sum": 1400453
+    },
+    {
+      "route": "/api/commerce/sync/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 337750
+    },
+    {
+      "route": "/api/std/projects/[projectId]/tts/generate",
+      "vercel_function_invocation_fot_total_bytes_sum": 283325
+    },
+    {
+      "route": "/api/cron/commerce-imports",
+      "vercel_function_invocation_fot_total_bytes_sum": 35256
+    },
+    {
+      "route": "/api/std/projects",
+      "vercel_function_invocation_fot_total_bytes_sum": 357440
+    },
+    {
+      "route": "/api/std/projects/[projectId]/scene-panels",
+      "vercel_function_invocation_fot_total_bytes_sum": 81398
+    },
+    {
+      "route": "/api/std/me",
+      "vercel_function_invocation_fot_total_bytes_sum": 58475
+    },
+    {
+      "route": "/api/std/topics",
+      "vercel_function_invocation_fot_total_bytes_sum": 72113
+    },
+    {
+      "route": "/api/std/projects/[projectId]",
+      "vercel_function_invocation_fot_total_bytes_sum": 7409129
+    },
+    {
+      "route": "/api/std/subtitle-translation-settings",
+      "vercel_function_invocation_fot_total_bytes_sum": 43213
+    },
+    {
+      "route": "/api/std/projects/[projectId]/scene-effects",
+      "vercel_function_invocation_fot_total_bytes_sum": 145415
+    },
+    {
+      "route": "/api/std/assets/gcs-file",
+      "vercel_function_invocation_fot_total_bytes_sum": 46939761
+    },
+    {
+      "route": "/api/cron/domestic-sync",
+      "vercel_function_invocation_fot_total_bytes_sum": 14348
+    },
+    {
+      "route": "/api/std/topics/title-translations",
+      "vercel_function_invocation_fot_total_bytes_sum": 24785
+    },
+    {
+      "route": "/api/commerce/imports/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 65347
+    },
+    {
+      "route": "/api/std/projects/[projectId]/air-motion",
+      "vercel_function_invocation_fot_total_bytes_sum": 14141
+    },
+    {
+      "route": "/api/std/projects/[projectId]/assets/complete",
+      "vercel_function_invocation_fot_total_bytes_sum": 27810
+    },
+    {
+      "route": "/api/std/projects/[projectId]/assets/init",
+      "vercel_function_invocation_fot_total_bytes_sum": 30116
+    },
+    {
+      "route": "/api/std/projects/[projectId]/character-thumbnail",
+      "vercel_function_invocation_fot_total_bytes_sum": 6255344
+    },
+    {
+      "route": "/api/admin/logs",
+      "vercel_function_invocation_fot_total_bytes_sum": 16794
+    },
+    {
+      "route": "/api/admin/referrals/withdrawals",
+      "vercel_function_invocation_fot_total_bytes_sum": 4940
+    }
+  ],
+  "data": [
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/tts/jobs",
+      "vercel_function_invocation_fot_total_bytes_sum": 42429820
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/title-translations",
+      "vercel_function_invocation_fot_total_bytes_sum": 17906076
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/ai-chat",
+      "vercel_function_invocation_fot_total_bytes_sum": 3507189125
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/ai-chat/[...parts]",
+      "vercel_function_invocation_fot_total_bytes_sum": 28152823
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/topic-submissions",
+      "vercel_function_invocation_fot_total_bytes_sum": 15905681
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/scene-video",
+      "vercel_function_invocation_fot_total_bytes_sum": 19144844
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/commerce/v1/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 2950835
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/commerce/domestic/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 1770495
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/shopping-videos",
+      "vercel_function_invocation_fot_total_bytes_sum": 3886413
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/cron/ai-chat-production",
+      "vercel_function_invocation_fot_total_bytes_sum": 900828
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/cron/tts",
+      "vercel_function_invocation_fot_total_bytes_sum": 845175
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/worker-central/jobs/claim",
+      "vercel_function_invocation_fot_total_bytes_sum": 925134
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/subtitle-translations",
+      "vercel_function_invocation_fot_total_bytes_sum": 11246448
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/motion-automation",
+      "vercel_function_invocation_fot_total_bytes_sum": 554811
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/assets/file",
+      "vercel_function_invocation_fot_total_bytes_sum": 4652857286
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/cron/domestic-markets",
+      "vercel_function_invocation_fot_total_bytes_sum": 263636
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/scene-ae",
+      "vercel_function_invocation_fot_total_bytes_sum": 5732401
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/voices",
+      "vercel_function_invocation_fot_total_bytes_sum": 1679841
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/speaker-coordinates",
+      "vercel_function_invocation_fot_total_bytes_sum": 3720600
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/legal",
+      "vercel_function_invocation_fot_total_bytes_sum": 1400453
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/commerce/sync/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 337750
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/tts/generate",
+      "vercel_function_invocation_fot_total_bytes_sum": 283325
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/cron/commerce-imports",
+      "vercel_function_invocation_fot_total_bytes_sum": 35256
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects",
+      "vercel_function_invocation_fot_total_bytes_sum": 357440
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/scene-panels",
+      "vercel_function_invocation_fot_total_bytes_sum": 81398
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/me",
+      "vercel_function_invocation_fot_total_bytes_sum": 58475
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/topics",
+      "vercel_function_invocation_fot_total_bytes_sum": 72113
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]",
+      "vercel_function_invocation_fot_total_bytes_sum": 7409129
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/subtitle-translation-settings",
+      "vercel_function_invocation_fot_total_bytes_sum": 43213
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/scene-effects",
+      "vercel_function_invocation_fot_total_bytes_sum": 145415
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/assets/gcs-file",
+      "vercel_function_invocation_fot_total_bytes_sum": 46939761
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/cron/domestic-sync",
+      "vercel_function_invocation_fot_total_bytes_sum": 14348
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/topics/title-translations",
+      "vercel_function_invocation_fot_total_bytes_sum": 24785
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/commerce/imports/[[...path]]",
+      "vercel_function_invocation_fot_total_bytes_sum": 65347
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/air-motion",
+      "vercel_function_invocation_fot_total_bytes_sum": 14141
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/assets/complete",
+      "vercel_function_invocation_fot_total_bytes_sum": 27810
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/assets/init",
+      "vercel_function_invocation_fot_total_bytes_sum": 30116
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/std/projects/[projectId]/character-thumbnail",
+      "vercel_function_invocation_fot_total_bytes_sum": 6255344
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/admin/logs",
+      "vercel_function_invocation_fot_total_bytes_sum": 16794
+    },
+    {
+      "timestamp": "2026-12-20T00:00:00.000Z",
+      "route": "/api/admin/referrals/withdrawals",
+      "vercel_function_invocation_fot_total_bytes_sum": 4940
+    }
+  ],
+  "statistics": {
+    "bytesRead": 62847981,
+    "rowsRead": 718884,
+    "dbTimeSeconds": 0.149
+  }
+}

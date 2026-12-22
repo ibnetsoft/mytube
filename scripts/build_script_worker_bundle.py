@@ -38,9 +38,13 @@ def files(root=ROOT):
                  'auth-web/public/fonts/licenses/dohyeon-OFL.txt', 'auth-web/public/fonts/licenses/blackhansans-OFL.txt',
                  'docs/DIRECTING_GUIDELINES.md','docs/DIRECTING_FEEDBACK.md','docs/SCENE_COMPLETION_DIRECTING_GUIDE.md','docs/SCENE_SOUND_DIRECTING_GUIDE.md','docs/VIDEO_TOON_PRODUCTION.md',
                  'auth-web/lib/japaneseDomesticDramaStyle.json',
+                 'auth-web/lib/shortsResourceCatalog.json',
                  'auth-web/lib/japaneseHistoricalDocumentaryStyle.json', 'auth-web/lib/japaneseFolktaleStyle.json', 'worker/codex_console/modern_japan_watercolor.json']:
         path = root / name
         if path.is_file():
+            yield path
+    for path in sorted((root / 'resources/shorts/viral-toolkit').rglob('*')):
+        if path.is_file() and path.suffix in {'.md', '.json', '.pdf'} and '__MACOSX' not in path.parts and not path.name.startswith('.'):
             yield path
 
 def build(target, root=ROOT):

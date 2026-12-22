@@ -1,0 +1,587 @@
+{
+  "retrieved_at": "2026-12-21",
+  "team_id": "team_0t8PZz0wazvv7ojLDxGHYKEw",
+  "project_id": "prj_qOrtiqRQZdkcuOECm92LxtRQsMZo",
+  "previous": {
+    "summary": {
+      "recordCount": 1841,
+      "periodStart": "2026-11-14T08:00:00.000Z",
+      "periodEnd": "2026-12-14T08:00:00.000Z",
+      "currency": "USD",
+      "totalBilledCost": 52.726829940521,
+      "totalEffectiveCost": 72.726829939218,
+      "totalsByCurrency": [
+        {
+          "currency": "USD",
+          "billedCost": 52.726829940521,
+          "effectiveCost": 72.726829939218,
+          "recordCount": 1841
+        }
+      ]
+    },
+    "byService": [
+      {
+        "serviceName": "Pro",
+        "serviceCategory": "Other",
+        "currency": "USD",
+        "billedCost": 20,
+        "effectiveCost": 20,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Observability Events",
+        "serviceCategory": "Management and Governance",
+        "currency": "USD",
+        "billedCost": 8.6840184,
+        "effectiveCost": 12.4225956,
+        "recordCount": 90
+      },
+      {
+        "serviceName": "Build CPU Minutes",
+        "serviceCategory": "Developer Tools",
+        "currency": "USD",
+        "billedCost": 7.0686967105,
+        "effectiveCost": 12.53,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Fluid Provisioned Memory",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 6.28942006639,
+        "effectiveCost": 11.183381444722,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Fast Origin Transfer",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 5.56759535928,
+        "effectiveCost": 7.1875500084,
+        "recordCount": 110
+      },
+      {
+        "serviceName": "Fluid Active CPU",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 1.8394332802,
+        "effectiveCost": 2.858745244444,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Function Storage",
+        "serviceCategory": "Developer Tools",
+        "currency": "USD",
+        "billedCost": 1.44153879918,
+        "effectiveCost": 2.622459606818,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Deployment Storage",
+        "serviceCategory": "Developer Tools",
+        "currency": "USD",
+        "billedCost": 1.167796124971,
+        "effectiveCost": 2.933187034833,
+        "recordCount": 60
+      },
+      {
+        "serviceName": "Function Invocations",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 0.6656268,
+        "effectiveCost": 0.9844704,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Image Optimization Transformation",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0.001904,
+        "effectiveCost": 0.003107,
+        "recordCount": 5
+      },
+      {
+        "serviceName": "ISR Reads",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0.000536,
+        "effectiveCost": 0.0008912,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Image Optimization Cache Writes",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0.00024,
+        "effectiveCost": 0.000336,
+        "recordCount": 4
+      },
+      {
+        "serviceName": "Image Optimization Cache Reads",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0.0000244,
+        "effectiveCost": 0.0001064,
+        "recordCount": 12
+      },
+      {
+        "serviceName": "CDN Requests",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 574
+      },
+      {
+        "serviceName": "Fast Data Transfer",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 574
+      },
+      {
+        "serviceName": "CDN Requests - Additional CPU Duration",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 200
+      },
+      {
+        "serviceName": "Flat Rate CDN 1M",
+        "serviceCategory": "Other",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 1
+      },
+      {
+        "serviceName": "Observability Plus",
+        "serviceCategory": "Other",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 1
+      }
+    ],
+    "context": {
+      "summaryIncludesAllRecords": true,
+      "totalRecords": 1841,
+      "sampleRecords": 100,
+      "sampleTruncated": true,
+      "omittedSampleRecords": 1741,
+      "sampleSelection": "first-and-last",
+      "serviceGroups": 18,
+      "returnedServiceGroups": 18,
+      "serviceGroupsTruncated": false,
+      "dateRange": {
+        "from": "inclusive",
+        "to": "exclusive",
+        "guidance": "For a whole month, use the first day at 00:00:00Z through the first day of the next month at 00:00:00Z. The summary includes every streamed record."
+      }
+    },
+    "buildDays": [
+      {
+        "start": "2026-11-14T08:00:00.000Z",
+        "minutes": 12,
+        "effectiveCost": 0.042
+      },
+      {
+        "start": "2026-11-15T08:00:00.000Z",
+        "minutes": 36,
+        "effectiveCost": 0.126
+      },
+      {
+        "start": "2026-11-16T08:00:00.000Z",
+        "minutes": 60,
+        "effectiveCost": 0.21
+      },
+      {
+        "start": "2026-11-17T08:00:00.000Z",
+        "minutes": 96,
+        "effectiveCost": 0.336
+      },
+      {
+        "start": "2026-11-18T08:00:00.000Z",
+        "minutes": 24,
+        "effectiveCost": 0.084
+      },
+      {
+        "start": "2026-11-19T08:00:00.000Z",
+        "minutes": 48,
+        "effectiveCost": 0.168
+      },
+      {
+        "start": "2026-11-20T08:00:00.000Z",
+        "minutes": 12,
+        "effectiveCost": 0.042
+      },
+      {
+        "start": "2026-11-21T08:00:00.000Z",
+        "minutes": 48,
+        "effectiveCost": 0.168
+      },
+      {
+        "start": "2026-11-22T08:00:00.000Z",
+        "minutes": 60,
+        "effectiveCost": 0.21
+      },
+      {
+        "start": "2026-11-23T08:00:00.000Z",
+        "minutes": 36,
+        "effectiveCost": 0.126
+      },
+      {
+        "start": "2026-11-24T08:00:00.000Z",
+        "minutes": 36,
+        "effectiveCost": 0.126
+      },
+      {
+        "start": "2026-11-25T08:00:00.000Z",
+        "minutes": 32,
+        "effectiveCost": 0.112
+      },
+      {
+        "start": "2026-11-26T08:00:00.000Z",
+        "minutes": 136,
+        "effectiveCost": 0.476
+      },
+      {
+        "start": "2026-11-27T08:00:00.000Z",
+        "minutes": 92,
+        "effectiveCost": 0.322
+      },
+      {
+        "start": "2026-11-28T08:00:00.000Z",
+        "minutes": 136,
+        "effectiveCost": 0.476
+      },
+      {
+        "start": "2026-11-29T08:00:00.000Z",
+        "minutes": 84,
+        "effectiveCost": 0.294
+      },
+      {
+        "start": "2026-11-30T08:00:00.000Z",
+        "minutes": 200,
+        "effectiveCost": 0.7
+      },
+      {
+        "start": "2026-12-01T08:00:00.000Z",
+        "minutes": 120,
+        "effectiveCost": 0.42
+      },
+      {
+        "start": "2026-12-02T08:00:00.000Z",
+        "minutes": 308,
+        "effectiveCost": 1.078
+      },
+      {
+        "start": "2026-12-03T08:00:00.000Z",
+        "minutes": 120,
+        "effectiveCost": 0.42
+      },
+      {
+        "start": "2026-12-04T08:00:00.000Z",
+        "minutes": 28,
+        "effectiveCost": 0.098
+      },
+      {
+        "start": "2026-12-05T08:00:00.000Z",
+        "minutes": 52,
+        "effectiveCost": 0.182
+      },
+      {
+        "start": "2026-12-06T08:00:00.000Z",
+        "minutes": 644,
+        "effectiveCost": 2.254
+      },
+      {
+        "start": "2026-12-07T08:00:00.000Z",
+        "minutes": 124,
+        "effectiveCost": 0.434
+      },
+      {
+        "start": "2026-12-08T08:00:00.000Z",
+        "minutes": 24,
+        "effectiveCost": 0.084
+      },
+      {
+        "start": "2026-12-09T08:00:00.000Z",
+        "minutes": 40,
+        "effectiveCost": 0.14
+      },
+      {
+        "start": "2026-12-10T08:00:00.000Z",
+        "minutes": 72,
+        "effectiveCost": 0.252
+      },
+      {
+        "start": "2026-12-11T08:00:00.000Z",
+        "minutes": 476,
+        "effectiveCost": 1.666
+      },
+      {
+        "start": "2026-12-12T08:00:00.000Z",
+        "minutes": 24,
+        "effectiveCost": 0.084
+      },
+      {
+        "start": "2026-12-13T08:00:00.000Z",
+        "minutes": 400,
+        "effectiveCost": 1.4
+      }
+    ],
+    "memoryRegionSamples": []
+  },
+  "current": {
+    "summary": {
+      "recordCount": 440,
+      "periodStart": "2026-12-14T08:00:00.000Z",
+      "periodEnd": "2026-12-21T08:00:00.000Z",
+      "currency": "USD",
+      "totalBilledCost": 4.51612903263,
+      "totalEffectiveCost": 20.246044037793,
+      "totalsByCurrency": [
+        {
+          "currency": "USD",
+          "billedCost": 4.51612903263,
+          "effectiveCost": 20.246044037793,
+          "recordCount": 440
+        }
+      ]
+    },
+    "byService": [
+      {
+        "serviceName": "Pro",
+        "serviceCategory": "Other",
+        "currency": "USD",
+        "billedCost": 4.516129032258,
+        "effectiveCost": 4.516129032258,
+        "recordCount": 7
+      },
+      {
+        "serviceName": "Fast Origin Transfer",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 1.2e-10,
+        "effectiveCost": 1.98730444587,
+        "recordCount": 30
+      },
+      {
+        "serviceName": "Function Storage",
+        "serviceCategory": "Developer Tools",
+        "currency": "USD",
+        "billedCost": 1.01e-10,
+        "effectiveCost": 1.568253026613,
+        "recordCount": 7
+      },
+      {
+        "serviceName": "Fluid Active CPU",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 6.7e-11,
+        "effectiveCost": 0.713938844444,
+        "recordCount": 7
+      },
+      {
+        "serviceName": "Deployment Storage",
+        "serviceCategory": "Developer Tools",
+        "currency": "USD",
+        "billedCost": 5.4e-11,
+        "effectiveCost": 0.807172316533,
+        "recordCount": 14
+      },
+      {
+        "serviceName": "Fluid Provisioned Memory",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 3e-11,
+        "effectiveCost": 2.571069372075,
+        "recordCount": 7
+      },
+      {
+        "serviceName": "CDN Requests",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 140
+      },
+      {
+        "serviceName": "Fast Data Transfer",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 140
+      },
+      {
+        "serviceName": "CDN Requests - Additional CPU Duration",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 41
+      },
+      {
+        "serviceName": "Observability Events",
+        "serviceCategory": "Management and Governance",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 2.542614,
+        "recordCount": 21
+      },
+      {
+        "serviceName": "Function Invocations",
+        "serviceCategory": "Compute",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0.2580948,
+        "recordCount": 7
+      },
+      {
+        "serviceName": "ISR Reads",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0.00024,
+        "recordCount": 7
+      },
+      {
+        "serviceName": "Build CPU Minutes",
+        "serviceCategory": "Developer Tools",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 5.278,
+        "recordCount": 3
+      },
+      {
+        "serviceName": "Image Optimization Cache Reads",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0.0000292,
+        "recordCount": 3
+      },
+      {
+        "serviceName": "Image Optimization Cache Writes",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0.000224,
+        "recordCount": 2
+      },
+      {
+        "serviceName": "Image Optimization Transformation",
+        "serviceCategory": "Networking",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0.002975,
+        "recordCount": 2
+      },
+      {
+        "serviceName": "Flat Rate CDN 1M",
+        "serviceCategory": "Other",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 1
+      },
+      {
+        "serviceName": "Observability Plus",
+        "serviceCategory": "Other",
+        "currency": "USD",
+        "billedCost": 0,
+        "effectiveCost": 0,
+        "recordCount": 1
+      }
+    ],
+    "context": {
+      "summaryIncludesAllRecords": true,
+      "totalRecords": 440,
+      "sampleRecords": 100,
+      "sampleTruncated": true,
+      "omittedSampleRecords": 340,
+      "sampleSelection": "first-and-last",
+      "serviceGroups": 18,
+      "returnedServiceGroups": 18,
+      "serviceGroupsTruncated": false,
+      "dateRange": {
+        "from": "inclusive",
+        "to": "exclusive",
+        "guidance": "For a whole month, use the first day at 00:00:00Z through the first day of the next month at 00:00:00Z. The summary includes every streamed record."
+      }
+    },
+    "buildDays": [
+      {
+        "start": "2026-12-14T08:00:00.000Z",
+        "minutes": 68,
+        "effectiveCost": 0.238
+      },
+      {
+        "start": "2026-12-19T08:00:00.000Z",
+        "minutes": 136,
+        "effectiveCost": 0.476
+      },
+      {
+        "start": "2026-12-20T08:00:00.000Z",
+        "minutes": 1304,
+        "effectiveCost": 4.564
+      }
+    ],
+    "memoryRegionSamples": [
+      {
+        "start": "2026-12-14T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 44.48119296,
+        "unit": "gigabyte-hour",
+        "cost": 0.471500645376
+      },
+      {
+        "start": "2026-12-15T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 23.5847259022,
+        "unit": "gigabyte-hour",
+        "cost": 0.24999809456355554
+      },
+      {
+        "start": "2026-12-16T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 31.8116152889,
+        "unit": "gigabyte-hour",
+        "cost": 0.33720312206222225
+      },
+      {
+        "start": "2026-12-17T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 32.0782085689,
+        "unit": "gigabyte-hour",
+        "cost": 0.34002901083022224
+      },
+      {
+        "start": "2026-12-18T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 32.7383074133,
+        "unit": "gigabyte-hour",
+        "cost": 0.3470260585813333
+      },
+      {
+        "start": "2026-12-19T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 34.62726144,
+        "unit": "gigabyte-hour",
+        "cost": 0.36704897126400005
+      },
+      {
+        "start": "2026-12-20T08:00:00.000Z",
+        "region": "iad1",
+        "quantity": 43.2324027733,
+        "unit": "gigabyte-hour",
+        "cost": 0.45826346939733337
+      }
+    ]
+  },
+  "note": "Billing summaries cover all returned records; samples are bounded. EffectiveCost and BilledCost are distinct. Other team projects contribute some storage; project attribution was checked via CLI."
+}

@@ -154,7 +154,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     scope = {'or':'(metadata->input->shopping_motion_policy->>prepare_from_current_source.eq.true,metadata->input->>execution_scope.eq.shopping_product/v1)'} if apparel_only else {}
     mime_filter='in.('+SHOPPING_FLOW_GENERATION_MIME+','+SOURCE_VIDEO_GENERATION_MIME+')' if apparel_only and generation and provider=='flow' else 'eq.'+mime
     pending, _ = store.request('GET', TABLE, params={'select': 'id', 'mime_type': mime_filter,
-        'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20, **scope})
+        'asset_type': 'eq.other', 'status': 'eq.uploaded', 'order': 'created_at.asc', 'limit': 20, **scope}, prefer='')
     if not pending:
         return False
     ids = [str(item['id']) for item in pending]
@@ -163,7 +163,7 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     rows, _ = store.request('GET', TABLE, params={'select': 'id,project_id,scene_number,metadata,updated_at',
         'id': 'in.(' + ','.join(ids) + ')', 'mime_type': mime_filter, 'status': 'eq.uploaded',
         'or': f'(metadata->>state.eq.queued,and(metadata->>state.eq.processing,updated_at.lt.{stale}))',
-        'order': 'created_at.asc', 'limit': 20})
+        'order': 'created_at.asc', 'limit': 20}, prefer='')
     row = next((row for row in rows if row.get('metadata', {}).get('kind') == kind
                 and (not apparel_only or row['metadata'].get('input',{}).get('shopping_motion_policy',{}).get('prepare_from_current_source') is True or row['metadata'].get('input',{}).get('execution_scope')=='shopping_product/v1')
                 and float(row['metadata'].get('next_attempt_at') or 0) <= time.time()), None)
@@ -195,15 +195,15 @@ def process_one(store, runner=None, downloader=None, generation=False, provider=
     def current():
         if lost.is_set():return False
         if provider=='flow':
-            lease,_=store.request('GET',TABLE,params={'id':'eq.'+row['id'],'metadata->>worker_token':'eq.'+token,'metadata->>state':'eq.processing','select':'id','limit':1})
+            lease,_=store.request('GET',TABLE,params={'id':'eq.'+row['id'],'metadata->>worker_token':'eq.'+token,'metadata->>state':'eq.processing','select':'id','limit':1},prefer='')
             if not lease:return False
         if meta.get('production_run_id'):
-            runs, _ = store.request('GET', 'std_ai_chat_production_runs', params={'id':'eq.'+meta['production_run_id'], 'owner_email':'eq.'+meta['owner_email'], 'project_id':'eq.'+row['project_id'], 'state':'eq.running', 'stage':'eq.postproduction', 'cancel_requested':'eq.false', 'select':'id', 'limit':1})
+            runs, _ = store.request('GET', 'std_ai_chat_production_runs', params={'id':'eq.'+meta['production_run_id'], 'owner_email':'eq.'+meta['owner_email'], 'project_id':'eq.'+row['project_id'], 'state':'eq.running', 'stage':'eq.postproduction', 'cancel_requested':'eq.false', 'select':'id', 'limit':1}, prefer='')
             if not runs:return False
         projects, _ = store.request('GET', 'std_projects', params={'id': 'eq.' + row['project_id'],
-            'select': 'id,status,employee_email', 'limit': 1})
+            'select': 'id,status,employee_email', 'limit': 1}, prefer='')
         scenes, _ = store.request('GET', 'std_project_scenes', params={'project_id': 'eq.' + row['project_id'],
-            'scene_number': 'eq.' + str(row['scene_number']), 'select': 'id,updated_at', 'limit': 1})
+            'scene_number': 'eq.' + str(row['scene_number']), 'select': 'id,updated_at', 'limit': 1}, prefer='')
         return (len(projects) == 1 and projects[0].get('status') not in ('approved', 'canceled', 'cancelled')
                 and projects[0].get('employee_email', '').lower() == meta['owner_email'].lower()
                 and len(scenes) == 1 and scenes[0]['updated_at'] == meta['input']['scene_revision'])
@@ -304,7 +304,7 @@ def main():
                         time.sleep(10);continue
                 # A standalone deployment shares the same script priority as the console.
                 worker_id = os.getenv('AIR_SCRIPT_WORKER_ID') or hashlib.sha256((socket.gethostname() + str(Path(args.script_root))).encode()).hexdigest()[:24]
-                active, _ = store.request('GET', 'script_worker_jobs', params={'select': 'id', 'worker_id': 'eq.' + worker_id, 'status': 'eq.running', 'limit': 1})
+                active, _ = store.request('GET', 'script_worker_jobs', params={'select': 'id', 'worker_id': 'eq.' + worker_id, 'status': 'eq.running', 'limit': 1}, prefer='')
                 if not active:
                     heartbeat.update(status='checking_queue', last_error=None)
                     if not process_one(store,generation=True,provider=args.provider,apparel_only=args.apparel_only) and args.provider!='flow' and not args.apparel_only:process_one(store)
