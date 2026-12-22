@@ -9,18 +9,27 @@ export function StdAiChatProductionRuns({api,refresh,plans}:{api:(path:string,bo
     const [runs,setRuns]=useState<any[]>([]),[error,setError]=useState(''),[pending,setPending]=useState('')
     const epoch=useRef(0),flight=useRef(false)
     useEffect(()=>{
-        let stopped=false,timer:ReturnType<typeof setTimeout>
+        let stopped=false,busy=false,dirty=false,timer:ReturnType<typeof setTimeout>
         const poll=async()=>{
+            if(stopped||document.hidden)return
+            if(busy){dirty=true;return}
+            busy=true;dirty=false;clearTimeout(timer)
             const version=epoch.current
+            let continuing=false,denied=false
             try{
                 let data=await api('/production-runs')
+                if(stopped||version!==epoch.current)return
                 const active=(data.runs||[]).find((run:any)=>['queued','running','cancelling'].includes(run.state))
                 if(active&&!flight.current&&document.visibilityState==='visible')data=await api('/production-runs/'+active.id+'/advance',{})
+                continuing=(data.runs||[]).some((run:any)=>['queued','running','cancelling'].includes(run.state))
                 if(!stopped&&version===epoch.current){setRuns(data.runs||[]);setError('')}
-            }catch(e){if(!stopped&&version===epoch.current)setError(e instanceof Error?e.message:'전체 제작 상태를 불러오지 못했습니다.')}
-            finally{if(!stopped)timer=setTimeout(poll,10000)}
+            }catch(e:any){denied=e?.status===401||e?.status===403;continuing=!denied;if(!stopped&&version===epoch.current)setError(e instanceof Error?e.message:'전체 제작 상태를 불러오지 못했습니다.')}
+            finally{busy=false;if(!stopped&&!denied&&(dirty||continuing))timer=setTimeout(poll,dirty?350:10000)}
         }
-        void poll();return()=>{stopped=true;clearTimeout(timer)}
+        const changed=()=>{if(!stopped){clearTimeout(timer);timer=setTimeout(poll,350)}}
+        window.addEventListener('air:chat:realtime-sync',changed)
+        document.addEventListener('visibilitychange',changed)
+        void poll();return()=>{stopped=true;clearTimeout(timer);window.removeEventListener('air:chat:realtime-sync',changed);document.removeEventListener('visibilitychange',changed)}
     },[api,refresh])
     const action=async(run:any,kind:string)=>{
         if(flight.current)return

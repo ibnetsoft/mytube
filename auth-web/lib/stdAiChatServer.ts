@@ -80,7 +80,7 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     const response=chatSnapshotResponse({messages:(cursor?[...(messages||[])]:[...(messages||[])].reverse()).map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
         tasks:Object.fromEntries([...rows.values()].filter(r=>r.mode!=='version').map(r=>[r.id,{...task(r),delivery:delivery(r)}])),
         actions:actionRows.map(r=>({...task(r),parent_request_id:r.parent_request_id})),
-        state:active.data?.length?'running':'idle',error:'',...executionConnection(workerIds,workers.data||[]),worker_paired:workerIds.length>0,
+        state:active.data?.length?'running':'idle',error:'',...executionConnection(workerIds,workers.data||[]),worker_paired:workerIds.length>0,worker_connections:workers.data||[],
         ...(cursor?{has_more:messages?.length===60}:{older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null})},cursor)
     if(cursor){
         const changedIds=[...Object.keys(response.tasks),...response.actions.map((a:any)=>a.id)]
