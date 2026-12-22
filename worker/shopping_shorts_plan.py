@@ -69,9 +69,11 @@ def recommend(product, raw=None):
     if not product['images']:
         reasons.append('상품 이미지 자료가 없어 설명 그래픽 중심으로 추천합니다.')
     from worker.shopping_ugc import direction
+    from worker.shopping_hooks import candidates
     return {'contract': CONTRACT, 'product_name': product['name'], 'category': category, 'apparel_kind':infer_kind(product) if category['id']=='fashion' else None,'apparel_model_gender':infer_gender(product) if category['id']=='fashion' else None,
         'selected_options':copy.deepcopy(product.get('selected_options')),
         'recommended': {'format': recommended_format, 'visual_style': recommended_visual}, 'selection': chosen,
+        'hook': candidates(product, category['id']),
         'format': fmt, 'format_label': CATALOG['formats'][fmt]['label'], 'visual_style': visual,
         'visual_label': CATALOG['visual_styles'][visual]['label'], 'structure': CATALOG['formats'][fmt]['structure'],
         'beats': CATALOG['formats'][fmt]['beats'], 'visual_direction': CATALOG['visual_styles'][visual]['direction'],
@@ -112,4 +114,5 @@ def stage_task(report):
     if product and product.get('strategy')=='original_video_first':
         from worker.shopping_source_video import DIRECTIVE as PRODUCT_DIRECTIVE
     from worker.shopping_ugc import DIRECTIVE as UGC_DIRECTIVE
-    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')+ ('\n'+PRODUCT_DIRECTIVE+'\n'+json.dumps(product,ensure_ascii=False) if product else '')+ ('\n'+UGC_DIRECTIVE if plan.get('ugc') else '')) if plan else ''
+    from worker.shopping_hooks import stage_task as hook_task
+    return ('\n'+DIRECTIVE+'\n'+json.dumps(plan,ensure_ascii=False)+ ('\n'+ASSET_DIRECTIVE+'\n'+json.dumps(assets,ensure_ascii=False) if assets else '')+ ('\n'+PRODUCT_DIRECTIVE+'\n'+json.dumps(product,ensure_ascii=False) if product else '')+ ('\n'+UGC_DIRECTIVE if plan.get('ugc') else '')+hook_task(report)) if plan else ''

@@ -1,0 +1,13 @@
+[
+  {"name":"고추 간편양념","description":"양념을 넣는 조리 순서가 표시돼 있습니다.","category":"food_kitchen","profile":"easy_meal","hook":"convenience"},
+  {"name":"접이식 계량스푼","description":"접어서 보관하는 구조와 계량 눈금이 있습니다.","category":"food_kitchen","profile":"kitchen_tool","hook":"rediscovery"},
+  {"name":"에어프라이어 클리너","description":"기름때 청소용 세제입니다. 사용법을 확인하세요.","category":"household","profile":"cleaning","hook":"problem"},
+  {"name":"무설탕 캔디","description":"간식으로 고르는 캔디입니다.","category":"food_kitchen","profile":"snack","hook":"situation"},
+  {"name":"USB-C 충전기","description":"USB-C 연결 규격과 크기를 확인하세요.","category":"electronics","profile":"electronics","hook":"detail"},
+  {"name":"여행용 가방","description":"여행할 때 사용하는 가방입니다.","category":"fashion","profile":"fashion","hook":"situation"},
+  {"name":"크림","description":"표시된 제형과 성분이 있습니다.","category":"beauty","profile":"beauty","hook":"detail"},
+  {"name":"무드등","description":"책상 위 공간에 배치하는 조명입니다.","category":"decor","profile":"decor","hook":"situation"},
+  {"name":"캠핑 텐트","description":"캠핑 사용 상황과 설치 안내가 있습니다.","category":"outdoor","profile":"outdoor","hook":"situation"},
+  {"name":"외장 SSD","description":"","category":"electronics","profile":"electronics","hook":"purchase_check"},
+  {"name":"모델 AB-12","description":"규격 24 cm","category":"general","profile":"general","hook":"purchase_check"}
+]

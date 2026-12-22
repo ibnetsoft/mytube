@@ -51,6 +51,10 @@ export default function ShoppingShortsPlanner({headers,locale,busy}:{headers:Rec
             {result.plan.selected_options&&<p>{ui('선택 옵션')}: {result.plan.selected_options.color_code} {result.plan.selected_options.color_name} · {result.plan.selected_options.size_name}</p>}
             <p>{ui('상품 분류')}: {ui(result.plan.category.label)} · {ui(result.plan.category.confidence==='supported'?'상품 정보에 근거':result.plan.category.confidence==='tentative'?'잠정 분류':'분류 확인 필요')}</p>
             <p>{ui('적용할 구성')}: {ui(formats[selectedFormat].label)} · {ui(visuals[selectedVisual].label)}</p>
+            {result.plan.hook&&<div className="space-y-1 text-cyan-100">
+                <p>{ui('자동 훅 후보')}: {result.plan.hook.candidates.map(h=>ui(h.label)).join(' · ')}</p>
+                <p className="text-xs text-gray-300">{ui(result.plan.hook.reason)}</p>
+            </div>}
             <ol className="list-decimal space-y-1 pl-5">{formats[selectedFormat].beats.map(beat=><li key={beat}>{ui(beat)}</li>)}</ol>
             {result.plan.reasons.map(reason=><p key={reason} className="text-gray-300">{ui(reason)}</p>)}
             <p className="text-gray-300">{ui('상품 이미지 후보')}: {result.plan.available_material.image_candidates} · {ui('이미지 내용·실제 사용 영상은 별도 확인이 필요합니다.')}</p>
