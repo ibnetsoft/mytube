@@ -4,7 +4,7 @@ from unittest.mock import patch
 from worker.foreign_shorts_source import SourceError,digest
 from worker.foreign_shorts_worker import ffmpeg_path
 from worker.news_article_sources import extract_article,collect_articles,article_url
-from worker.news_longform_plan import validate_plan
+from worker.news_longform_plan import validate_plan,prepare_plan
 from worker.news_longform_render import render,graphic_image
 from worker.political_news_plan import validate_plan as short_plan
 from worker.political_shorts_worker import execute
@@ -17,6 +17,26 @@ def source(): return {'id':'fixture','url':SETTINGS['source_urls'][0],'title':'�
 def plan(): return {'title':'뉴스 롱폼 기술 시험','quality_notes':['실제 뉴스 제작이나 실제 내레이션 청취 시험이 아닙니다.'],'scenes':[{'chapter':i,'text':('가상 자료의 원문과 설명, 출처를 연결하는 기술 검증 문장입니다. '*6)[:180],'headline':'기술 검증 화면 '+str(i+1),'points':['실제 뉴스가 아닌 가상 자료입니다.','원문·발화·가로 영상 연결 시험'],'graphic':'briefing','citations':[{'source_id':'fixture','quote':BODY[:55]}],'footage_source_id':None} for i in range(6)]}
 
 class NewsSourcesTests(unittest.TestCase):
+    def test_length_repair_receives_actual_count_budget_and_rejected_draft(self):
+        valid=plan();valid['scenes'].append(copy.deepcopy(valid['scenes'][-1]))
+        rejected=copy.deepcopy(valid)
+        for s in rejected['scenes']:s['text']=('길이 보완 시험 원문입니다. '*20)[:230]
+        observations=[]
+        class Runner:
+            def _stage(self,identity,name,context,task):
+                if '_review_' in name:return {'supported':True,'issues':[],'quality_notes':[]}
+                observations.append(copy.deepcopy(context))
+                return copy.deepcopy(rejected if len(observations)==1 else valid)
+        class TestJob:
+            row={'id':'length-repair-fixture','settings':SETTINGS,'settings_hash':'a'*64}
+            def check(self):pass
+        with tempfile.TemporaryDirectory() as folder:
+            result=prepare_plan(TestJob(),[source()],folder,Runner())
+        self.assertEqual(result['scenes'],valid['scenes'])
+        feedback=observations[1]
+        self.assertEqual(feedback['narration_budget']['maximum_characters'],1500)
+        self.assertIn('1610',feedback['repair_feedback'])
+        self.assertEqual(feedback['proposed_plan_for_repair'],rejected)
     def test_publisher_body_and_jsonld_are_selected_without_navigation(self):
         html='<html><head><meta property="og:title" content="기술 시험"><meta property="article:published_time" content="2026-12-22T10:00:00+09:00"></head><nav>원문 밖 광고</nav><article><div id="dic_area">'+BODY+'<aside>관련 광고</aside></div></article></html>'
         record=extract_article(html,SETTINGS['source_urls'][0]);self.assertEqual(record['published_at'],'2026-12-22');self.assertNotIn('광고',record['text']);self.assertIsNone(record['media_url'])
