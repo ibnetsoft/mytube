@@ -34,6 +34,8 @@ const nextConfig = {
     experimental: {
         serverComponentsExternalPackages: ['ffmpeg-static'],
         outputFileTracingIncludes: {
+            '/api/cron/daily-fortune': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
+            '/api/std/daily-fortune/*': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/cron/*': ['./public/fonts/NotoSansKR-Bold.ttf'],
             '/api/std/ai-chat/*': ['./public/fonts/NotoSansKR-Bold.ttf'],
             '/api/std/shopping-videos': ['./public/fonts/NotoSansKR-Bold.ttf'],
