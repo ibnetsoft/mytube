@@ -56,7 +56,7 @@ class Job:
             if process.returncode:
                 self.last_process_error=err.decode('utf-8',errors='replace').strip().splitlines()[-1] if err.strip() else ''
                 if re.fullmatch(r'[a-f0-9-]{36}',self.row['id']):
-                    log=ROOT/'output/foreign-shorts'/self.row['id']/'process-error.log';log.parent.mkdir(parents=True,exist_ok=True)
+                    log=ROOT/'output'/getattr(self,'output_family','foreign-shorts')/self.row['id']/'process-error.log';log.parent.mkdir(parents=True,exist_ok=True)
                     with log.open('a',encoding='utf-8') as f:f.write('\n'+str(time.time())+' '+str(self.row.get('stage',''))+'\n'+err.decode('utf-8',errors='replace')[-12000:])
                 raise SourceError('미디어 처리 실패. 해당 단계의 로컬 실행 기록과 파일을 확인하세요.')
             return out,err

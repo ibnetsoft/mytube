@@ -1,0 +1,51 @@
+import {createHash} from 'node:crypto'
+import fs from 'node:fs'
+import {supabaseAdmin as db} from './supabaseAdmin'
+import {runTts} from './stdTtsGenerate'
+import {createGcsSignedReadUrl,downloadGcsObject,uploadGcsBuffer} from './gcsStorage'
+import {foreignMp4Info} from './foreignShortsMp4'
+const sha=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex')
+async function read(q:any){const r=await q;if(r.error)throw Error('정치 뉴스 저장 정보를 확인하지 못했습니다.');return r.data}
+async function active(input:any){const j=await read(db.from('std_political_shorts_jobs').select('*').eq('id',input.job_id).eq('lease_token',input.lease_token).maybeSingle());if(!j||j.state!=='running'||j.cancel_requested||Date.parse(j.lease_until)<=Date.now())throw Error('정치 뉴스 제작이 취소되었거나 실행 권한이 바뀌었습니다.');return j}
+function documentFor(j:any){
+ const p=j.plan,voice='FGY2WhTYpPnrIDTdsKH5'
+ if(!p||!Array.isArray(p.scenes)||p.scenes.length<2||p.scenes.length>12)throw Error('근거 검토를 마친 뉴스 대본이 필요합니다.')
+ const scenes=p.scenes.map((s:any,i:number)=>({scene_number:i+1,scene_id:`news-${i+1}`,title:s.headline,scene_text:s.text,visual_action:s.points.join(' / '),spoken_blocks:[{kind:'narration',text:s.text}],political_graphic:{kind:s.graphic,points:s.points},citations:s.citations,footage_source_id:s.footage_source_id}))
+ const subtitles=scenes.map((s:any,i:number)=>({id:i+1,index:i,scene_number:i+1,scene_index:i,text:s.scene_text,start:i*5,end:(i+1)*5,voice_id:voice,dialogue_kind:'narration'})),format={version:1,mode:'shorts',aspect_ratio:'9:16'}
+ return {title:p.title,script:scenes.map((s:any)=>s.scene_text).join('\n'),subtitles,voice_id:voice,tts_speed:1,tts_model_id:'eleven_multilingual_v2',strict_content_identity:true,political_shorts:{job_id:j.id,settings_hash:j.settings_hash,as_of:j.settings.as_of},render_settings:{output_format:format,subtitle_font_family:j.settings.language==='ja'?'Noto Sans JP':'Noto Sans KR',subtitle_font_size:'8',subtitle_pos_y:20},structure:{language:j.settings.language,scenes,output_format:format,shorts_production:{version:1,target_seconds:j.settings.target_seconds,structure:'explain'}},quality_notes:p.quality_notes}
+}
+export async function politicalShortsMedia(input:any){
+ let j=await active(input)
+ if(input.action==='register'){
+  const document=documentFor(j),project=await read(db.rpc('std_political_shorts_register',{p_id:j.id,p_lease:j.lease_token,p_evidence:input.evidence_sha256,p_document:document}));return {project_id:project}
+ }
+ if(!j.project_id||!j.document)throw Error('뉴스 프로젝트 연결을 확인하세요.')
+ const project=await read(db.from('std_projects').select('*').eq('id',j.project_id).eq('employee_email',j.owner_email).single()),doc=j.document,payload=project.project_payload
+ if(project.submitted_at||!['claimed','in_progress'].includes(project.status)||payload?.script!==doc.script||payload.voice_id!==doc.voice_id||payload.tts_speed!==doc.tts_speed||payload.tts_model_id!==doc.tts_model_id||JSON.stringify(payload.render_settings)!==JSON.stringify(doc.render_settings)||JSON.stringify((payload.subtitles||[]).map((s:any)=>[s.text,s.voice_id]))!==JSON.stringify(doc.subtitles.map((s:any)=>[s.text,s.voice_id])))throw Error('웹 대본·성우·화면 설정이 변경되었습니다. 사용자 수정본을 보존했습니다.')
+ const scenes=await read(db.from('std_project_scenes').select('scene_number,scene_text,metadata').eq('project_id',project.id).order('scene_number').limit(13))
+ if(scenes.length!==doc.structure.scenes.length||scenes.some((s:any,i:number)=>s.scene_text!==doc.structure.scenes[i].scene_text||JSON.stringify(s.metadata?.citations)!==JSON.stringify(doc.structure.scenes[i].citations)||JSON.stringify(s.metadata?.political_graphic)!==JSON.stringify(doc.structure.scenes[i].political_graphic)))throw Error('웹 뉴스 장면·근거·그래픽이 변경되었습니다. 수정본을 보존했습니다.')
+ if(input.action==='voice'){
+  let asset=project.progress_payload?.tts_asset_id?await read(db.from('std_project_assets').select('*').eq('id',project.progress_payload.tts_asset_id).eq('project_id',project.id).eq('asset_type','audio').in('status',['uploaded','assigned']).maybeSingle()):null
+  if(!asset){const response=await runTts({provider:'elevenlabs',model_id:doc.tts_model_id,voice_id:doc.voice_id,speed:1,voice_segments:doc.subtitles.map((s:any)=>({text:s.text,voice_id:s.voice_id})),preserve_existing_audio:true,spoken_gap_seconds:.17,political_shorts_job:j.id,political_shorts_lease:j.lease_token},{requester:{email:j.owner_email,user:{id:project.user_id}}},project,true),result=await response.json();if(!response.ok||!result.asset?.id)throw Error('뉴스 내레이션 생성·저장을 확인하지 못했습니다. 보관 녹음을 보존합니다.');asset=await read(db.from('std_project_assets').select('*').eq('id',result.asset.id).eq('project_id',project.id).single())}
+  await active(input);const timeline=asset.metadata?.subtitle_timeline
+  if(!Array.isArray(timeline)||timeline.length!==doc.subtitles.length||timeline.some((s:any,i:number)=>s.text!==doc.subtitles[i].text)||!asset.metadata?.gcs_path)throw Error('실제 뉴스 녹음·발화 시계가 대본과 다릅니다.')
+  const bytes=await downloadGcsObject({bucket:asset.metadata.gcs_bucket,objectPath:asset.metadata.gcs_path});if(sha(bytes)!==asset.metadata.sha256)throw Error('저장된 뉴스 음원 해시가 다릅니다.')
+  return {project_id:project.id,asset_id:asset.id,audio_sha256:sha(bytes),timeline,audio_url:await createGcsSignedReadUrl({bucket:asset.metadata.gcs_bucket,objectPath:asset.metadata.gcs_path,expiresInMinutes:30}),evidence_sha256:j.evidence_hash,settings_hash:j.settings_hash}
+ }
+ if(input.action!=='finish')throw Error('정치 뉴스 미디어 요청을 확인하세요.')
+ const r=input.receipt,bytes=fs.readFileSync(r.file)
+ if(r.full_decode_passed!==true||r.audio_preserved!==true||sha(bytes)!==r.sha256||r.evidence_sha256!==j.evidence_hash||r.settings_hash!==j.settings_hash||!Array.isArray(r.quality_notes)||!Array.isArray(r.visuals)||r.visuals.length!==doc.structure.scenes.length)throw Error('뉴스 출력 파일·자료·설정 검증을 확인하세요.')
+ const audio=await read(db.from('std_project_assets').select('metadata').eq('id',project.progress_payload.tts_asset_id).eq('project_id',project.id).single())
+ if(audio.metadata.sha256!==r.audio_sha256)throw Error('선택한 뉴스 녹음이 변경되었습니다.')
+ const info=foreignMp4Info(bytes,'portrait');if(info.duration_seconds>180||Math.abs(info.duration_seconds-r.duration)>.15)throw Error('뉴스 최종 영상의 실제 길이를 확인하세요.')
+ for(const v of r.visuals){if(!['graphic','public_video'].includes(v.kind))throw Error('뉴스 화면 유형을 확인하세요.');if(v.kind==='public_video'){const source=j.sources.find((s:any)=>s.id===v.source_id);if(j.settings.visual_mode==='graphics'||!source||!['KOGL-0','KOGL-1'].includes(source.license)||source.license!==v.license||!source.license_evidence||!/^[a-f0-9]{64}$/.test(v.source_sha256))throw Error('공공영상의 실제 이용 근거를 확인하세요.')}}
+ const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/political-shorts/${r.sha256}.mp4`,data:bytes,contentType:'video/mp4'})
+ if(sha(await downloadGcsObject({bucket:stored.bucket,objectPath:stored.path}))!==r.sha256)throw Error('저장된 뉴스 MP4 재조회 해시가 다릅니다.')
+ j=await active(input)
+ const h=sha(j.id+r.sha256),id=`${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`
+ const output={project_id:project.id,asset_id:id,title:project.title,duration:info.duration_seconds,public_video_scenes:r.visuals.filter((v:any)=>v.kind==='public_video').length,graphic_scenes:r.visuals.filter((v:any)=>v.kind==='graphic').length,sources:j.sources.map((s:any)=>({id:s.id,url:s.url,title:s.title,published_at:s.published_at,license:s.license}))}
+ const metadata={kind:'political_shorts_final',political_shorts_job:j.id,evidence_sha256:j.evidence_hash,settings_hash:j.settings_hash,audio_sha256:r.audio_sha256,sha256:r.sha256,full_decode_passed:true,duration_seconds:info.duration_seconds,width:info.width,height:info.height,storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path,visuals:r.visuals,sources:output.sources,review:{method:'source_claim_review_and_recording_clock',perceptual_audio_review:'not_performed',quality_notes:r.quality_notes}}
+ const ok=await read(db.rpc('std_political_shorts_commit',{p_id:j.id,p_lease:j.lease_token,p_project_revision:project.updated_at,p_asset:{id,asset_type:'video',file_name:'political-news-shorts.mp4',mime_type:'video/mp4',file_size:bytes.length,metadata},p_output:output}))
+ if(ok!==true)throw Error('저장 중 뉴스 작업 또는 웹 프로젝트가 변경되었습니다. 출력 후보를 보존했습니다.')
+ return output
+}

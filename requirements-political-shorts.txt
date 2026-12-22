@@ -1,0 +1,6 @@
+# Install alongside the existing local script-worker environment.
+requests>=2.32,<3
+beautifulsoup4>=4.12,<5
+Pillow>=10,<13
+numpy>=1.26,<3
+python-dotenv>=1,<2

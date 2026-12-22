@@ -1,6 +1,12 @@
 import {supabaseAdmin as db} from './supabaseAdmin'
 export class ChatTtsCancelled extends Error {}
 export async function assertChatTtsActive(body:any,owner:string,projectId:string) {
+    if(body?.political_shorts_job){
+        const r=await db.from('std_political_shorts_jobs').select('state,cancel_requested,lease_token,lease_until').eq('id',body.political_shorts_job).eq('owner_email',owner).eq('project_id',projectId).maybeSingle()
+        if(r.error)throw Error('정치 뉴스 음성 작업 상태를 확인하지 못했습니다.')
+        const j=r.data
+        if(!j||j.state!=='running'||j.cancel_requested||j.lease_token!==body.political_shorts_lease||Date.parse(j.lease_until)<=Date.now())throw new ChatTtsCancelled('정치 뉴스 음성 작업이 취소되었거나 실행 권한이 변경되었습니다.')
+    }
     if(body?.foreign_shorts_job){
         const result=await db.from('std_foreign_shorts_jobs').select('state,cancel_requested,lease_token,lease_until,settings').eq('id',body.foreign_shorts_job).eq('owner_email',owner).maybeSingle()
         const item=await db.from('std_foreign_shorts_items').select('project_id').eq('job_id',body.foreign_shorts_job).eq('project_id',projectId).maybeSingle()
