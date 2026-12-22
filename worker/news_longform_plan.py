@@ -11,7 +11,7 @@ def validate_plan(plan, sources, settings):
     scenes=plan['scenes']; target=settings['target_seconds']
     if not max(6,math.ceil(target/45))<=len(scenes)<=min(180,math.ceil(target/10)):
         raise SourceError('뉴스 롱폼은 목표 분량에 맞는 장면 구성이 필요합니다. 장면당 약 10~45초로 나누세요.')
-    if sum(len(s['text']) for s in scenes)<target*(3 if settings['language']=='ko' else 4):
+    if sum(len(s['text']) for s in scenes)<target*(7.4 if settings['language']=='ko' else 4):
         raise SourceError('목표 롱폼 길이에 비해 설명이 짧습니다. 원문이 충분하지 않으면 분량을 줄여야 합니다.')
     chapters=[s.get('chapter') for s in scenes]
     if any(type(c) is not int or not 0<=c<=5 for c in chapters) or chapters!=sorted(chapters) or set(chapters)!=set(range(6)):
@@ -25,8 +25,8 @@ def prepare_plan(job,sources,directory,runner):
         old=json.loads(path.read_text(encoding='utf-8'))
         if old.get('source_hash')!=source_hash or old.get('settings_hash')!=job.row['settings_hash']: raise SourceError('보관 뉴스 대본의 자료·설정 연결이 바뀌었습니다.')
         return validate_plan(old['plan'],sources,settings)
-    minimum=settings['target_seconds']*(3 if settings['language']=='ko' else 4)
-    maximum=settings['target_seconds']*(5 if settings['language']=='ko' else 7)
+    minimum=round(settings['target_seconds']*(7.4 if settings['language']=='ko' else 4))
+    maximum=round(settings['target_seconds']*(8.6 if settings['language']=='ko' else 7))
     context={'settings':settings,'sources':sources,'narration_budget':{
         'minimum_characters':minimum,'maximum_characters':maximum,
         'recommended_characters':round((minimum+maximum)/2),
@@ -40,10 +40,10 @@ def prepare_plan(job,sources,directory,runner):
         'Create chapter 0 introduction, chapters 1-4 substantive explanation and chapter 5 conclusion, in that order. '
         'Each scene is one readable idea with 1-3 points for a native landscape 1920x1080 information graphic. '
         'Use briefing, timeline or compare layouts. No generated event images, copied screenshots or unlicensed article images/video. No BGM/SFX in this version. '
-        'Budget target_seconds at natural speed, about 3-5 Korean or 4-7 Japanese characters per second; use about .17 seconds between actual utterances. '
+        'Budget target_seconds at natural speed, about 8 Korean or 4-7 Japanese characters per second INCLUDING spaces and punctuation; use about .17 seconds between actual utterances. The Korean rate is calibrated from a real 1491-character, 184.84-second recording using this production voice. '
         'The numeric narration_budget is mandatory: total narration text length, INCLUDING spaces and punctuation, must stay between minimum_characters and maximum_characters. '
         'Aim near recommended_characters, with ample room below the maximum. Split that budget across scenes before writing; do not spend the whole budget on every chapter. '
-        'When proposed_plan_for_repair is supplied, shorten that actual draft using repair_feedback while preserving supported facts, citations and all six chapters. '
+        'When proposed_plan_for_repair is supplied, repair that actual draft using repair_feedback while preserving supported facts, citations and all six chapters. Expand only through source-supported explanation when below the minimum; condense when above the maximum. '
         'Plan 10-45 seconds per scene, 6-180 scenes total. Each narration max350 chars, headline max44, point max65. '
         'Return {title:string, scenes:[{chapter:0|1|2|3|4|5,text:string,headline:string,graphic:"briefing"|"timeline"|"compare",points:[string],citations:[{source_id:string,quote:string}],footage_source_id:null}], quality_notes:[string]}. '
         'Every narrated or displayed factual assertion must be supported by 1-3 citations per scene: exact contiguous 12-600 character excerpts present in supplied bodies. '

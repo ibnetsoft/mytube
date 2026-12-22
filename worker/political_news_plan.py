@@ -23,7 +23,8 @@ def validate_plan(plan,sources,settings):
             quote=c.get('quote','')
             if not source or not isinstance(quote,str) or not 12<=len(quote)<=600 or re.sub(r'\s+','',quote) not in re.sub(r'\s+','',source['text']):raise SourceError('뉴스 근거 인용이 실제 원문과 일치하지 않습니다.')
         if s.get('footage_source_id') is not None and s['footage_source_id'] not in {c['source_id'] for c in s['citations']}:raise SourceError('자료영상은 같은 장면의 원문에 연결해야 합니다.')
-    if sum(len(s['text']) for s in scenes)>settings['target_seconds']*(5 if settings['language']=='ko' else 7):raise SourceError('목표 길이에 비해 설명이 깁니다.')
+    rate=8.6 if settings.get('contract')=='news_longform/v1' and settings['language']=='ko' else (5 if settings['language']=='ko' else 7)
+    if sum(len(s['text']) for s in scenes)>settings['target_seconds']*rate:raise SourceError('목표 길이에 비해 설명이 깁니다.')
     if not isinstance(plan.get('quality_notes'),list) or any(not isinstance(v,str) for v in plan['quality_notes']):raise SourceError('뉴스 검토 기록을 확인하세요.')
     return plan
 

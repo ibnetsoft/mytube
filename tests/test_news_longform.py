@@ -14,13 +14,13 @@ from worker.public_product_source import _address,ProductSourceError
 SETTINGS={'contract':'news_longform/v1','source_urls':['https://news.example.org/article'],'topic':'기술 시험','language':'ko','target_seconds':300,'as_of':'2026-12-22','visual_mode':'graphics','style':'briefing','music':'none','publish':'save_only','output_format':{'version':1,'mode':'longform','aspect_ratio':'16:9'}}
 BODY='이 자료는 뉴스가 아닌 기술 검증용 가상 원문입니다. 출처와 작성일, 실제 녹음 시계와 영상의 연결을 시험합니다. '*40
 def source(): return {'id':'fixture','url':SETTINGS['source_urls'][0],'title':'기술 시험 원문','published_at':'2026-12-22','text':BODY,'license':None,'media_url':None}
-def plan(): return {'title':'뉴스 롱폼 기술 시험','quality_notes':['실제 뉴스 제작이나 실제 내레이션 청취 시험이 아닙니다.'],'scenes':[{'chapter':i,'text':('가상 자료의 원문과 설명, 출처를 연결하는 기술 검증 문장입니다. '*6)[:180],'headline':'기술 검증 화면 '+str(i+1),'points':['실제 뉴스가 아닌 가상 자료입니다.','원문·발화·가로 영상 연결 시험'],'graphic':'briefing','citations':[{'source_id':'fixture','quote':BODY[:55]}],'footage_source_id':None} for i in range(6)]}
+def plan(): return {'title':'뉴스 롱폼 기술 시험','quality_notes':['실제 뉴스 제작이나 실제 내레이션 청취 시험이 아닙니다.'],'scenes':[{'chapter':i,'text':('가상 자료의 원문과 설명, 출처를 연결하는 기술 검증 문장입니다. '*10)[:330],'headline':'기술 검증 화면 '+str(i+1),'points':['실제 뉴스가 아닌 가상 자료입니다.','원문·발화·가로 영상 연결 시험'],'graphic':'briefing','citations':[{'source_id':'fixture','quote':BODY[:55]}],'footage_source_id':None} for i in range(6)]}
 
 class NewsSourcesTests(unittest.TestCase):
     def test_length_repair_receives_actual_count_budget_and_rejected_draft(self):
         valid=plan();valid['scenes'].append(copy.deepcopy(valid['scenes'][-1]))
         rejected=copy.deepcopy(valid)
-        for s in rejected['scenes']:s['text']=('길이 보완 시험 원문입니다. '*20)[:230]
+        rejected['scenes'].append(copy.deepcopy(rejected['scenes'][-1]))
         observations=[]
         class Runner:
             def _stage(self,identity,name,context,task):
@@ -34,9 +34,14 @@ class NewsSourcesTests(unittest.TestCase):
             result=prepare_plan(TestJob(),[source()],folder,Runner())
         self.assertEqual(result['scenes'],valid['scenes'])
         feedback=observations[1]
-        self.assertEqual(feedback['narration_budget']['maximum_characters'],1500)
-        self.assertIn('1610',feedback['repair_feedback'])
+        self.assertEqual(feedback['narration_budget']['minimum_characters'],2220)
+        self.assertEqual(feedback['narration_budget']['maximum_characters'],2580)
+        self.assertIn('2640',feedback['repair_feedback'])
         self.assertEqual(feedback['proposed_plan_for_repair'],rejected)
+    def test_actual_voice_clock_rejects_three_minute_result_before_render(self):
+        job=NewsLongformJob({'id':'test','settings':SETTINGS},None)
+        with self.assertRaises(SourceError):job.validate_voice_duration({'timeline':[{'end':184.838}]})
+        job.validate_voice_duration({'timeline':[{'end':300}]})
     def test_publisher_body_and_jsonld_are_selected_without_navigation(self):
         html='<html><head><meta property="og:title" content="기술 시험"><meta property="article:published_time" content="2026-12-22T10:00:00+09:00"></head><nav>원문 밖 광고</nav><article><div id="dic_area">'+BODY+'<aside>관련 광고</aside></div></article></html>'
         record=extract_article(html,SETTINGS['source_urls'][0]);self.assertEqual(record['published_at'],'2026-12-22');self.assertNotIn('광고',record['text']);self.assertIsNone(record['media_url'])
@@ -102,7 +107,7 @@ class ExistingPipelineTests(unittest.TestCase):
             def bridge(self,directory,action,**kw):
                 stages.append(action)
                 if action=='register':self.row['project_id']='test-project'
-                if action=='voice':return {'audio_sha256':'a'*64}
+                if action=='voice':return {'audio_sha256':'a'*64,'timeline':[{'end':300}]}
                 return {'project_id':'test-project'}
             def process(self,*args,**kwargs):return b'',b''
         with tempfile.TemporaryDirectory() as folder:

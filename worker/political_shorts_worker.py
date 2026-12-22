@@ -87,6 +87,7 @@ def execute(job,home=None,runner=None):
         job.row=job.store.request('GET',job.queue,params={'id':'eq.'+job.row['id'],'lease_token':'eq.'+job.row['lease_token'],'select':'*'})[0][0]
     job.stage('voice','내레이션 생성·선택 녹음과 발화 시계 연결 중')
     voice=job.bridge(directory,'voice');audio=acquire_audio(job,voice,directory)
+    if hasattr(job,'validate_voice_duration'):job.validate_voice_duration(voice)
     job.stage('visuals','사용 가능한 공공영상 확인 · 장면별 자체 그래픽 준비 중')
     media={};notes=[]
     if settings['visual_mode']=='public_or_graphics':

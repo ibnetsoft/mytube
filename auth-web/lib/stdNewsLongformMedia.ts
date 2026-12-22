@@ -38,7 +38,7 @@ export async function newsLongformMedia(input:any){
  const audio=await read(db.from('std_project_assets').select('metadata').eq('id',project.progress_payload.tts_asset_id).eq('project_id',project.id).single())
  if(audio.metadata.sha256!==r.audio_sha256)throw Error('선택한 뉴스 녹음이 변경되었습니다.')
  const info=foreignMp4Info(bytes,'landscape');if(info.duration_seconds>5400||Math.abs(info.duration_seconds-r.duration)>.15)throw Error('뉴스 최종 영상의 실제 길이를 확인하세요.')
- if(info.duration_seconds<j.settings.target_seconds*.65||info.duration_seconds>j.settings.target_seconds*1.5)throw Error('실제 녹음 길이가 목표 분량과 크게 다릅니다. 녹음·출력 후보를 보존했으니 기사 근거와 분량을 확인하세요.')
+ if(info.duration_seconds<j.settings.target_seconds*.9||info.duration_seconds>j.settings.target_seconds*1.1)throw Error('실제 녹음 길이가 목표 분량의 허용 범위(±10%)를 벗어났습니다. 녹음·출력 후보를 보존했으니 기사 근거와 분량을 확인하세요.')
  for(const v of r.visuals){if(!['graphic','public_video'].includes(v.kind))throw Error('뉴스 화면 유형을 확인하세요.');if(v.kind==='public_video'){const source=j.sources.find((s:any)=>s.id===v.source_id);if(j.settings.visual_mode==='graphics'||!source||!['KOGL-0','KOGL-1'].includes(source.license)||source.license!==v.license||!source.license_evidence||!/^[a-f0-9]{64}$/.test(v.source_sha256))throw Error('공공영상의 실제 이용 근거를 확인하세요.')}}
  const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/news-longform/${r.sha256}.mp4`,data:bytes,contentType:'video/mp4'})
  if(sha(await downloadGcsObject({bucket:stored.bucket,objectPath:stored.path}))!==r.sha256)throw Error('저장된 뉴스 MP4 재조회 해시가 다릅니다.')
