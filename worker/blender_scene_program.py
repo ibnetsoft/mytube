@@ -77,7 +77,7 @@ def build(spec):
             o.keyframe_insert('scale',frame=1);o.keyframe_insert('location',frame=1)
             o.scale=target;o.location.z=center;o.keyframe_insert('scale',frame=max(2,int(scene.frame_end*.55)))
             o.keyframe_insert('location',frame=max(2,int(scene.frame_end*.55)))
-            text('Value '+str(i),format(b['value'],',g'),x,-1.15+h,.24,align='CENTER',maximum=step*.85)
+            text('Value '+str(i),str(b['value']),x,-1.15+h,.24,align='CENTER',maximum=step*.85)
             text('Label '+str(i),b['label'],x,-2.05,.23,align='CENTER',maximum=step*.9)
         if features:text('Chart context',features[0],left,-2.85,.23,mat=muted,maximum=usable)
     scene.frame_set(1)
