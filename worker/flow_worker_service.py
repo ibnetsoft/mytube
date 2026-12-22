@@ -31,8 +31,16 @@ def main():
         import worker_config  # Load the selected server env before querying settings.
         from worker.script_worker_store import ScriptStore
         load_shopping_storage(ScriptStore())
+    portrait_stop=None
+    if args.apparel_only and not args.once and args.env_file:
+        import threading
+        from worker.portrait_render_lifecycle import supervise
+        portrait_stop=threading.Event()
+        threading.Thread(target=supervise,args=(args.project_root,args.env_file,portrait_stop),daemon=True).start()
     sys.argv=['flow-worker','--provider','flow','--script-root',str(args.project_root.resolve()),
         *(['--apparel-only'] if args.apparel_only else []),*([] if args.once else ['--loop'])]
-    consume()
+    try:consume()
+    finally:
+        if portrait_stop is not None:portrait_stop.set()
 
 if __name__=='__main__':main()
