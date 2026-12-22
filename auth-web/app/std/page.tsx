@@ -53,7 +53,6 @@ import { projectListScope, readProjectListSnapshot, writeProjectListSnapshot, cl
 import StdSpeakerCoordinates from '@/components/StdSpeakerCoordinates'
 import { subtitleTtsReadiness } from '@/lib/stdTtsReadiness'
 import StdTtsReadinessNotice from '@/components/StdTtsReadinessNotice'
-import SpeechTimingNotes from '@/components/SpeechTimingNotes'
 import ShoppingEditorialSummary from '@/components/ShoppingEditorialSummary'
 import {selectedShoppingEditorial} from '@/lib/stdShoppingEditorial'
 import StdNonverbalPlan from '@/components/StdNonverbalPlan'
@@ -9867,19 +9866,9 @@ export default function StdPortalPage() {
                             )}
                         </div>
                     )}
-                    {selectedProject && projectOutputFormat.mode === 'shorts' && ['script_plan','script_gen','image_gen','subtitle_vrew'].includes(currentNav) &&
-                        <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
                     {selectedProject && currentNav === 'thumbnail' && portraitOutput &&
                         <StdShortsCoverEditor key={`shorts-cover-${selectedProject.project.id}`} project={selectedProject.project} scenes={selectedProject.scenes} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,shorts_cover_design:data.shorts_cover_design},progress_payload:{...previous.project.progress_payload,shorts_cover_completed:data.shorts_cover_completed}}}:previous)}/>}
                     {selectedProject && currentNav==='render' && <ShoppingEditorialSummary project={selectedProject.project}/>}
-                    {selectedProject && ['tts', 'subtitle_vrew', 'render'].includes(currentNav) && (currentNav==='render'&&selectedShoppingEditorial(selectedProject.project)?<details className="mb-4 text-xs text-slate-400"><summary className="cursor-pointer">보존한 원본 제작 자료의 타이밍 안내</summary><SpeechTimingNotes
-                        projectId={selectedProject.project.id} headers={authedJsonHeaders}
-                        audioId={selectedProject.project.progress_payload?.tts_asset_id || selectedProject.project.project_payload?.subtitle_source_audio_id}
-                        sourceVersion={String(selectedProject.project.updated_at || '')}/></details>:<SpeechTimingNotes
-                        projectId={selectedProject.project.id}
-                        headers={authedJsonHeaders}
-                        audioId={selectedProject.project.progress_payload?.tts_asset_id || selectedProject.project.project_payload?.subtitle_source_audio_id}
-                        sourceVersion={String(selectedProject.project.updated_at || '')} />)}
                     {/* [자막 생성 탭 (유저앱 subtitle_gen.html과 100% 동일 구현)] */}
                     {selectedProject && currentNav === 'image_gen' && <StdHorizontalWebtoonMode project={selectedProject.project} headers={authedJsonHeaders} onSaved={()=>openProject(selectedProject.project.id,undefined,undefined,true)}/>}
                     {selectedProject && isNonverbalProject(selectedProject.project) && ['script_plan','script_gen','tts','subtitle_vrew'].includes(currentNav) && <StdNonverbalPlan project={selectedProject.project} headers={authedJsonHeaders} locale={currentLocale} onApplied={() => void openProject(selectedProject.project.id, undefined, undefined, true)} />}
@@ -14206,6 +14195,8 @@ export default function StdPortalPage() {
                                                         }
                                                     }} />}
                                         </section>
+                                        {selectedProject && projectOutputFormat.mode === 'shorts' &&
+                                            <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
                                         {/* (1) 내 추천 코드 & 추천 링크 카드 (보라색 강조) */}
                                         <div className="rounded-2xl border border-purple-500/30 bg-purple-500/10 p-5 shadow-lg space-y-4">
                                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-purple-500/20 pb-3">
