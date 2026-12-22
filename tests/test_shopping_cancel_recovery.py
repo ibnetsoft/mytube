@@ -3,7 +3,7 @@ from worker.shopping_cancel_recovery import reconcile_cancelled_reservation
 
 
 def fixture():
- rid='11111111-1111-4111-8111-111111111111';jid=uuid.uuid5(uuid.UUID(rid),'1').hex
+ rid='11111111-1111-4111-8111-111111111111';jid=uuid.uuid5(uuid.UUID(rid),'shopping-plan').hex
  job={'id':jid,'worker_id':'shopping-worker','ai_chat_request_id':rid,'ai_chat_attempt':1,'ai_chat_owner':'qa@example.invalid','status':'running','storage_revision':14}
  bundle={'job':job,'candidate':{'script':'preserved','images':['original']}}
  request={'state':'cancelled','attempt':1,'runtime':{'tasks':{rid:{'_execution_stopped':True}}}}

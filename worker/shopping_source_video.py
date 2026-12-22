@@ -105,7 +105,8 @@ def prepare_plan(report,videos,photos,runner,identity,request,_attempt=0):
         'If rejected_interval_attempts is present, independently re-inspect the actual samples and select different, shorter, fully matching intervals away from the observed mismatch/transition; use photos for the rejected shots. '
         'Never approve a rejected interval unchanged or override uncertainty merely to include video. If no matching interval is supported, return use_original_video=false.')
     if value.get('use_original_video') is not True:
-        report['source_video_selection'].update(state='rejected',reason=str(value.get('reason','상품·옵션 일치 확인 실패'))[:800]);return False
+        report['source_video_selection'].update(state='rejected',reason=str(value.get('reason','상품·옵션 일치 확인 실패'))[:800])
+        return recover_reviewed_window(report,videos,photos,runner,identity,request)
     shots=value.get('shots');used={};result=[]
     if not isinstance(shots,list) or len(shots)!=count:raise ValueError('원본 영상 컷 수가 다릅니다.')
     for i,s in enumerate(shots):
@@ -150,13 +151,77 @@ def prepare_plan(report,videos,photos,runner,identity,request,_attempt=0):
         attempts.append({'reason':reason,'intervals':[{'source_video_sha256':s['source_video']['sha256'],'start_seconds':s['source_video']['start_seconds'],'end_seconds':s['source_video']['end_seconds']} for s in result if s.get('source_video')]})
         if _attempt<2:
             return prepare_plan(report,videos,photos,runner,identity,request,_attempt+1)
-        report['source_video_selection'].update(state='rejected',reason=reason);return False
+        report['source_video_selection'].update(state='rejected',reason=reason)
+        return recover_reviewed_window(report,videos,photos,runner,identity,request)
     for shot in result:
         if shot.get('source_video'):shot['source_video']['interval_review']={'passed':True,'evidence':review['evidence'],'source_video_sha256':shot['source_video']['sha256'],'start_seconds':shot['source_video']['start_seconds'],'end_seconds':shot['source_video']['end_seconds']}
     report['shopping_product_visual_plan']={'contract':CONTRACT,'strategy':'original_video_first','shots':result,'quality_notes':value.get('quality_notes',[]),'product_fingerprint':report['input_fingerprint']}
     report['shopping_shot_scope']={'contract':'shopping_shot_scope/v1','image_count':count}
     report['automatic_media']={'product_views':{},'referenced_image_paths':list(dict.fromkeys(s['source']['local_file'] for s in result)),'quality_notes':value.get('quality_notes',[])}
     report['source_video_selection'].update(state='selected',selected_video_shots=sum(bool(s.get('source_video')) for s in result),reason=str(value.get('reason',''))[:800])
+    return True
+
+
+def recover_reviewed_window(report,videos,photos,runner,identity,request):
+    """Find an independently reviewed small interval; never force an uncertain trim."""
+    from worker.shopping_product_visuals import prepare_plan as prepare_photos,frame_original
+    from PIL import Image
+    windows=[]
+    for video in videos:
+        length=video['duration_seconds']
+        if length<1:continue
+        starts=list(range(math.floor(length)))
+        if len(starts)>12:starts=sorted(set(round(i*(len(starts)-1)/11) for i in range(12)))
+        for start in starts:
+            if start+1>length:continue
+            windows.append({'id':f'window-{len(windows)+1}','video':video,'start_seconds':float(start),'end_seconds':float(start+1)})
+            if len(windows)>=12:break
+        if len(windows)>=12:break
+    accepted=[];evidence=[]
+    for offset in range(0,len(windows),6):
+        batch=windows[offset:offset+6];paths=[];descriptions=[]
+        for window in batch:
+            samples=[]
+            for j,delta in enumerate((0.,.5,.95)):
+                target=Path(window['video']['local_file']).with_name(window['id']+f'-frame-{j}.png')
+                sha=frame_at(window['video']['local_file'],window['start_seconds']+delta,target)
+                paths.append(str(target.resolve()));samples.append({'seconds':window['start_seconds']+delta,'sha256':sha})
+            descriptions.append({k:v for k,v in window.items() if k!='video'}|{'source_video_sha256':window['video']['sha256'],'samples':samples})
+        review=runner._stage('shopping-'+identity,'shopping_detail_original_video_window_review',
+            {'product':report['product'],'windows':descriptions,'previous_rejection':report['source_video_selection'].get('reason'),
+             '_local_image_paths':[p['local_file'] for p in photos]+paths},
+            'Compare the attached actual selected-product photos, then three ordered actual frames for EACH labelled one-second window. '
+            'Return {windows:[{id:string,passed:boolean,evidence:string}]}, exactly one result for every window ID. '
+            'Pass only when ALL three frames visibly match the selected product/design/color, without a transition to another variant or unsupported demonstration. '
+            'Reject uncertain reflection/color or an unreadable product; do not infer from filenames, prior plans or the desire to include video. Preserve original captions/branding. This is visual source review, not audio review.')
+        rows=review.get('windows')
+        if not isinstance(rows,list) or not all(isinstance(r,dict) for r in rows) or len(rows)!=len(batch) or {r.get('id') for r in rows}!={w['id'] for w in batch}:continue
+        for window in batch:
+            row=next(r for r in rows if r.get('id')==window['id'])
+            if row.get('passed') is True and isinstance(row.get('evidence'),str) and row['evidence'].strip():
+                accepted.append(window|{'evidence':row['evidence']});evidence.append({'window_id':window['id'],'source_video_sha256':window['video']['sha256'],'start_seconds':window['start_seconds'],'end_seconds':window['end_seconds'],'evidence':row['evidence']})
+    report['source_video_selection']['window_review']={'examined':min(len(windows),offset+6) if windows else 0,'accepted':evidence}
+    if not accepted:return False
+    # The existing independent photo storyboard review supplies all other cuts.
+    plan=prepare_photos(report,photos,runner,identity,request)
+    runs=[]
+    for window in accepted:
+        if runs and runs[-1]['video']['sha256']==window['video']['sha256'] and abs(runs[-1]['end_seconds']-window['start_seconds'])<.001:
+            runs[-1]['end_seconds']=window['end_seconds'];runs[-1]['evidence']+=' '+window['evidence']
+        else:runs.append(copy.deepcopy(window))
+    chosen=max(runs,key=lambda w:w['end_seconds']-w['start_seconds']);video=chosen['video'];slot=min(1,len(plan['shots'])-1)
+    target=Path(video['local_file']).with_name('approved-native-window.png');sha=frame_at(video['local_file'],chosen['start_seconds'],target)
+    with Image.open(target) as image:w,h=image.size
+    box={'x':0,'y':0,'width':w,'height':h};framed=hashlib.sha256(frame_original(target.read_bytes(),box)).hexdigest()
+    interval={k:video[k] for k in ('url','sha256','width','height','duration_seconds')}
+    interval.update(start_seconds=chosen['start_seconds'],end_seconds=chosen['end_seconds'],reviewed=True,source_evidence=chosen['evidence'],
+        interval_review={'passed':True,'method':'actual_window_frames','evidence':chosen['evidence'],'source_video_sha256':video['sha256'],'start_seconds':chosen['start_seconds'],'end_seconds':chosen['end_seconds']})
+    plan['shots'][slot]={'scene_number':slot+1,'scene_id':'product_'+str(slot+1),'source':{'id':slot+1,'local_file':str(target.resolve()),'sha256':sha,'source_url':video['url']},
+        'source_sha256':sha,'source_box':box,'source_evidence':chosen['evidence'],'label':'원본 영상 · 상품 구조','ai_video':False,'camera':{'kind':'push_in'},'framed_sha256':framed,
+        'frame_review':{'passed':True,'source_sha256':sha,'framed_sha256':framed,'evidence':chosen['evidence']},'source_video':interval}
+    plan['strategy']='original_video_first'
+    report['automatic_media']['referenced_image_paths']=list(dict.fromkeys(s['source']['local_file'] for s in plan['shots']))
+    report['source_video_selection'].update(state='selected',selected_video_shots=1,reason='An actual one-second window passed source-product comparison; the remaining shots use the independently reviewed source-photo storyboard.')
     return True
 
 

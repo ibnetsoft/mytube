@@ -10,7 +10,7 @@ def reconcile_cancelled_reservation(store,job,record):
     prior=rows[0];source=prior.get('job_record') or {};rid=source.get('ai_chat_request_id');attempt=source.get('ai_chat_attempt')
     if str(source.get('ai_chat_owner','')).lower()!=owner or type(attempt) is not int:return False
     try:
-        expected=uuid.uuid5(uuid.UUID(rid),str(attempt)).hex
+        expected=uuid.uuid5(uuid.UUID(rid),'shopping-plan').hex
     except (ValueError,TypeError,AttributeError):return False
     if prior['id']!=expected:return False
     requests,_=store.request('GET','std_ai_chat_requests',params={'select':'state,attempt,runtime','id':'eq.'+rid,'owner_email':'eq.'+owner,'limit':'1'})

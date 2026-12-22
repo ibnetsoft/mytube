@@ -62,6 +62,7 @@ def test_interval_review_rejects_a_different_variant_before_the_plan_can_use_it(
  class Runner:
   def _stage(self,identity,stage,context,task):
    if stage=='shopping_detail_original_video_edit_plan':return {'use_original_video':True,'reason':'candidate','shots':[{'source_id':'video-1','start_seconds':0.,'end_seconds':1.,'source_evidence':'candidate pattern','label':'detail'}]}
+   if stage=='shopping_detail_original_video_window_review':return {'windows':[{'id':w['id'],'passed':False,'evidence':'wrong variant'} for w in context['windows']]}
    assert stage=='shopping_detail_original_video_interval_review' and len(context['_local_image_paths'])>=4
    return {'passed':False,'evidence':'different product color'}
  report={'product':{'name':'test'},'input_fingerprint':'fixture','source_video_selection':{'state':'ready'}}
@@ -91,3 +92,27 @@ def test_failed_interval_is_replanned_from_actual_feedback_and_independently_rev
  assert report['source_video_selection']['state']=='selected'
  selected=report['shopping_product_visual_plan']['shots'][0]['source_video']
  assert selected['start_seconds']==2. and selected['interval_review']['passed']
+
+
+def test_reviewed_window_recovery_uses_only_passed_frames_and_keeps_photo_storyboard(media,tmp_path,monkeypatch):
+ from worker.shopping_source_video import recover_reviewed_window
+ from worker import shopping_product_visuals
+ source,image,spec,fetcher=media
+ video={'id':'video-1','local_file':str(source),'url':'https://media.example.com/product.mp4','sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'duration_seconds':4.,'width':320,'height':240,'samples':[]}
+ photo={'id':1,'local_file':str(image),'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+ def photo_plan(report,*args):
+  report['shopping_product_visual_plan']={'strategy':'product_originals','shots':[{'scene_number':1,'scene_id':'product_1','source':photo},{'scene_number':2,'scene_id':'product_2','source':photo}]}
+  report['automatic_media']={'referenced_image_paths':[str(image)]}
+  return report['shopping_product_visual_plan']
+ monkeypatch.setattr(shopping_product_visuals,'prepare_plan',photo_plan)
+ class Runner:
+  def _stage(self,identity,stage,context,task):
+   assert stage=='shopping_detail_original_video_window_review'
+   assert all(Path(p).is_file() for p in context['_local_image_paths'])
+   return {'windows':[{'id':w['id'],'passed':w['start_seconds'] in (1.,2.),'evidence':'actual matching window' if w['start_seconds'] in (1.,2.) else 'different variant'} for w in context['windows']]}
+ report={'product':{'name':'fixture'},'input_fingerprint':'fixture','source_video_selection':{'state':'rejected'}}
+ assert recover_reviewed_window(report,[video],[photo],Runner(),'fixture',{'web_brief':{'shopping_automation':{'target_seconds':10}}})
+ plan=report['shopping_product_visual_plan'];assert plan['strategy']=='original_video_first'
+ assert plan['shots'][0]['source']==photo
+ selected=plan['shots'][1]['source_video'];assert selected['start_seconds']==1. and selected['end_seconds']==3.
+ assert selected['interval_review']['method']=='actual_window_frames'
