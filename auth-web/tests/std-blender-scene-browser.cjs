@@ -1,0 +1,39 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),http=require('http'),crypto=require('crypto');
+const {chromium}=require('playwright'),esbuild=require('esbuild');
+test('Browser submits a scene and verifies the actual MP4 before applying it',async()=>{
+ const receipt=JSON.parse(fs.readFileSync('D:/AIRTools/blender-jobs/smoke-receipt.json','utf8')),bytes=fs.readFileSync(process.env.AIR_BLENDER_BROWSER_VIDEO||receipt.product),sha=crypto.createHash('sha256').update(bytes).digest('hex');
+ const bundle=await esbuild.build({entryPoints:[path.join(__dirname,'fixtures/blender-scene.tsx')],bundle:true,write:false,format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"test"'},alias:{'@':path.resolve(__dirname,'..')},logLevel:'silent'});
+ const cssDirectory=path.resolve(__dirname,'../.next/static/css');
+ const css=fs.readdirSync(cssDirectory).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDirectory,f),'utf8')).join('\n');
+ const requests=[];let job=null,online=false;
+ const server=http.createServer(async(req,res)=>{
+  if(req.url==='/bundle.js'){res.setHeader('Content-Type','application/javascript');return res.end(bundle.outputFiles[0].contents)}
+  if(req.url==='/video.mp4'){res.setHeader('Content-Type','video/mp4');return res.end(bytes)}
+  if(req.url.startsWith('/api/')){
+   assert.equal(req.headers.authorization,'Bearer fixture-only');res.setHeader('Content-Type','application/json');
+   if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;const b=JSON.parse(body);requests.push(b);
+    if(b.action==='generate')job={id:'job',scene_number:1,title:b.settings.title,status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job'};
+    if(b.action==='apply'){assert.equal(b.sha256,sha);assert.equal(b.actual_playback_reviewed,true);job.status='completed'}
+    return res.end(JSON.stringify({job}));
+   }
+   return res.end(JSON.stringify({editable:true,worker_online:online,director_ready:false,jobs:job?[job]:[]}));
+  }
+  res.setHeader('Content-Type','text/html');res.end('<html><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><style>'+css+'</style><div id="root"></div><script src="/bundle.js"></script></html>');
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:900,height:1100}});await page.goto(`http://127.0.0.1:${server.address().port}`);await page.locator('summary').click();
+  await page.getByLabel('제목',{exact:true}).fill('테스트 제품');await page.getByLabel('확인된 특징·설명').fill('입력한 제품 사진 유지\n확정 음성 길이 유지');
+  assert.equal(await page.getByRole('button',{name:'장면 영상 제작'}).isDisabled(),true);
+  assert.equal(await page.getByLabel('아스트라 6.3으로 특징과 강조색 선택').isDisabled(),true);
+  online=true;await page.waitForFunction(()=>document.querySelector('button')?.disabled===false,{timeout:15000});
+  await page.getByRole('button',{name:'장면 영상 제작'}).click();
+  const apply=page.getByRole('button',{name:'검수한 영상을 장면에 적용'});await apply.waitFor();assert.equal(await apply.isDisabled(),true);
+  const video=page.locator('video');await video.evaluate(v=>v.play());await page.getByLabel('전체 영상을 재생하고 제품·문구·수치·움직임을 확인했습니다.').check({timeout:15000});
+  await apply.click();await page.getByTestId('applied').filter({hasText:'applied=1'}).waitFor();
+  assert.deepEqual(requests.map(r=>r.action),['generate','apply']);
+  fs.writeFileSync('D:/AIRTools/blender-jobs/browser-playback-receipt.json',JSON.stringify({sha256:sha,actual_playback_ended:true,fixture_api:true,requests:requests.map(r=>r.action)},null,2));
+  fs.mkdirSync('D:/AIRTools/blender-jobs/browser-evidence',{recursive:true});await page.screenshot({path:'D:/AIRTools/blender-jobs/browser-evidence/desktop.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);await page.screenshot({path:'D:/AIRTools/blender-jobs/browser-evidence/mobile.png',fullPage:true});
+ }finally{await browser.close();await new Promise(r=>server.close(r))}
+});
