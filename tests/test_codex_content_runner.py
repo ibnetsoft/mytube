@@ -39,6 +39,25 @@ def test_cli_config_resolves_installed_windows_command(monkeypatch):
     assert runner_module.CodexContentConfig.from_environment().executable=='C:/installed/codex.CMD'
 
 
+def test_news_text_evidence_review_does_not_require_future_artwork_or_clock(monkeypatch,tmp_path):
+    monkeypatch.setattr(runner_module,'PROJECT_ROOT',tmp_path)
+    monkeypatch.setattr(runner_module,'OUTPUT_DIR',tmp_path/'worker-output')
+    context={'settings':{'language':'ko'},'sources':[{'id':'news','text':'실제 기사 근거'}],'proposed_plan':{'title':'한국어 해설'}}
+    def fake_run(command,**kwargs):
+        prompt=kwargs['stdin'].read().decode('utf-8')
+        assert 'TEXT-ONLY preproduction news stage' in prompt
+        assert 'do not reject for absent future media' in prompt
+        assert 'Use only the attached actual artwork, immutable subtitle clock' not in prompt
+        for feature in ('shell_tool','view_image','computer_use','browser_use','image_generation','multi_agent','apps','plugins'):
+            assert feature in command
+        response=pathlib.Path(command[command.index('--output-last-message')+1])
+        response.write_text(json.dumps({'supported':True,'issues':[],'quality_notes':[]}),encoding='utf-8')
+        return subprocess.CompletedProcess(command,0)
+    monkeypatch.setattr(runner_module.subprocess,'run',fake_run)
+    runner=runner_module.CodexStagedContentRunner(runner_module.CodexContentConfig('codex','',60))
+    assert runner._stage('news-fixture','video_toon_foreign_news_longform_review_0',context,'Review supplied source claims.')['supported'] is True
+
+
 def test_required_video_scene_count_is_clamped_to_generated_scenes():
     assert runner_module._required_video_scene_count({"required_video_scene_count": 24}) == 24
     assert runner_module._required_video_scene_count({"required_video_scene_count": 24}, 20) == 20

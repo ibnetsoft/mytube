@@ -54,7 +54,8 @@ def prepare_plan(job,sources,directory,runner):
         try:
             validate_plan(plan,sources,settings)
             review=runner._stage('news-longform-'+job.row['id'],'video_toon_foreign_news_longform_review_'+str(attempt),{**context,'proposed_plan':plan},
-                'Audit every narrated and displayed claim against supplied article bodies and exact citations. Check chronology, attribution, uncertainty, translation and chapter repetition. '
+                'This is a text-only preproduction evidence audit. Audit every proposed narration, headline and graphic point against supplied article bodies and exact citations. Check chronology, attribution, uncertainty, translation and chapter repetition. '
+                'Artwork, audio, rendered subtitles and an immutable clock are not produced yet and are not inputs or approval requirements here. Do not reject because those later-stage artifacts are absent. '
                 'Return {supported:boolean,issues:[string],quality_notes:[string]}. Reject unsupported claims and misleading context. Do not claim independent verification or audio/output review.')
             if review.get('supported') is not True or not isinstance(review.get('issues'),list) or not isinstance(review.get('quality_notes'),list) or any(not isinstance(n,str) for n in review.get('issues',[])+review.get('quality_notes',[])):
                 raise SourceError('뉴스 근거 대조를 통과하지 못했습니다: '+'; '.join(str(n) for n in review.get('issues',[]))[:600])
