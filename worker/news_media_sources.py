@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 from worker.public_product_source import fetch_product_page,fetch_product_video,fetch_product_image,fetch_product_json,ProductSourceError
 from worker.foreign_shorts_source import SourceError,digest
 from worker.political_news_plan import fingerprint
+from worker.news_public_archive import archive_candidates,commons_candidates,download_preview
 
 POLICY='https://www.nasa.gov/nasa-brand-center/images-and-media/'
 ASSET_HOSTS={'assets.science.nasa.gov','images-assets.nasa.gov','science.nasa.gov','www.nasa.gov'}
@@ -57,6 +58,13 @@ def collect_media(sources,settings,directory,check=lambda:None):
             u=urljoin(s['url'],a['href'])
             if nasa_page(u) and '/mission/' in u:pages.append((u,s['id']))
     pages=[(u,sources[0]['id']) for u in settings.get('media_source_urls',[])]+pages[:2]
+    if not settings.get('media_source_urls') and any('국회' in s.get('title','')+' '+s.get('text','') for s in sources):
+        # A small, item-licensed contextual library, not footage of today's vote.
+        pages=[(u,sources[0]['id']) for u in [
+            'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=2056335',
+            'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=2102228',
+            'https://commons.wikimedia.org/wiki/File:Seoul-National.Assembly-01.jpg',
+            'https://commons.wikimedia.org/wiki/File:Seoul-National.Assembly-02.jpg']]+pages
     # Discover the publisher's own downloadable media pages before asking for hints.
     # A search hit is a candidate page, never a rights/relevance approval.
     if not settings.get('media_source_urls'):
@@ -74,6 +82,10 @@ def collect_media(sources,settings,directory,check=lambda:None):
             except (ProductSourceError,ValueError,TypeError):notes.append('공식 자료화면 검색을 확인하지 못했습니다. 참고 URL을 추가할 수 있습니다.')
     for i,(url,source_id) in enumerate(list(dict.fromkeys(pages))[:7]):
         check()
+        if urlsplit(url).hostname=='commons.wikimedia.org':
+            candidates+=commons_candidates(url,source_id);continue
+        if urlsplit(url).hostname=='nanuri.ktv.go.kr':
+            r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=archive_candidates(r['html'],r['source']['final_url'],source_id);continue
         if not nasa_page(url):notes.append('현재 자동 권리 확인 공급자가 지원하지 않는 참고 페이지: '+url);continue
         try:
             r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=nasa_candidates(r['html'],r['source']['final_url'],source_id)
@@ -95,8 +107,10 @@ def collect_media(sources,settings,directory,check=lambda:None):
                     if urlsplit(u).hostname!='images-assets.nasa.gov':continue
                     candidates.append({'url':u,'page_url':url,'source_id':sources[0]['id'],'kind':'image','description':d.get('title','')+' '+d.get('description',''),'credit':credit,'license':'NASA-media-guidelines','policy_url':POLICY,'page_sha256':r['source']['sha256'],'depiction':'archive_photo','date':d.get('date_created','')[:10]})
             except (ProductSourceError,ValueError):notes.append('NASA 사진 라이브러리 확인 실패')
-    if candidates:
-        r=fetch_product_page(POLICY);(home/'usage-policy.html').write_bytes(r['raw']);policy_sha=r['source']['sha256']
+    policies={}
+    for c in candidates:
+        if c['policy_url'] not in policies:
+            r=fetch_product_page(c['policy_url']);(home/('policy-'+str(len(policies))+'.html')).write_bytes(r['raw']);policies[c['policy_url']]=r['source']['sha256']
     assets=[];seen=set()
     for c in candidates:
         check()
@@ -104,11 +118,15 @@ def collect_media(sources,settings,directory,check=lambda:None):
         seen.add(c['url'])
         if len(assets)>=20:break
         try:
-            r=fetch_product_video(c['url'],max_bytes=128*1024**2) if c['kind']=='video' else fetch_product_image(c['url'])
+            if c.get('acquisition')=='public_preview_no_login':
+                from worker.foreign_shorts_worker import ffmpeg_path
+                temporary=home/(hashlib.sha256(c['url'].encode()).hexdigest()[:16]+'.mp4')
+                r=download_preview(c,temporary,ffmpeg_path(),check);r['raw']=temporary.read_bytes()
+            else:r=fetch_product_video(c['url'],max_bytes=128*1024**2) if c['kind']=='video' else fetch_product_image(c['url'])
             key=r['source']['sha256'][:16]
             if any(a['id']==key for a in assets):continue
             path=home/(key+('.mp4' if c['kind']=='video' else '.jpg'));path.write_bytes(r['raw'])
-            assets.append({**c,'id':key,'sha256':r['source']['sha256'],'file':str(path.resolve()),'policy_sha256':policy_sha,'acquired_at':r['source']['fetched_at']})
+            assets.append({**c,'id':key,'sha256':r['source']['sha256'],'file':str(path.resolve()),'policy_sha256':policies[c['policy_url']],'acquired_at':r['source']['fetched_at']})
         except ProductSourceError:notes.append('용량·접근·실제 미디어 형식 확인 실패: '+c['url'])
     cache.write_text(json.dumps({'binding':binding,'assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
     if len(assets)<4:raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')

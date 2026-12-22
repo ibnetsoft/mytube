@@ -3,9 +3,31 @@ from pathlib import Path
 from worker.foreign_shorts_worker import ffmpeg_path
 from worker.foreign_shorts_source import SourceError,digest
 from worker.news_media_sources import nasa_candidates,collect_media
-from worker.news_media_render import render,captions
+from worker.news_media_render import render,captions,shot_schedule
+from worker.news_public_archive import archive_candidates
 
 class NewsMediaTests(unittest.TestCase):
+ def test_korean_archive_requires_item_level_type_one_and_public_preview(self):
+  html='<h3>국회 외관</h3><dd class="view-spec-kogl"><a href="https://www.kogl.or.kr/info/licenseType1.do">공공누리 1</a></dd><script>vodUrl_m: encodeURI("https://cdnplay.g.ktv.go.kr/Lowres/a/playlist.m3u8")</script>촬영일자 2026-07-13'
+  item=archive_candidates(html,'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=1','article')[0]
+  self.assertEqual(item['license'],'KOGL-1');self.assertEqual(item['date'],'2026-07-13')
+  self.assertFalse(archive_candidates(html.replace('licenseType1','licenseType4'),'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=1','article'))
+  self.assertFalse(archive_candidates(html,'https://other.example.org/item','article'))
+ def test_smooth_schedule_rejects_cross_scene_repeats_overlap_and_photo_reuse(self):
+  a=[{'id':'a','sha256':'a','kind':'video','duration':50},{'id':'b','sha256':'b','kind':'image','duration':None}]
+  plan={'scenes':[{},{}],'media_catalog':a,'visual_edit':[{'scene':1,'shots':[{'asset_id':'a','start':0},{'asset_id':'b','start':0}]},{'scene':2,'shots':[{'asset_id':'a','start':15}]}]}
+  for item in a:item.update(source_id='fixture',license='fixture',credit='fixture')
+  timeline=[{'start':0},{'start':10}];schedule,visuals=shot_schedule(plan,timeline,20)
+  self.assertEqual(sum(s[2]['frames'] for s in schedule),600);self.assertEqual(schedule[-1][2]['transition_handle'],0)
+  a[0]['sampled_windows']=[{'start':0,'end':7},{'start':15,'end':25.5}]
+  shot_schedule(plan,timeline,20)
+  a[0]['sampled_windows'][1]['end']=20
+  with self.assertRaises(SourceError):shot_schedule(plan,timeline,20)
+  del a[0]['sampled_windows']
+  plan['visual_edit'][1]['shots'][0]['start']=4
+  with self.assertRaises(SourceError):shot_schedule(plan,timeline,20)
+  plan['visual_edit'][1]['shots'][0]={'asset_id':'b','start':0}
+  with self.assertRaises(SourceError):shot_schedule(plan,timeline,20)
  def test_item_credits_and_1080_source_are_required_not_site_logo_or_music(self):
   html='<article><div class="hds-module"><video title="filament"><source src="https://assets.science.nasa.gov/a4k.mp4"></video><a href="https://assets.science.nasa.gov/a1080.mp4">1080</a><p>Science visualization. Credit: NASA/Scientific Visualization Studio</p></div></article>'
   a=nasa_candidates(html,'https://science.nasa.gov/a/','source')
@@ -41,6 +63,13 @@ class NewsMediaTests(unittest.TestCase):
    voice={'audio_sha256':digest(audio),'evidence_sha256':'a'*64,'settings_hash':'b'*64,'timeline':[{'text':text,'start':0,'end':12}]}
    receipt=render(plan,[],{'target_seconds':12,'language':'ko'},voice,audio,{},home,run)
    self.assertTrue(receipt['full_decode_passed']);self.assertGreater(receipt['audio_correlation'],.97);self.assertEqual(sum(s['frames'] for s in receipt['visuals'][0]['shots']),288)
+   smooth=home/'smooth';smooth.mkdir()
+   receipt=render(plan,[],{'target_seconds':12,'language':'ko','edit_profile':'smooth_news_v1','font_scale':1.5,'as_of':'2026-12-23'},voice,audio,{},smooth,run)
+   self.assertEqual(receipt['fps'],30);self.assertEqual(receipt['duration'],12);self.assertGreater(receipt['audio_correlation'],.97)
+   self.assertEqual(sum(s['frames'] for s in receipt['visuals'][0]['shots']),360)
+   self.assertIn(',69,', (smooth/'subtitles.ass').read_text(encoding='utf-8'))
+   _,probe=run(['-i',receipt['file'],'-f','null','-'])
+   self.assertIn(b'30 fps',probe)
    assets[0]['sampled_review']['usable']=False
    with self.assertRaises(SourceError):render(plan,[],{'target_seconds':12,'language':'ko'},voice,audio,{},home,run)
 

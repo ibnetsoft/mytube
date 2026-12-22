@@ -2,6 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID
 const rt=require('../../scripts/std_web_runtime.cjs'),{newsLongformSettings:settings}=rt.load('newsLongform')
 const base={topic:'검증용 정치 뉴스',source_urls:['https://news.example.org/article'],language:'ko',target_seconds:300,as_of:'2026-12-22',visual_mode:'graphics',style:'briefing',music:'none',publish:'save_only',contract:'news_longform/v1',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}}
 test('settings reject unsafe sources, missing production choices and automatic publication',()=>{
+ const native=settings({...base,target_seconds:120,voice_id:'aiUUgjHa4mpHf6UenZuf',font_scale:1.5,edit_profile:'smooth_news_v1'});assert.equal(native.target_seconds,120);assert.equal(native.voice_id,'aiUUgjHa4mpHf6UenZuf');assert.equal(native.font_scale,1.5)
+ assert.throws(()=>settings({...base,target_seconds:60}));assert.throws(()=>settings({...base,voice_id:'unverified'}));assert.throws(()=>settings({...base,font_scale:99}))
  assert.equal(settings(base).contract,'news_longform/v1')
  assert.equal(settings({...base,visual_mode:'media_first',media_source_urls:['https://science.nasa.gov/svs/example/']}).visual_mode,'media_first')
  assert.throws(()=>settings({...base,media_source_urls:['http://127.0.0.1/a']}))

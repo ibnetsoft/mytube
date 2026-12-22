@@ -48,7 +48,7 @@ def extract_article(html, url, retrieved_at=None):
     if not body:
         # Prefer publisher-specific article nodes over a page-wide main/body fallback.
         article = None
-        for selector in ('#dic_area','#newsct_article','#harmonyContainer','#articleBodyContents','#articleBody','.article_body','.article-body','.article_content','.article_view','[itemprop="articleBody"]','article','main'):
+        for selector in ('.news_txt_cont','#CmAdContent','#dic_area','#newsct_article','#harmonyContainer','#articleBodyContents','#articleBody','.article_body','.article-body','.article_content','.article_view','[itemprop="articleBody"]','article','main'):
             article = soup.select_one(selector)
             if article: break
         if not article: raise SourceError('기사 본문 영역을 확인하지 못했습니다. 공개 원문 URL을 사용하세요.')

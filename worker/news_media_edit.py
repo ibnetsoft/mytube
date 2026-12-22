@@ -8,12 +8,13 @@ from worker.political_news_plan import fingerprint
 
 def prepare_edit(job,plan,assets,directory,runner,run):
     home=Path(directory)/'media';cached=home/'edit.json'
-    binding=fingerprint({'plan':plan,'assets':assets})
+    smooth=job.row['settings'].get('edit_profile')=='smooth_news_v1'
+    binding=fingerprint({'plan':plan,'assets':assets,**({'edit_profile':'smooth_news_v1'} if smooth else {})})
     if cached.exists():
         r=json.loads(cached.read_text(encoding='utf-8'))
         if r['binding']!=binding:raise SourceError('자료화면 편집 검토의 대본·원본 연결이 변경됐습니다.')
-        return {**plan,'media_catalog':r['catalog'],'visual_edit':r['scenes']}
-    rows=[];catalog=[]
+        return {**plan,'media_catalog':r['catalog'],'visual_edit':r['scenes'],'quality_notes':list(dict.fromkeys(plan.get('quality_notes',[])+r.get('review',{}).get('quality_notes',[])))}
+    rows=[];catalog=[];window_rows=[]
     for a in assets:
         job.check();a=dict(a)
         if digest(a['file'])!=a['sha256']:raise SourceError('자료화면 원본 해시가 다릅니다.')
@@ -22,52 +23,99 @@ def prepare_edit(job,plan,assets,directory,runner,run):
             out,_=run(['-v','error','-i',a['file'],'-map','0:v:0','-an','-progress','pipe:1','-nostats','-f','null','-'],timeout=300)
             times=re.findall(rb'out_time_us=(\d+)',out);a['duration']=int(times[-1])/1000000 if times else 0
             if not 3<a['duration']<1200:continue
-            for i,at in enumerate([a['duration']*.1,a['duration']*.5,a['duration']*.85]):
+            if smooth:
+                _,err=run(['-i',a['file'],'-vf',"select='gt(scene,0.3)',showinfo",'-an','-f','null','-'],timeout=300)
+                cuts=sorted(set([0]+[float(t) for t in re.findall(rb'pts_time:([0-9.]+)',err)]+[a['duration']]))
+                windows=[]
+                for start,end in zip(cuts,cuts[1:]):
+                    start=round(start+.4,3);end=round(end-.4,3)
+                    if end-start<4:continue
+                    # One candidate per continuous camera shot avoids recycling a view.
+                    end=min(end,start+15);samples=[]
+                    for j,at in enumerate([start,(start+end)/2,end-.1]):
+                        p=home/(a['id']+f'-window-{len(windows)}-{j}.jpg')
+                        run(['-y','-v','error','-ss',str(at),'-i',a['file'],'-frames:v','1','-vf','scale=640:360',str(p)]);samples.append(p)
+                    windows.append({'start':start,'end':end});window_rows.append((a['id'],start,end,samples))
+                a['sampled_windows']=windows
+            moments=[a['duration']*v for v in ([.03,.16,.3,.52,.68,.94] if smooth else [.1,.5,.85])]
+            for i,at in enumerate(moments):
                 p=home/(a['id']+f'-sample-{i}.jpg');run(['-y','-v','error','-ss',str(at),'-i',a['file'],'-frames:v','1','-vf','scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2',str(p)]);samples.append(p)
         else:
             with Image.open(a['file']) as im:
                 if im.width<1000 or im.height<600:continue
-            samples=[Path(a['file'])]*3;a['duration']=None
+            samples=[Path(a['file'])]*(6 if smooth else 3);a['duration']=None
         a['full_decode_passed']=True;catalog.append(a);rows.append((a,samples))
     sheets=[]
-    for page in range(math.ceil(len(rows)/4)):
-        im=Image.new('RGB',(1920,4*410),'#101720');d=ImageDraw.Draw(im)
-        for i,(a,samples) in enumerate(rows[page*4:page*4+4]):
-            y=i*410;d.text((12,y+5),a['id']+' / '+a['kind']+' / '+str(round(a['duration'],1) if a['duration'] else 'PHOTO'),font=font(25,'ko'),fill='white')
+    per_page=2 if smooth else 4;row_height=780 if smooth else 410
+    for page in range(math.ceil(len(rows)/per_page)):
+        im=Image.new('RGB',(1920,per_page*row_height),'#101720');d=ImageDraw.Draw(im)
+        for i,(a,samples) in enumerate(rows[page*per_page:page*per_page+per_page]):
+            y=i*row_height;d.text((12,y+5),a['id']+' / '+a['kind']+' / '+str(round(a['duration'],1) if a['duration'] else 'PHOTO'),font=font(25,'ko'),fill='white')
             for col,p in enumerate(samples):
                 with Image.open(p) as frame:
-                    frame=frame.convert('RGB');frame.thumbnail((640,360));im.paste(frame,(col*640+(640-frame.width)//2,y+45+(360-frame.height)//2))
+                    frame=frame.convert('RGB');frame.thumbnail((640,360));im.paste(frame,((col%3)*640+(640-frame.width)//2,y+45+(col//3)*365+(360-frame.height)//2))
         attach=Path(__file__).resolve().parents[1]/'output/codex-local-console/news-media'/job.row['id'];attach.mkdir(parents=True,exist_ok=True)
         p=attach/f'contact-{page+1}.jpg';im.save(p,quality=90);sheets.append(str(p.resolve()))
-    context={'article_sources':job.row['sources'],'narration_plan':plan,'assets':[{k:v for k,v in a.items() if k!='file'} for a in catalog],'_local_image_paths':sheets,'target_seconds':job.row['settings']['target_seconds']}
-    review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection',context,
-        'Review the attached ACTUAL sampled frames and photos. Select appropriate media for each supplied narration scene. '
-        'Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,reason:string}]}],quality_notes:[string]}. '
-        'Do not rewrite narration. Each scene needs 3-5 deliberately chosen shots, each roughly 5-10 seconds at normal speed; source start plus 10 seconds must fit each video. '
-        'For a photo start must be 0. Never use a logo plate, unrelated nebula, press presenter, unreadable chart or false event/date. '
-        'Use scientific visualization for the actual process it depicts; archival spacecraft photos are context, not current discovery footage. '
-        'Use the actual spacecraft photography in a small number of relevant mission/instrument shots when available; combine wide views, process animations and details. '
-        'Prefer meaningful continuous passages over repeatedly resetting a clip. Adjacent identical asset IDs are forbidden. '
-        'Show the discovery visually in the first shot. Select the relevant filament, tail, ribbon and clouds during their explanations. '
-        'No bullet-slide fallback. This sampled review is not a full-motion or audio approval.')
-    observed={a.get('id'):a for a in review.get('assets',[]) if isinstance(a,dict)}
-    approved={a['id']:a for a in catalog if observed.get(a['id'],{}).get('usable') is True and observed[a['id']].get('observation')}
-    scenes=review.get('scenes',[])
-    # The model may label the ordered source array with zero-based indexes.
-    # Map only a complete, unambiguous sequence; retain the raw review unchanged.
-    if [s.get('scene') for s in scenes]==list(range(len(plan['scenes']))):scenes=[{**s,'scene':i+1} for i,s in enumerate(scenes)]
-    if len(scenes)!=len(plan['scenes']):raise SourceError('모든 내레이션 장면에 자료화면 편집 구성이 필요합니다.')
-    used=set()
-    for i,s in enumerate(scenes):
-        shots=s.get('shots',[])
-        if s.get('scene')!=i+1 or not 3<=len(shots)<=5:raise SourceError('장면별 자료화면 3~5컷을 확인하세요.')
-        previous=None
-        for shot in shots:
-            a=approved.get(shot.get('asset_id'));start=shot.get('start')
-            if not a or type(start) not in (int,float) or not math.isfinite(start) or start<0 or not shot.get('reason') or a['id']==previous:raise SourceError('자료화면 선택·검토·전환 구성이 유효하지 않습니다.')
-            if a['kind']=='video' and start+10>a['duration'] or a['kind']=='image' and start!=0:raise SourceError('자료화면의 실제 길이 안에서 구간을 선택하세요.')
-            previous=a['id'];used.add(a['id'])
-    if len(used)<4:raise SourceError('서로 다른 관련 자료화면이 부족합니다. 설명 카드로 대체하지 않습니다.')
+    if smooth:
+        for page in range(math.ceil(len(window_rows)/5)):
+            im=Image.new('RGB',(1920,5*410),'#101720');d=ImageDraw.Draw(im)
+            for i,(asset_id,start,end,samples) in enumerate(window_rows[page*5:page*5+5]):
+                d.text((12,i*410+5),f'{asset_id}  START {start}  END {end}  MAX {end-start-.3:.2f}s + transition',font=font(25,'ko'),fill='white')
+                for col,p in enumerate(samples):
+                    with Image.open(p) as frame:im.paste(frame.convert('RGB'),(col*640,i*410+45))
+            p=attach/f'windows-{page+1}.jpg';im.save(p,quality=90);sheets.append(str(p.resolve()))
+    context={'article_sources':job.row['sources'],'narration_plan':plan,'assets':[{k:v for k,v in a.items() if k!='file'} for a in catalog],'_local_image_paths':sheets,'target_seconds':job.row['settings']['target_seconds'],'edit_profile':job.row['settings'].get('edit_profile')}
+    task=('Inspect attached ACTUAL source frames, candidate-window sheets and photos. Each window shows its actual START/MIDDLE/END frames. Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,reason:string}]}],quality_notes:[string]}. '
+        'Do not rewrite narration. Each roughly 20-second narration scene needs 2 or 3 shots, preferably 3 if a chosen window is short; weight .5-2 controls relative duration within the scene. '
+        'For VIDEO start MUST equal an exact supplied sampled_windows.start. Its resulting duration (scene duration times weight / sum weights) plus .3 seconds MUST fit sampled_windows.end-start. Budget using narration character proportions, not always equal 20-second scenes. '
+        'Select different real compositions: assembly dome, flags, entrance, skyline and contextual office district. Never imply archive footage is the current debate or vote. '
+        'All dates remain archive dates. EXCLUDE banner-dominated Constitution Day shots and flower-only closeups. A distant banner in an otherwise broad building exterior is archival context with its true date, but prefer flag, dome, entrance, river, aerial and distinct skyline views. No historical vote tally, named politician or unrelated company. '
+        'No adjacent same asset ID, INCLUDING across scene boundaries. Every photo at most ONCE. Every sampled video window at most ONCE. Never repeat a composition from a different window. '
+        'At most 10 uses of one source video in this 2-minute film. Use at least 4 distinct supplied assets. Metadata timecodes may be inaccurate: actual candidate-window PIXELS and exact supplied start/end take precedence. '
+        'Choose shots grounded in the actual frames and metadata, and explain each selection. Photo start 0. No presenter, logo plate, bullet slideshow or false event/date. This is sampled pixel review, not full motion/audio approval.')
+    if not smooth:
+        review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection',context,
+            'Review the attached ACTUAL sampled frames and photos. Select appropriate media for each supplied narration scene. '
+            'Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,reason:string}]}],quality_notes:[string]}. '
+            'Do not rewrite narration. Each scene needs 3-5 deliberately chosen shots, each roughly 5-10 seconds at normal speed; source start plus 10 seconds must fit each video. '
+            'For a photo start must be 0. Never use a logo plate, unrelated nebula, press presenter, unreadable chart or false event/date. '
+            'Use scientific visualization for the actual process it depicts; archival spacecraft photos are context, not current discovery footage. '
+            'Use the actual spacecraft photography in a small number of relevant mission/instrument shots when available; combine wide views, process animations and details. '
+            'Prefer meaningful continuous passages over repeatedly resetting a clip. Adjacent identical asset IDs are forbidden. '
+            'Show the discovery visually in the first shot. Select the relevant filament, tail, ribbon and clouds during their explanations. '
+            'No bullet-slide fallback. This sampled review is not a full-motion or audio approval.')
+    else:review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection',context,task)
+    for attempt in range(3 if smooth else 1):
+        if attempt:review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection_repair_'+str(attempt),context,task)
+        try:
+            observed={a.get('id'):a for a in review.get('assets',[]) if isinstance(a,dict)}
+            approved={a['id']:a for a in catalog if observed.get(a['id'],{}).get('usable') is True and observed[a['id']].get('observation')}
+            scenes=review.get('scenes',[])
+            # The model may label the ordered source array with zero-based indexes.
+            # Map only a complete, unambiguous sequence; retain the raw review unchanged.
+            if [s.get('scene') for s in scenes]==list(range(len(plan['scenes']))):scenes=[{**s,'scene':i+1} for i,s in enumerate(scenes)]
+            if len(scenes)!=len(plan['scenes']):raise SourceError('모든 내레이션 장면에 자료화면 편집 구성이 필요합니다.')
+            used=set()
+            for i,s in enumerate(scenes):
+                shots=s.get('shots',[])
+                if s.get('scene')!=i+1 or not (1 if smooth else 3)<=len(shots)<=5:raise SourceError('장면별 자료화면 3~5컷을 확인하세요.')
+                previous=None
+                for shot in shots:
+                    a=approved.get(shot.get('asset_id'));start=shot.get('start')
+                    if not a or type(start) not in (int,float) or not math.isfinite(start) or start<0 or not shot.get('reason') or a['id']==previous:raise SourceError('자료화면 선택·검토·전환 구성이 유효하지 않습니다.')
+                    if a['kind']=='video' and (start+(0 if smooth else 10)>a['duration'] or smooth and not any(w['start']==start for w in a['sampled_windows'])) or a['kind']=='image' and start!=0:raise SourceError('실제 검토한 자료화면 구간을 선택하세요.')
+                    previous=a['id'];used.add(a['id'])
+            if len(used)<4:raise SourceError('서로 다른 관련 자료화면이 부족합니다. 설명 카드로 대체하지 않습니다.')
+            if smooth:
+                from worker.news_media_render import shot_schedule
+                total_chars=sum(len(s['text']) for s in plan['scenes']);clock=0;estimated=[]
+                for s in plan['scenes']:estimated.append({'start':clock});clock+=job.row['settings']['target_seconds']*len(s['text'])/total_chars
+                shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'])
+            break
+        except SourceError as exc:
+            if not smooth or attempt==2:raise
+            context['repair_feedback']=str(exc)+' Use shorter fitting windows or adjust shot weights; preserve all narration and avoid rejected views. Reserve at least 12% source duration headroom beyond estimated shot length.'
+            context['proposed_edit_for_repair']=review
     selected=[{**a,'sampled_review':observed[a['id']]} for a in catalog if a['id'] in used]
     cached.write_text(json.dumps({'binding':binding,'catalog':selected,'scenes':scenes,'review':review},ensure_ascii=False,indent=2),encoding='utf-8')
-    return {**plan,'media_catalog':selected,'visual_edit':scenes}
+    return {**plan,'media_catalog':selected,'visual_edit':scenes,'quality_notes':list(dict.fromkeys(plan.get('quality_notes',[])+review.get('quality_notes',[])))}
