@@ -14,7 +14,7 @@ type Files={image:Asset;video:Asset;layout:any[];duration:number;music:string}
 type AccountRef={id:string;revision:number;app_revision:number}
 type Profile={revision:number;settings:FortuneSettings;enabled_since:number;accounts:Partial<Record<FortuneChannel,AccountRef>>}
 type Post={state:string;remote:SocialRemote;attempts:number;detail?:string}
-export type FortuneJob={id:string;owner:string;day:string;kind:'preview'|'scheduled';due:number;profile_revision:number;settings:FortuneSettings;accounts:Profile['accounts'];revision:number;state:string;created_at:string;detail:string;content?:FortuneContent;files?:Files;posts:Partial<Record<FortuneChannel,Post>>;lease?:string|null;lease_until?:number;next_tick?:number;attempts:number}
+export type FortuneJob={id:string;owner:string;day:string;kind:'preview'|'scheduled'|'private_test';source_job_id?:string;due:number;profile_revision:number;settings:FortuneSettings;accounts:Profile['accounts'];revision:number;state:string;created_at:string;detail:string;content?:FortuneContent;files?:Files;posts:Partial<Record<FortuneChannel,Post>>;lease?:string|null;lease_until?:number;next_tick?:number;attempts:number}
 const terminalPosts=['completed','failed','cancelled','needs_reconcile']
 const stoppedJobs=['preview_ready','ready','completed','cancelled','failed','attention','expired']
 const sent=(r:SocialRemote)=>!!(r.intent||r.container_id||r.post_id||r.session_url||r.publish_id)
@@ -72,7 +72,7 @@ export class DailyFortuneService {
     }
     jobKey(owner:string,id:string){if(!/^[a-f0-9]{64}$/.test(id))throw new SocialError('운세 작업을 확인하세요.');return socialKey(owner,'fortunejobs',id)}
     async job(owner:string,id:string){const row=await this.store.get(this.jobKey(owner,id));if(!row)throw new SocialError('내 운세 작업을 찾지 못했습니다.',404);const v:FortuneJob=this.store.unpack(row);if(v.owner!==owner||v.id!==id)throw new SocialError('운세 작업의 소유 범위가 다릅니다.',403);return{row,v}}
-    publicJob(v:FortuneJob){return{id:v.id,day:v.day,kind:v.kind,revision:v.revision,state:v.state,detail:v.detail,due:v.due,created_at:v.created_at,duration:v.files?.duration,music:v.files?.music,content:v.content,posts:Object.fromEntries(Object.entries(v.posts||{}).map(([key,value])=>[key,{state:value!.state,detail:value!.detail,permalink:value!.remote?.permalink}])),...(v.files?{image_url:`/api/std/daily-fortune/file?id=${v.id}&kind=image`,video_url:`/api/std/daily-fortune/file?id=${v.id}&kind=video`}:{})}}
+    publicJob(v:FortuneJob){return{id:v.id,day:v.day,kind:v.kind,revision:v.revision,state:v.state,detail:v.detail,due:v.due,created_at:v.created_at,duration:v.files?.duration,music:v.files?.music,content:v.content,posts:Object.fromEntries(Object.entries(v.posts||{}).map(([key,value])=>[key,{state:value!.state,detail:value!.detail,permalink:value!.remote?.permalink,post_id:value!.remote?.post_id,verified_channel_id:value!.remote?.verified_channel_id,verified_privacy:value!.remote?.verified_privacy,verified_processing:value!.remote?.verified_processing,verified_at:value!.remote?.verified_at}])),...(v.files?{image_url:`/api/std/daily-fortune/file?id=${v.id}&kind=image`,video_url:`/api/std/daily-fortune/file?id=${v.id}&kind=video`}:{})}}
     async ensure(owner:string,profile:Profile,day:string,due:number,kind:'preview'|'scheduled'){
         const id=fortuneHash([owner,day,kind,kind==='preview'?profile.revision:'daily']),key=this.jobKey(owner,id),old=await this.store.get(key)
         if(old){const v:FortuneJob=this.store.unpack(old);if(!stoppedJobs.includes(v.state))await this.queue(owner,id);return v}
@@ -84,10 +84,26 @@ export class DailyFortuneService {
     async queue(owner:string,id:string){const key=queueKey(owner,id),r=await this.store.get(key);if(r)await this.store.cas(r,{owner,id});else await this.store.insert(key,{owner,id})}
     async preview(p:Principal,body:any){const owner=this.owner(p),profile=await this.profile(owner),day=body.day||localFortuneDate(this.now(),profile.settings.timezone).day;if(!validFortuneDay(day)||Math.abs(Date.parse(day+'T00:00:00Z')-Date.parse(localFortuneDate(this.now(),profile.settings.timezone).day+'T00:00:00Z'))>86400000*7)throw new SocialError('미리보기 날짜는 오늘 앞뒤 7일 이내로 선택하세요.');const job=await this.ensure(owner,profile,day,this.now(),'preview');return this.process(p,job.id)}
     async status(p:Principal,id:string){return{job:this.publicJob((await this.job(this.owner(p),id)).v)}}
-    async file(p:Principal,id:string,kind:string){const owner=this.owner(p),{v}=await this.job(owner,id);if(!v.files||!['image','video'].includes(kind))throw new SocialError('완성된 운세 파일을 확인하세요.',404);const file=v.files[kind as 'image'|'video'];return{data:await this.media.bytes(owner,id,file),mime:file.mime,name:`fortune-${v.day}.${kind==='image'?'png':'mp4'}`}}
+    async file(p:Principal,id:string,kind:string){const owner=this.owner(p),{v}=await this.job(owner,id);if(!v.files||!['image','video'].includes(kind))throw new SocialError('완성된 운세 파일을 확인하세요.',404);const file=v.files[kind as 'image'|'video'];return{data:await this.media.bytes(owner,v.source_job_id||id,file),mime:file.mime,name:`fortune-${v.day}.${kind==='image'?'png':'mp4'}`}}
+    async privateTest(p:Principal,body:any){
+        const owner=this.owner(p),profile=await this.profile(owner),{v:preview}=await this.job(owner,body.id)
+        if(body.confirmed!==true||profile.revision!==body.expected_profile_revision||preview.kind!=='preview'||preview.state!=='preview_ready'||!preview.files||preview.revision!==body.expected_revision)throw new SocialError('완성된 미리보기와 비공개 업로드를 확인하세요.',409)
+        const a=await this.oauth.access(owner,'youtube'),identity=await this.oauth.identity('youtube',a.access_token)
+        if(!body.expected_channel_id||!body.expected_handle||identity.id!==body.expected_channel_id||identity.id!==a.id||identity.username?.toLowerCase()!==String(body.expected_handle).toLowerCase()||a.revision!==body.expected_account_revision||a.app_revision!==body.expected_app_revision)throw new SocialError('업로드할 유튜브 채널 ID·핸들·연결 버전을 다시 확인하세요.',409)
+        await this.media.verify(owner,preview.id,preview.files.video)
+        const id=fortuneHash([owner,'private_test',preview.id,preview.files.video.sha256,a.id]),key=this.jobKey(owner,id),old=await this.store.get(key)
+        if(old)return{job:this.publicJob(this.store.unpack(old))}
+        const v:FortuneJob={...preview,id,kind:'private_test',source_job_id:preview.id,profile_revision:profile.revision,settings:{...preview.settings,channels:['youtube'],privacy:'private'},accounts:{youtube:{id:a.id,revision:a.revision,app_revision:a.app_revision}},due:this.now(),revision:1,state:'queued',created_at:new Date(this.now()).toISOString(),detail:'확인한 운세 영상의 유튜브 비공개 테스트',posts:{youtube:{state:'queued',remote:{},attempts:0}},lease:null,lease_until:0,next_tick:0,attempts:0}
+        // Immutable same-owner media, a distinct job and a stable upload identity.
+        // The preview itself remains read-only and can never enter publishing.
+        await this.queue(owner,id);await this.store.insert(key,v)
+        return{job:this.publicJob((await this.job(owner,id)).v)}
+    }
+    async drain(p:Principal,id:string){const until=Date.now()+180000;while(Date.now()<until){const r=await this.process(p,id);if(r.busy||!r.job||stoppedJobs.includes(r.job.state))return r;await new Promise(resolve=>setTimeout(resolve,1000))}}
     async fence(v:FortuneJob,channel?:FortuneChannel){
         const current=await this.profile(v.owner)
-        if(v.kind!=='scheduled'||!current.settings.enabled||current.revision!==v.profile_revision||this.now()<v.due||this.now()>v.due+3600000||channel&&!current.settings.channels.includes(channel))throw new SocialError('운세 일정이 바뀌었거나 게시 시간이 지나 새 전송을 중지했습니다.',409)
+        const valid=v.kind==='private_test'?v.settings.privacy==='private'&&v.settings.channels.length===1&&v.settings.channels[0]==='youtube':v.kind==='scheduled'&&current.settings.enabled&&(!channel||current.settings.channels.includes(channel))
+        if(!valid||current.revision!==v.profile_revision||this.now()<v.due||this.now()>v.due+3600000)throw new SocialError('운세 일정이 바뀌었거나 게시 시간이 지나 새 전송을 중지했습니다.',409)
         if(channel){const a=await this.oauth.access(v.owner,channel),expected=v.accounts[channel];if(!expected||a.id!==expected.id||a.revision!==expected.revision||a.app_revision!==expected.app_revision)throw new SocialError('운세 게시 계정이 바뀌어 새 전송을 중지했습니다.',409)}
     }
     async process(p:Principal,id:string){
@@ -98,7 +114,7 @@ export class DailyFortuneService {
         if(!locked)return{busy:true};row=locked;v=this.store.unpack(row)
         const save=async(patch:Partial<FortuneJob>)=>{const next={...v,...patch,revision:v.revision+1};const saved=await this.store.cas(row,next);if(!saved)throw new SocialError('운세 작업 버전이 변경됐습니다.',409);row=saved;v=next}
         try{
-            const profile=await this.profile(owner),allowed=v.kind==='preview'||profile.settings.enabled&&profile.revision===v.profile_revision
+            const profile=await this.profile(owner),allowed=v.kind==='preview'||(v.kind==='private_test'||profile.settings.enabled)&&profile.revision===v.profile_revision
             if(!allowed&&!Object.values(v.posts).some(post=>sent(post!.remote))){await save({state:'cancelled',detail:'운세 설정 변경으로 대기 작업을 취소했습니다.'});return{job:this.publicJob(v)}}
             if(v.kind==='scheduled'&&this.now()>v.due+3600000&&!Object.values(v.posts).some(post=>sent(post!.remote))){await save({state:'expired',detail:'게시 시간이 지나 지난 운세를 전송하지 않았습니다.'});return{job:this.publicJob(v)}}
             if(!v.files){
@@ -119,7 +135,8 @@ export class DailyFortuneService {
             if(!expected||a.id!==expected.id||a.revision!==expected.revision||a.app_revision!==expected.app_revision)throw new SocialError('게시 계정이 변경되었습니다.',409)
             const identity=await this.oauth.identity(channel,a.access_token);if(identity.id!==a.id)throw new SocialError('게시 계정을 확인하지 못했습니다.',409)
             const imageMode=channel==='threads'&&v.settings.threads_format==='image',file=imageMode?v.files!.image:v.files!.video
-            await this.media.verify(owner,id,file)
+            const mediaJob=v.source_job_id||id
+            await this.media.verify(owner,mediaJob,file)
             let readOnly=false;try{await this.fence(v,channel)}catch{readOnly=true}
             const title=`${v.day} 오늘의 띠별 운세`,caption=v.settings.caption.replaceAll('{date}',v.day)
             const settings={...socialDefaults(channel),enabled:true,rights_confirmed:true,promotion:'none' as const,disclosure:'',privacy:v.settings.privacy,made_for_kids:false,synthetic_media:true}
@@ -129,9 +146,9 @@ export class DailyFortuneService {
                 if(remote.intent&&['uploading','publishing'].includes(state))await this.fence(v,channel)
                 await save({posts:{...v.posts,[channel]:{...post,remote,state,detail:remote.detail}},state:'publishing',detail:`${FORTUNE_CHANNELS.find(c=>c.id===channel)!.name} · ${state==='completed'?'실제 게시 결과 확인':'게시 진행 중'}`})
             }
-                const mediaUrl=channel==='youtube'?'':await this.media.url(owner,id,file)
+                const mediaUrl=channel==='youtube'?'':await this.media.url(owner,mediaJob,file)
                 if(imageMode)await this.threadImage(input,a,mediaUrl,savePost)
-                else await this.transport.step(input,a,await this.oauth.app(owner,channel),mediaUrl,savePost,(s,e)=>this.media.range(owner,id,file,s,e))
+                else await this.transport.step(input,a,await this.oauth.app(owner,channel),mediaUrl,savePost,(s,e)=>this.media.range(owner,mediaJob,file,s,e))
             }catch(e:any){
                 const remote=v.posts[channel]?.remote||post.remote,uncertain=!!remote.intent&&e instanceof SocialRemoteError&&e.uncertain
                 const retryable=e instanceof SocialRemoteError&&post.attempts<7&&!!(remote.container_id||remote.post_id||remote.session_url)&&/network|connection|timeout|429|5\d\d/.test(e.code)

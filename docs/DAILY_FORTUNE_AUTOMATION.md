@@ -61,3 +61,22 @@ web playback, saved owner settings, scheduled execution and platform publication
 are distinct evidence states. A local file or a mock passing test does not prove
 that a platform post exists. Channels remain deliberately unselected for this
 user until their further instruction.
+
+## Owner-requested private verification and connection recovery (2026-12-22)
+
+`POST /api/std/daily-fortune/private-test` creates a separate `private_test` job
+from an already completed owner preview. It pins the actual YouTube ID, handle,
+account/app versions, original media hash/generation and profile version, always
+sets private, and deduplicates by owner/source/video/channel. It reuses immutable
+preview media and existing transport readback; preview generation never publishes.
+Accepted remote IDs are retained and uncertain creates are never replayed.
+
+Unreadable legacy YouTube connection records no longer hide all channel settings.
+The reconnect preparation endpoint requires the current owner-scoped snapshot,
+archives each exact unreadable original before CAS replacement, prepares the
+official managed app, revokes the unreadable local account and defaults the
+unreadable posting settings to disabled/private. It never recovers a grant or
+tries alternate encryption keys. Fresh user OAuth consent is still required.
+Unrelated projects, recordings, other channel connections and old posting jobs
+remain unchanged. Unreadable old history is retained and excluded from executable
+status results, rather than relabelled as a successful post.

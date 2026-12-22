@@ -1,6 +1,8 @@
 import {randomBytes} from 'node:crypto'
 import {supabaseAdmin} from './supabaseAdmin'
-import {SocialStore,socialKey,socialHash,type SocialRow} from './socialPublishingStore'
+import {SocialStore,SocialCredentialReadError,socialKey,socialHash,type SocialRow} from './socialPublishingStore'
+import {youtubeRecoverySnapshot,prepareYoutubeReconnect} from './socialPublishingRecovery'
+import {socialGoogleApp} from './socialGoogleApp'
 import {SocialOAuth,SocialRemoteError,socialOrigin,type SocialAccount} from './socialPublishingOAuth'
 import {SocialTransport,type SocialPost,type SocialRemote} from './socialPublishingTransport'
 import {SocialSourceReader} from './socialPublishingSource'
@@ -12,7 +14,18 @@ export class SocialPublishingService {
     constructor(public readonly store=new SocialStore(),public readonly oauth=new SocialOAuth(store),public readonly source=new SocialSourceReader(undefined,store),public readonly transport=new SocialTransport()){}
     private owner(p:Principal){if(p.external||!p.owner)socialFail('채널 설정은 AIR 로그인으로 이용하세요.',403);return p.owner.toLowerCase()}
     private async settings(owner:string,channel:SocialChannel){const row=await this.store.get(socialKey(owner,'settings',channel));return row?this.store.unpack(row):{revision:0,settings:socialDefaults(channel),enabled_since:null}}
-    async state(p:Principal){const owner=this.owner(p);const channels=await Promise.all(SOCIAL_CHANNELS.map(async c=>{const settings=await this.settings(owner,c.id);return{...c,...settings,...(c.mode!=='manual'?await this.oauth.summary(owner,c.id):{})}}));const jobs=await this.store.list(socialKey(owner,'jobs',''),50,true);return{channels,jobs:jobs.map(r=>this.publicJob(this.store.unpack(r))).sort((a,b)=>b.created_at.localeCompare(a.created_at)),origin:socialOrigin()}}
+    async state(p:Principal){
+        const owner=this.owner(p),channels=await Promise.all(SOCIAL_CHANNELS.map(async c=>{
+            try{const settings=await this.settings(owner,c.id);return{...c,...settings,...(c.mode!=='manual'?await this.oauth.summary(owner,c.id):{})}}
+            catch(e){if(!(e instanceof SocialCredentialReadError)||c.id!=='youtube')throw e
+                const recovery=await youtubeRecoverySnapshot(owner,this.store)
+                return{...c,revision:0,settings:socialDefaults(c.id),account:null,app:{configured:false,revision:0},managed_available:!!await socialGoogleApp(),recovery:{fingerprint:recovery.fingerprint},connection_error:e.message}
+            }
+        })),rows=await this.store.list(socialKey(owner,'jobs',''),50,true),jobs:any[]=[];let preserved_history=0
+        for(const row of rows){try{jobs.push(this.publicJob(this.store.unpack(row)))}catch(e){if(!(e instanceof SocialCredentialReadError))throw e;preserved_history++}}
+        return{channels,jobs:jobs.sort((a,b)=>b.created_at.localeCompare(a.created_at)),preserved_history,origin:socialOrigin()}
+    }
+    async prepareReconnect(p:Principal,b:any){return prepareYoutubeReconnect(this.owner(p),b,this.store)}
     async configure(p:Principal,b:any){const owner=this.owner(p),channel=socialChannel(b.channel),settings=socialSettings(b),key=socialKey(owner,'settings',channel),row=await this.store.get(key),old=row?this.store.unpack(row):null
         if((old?.revision||0)!==b.expected_revision)socialFail('게시 설정이 바뀌었습니다. 새로 불러오세요.',409)
         if(settings.enabled&&SOCIAL_CHANNELS.find(c=>c.id===channel)!.mode!=='manual'){await this.oauth.access(owner,channel as SocialProvider);const app=await this.oauth.app(owner,channel as SocialProvider);if(channel==='tiktok'&&!app.domain_verified)socialFail('TikTok 개발자 앱에서 AIR 동영상 도메인 검증을 먼저 완료하세요.')}
