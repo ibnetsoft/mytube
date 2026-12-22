@@ -1,0 +1,31 @@
+{
+  "contract": "shopping_hook_catalog/v1",
+  "categories": {
+    "household": ["problem", "rediscovery", "purchase_check"],
+    "electronics": ["situation", "detail", "purchase_check"],
+    "fashion": ["situation", "detail", "purchase_check"],
+    "food_kitchen": ["convenience", "rediscovery", "purchase_check"],
+    "beauty": ["purchase_check", "detail", "situation"],
+    "decor": ["situation", "detail", "purchase_check"],
+    "outdoor": ["situation", "convenience", "purchase_check"],
+    "general": ["purchase_check"]
+  },
+  "profiles": [
+    {"id":"cleaning","categories":["household","food_kitchen"],"keywords":["클리너","세제","기름때","청소","cleaner","cleaning"],"candidates":["problem","purchase_check","rediscovery"]},
+    {"id":"kitchen_tool","categories":["food_kitchen","household"],"keywords":["계량","스푼","채칼","마늘다지기","조리도구","주방도구","peeler","spoon","utensil"],"candidates":["rediscovery","problem","purchase_check"]},
+    {"id":"easy_meal","categories":["food_kitchen"],"keywords":["양념","소스","간편식","즉석","밀키트","sauce","seasoning","instant"],"candidates":["convenience","situation","purchase_check"]},
+    {"id":"snack","categories":["food_kitchen"],"keywords":["간식","캔디","젤리","과자","초콜릿","snack","candy","chocolate"],"candidates":["situation","purchase_check","detail"]}
+  ],
+  "hooks": {
+    "problem": {"label":"불편 공감·SOS형","keywords":["청소","세척","기름때","정리","수납","clean","storage"],"first_frame":"Show the actual sales item large beside one short question about a specific inconvenience. A question is a use situation, not proof the item solves it. Never fabricate dirty/clean states.","script":"Name one relevant inconvenience as a question; follow with a sourced feature or supported use instruction, then a concrete selection point. Do not promise a solved problem without actual evidence."},
+    "convenience": {"label":"번거로움 제거형","keywords":["간편","즉석","양념","접이","휴대","분리","instant","portable","fold"],"first_frame":"Show the actual product and its source-visible preparation, packaging or portable structure. Do not invent saved minutes, effortless results or a cooking demonstration.","script":"Ask about a preparation or carrying situation, explain only the sourced preparation/structure, then say when it is relevant. Convenience is a proposition, not a measured time saving."},
+    "rediscovery": {"label":"쓰임새 재발견형","keywords":["접이","계량","자석","마그넷","겸용","수납","fold","magnet"],"first_frame":"Make the actual source-visible distinguishing part readable in the opening, preserving the complete sales product. No invented unfolding, hidden-object reveal or product operation from a still photo.","script":"Open on a specific overlooked detail or a question about its purpose; explain that same sourced detail in the next scene and finish with its supported use context."},
+    "situation": {"label":"사용 상황·선택 고민형","keywords":["책상","보관","착용","캠핑","간식","공간","desk","camping","snack"],"first_frame":"Lead with the actual sales product and a specific use or choice question. Keep host devices and room context secondary; a proposed situation is not a personal testimonial.","script":"Ask about one relevant audience/use situation, connect a sourced feature to that situation, then offer a choice criterion. Never invent personal experience, fit or observed outcomes."},
+    "detail": {"label":"디테일 발견형","keywords":["소재","제형","연결","크기","각도","구조","성분","material","usb","angle"],"first_frame":"Show a real reviewed product detail or editable sourced specification with the sales item recognizable. Preserve geometry, selected option and lettering.","script":"Ask about one source-supported detail; explain the same material, structure, specification or labelled ingredient, then its selection relevance. No inferred efficacy or benchmarks."},
+    "purchase_check": {"label":"구매 전 확인형","keywords":[],"first_frame":"Show the actual sales item with a brief buying question. Use an available reviewed product view; if no reviewed image exists, do not invent product pixels or claim a visual detail.","script":"Ask one purchase question, explain what the actual source supports and close on one selection criterion. Omit unsupported claims; keep missing-source notes out of promotional narration."}
+  },
+  "excluded": [
+    {"id":"review","label":"실제 후기형","reason":"실제 사용자의 출처와 사용 경험이 검증된 후기 자료가 필요합니다. 판매 설명·AI 인물·후기 톤만으로 자동 선택하지 않습니다."},
+    {"id":"before_after","label":"전후 효과·실패담형","reason":"동일 조건의 실제 전후 자료나 출처가 확인된 실패 경험이 필요합니다. 상품 사진이나 원본 영상의 존재만으로 자동 선택하지 않습니다."}
+  ]
+}

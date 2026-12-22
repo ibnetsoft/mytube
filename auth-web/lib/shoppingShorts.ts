@@ -1,4 +1,5 @@
 import catalog from './shoppingShortsCatalog.json'
+import { shoppingHookCandidates, shoppingHookComposition } from './shoppingHooks'
 import {shoppingUgcDirection} from './shoppingUgc'
 import { inferApparelGender, inferApparelKind, SHOPPING_ASSET_LIBRARY, shoppingAssetsForProject } from './shoppingAssetLibrary'
 
@@ -44,6 +45,7 @@ export function recommendShopping(product: ShoppingProduct, raw?: unknown) {
         contract: 'shopping_shorts_plan/v1', product_name: product.name, category, apparel_kind: category.id==='fashion' ? inferApparelKind(product) : null, apparel_model_gender: category.id==='fashion' ? inferApparelGender(product) : null,
         selected_options:product.selected_options||null,
         recommended: { format: recommendedFormat, visual_style: recommendedVisual }, selection,
+        hook: shoppingHookCandidates(product, category.id),
         format, format_label: formats[format].label, visual_style: visual, visual_label: visuals[visual].label,
         structure: formats[format].structure, beats: formats[format].beats, visual_direction: visuals[visual].direction,
         reasons: [identified ? best.reason : '상품 유형을 특정할 근거가 부족해 구매 전 확인할 정보를 중심으로 추천합니다.',
@@ -62,5 +64,5 @@ export function shoppingCompositionForProject(project: any): string {
     if (plan?.contract !== 'shopping_shorts_plan/v1' || !Object.hasOwn(visuals, plan.visual_style)) return ''
     const assets=shoppingAssetsForProject(project)
     const wearing=assets ? `\n[Selected shopping references] Model ${assets.model.name}: ${assets.model.reference.path} SHA256 ${assets.model.reference.sha256}; background ${assets.background.reference.path} SHA256 ${assets.background.reference.sha256}. Attach the actual reviewed model reference and actual reviewed product photos before generating a wearing image. Keep this face/body, replace only wardrobe with the exact product option. Template: ${assets.template.label}. The reference gray T-shirt and template preview garments are NOT the sales product. Missing garment details must remain unknown; do not generate an unreviewed product try-on as a fallback.` : ''
-    return `[Shopping product composition]\n${visuals[plan.visual_style].direction} Use the product as the focal subject. Preserve confirmed image art style and product identity. Product-page facts are seller claims, not verified tests. Never fabricate performance, endorsements or before/after results. A generated illustration is not real usage evidence.${wearing}`
+    return `[Shopping product composition]\n${visuals[plan.visual_style].direction} Use the product as the focal subject. Preserve confirmed image art style and product identity. Product-page facts are seller claims, not verified tests. Never fabricate performance, endorsements or before/after results. A generated illustration is not real usage evidence.${wearing}${shoppingHookComposition(plan.hook)}`
 }

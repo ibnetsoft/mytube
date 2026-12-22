@@ -1,10 +1,10 @@
 {
   "version": 1,
   "categories": [
-    {"id":"household","label":"수납·청소·생활용품","keywords":["수납","정리함","청소","세제","걸레","쓰레기통","organizer","storage box","cleaner","mop","収納","清掃"],"format":"problem_solution","visual_style":"hands_demo","reason":"생활 속 불편과 사용 과정을 연결해 쓰임새를 설명하기 좋습니다."},
+    {"id":"household","label":"수납·청소·생활용품","keywords":["수납","정리함","청소","세제","클리너","베이킹소다","걸레","쓰레기통","organizer","storage box","cleaner","mop","収納","清掃"],"format":"problem_solution","visual_style":"hands_demo","reason":"생활 속 불편과 사용 과정을 연결해 쓰임새를 설명하기 좋습니다."},
     {"id":"electronics","label":"전자기기·액세서리","keywords":["ssd","usb","외장","충전기","충전 케이블","이어폰","키보드","마우스","보조배터리","전자기기","electronics","charger","headphone","keyboard","power bank","充電","イヤホン"],"format":"feature_focus","visual_style":"detail_graphic","reason":"연결 방식과 확인된 사양을 제품 디테일과 함께 설명하기 좋습니다."},
     {"id":"fashion","label":"패션·잡화","keywords":["의류","원피스","셔츠","바지","신발","가방","목걸이","귀걸이","fashion","dress","shirt","shoes","handbag","backpack","necklace","バッグ","服"],"format":"styling","visual_style":"lifestyle","reason":"착용·사용 상황과 소재·수납 디테일을 연결하기 좋습니다."},
-    {"id":"food_kitchen","label":"식품·주방용품","keywords":["식품","식재료","커피","간식","프라이팬","조리","주방","칼세트","food","coffee","snack","cookware","kitchen","frying pan","調理","キッチン"],"format":"demonstration","visual_style":"hands_demo","reason":"준비부터 사용·완성까지 순서대로 보여주기 좋습니다."},
+    {"id":"food_kitchen","label":"식품·주방용품","keywords":["식품","식재료","커피","간식","양념","소스","간편식","밀키트","캔디","두부면","동그랑땡","계량스푼","채칼","마늘다지기","프라이팬","조리","주방","칼세트","food","coffee","snack","sauce","seasoning","candy","spoon","peeler","cookware","kitchen","frying pan","調理","キッチン"],"format":"demonstration","visual_style":"hands_demo","reason":"준비부터 사용·완성까지 순서대로 보여주기 좋습니다."},
     {"id":"beauty","label":"뷰티·위생용품","keywords":["화장품","스킨케어","세럼","크림","립스틱","샴푸","선크림","cosmetics","skincare","serum","lipstick","shampoo","sunscreen","化粧","美容"],"format":"purchase_check","visual_style":"product_closeup","reason":"제형·표시 성분·사용법 등 확인할 정보를 중심으로 설명하기 좋습니다. 효능이나 전후 효과는 추정하지 않습니다."},
     {"id":"decor","label":"인테리어·소품","keywords":["인테리어","조명","무드등","화병","커튼","러그","액자","decor","lamp","vase","curtain","rug","照明","花瓶"],"format":"styling","visual_style":"lifestyle","reason":"배치할 공간과 제품 크기·디테일을 함께 보여주기 좋습니다."},
     {"id":"outdoor","label":"운동·야외용품","keywords":["캠핑","텐트","등산","요가","운동용","camping","tent","hiking","yoga","fitness","キャンプ"],"format":"demonstration","visual_style":"hands_demo","reason":"준비·조작 순서와 사용 환경을 설명하기 좋습니다."}

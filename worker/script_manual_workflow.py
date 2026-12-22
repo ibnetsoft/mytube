@@ -184,6 +184,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
                 if new_source_video:workflow['shopping_product_analysis']['source_video_reader']=1
             from worker.shopping_automatic import prepare_media
             prepare_media(workflow['shopping_product_analysis'],request,runner,identity)
+            from worker.shopping_hooks import prepare as prepare_hook
+            prepare_hook(workflow['shopping_product_analysis'],request,workflow,index,runner,identity)
             apply(request, workflow['shopping_product_analysis'])
             if request.get('_shopping_reviewed_product_views'):
                 from worker.shopping_asset_library import bind_product_views
@@ -225,6 +227,8 @@ def generate(index, request, workflow, identity, notify, runner=None):
             validate_story(value, request)
         if index == 1 and shorts_plan: validate_image_handoff(value, workflow)
         if index == 0:
+            from worker.shopping_hooks import validate_script as validate_hook_script
+            validate_hook_script(value,workflow.get('shopping_product_analysis') or {})
             validate_manual_tags(value['scenes'], required=True)
             if shorts_plan: validate_script(value, request)
     shopping_task = ''
@@ -247,7 +251,7 @@ def generate(index, request, workflow, identity, notify, runner=None):
         if type(r.get('passed')) is not bool or not isinstance(r.get('issues'),list) or not isinstance(r.get('evidence'),str) or not r['evidence'].strip() or (r['passed'] and r['issues']):raise ValueError('단계 검토 근거가 필요합니다.')
     review=validated_stage(lambda name,ctx,task:runner._stage('manual-'+identity,name,ctx,task),
         f'manual_{index+1}_{workflow["revision"]}_review',{**context,'result':value},
-        'In step 1, check every spoken block has an allowed audio_tag with an intent-grounded audio_tag_reason; keep tags out of text and silent scenes. Independently review THIS step only against the approved inputs and requested scope. Return {passed:boolean,issues:[string],evidence:string}. Check continuity, no invented facts/approved assets, script visual/speech separation and pacing in step 1, including the wuxia_audiovisual_style contract: compare every narration with its same cut and inspect character voice, nonspoken SFX and screen text, full cut coverage and consistent geometry/state in step 2, sparse motivated user-controllable silent video directions in step 3, selective source-safe time-bound AE plans in step 4. Never claim actual artwork, audio or rendered output was reviewed. Record uncertainty truthfully. For step 5 inspect sound prompts against approved source cuts, materials, no human speech/music, cut-relative timing and safe levels; zero cues is valid. Do not generate any later step.',review_valid)
+        'In step 1, check every spoken block has an allowed audio_tag with an intent-grounded audio_tag_reason; keep tags out of text and silent scenes. Independently review THIS step only against the approved inputs and requested scope. Return {passed:boolean,issues:[string],evidence:string}. When shopping_video_plan.hook.state is bound, check the first screen/utterance/frame implement that selected hook and following scenes answer it using its continuation fact IDs. Reject a generic opening, invented result/testimonial or body that does not answer the hook. Check continuity, no invented facts/approved assets, script visual/speech separation and pacing in step 1, including the wuxia_audiovisual_style contract: compare every narration with its same cut and inspect character voice, nonspoken SFX and screen text, full cut coverage and consistent geometry/state in step 2, sparse motivated user-controllable silent video directions in step 3, selective source-safe time-bound AE plans in step 4. Never claim actual artwork, audio or rendered output was reviewed. Record uncertainty truthfully. For step 5 inspect sound prompts against approved source cuts, materials, no human speech/music, cut-relative timing and safe levels; zero cues is valid. Do not generate any later step.',review_valid)
     from worker.wuxia_generation_gate import policy
     value['guidance_applied']={'policy_sha256':policy_snapshot['sha256'],'scope':'planned_content_only'}
     value['review']=review

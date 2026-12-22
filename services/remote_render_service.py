@@ -469,7 +469,7 @@ def _render_std_template_overlay_png(render_settings, temp_dir: str, target_reso
     return overlay_path
 
 
-def _compute_image_durations(starts_or_durations, scene_count: int, audio_duration: float):
+def _compute_image_durations(starts_or_durations, scene_count: int, audio_duration: float, *, source_product_clock=False):
     if scene_count <= 0:
         return []
 
@@ -490,7 +490,9 @@ def _compute_image_durations(starts_or_durations, scene_count: int, audio_durati
             if idx < len(values) - 1:
                 durations.append(max(0.1, values[idx + 1] - start))
             else:
-                durations.append(max(2.0, audio_duration - start))
+                # Source-product clips were authored against this exact voice clock.
+                # A legacy two-second tail would demand footage beyond the source.
+                durations.append(max(0.1 if source_product_clock else 2.0, audio_duration - start))
         return durations
 
     durations = values[:scene_count]
@@ -1102,7 +1104,8 @@ def remote_render_executor_func(task_id: str, temp_dir: str, use_gpu: bool = Fal
         if not any(images):
             raise Exception('원격 렌더링에 사용할 이미지 리소스를 찾을 수 없습니다.')
 
-        durations = _compute_image_durations(image_timing_starts, len(images), audio_duration)
+        durations = _compute_image_durations(image_timing_starts, len(images), audio_duration,
+            source_product_clock=render_settings.get('shopping_product_frame_clock') == 'source_photo_motion/v1')
         from services.subtitle_layout import screen_subtitle_rows
         screen_subtitles = screen_subtitle_rows(subs, render_settings) if metadata.get('use_subtitles') else []
         if metadata.get('final_renderer')=='filmcraft':
