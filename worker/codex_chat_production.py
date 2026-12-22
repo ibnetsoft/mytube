@@ -64,6 +64,8 @@ def script(request, root):
         if stage:emit({'type':'production.stage','detail':stage})
     if automatic:
         from worker.shopping_automatic import restore_storage_revision
+        from worker.shopping_cancel_recovery import reconcile_cancelled_reservation
+        reconcile_cancelled_reservation(store,bundle['job'],request)
         restore_storage_revision(store,bundle,request)
     save('대본워커 · 확정 설정으로 대본 생성')
     try:

@@ -304,9 +304,15 @@ class LocalChat:
             try:
                 for line in process.stdout: put(line)
             finally: put(None)
+        from collections import deque
+        from worker.shopping_child_diagnostics import applies as shopping_diagnostics,failure_detail
+        diagnostic_record=getattr(self,'record',{})
+        diagnostic_lines=deque(maxlen=20)
         def drain():
-            for _ in process.stderr: pass
-        threading.Thread(target=read,daemon=True).start();threading.Thread(target=drain,daemon=True).start()
+            for line in process.stderr:
+                if shopping_diagnostics(diagnostic_record):diagnostic_lines.append(line[:2000])
+        drain_thread=threading.Thread(target=drain,daemon=True)
+        threading.Thread(target=read,daemon=True).start();drain_thread.start()
         try:
             self.check_cancel();process.stdin.write(prompt);process.stdin.close();started=time.monotonic()
             scene_task=bool(key and key[0] in self.data['tasks'] and self.data['tasks'][key[0]].get('mode','scene_edit') in ('scene_edit','script_generate','image_generate'))
@@ -322,7 +328,9 @@ class LocalChat:
                 except ValueError: continue
                 if isinstance(event,dict): yield event
             self.check_cancel()
-            if process.wait(timeout=5): raise RuntimeError('Codex process failed')
+            if process.wait(timeout=5):
+                if shopping_diagnostics(diagnostic_record):drain_thread.join(timeout=1)
+                raise RuntimeError(failure_detail(diagnostic_record,diagnostic_lines))
         except BaseException:
             owner.stop()
             raise
