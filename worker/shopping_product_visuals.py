@@ -33,6 +33,9 @@ def validate_plan(value,candidates,count,video_count=None):
   if any(type(box.get(k)) is not int for k in ('x','y','width','height')):raise ValueError('상품 원본 정수 크롭이 필요합니다.')
   x,y,bw,bh=(box[k] for k in ('x','y','width','height'))
   if min(x,y)<0 or min(bw,bh)<128 or x+bw>w or y+bh>h:raise ValueError('상품 구도가 원본 범위를 벗어났습니다.')
+  subject=c.get('studio_subject_box')
+  if subject and i in (1,count) and bw*bh>subject['width']*subject['height']*1.8:
+   raise ValueError(f'shots[{i-1}] retains excessive empty studio margins. Use the measured studio_subject_box as a framing hint, preserve the complete hero and inspect actual edges; do not shrink the product under a generic title.')
   if 1<i<count:
    for fx,fy,fw,fh in c.get('detail_face_exclusions',[]):
     overlaps=x<fx+fw and x+bw>fx and y<fy+fh and y+bh>fy
@@ -53,6 +56,9 @@ def prepare_plan(report,candidates,runner,identity,request):
  apparel=(report.get('shopping_video_plan') or {}).get('apparel_kind') in ('tops','outerwear')
  for candidate in candidates:
   with Image.open(candidate['local_file']) as original:candidate['width'],candidate['height']=original.size
+  if not apparel and not request['web_brief'].get('existing_scenes'):
+   from worker.shopping_editorial import studio_subject_box
+   candidate['studio_subject_box']=studio_subject_box(candidate['local_file'])
   if apparel:
    import cv2
    pixels=cv2.imread(candidate['local_file']);detector=cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml')
@@ -66,7 +72,8 @@ def prepare_plan(report,candidates,runner,identity,request):
   'requested_format':settings.get('format'),'target_seconds':settings['target_seconds'],'camera_kinds':list(MOVES),
   '_local_image_paths':[c['local_file'] for c in candidates]}
  from worker.generation_validation import validated_stage
- task=(DIRECTIVE+
+ from worker.shopping_editorial import concise_profile
+ task=(DIRECTIVE+concise_profile(request)+
   ' Inspect ALL attached actual photos. Return {shots:[{candidate_id:INTEGER,box:{x:INTEGER,y:INTEGER,width:INTEGER,height:INTEGER},label:STRING,source_evidence:STRING,camera:{kind:STRING},ai_video:BOOLEAN,video_prompt:STRING,action_evidence:STRING}],quality_notes:[STRING]}. '
   'candidate_id MUST exactly equal an integer in allowed_candidate_ids (e.g. 1). It is NOT a new shot ID; never use source-1-hero or similar names. source_evidence MUST be one plain string of actual observations, not an array of IDs. '
   'Exactly scene_count shots in narrative order. Each source photo includes its EXACT original-pixel width and height; use these dimensions, never the attachment display size or guessed dimensions. Every integer crop must remain inside its original photo. Favor different relevant source photos; when one source is available use its genuinely visible details. '
@@ -76,6 +83,8 @@ def prepare_plan(report,candidates,runner,identity,request):
  accepted={}
  def verify(value):
   plan=validate_plan(value,candidates,count,settings.get('video_scene_count'));previews=[]
+  if concise_profile(request) and not request['web_brief'].get('existing_scenes'):
+   plan['editorial_profile']='concise_source/v1'
   for shot in plan['shots']:
    raw=Path(shot['source']['local_file']).read_bytes()
    if hashlib.sha256(raw).hexdigest()!=shot['source_sha256']:raise ValueError('기획 중 상품 원본이 변경되었습니다.')

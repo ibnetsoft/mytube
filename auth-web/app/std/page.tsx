@@ -54,6 +54,8 @@ import StdSpeakerCoordinates from '@/components/StdSpeakerCoordinates'
 import { subtitleTtsReadiness } from '@/lib/stdTtsReadiness'
 import StdTtsReadinessNotice from '@/components/StdTtsReadinessNotice'
 import SpeechTimingNotes from '@/components/SpeechTimingNotes'
+import ShoppingEditorialSummary from '@/components/ShoppingEditorialSummary'
+import {selectedShoppingEditorial} from '@/lib/stdShoppingEditorial'
 import StdNonverbalPlan from '@/components/StdNonverbalPlan'
 import StdHorizontalWebtoonMode from '@/components/StdHorizontalWebtoonMode'
 import { isNonverbalProject } from '@/lib/stdNonverbal'
@@ -9869,11 +9871,15 @@ export default function StdPortalPage() {
                         <StdShortsProductionPanel key={`shorts-plan-${selectedProject.project.id}`} project={selectedProject.project} actualSeconds={audioDurationSeconds} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,render_settings:{...previous.project.project_payload?.render_settings,shorts_production:data.shorts_production}}}}:previous)}/>}
                     {selectedProject && currentNav === 'thumbnail' && portraitOutput &&
                         <StdShortsCoverEditor key={`shorts-cover-${selectedProject.project.id}`} project={selectedProject.project} scenes={selectedProject.scenes} headers={authedJsonHeaders} onSaved={data=>setSelectedProject(previous=>previous?.project.id===selectedProject.project.id?{...previous,project:{...previous.project,updated_at:data.updated_at,project_payload:{...previous.project.project_payload,shorts_cover_design:data.shorts_cover_design},progress_payload:{...previous.project.progress_payload,shorts_cover_completed:data.shorts_cover_completed}}}:previous)}/>}
-                    {selectedProject && ['tts', 'subtitle_vrew', 'render'].includes(currentNav) && <SpeechTimingNotes
+                    {selectedProject && currentNav==='render' && <ShoppingEditorialSummary project={selectedProject.project}/>}
+                    {selectedProject && ['tts', 'subtitle_vrew', 'render'].includes(currentNav) && (currentNav==='render'&&selectedShoppingEditorial(selectedProject.project)?<details className="mb-4 text-xs text-slate-400"><summary className="cursor-pointer">보존한 원본 제작 자료의 타이밍 안내</summary><SpeechTimingNotes
+                        projectId={selectedProject.project.id} headers={authedJsonHeaders}
+                        audioId={selectedProject.project.progress_payload?.tts_asset_id || selectedProject.project.project_payload?.subtitle_source_audio_id}
+                        sourceVersion={String(selectedProject.project.updated_at || '')}/></details>:<SpeechTimingNotes
                         projectId={selectedProject.project.id}
                         headers={authedJsonHeaders}
                         audioId={selectedProject.project.progress_payload?.tts_asset_id || selectedProject.project.project_payload?.subtitle_source_audio_id}
-                        sourceVersion={String(selectedProject.project.updated_at || '')} />}
+                        sourceVersion={String(selectedProject.project.updated_at || '')} />)}
                     {/* [자막 생성 탭 (유저앱 subtitle_gen.html과 100% 동일 구현)] */}
                     {selectedProject && currentNav === 'image_gen' && <StdHorizontalWebtoonMode project={selectedProject.project} headers={authedJsonHeaders} onSaved={()=>openProject(selectedProject.project.id,undefined,undefined,true)}/>}
                     {selectedProject && isNonverbalProject(selectedProject.project) && ['script_plan','script_gen','tts','subtitle_vrew'].includes(currentNav) && <StdNonverbalPlan project={selectedProject.project} headers={authedJsonHeaders} locale={currentLocale} onApplied={() => void openProject(selectedProject.project.id, undefined, undefined, true)} />}
@@ -13978,7 +13984,9 @@ export default function StdPortalPage() {
                                                 ? '렌더 큐 등록 완료'
                                                 : isRendering
                                                     ? '영상 렌더링 진행 중...'
-                                                    : selectedProject.project.submitted_at
+                                                    : selectedShoppingEditorial(selectedProject.project)
+                                                        ? '원본 자료로 재렌더링'
+                                                        : selectedProject.project.submitted_at
                                                         ? '수정 후 재렌더링'
                                                         : `렌더링 v${selectedProject.project.progress_payload?.editing_render_version || ((selectedProject.project.progress_payload?.latest_render_version || 0) + 1)} 시작`}</span>
                                         </button>
