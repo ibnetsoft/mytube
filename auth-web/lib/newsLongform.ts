@@ -1,0 +1,31 @@
+export const NEWS_LONGFORM_CONTRACT = 'news_longform/v1'
+export type NewsLongformSettings = {
+    contract: typeof NEWS_LONGFORM_CONTRACT; source_urls: string[]; topic: string;
+    language: 'ko' | 'ja'; target_seconds: number; as_of: string;
+    visual_mode: 'graphics'; style: 'briefing' | 'timeline' | 'compare';
+    music: 'none'; publish: 'save_only'; output_format: {version: 1; mode: 'longform'; aspect_ratio: '16:9'};
+}
+
+export function newsArticleUrl(value: unknown): string {
+    if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x20\x7f\\]/.test(value)) throw Error('공개 뉴스 기사 URL을 입력하세요.')
+    let u: URL
+    try { u = new URL(value) } catch { throw Error('공개 뉴스 기사 URL을 입력하세요.') }
+    const host = u.hostname.toLowerCase().replace(/\.$/, '')
+    if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.port
+        || !host.includes('.') || host.includes(':') || /^[\d.]+$/.test(host)
+        || host === 'localhost' || /\.(localhost|local|internal|test|invalid)$/.test(host)
+        || /(^|\.)(youtube\.com|youtu\.be)$/.test(host)) throw Error('로그인 없이 읽을 수 있는 공개 뉴스 기사 URL을 입력하세요.')
+    u.hash = ''; return u.toString()
+}
+
+export function newsLongformSettings(value: any): NewsLongformSettings {
+    if (!value || !Array.isArray(value.source_urls) || value.source_urls.length < 1 || value.source_urls.length > 5) throw Error('뉴스 기사 URL을 1~5개 입력하세요.')
+    const source_urls = [...new Set<string>(value.source_urls.map(newsArticleUrl))]
+    if (!['ko', 'ja'].includes(value.language) || !Number.isInteger(value.target_seconds) || value.target_seconds < 300 || value.target_seconds > 3600 || value.target_seconds % 60) throw Error('대본 언어와 5~60분 목표 길이를 확인하세요.')
+    if (typeof value.topic !== 'string' || value.topic.trim().length > 200) throw Error('추가 설명은 200자 이내로 입력하세요.')
+    if (!['briefing', 'timeline', 'compare'].includes(value.style) || value.visual_mode !== 'graphics' || value.music !== 'none' || value.publish !== 'save_only') throw Error('뉴스 화면 구성·음악·완성본 저장 설정을 확인하세요.')
+    if (!/^\d{4}-\d\d-\d\d$/.test(value.as_of || '') || !Number.isFinite(Date.parse(value.as_of + 'T00:00:00Z')) || new Date(value.as_of + 'T00:00:00Z').toISOString().slice(0,10) !== value.as_of || value.as_of > new Date(Date.now()+9*3600000).toISOString().slice(0,10)) throw Error('뉴스 기준일을 확인하세요.')
+    if (value.output_format?.version !== 1 || value.output_format.mode !== 'longform' || value.output_format.aspect_ratio !== '16:9') throw Error('뉴스 롱폼은 가로 16:9로 제작합니다.')
+    return {contract: NEWS_LONGFORM_CONTRACT, source_urls, topic: value.topic.trim(), language: value.language, target_seconds: value.target_seconds,
+        as_of: value.as_of, visual_mode: 'graphics', style: value.style, music: 'none', publish: 'save_only', output_format: {version:1,mode:'longform',aspect_ratio:'16:9'}}
+}

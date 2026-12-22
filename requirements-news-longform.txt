@@ -1,0 +1,3 @@
+# Alongside the current news worker environment. Native fonts ship in auth-web/public/fonts.
+-r requirements-political-shorts.txt
+fonttools>=4.58,<5

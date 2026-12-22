@@ -8,7 +8,8 @@ def fingerprint(value):return hashlib.sha256(json.dumps(value,ensure_ascii=False
 def validate_plan(plan,sources,settings):
     if not isinstance(plan,dict) or not isinstance(plan.get('title'),str) or not 1<=len(plan['title'])<=80:raise SourceError('뉴스 제목 형식을 확인하세요.')
     scenes=plan.get('scenes');ids={s['id']:s for s in sources}
-    if not isinstance(scenes,list) or not 2<=len(scenes)<=12:raise SourceError('뉴스는 2~12개 장면으로 구성하세요.')
+    limit = 180 if settings.get('contract') == 'news_longform/v1' else 12
+    if not isinstance(scenes,list) or not 2<=len(scenes)<=limit:raise SourceError(f'뉴스는 2~{limit}개 장면으로 구성하세요.')
     for s in scenes:
         for field,limit in [('text',350),('headline',44)]:
             if not isinstance(s.get(field),str) or not 1<=len(s[field].strip())<=limit:raise SourceError('장면별 설명·제목을 확인하세요.')

@@ -52,13 +52,13 @@ def graphic_image(scene,settings,path,visible=3,with_video=False,sources=None,in
     d.text((72,1850),('자료화면 · KTV' if with_video else '자체 제작 정보 그래픽')+f'  |  {index+1:02d}',font=font(26),fill='#90a5be')
     im.save(path)
 
-def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:None):
+def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:None,*,graphic=None,subtitles=None,max_seconds=180,fonts_directory=None):
     directory=Path(directory);timeline=voice['timeline'];scenes=plan['scenes']
     if len(timeline)!=len(scenes) or any(t.get('text')!=s['text'] for t,s in zip(timeline,scenes)):raise SourceError('뉴스 대본과 선택 녹음의 발화 연결이 다릅니다.')
     if digest(audio)!=voice['audio_sha256']:raise SourceError('확정 내레이션의 실제 파일 해시가 다릅니다.')
     pcm=directory/'voice-check.pcm';run(['-y','-v','error','-i',str(audio),'-vn','-ac','1','-ar','16000','-f','s16le',str(pcm)])
     seconds=pcm.stat().st_size/32000;total=math.ceil(seconds*24)/24
-    if not .5<total<=180:raise SourceError('실제 뉴스 녹음의 길이가 지원 범위를 벗어났습니다.')
+    if not .5<total<=max_seconds:raise SourceError('실제 뉴스 녹음의 길이가 지원 범위를 벗어났습니다.')
     parts=[];visuals=[];previous=0;notes=list(plan['quality_notes'])
     for i,(scene,t) in enumerate(zip(scenes,timeline)):
         check()
@@ -71,7 +71,7 @@ def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:No
         # Short reveals followed by reading holds; no continuous camera or synthetic politicians.
         cards=[];count=len(scene['points'])
         for n in range(count):
-            img=directory/f'card-{i+1:02d}-{n+1}.png';graphic_image(scene,settings,img,visible=n+1,with_video=bool(selected),sources=sources,index=i);cards.append(img)
+            img=directory/f'card-{i+1:02d}-{n+1}.png';(graphic or graphic_image)(scene,settings,img,visible=n+1,with_video=bool(selected),sources=sources,index=i);cards.append(img)
         reveal=min(8,max(1,frames//(count+2)));durations=[reveal]*(count-1)+[frames-reveal*(count-1)]
         concat=directory/f'cards-{i+1:02d}.txt';rows=[]
         for img,f in zip(cards,durations):rows.extend(["file '"+img.name+"'",f'duration {f/24:.9f}'])
@@ -84,14 +84,16 @@ def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:No
         run(args,cwd=directory);parts.append(part)
         visuals.append({'scene':i+1,'kind':kind,'frames':frames,'duration':duration,'source_id':selected['source_id'] if selected else None,'source_sha256':selected['sha256'] if selected else None,'license':selected['license'] if selected else None,'license_evidence':selected.get('license_evidence') if selected else None,'fallback_reason':None if selected else '공공영상 미선택·이용 조건 미확인·연관성 부족·길이 부족 또는 그래픽 전용 설정'})
     concat=directory/'concat.txt';concat.write_text(''.join("file '"+p.name+"'\n" for p in parts),encoding='utf-8')
-    write_subtitles(directory/'subtitles.ass',timeline,settings['language'])
-    fonts=(ROOT/'auth-web/public/fonts').as_posix().replace(':',r'\:');output=directory/'final.mp4'
+    (subtitles or write_subtitles)(directory/'subtitles.ass',timeline,settings['language'])
+    fonts=Path(fonts_directory or ROOT/'auth-web/public/fonts').as_posix().replace(':',r'\:');output=directory/'final.mp4'
     run(['-y','-f','concat','-safe','0','-i',str(concat),'-i',str(Path(audio).resolve()),'-map','0:v:0','-map','1:a:0','-vf',"ass=filename=subtitles.ass:fontsdir='"+fonts+"'",'-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-ar','44100','-t',str(total),'-movflags','+faststart',str(output)],cwd=directory)
     run(['-v','error','-i',str(output),'-map','0:v:0','-map','0:a:0','-f','null','-'])
     decoded=directory/'final-check.pcm';run(['-y','-v','error','-i',str(output),'-vn','-ac','1','-ar','16000','-f','s16le',str(decoded)])
     import numpy as np
-    a=np.fromfile(pcm,dtype='<i2').astype(float);b=np.fromfile(decoded,dtype='<i2').astype(float);n=min(len(a),len(b))
-    corr=float(np.corrcoef(a[:n],b[:n])[0,1]) if n and np.std(a[:n])>1 else 0
+    # Bound memory for hour-long recordings; keep samples spread across the whole file.
+    a=np.memmap(pcm,dtype='<i2',mode='r');b=np.memmap(decoded,dtype='<i2',mode='r');n=min(len(a),len(b));stride=max(1,n//1000000)
+    a_sample=np.asarray(a[:n:stride],dtype=float);b_sample=np.asarray(b[:n:stride],dtype=float)
+    corr=float(np.corrcoef(a_sample,b_sample)[0,1]) if n and np.std(a_sample)>1 else 0
     if not math.isfinite(corr) or corr<.97 or abs(len(a)-len(b))/16000>.15:raise SourceError('최종 뉴스 음성과 선택 녹음의 연결 검증에 실패했습니다.')
     notes+=['뉴스 기준일: '+settings['as_of'],'공식 발표는 발표 주체의 입장으로 구분하며 현재 사실의 독립 검증으로 확대하지 않습니다.','출력 전체 디코드·녹음 해시·발화 시계를 기술적으로 확인했습니다. 실제 청취 합격을 뜻하지 않습니다.']
     receipt={'file':str(output.resolve()),'sha256':digest(output),'audio_sha256':voice['audio_sha256'],'evidence_sha256':voice['evidence_sha256'],'settings_hash':voice['settings_hash'],'duration':total,'full_decode_passed':True,'audio_preserved':True,'audio_correlation':corr,'visuals':visuals,'quality_notes':notes}

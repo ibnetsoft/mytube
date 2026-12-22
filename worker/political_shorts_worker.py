@@ -12,12 +12,19 @@ from worker.political_news_render import render
 
 class PoliticalJob(Job):
     output_family='political-shorts'
-    def rpc(self,name,body):return super().rpc(name.replace('std_foreign_shorts_','std_political_shorts_'),body)
+    queue='std_political_shorts_jobs'
+    contract='political_shorts/v1'
+    rpc_prefix='std_political_shorts_'
+    media_script='political_shorts_media.cjs'
+    source_collector=staticmethod(collect)
+    planner=staticmethod(prepare_plan)
+    renderer=staticmethod(render)
+    def rpc(self,name,body):return super().rpc(name.replace('std_foreign_shorts_',self.rpc_prefix),body)
     def stage(self,name,detail):self.checkpoint(stage=name,detail=detail);print('Political Shorts',self.row['id'],name,flush=True)
     def bridge(self,directory,action,**values):
         directory=Path(directory);inp=directory/('bridge-'+action+'.json');out=directory/('bridge-'+action+'-result.json')
         save(inp,{'job_id':self.row['id'],'lease_token':self.row['lease_token'],'action':action,**values})
-        try:self.process(['node',str(ROOT/'scripts/political_shorts_media.cjs'),str(inp),str(out)],cwd=ROOT)
+        try:self.process(['node',str(ROOT/'scripts'/self.media_script),str(inp),str(out)],cwd=ROOT,timeout=14400)
         except SourceError:
             message=getattr(self,'last_process_error','')
             if message.startswith(('정치','뉴스','웹 ','선택','저장','사용','공공','실제','확정')):
@@ -36,7 +43,7 @@ def acquire_audio(job,voice,directory):
         with temp.open('wb') as f:
             for block in r.iter_content(65536):
                 job.check();size+=len(block)
-                if size>30*1024**2:raise SourceError('뉴스 음원 파일 크기 제한을 초과했습니다.')
+                if size>(256 if job.contract=='news_longform/v1' else 30)*1024**2:raise SourceError('뉴스 음원 파일 크기 제한을 초과했습니다.')
                 f.write(block)
     if digest(temp)!=voice['audio_sha256']:raise SourceError('선택 뉴스 녹음의 실제 해시가 다릅니다.')
     temp.replace(audio);return audio
@@ -60,24 +67,24 @@ def review_media(job,source,media,directory,runner,run):
     return {**media,'duration':duration,'reviewed':True,'review':review}
 
 def execute(job,home=None,runner=None):
-    directory=Path(home or ROOT/'output/political-shorts')/job.row['id'];directory.mkdir(parents=True,exist_ok=True)
+    directory=Path(home or ROOT/'output'/job.output_family)/job.row['id'];directory.mkdir(parents=True,exist_ok=True)
     if shutil.disk_usage(directory).free<1024**3:raise SourceError('뉴스 제작 드라이브의 여유 공간이 1GB 미만입니다.')
     from worker.codex_content_runner import CodexStagedContentRunner
     runner=runner or CodexStagedContentRunner();runner.cancel_check=job.check
     ffmpeg=ffmpeg_path();run=lambda args,**kw:job.process([ffmpeg,'-hide_banner',*args],**kw)
     settings=job.row['settings']
-    if settings.get('contract')!='political_shorts/v1' or settings.get('publish')!='save_only' or settings.get('music')!='none':raise SourceError('확정 정치 뉴스 제작 설정을 확인하세요.')
+    if settings.get('contract')!=job.contract or settings.get('publish')!='save_only' or settings.get('music')!='none':raise SourceError('확정 뉴스 제작 설정을 확인하세요.')
     if job.row.get('project_id'):
         sources=job.row['sources'];plan=job.row['plan']
     else:
         job.stage('research','주제·기준일에 맞는 공식 원문 확인 중')
-        packet=collect(settings,directory,runner,job.check);sources=packet['sources']
+        packet=job.source_collector(settings,directory,runner,job.check);sources=packet['sources']
         job.stage('plan','사실·주장·인용 대조와 뉴스 구성 중')
-        plan=prepare_plan(job,sources,directory,runner)
+        plan=job.planner(job,sources,directory,runner)
         plan['quality_notes']=list(dict.fromkeys(plan['quality_notes']+packet['quality_notes']))
         job.checkpoint(sources=sources,plan=plan,quality_notes=plan['quality_notes'])
         job.bridge(directory,'register',evidence_sha256=fingerprint({'sources':sources,'plan':plan,'settings_hash':job.row['settings_hash']}))
-        job.row=job.store.request('GET','std_political_shorts_jobs',params={'id':'eq.'+job.row['id'],'lease_token':'eq.'+job.row['lease_token'],'select':'*'})[0][0]
+        job.row=job.store.request('GET',job.queue,params={'id':'eq.'+job.row['id'],'lease_token':'eq.'+job.row['lease_token'],'select':'*'})[0][0]
     job.stage('voice','내레이션 생성·선택 녹음과 발화 시계 연결 중')
     voice=job.bridge(directory,'voice');audio=acquire_audio(job,voice,directory)
     job.stage('visuals','사용 가능한 공공영상 확인 · 장면별 자체 그래픽 준비 중')
@@ -91,15 +98,15 @@ def execute(job,home=None,runner=None):
     if not media:notes.append('현재 작업에 적합한 이용 가능 공공영상이 없어 자체 정보 그래픽으로 제작했습니다.' if settings['visual_mode']!='graphics' else '선택한 자체 그래픽 전용 설정으로 제작했습니다.')
     plan={**plan,'quality_notes':plan['quality_notes']+notes}
     job.stage('render','실제 녹음에 맞춰 공공영상·정보 그래픽·자막 렌더 중')
-    receipt=render(plan,sources,settings,voice,audio,media,directory,run,job.check)
+    receipt=job.renderer(plan,sources,settings,voice,audio,media,directory,run,job.check)
     job.stage('verify','최종 영상 전체 디코드·녹음 연결·저장소 재조회 확인 중')
     result=job.bridge(directory,'finish',receipt=receipt)
     save(directory/'delivery.json',result)
 
-def once(identity=None,home=None,store=None):
-    store=store or ScriptStore();row=store.request('POST','rpc/std_political_shorts_claim',body={'p_worker':socket.gethostname()+'-political-shorts','p_id':identity})[0]
+def once(identity=None,home=None,store=None,job_class=PoliticalJob):
+    store=store or ScriptStore();row=store.request('POST','rpc/'+job_class.rpc_prefix+'claim',body={'p_worker':socket.gethostname()+'-'+job_class.output_family,'p_id':identity})[0]
     if not row:return False
-    job=PoliticalJob(row,store);thread=threading.Thread(target=job.heartbeat,daemon=True);thread.start()
+    job=job_class(row,store);thread=threading.Thread(target=job.heartbeat,daemon=True);thread.start()
     try:execute(job,home)
     except JobStopped:
         try:job.checkpoint(state='cancelled',detail='취소 확인 완료 · 자료·녹음·이전 결과 보존')

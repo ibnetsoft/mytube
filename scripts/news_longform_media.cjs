@@ -1,0 +1,2 @@
+const fs=require('node:fs'),rt=require('./std_web_runtime.cjs')
+;(async()=>{const [input,output]=process.argv.slice(2),result=await rt.load('stdNewsLongformMedia').newsLongformMedia(JSON.parse(fs.readFileSync(input,'utf8')));fs.writeFileSync(output+'.tmp',JSON.stringify(result));fs.renameSync(output+'.tmp',output);console.log('News Longform media step saved.')})().catch(e=>{console.error(String(e.message||'News Longform media failed').slice(0,600));process.exitCode=1})
