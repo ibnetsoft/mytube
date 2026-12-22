@@ -51,6 +51,7 @@
     "eslint": "8.56.0",
     "eslint-config-next": "^14.2.35",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "@electric-sql/pglite": "0.6.3"
   }
 }
