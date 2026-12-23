@@ -55,7 +55,7 @@ import StdSpeakerCoordinates from '@/components/StdSpeakerCoordinates'
 import { subtitleTtsReadiness } from '@/lib/stdTtsReadiness'
 import StdTtsReadinessNotice from '@/components/StdTtsReadinessNotice'
 import ShoppingEditorialSummary from '@/components/ShoppingEditorialSummary'
-import {selectedShoppingEditorial} from '@/lib/stdShoppingEditorial'
+import {selectedShoppingEditorial,isCaptionOnlyShoppingEditorial} from '@/lib/stdShoppingEditorial'
 import StdNonverbalPlan from '@/components/StdNonverbalPlan'
 import StdHorizontalWebtoonMode from '@/components/StdHorizontalWebtoonMode'
 import { isNonverbalProject } from '@/lib/stdNonverbal'
@@ -14004,7 +14004,7 @@ export default function StdPortalPage() {
                                                 🖼️ 이미지 프롬프트 (준비됨)
                                             </div>
                                             <div className="p-2 bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded-lg text-center font-bold">
-                                                🔊 음성 (연동)
+                                                {isCaptionOnlyShoppingEditorial(selectedProject.project) ? '🔇 나레이션 없음' : '🔊 음성 (연동)'}
                                             </div>
                                             <div className="p-2 bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-lg text-center font-bold">
                                                 💬 자막 레이아웃 (설정됨)
