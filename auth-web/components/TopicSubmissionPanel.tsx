@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {startVisiblePolling,pollingSessionAllowed,denyPollingSession} from '@/lib/stdVisiblePolling'
 import { topicUiText } from '@/lib/topicUiText'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -54,17 +55,28 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const submission = useRef({ key: '', body: '' })
     const inFlight = useRef(false)
     const topicForm = useRef<HTMLFormElement>(null)
-    const load = useCallback(async () => {
+    const headerKey=JSON.stringify(headers),currentHeaders=useRef(headerKey)
+    currentHeaders.current=headerKey
+    const load = useCallback(async (signal?:AbortSignal) => {
         try {
-            const res = await fetch('/api/std/topic-submissions', { headers })
+            const requestHeaders=JSON.parse(headerKey)
+            const res = await fetch('/api/std/topic-submissions', { headers:requestHeaders,signal:signal||AbortSignal.timeout(20000),cache:'no-store' })
+            if(res.status===401||res.status===403)throw denyPollingSession(requestHeaders)
             const data = await res.json()
             if (!res.ok) throw new Error(data.error)
-            setItems(data.items)
-            setCategories(data.categories || [])
-        } catch (e) { setError(e instanceof Error ? e.message : '목록 조회 실패') }
-        finally { setLoading(false) }
-    }, [headers])
-    useEffect(() => { void load(); const timer = setInterval(load, 15000); return () => clearInterval(timer) }, [load])
+            if(!signal?.aborted&&currentHeaders.current===headerKey){setItems(data.items);setCategories(data.categories||[]);setError('')}
+            return(data.items||[]).some((item:Item)=>['queued','running','approved'].includes(item.job_status||item.status))?15000:60000
+        } catch (e) {
+            if(!signal?.aborted&&currentHeaders.current===headerKey)setError(e instanceof Error ? e.message : '목록 조회 실패')
+            if(signal)throw e
+            return 60000
+        }
+        finally { if(currentHeaders.current===headerKey)setLoading(false) }
+    }, [headerKey])
+    useEffect(() => {
+        if(!pollingSessionAllowed(JSON.parse(headerKey)))return
+        return startVisiblePolling(load,15000)
+    }, [load,headerKey])
     const input = 'mt-2 w-full rounded-lg border border-white/15 bg-[#11141a] p-3 text-sm text-gray-100'
     async function selectImages(files: FileList | null) {
         if (!files) return

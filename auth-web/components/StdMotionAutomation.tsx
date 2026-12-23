@@ -1,21 +1,22 @@
 'use client'
 import StdHorizontalWebtoon from './StdHorizontalWebtoon'
 import { useEffect,useState } from 'react'
-import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import { startVisiblePolling,pollingSessionAllowed,denyPollingSession } from '@/lib/stdVisiblePolling'
 import {switchHorizontalWebtoon,type MotionDraft} from '@/lib/stdMotionStudio'
 export default function StdMotionAutomation({draft,onChange,onSave,disabled,busy,projectId,headers,planningOnly=false}:{draft:MotionDraft;onChange:(draft:MotionDraft)=>void;onSave:()=>void;disabled:boolean;busy:boolean;projectId:string;headers:Record<string,string>;planningOnly?:boolean}) {
     const [job,setJob]=useState<any>(null),[model,setModel]=useState(''),[error,setError]=useState('')
     const headerKey = JSON.stringify(headers)
     useEffect(() => {
-        if (planningOnly) return
+        if (planningOnly||!pollingSessionAllowed(JSON.parse(headerKey))) return
         let cancelled = false
         const stop = startVisiblePolling(async signal => {
             try {
                 const response = await fetch(`/api/std/projects/${projectId}/motion-automation`, { headers: JSON.parse(headerKey), signal })
+                if(response.status===401||response.status===403)throw denyPollingSession(JSON.parse(headerKey))
                 const data = await response.json()
                 if (!response.ok) throw Error(data.error || 'State request failed')
                 if (!cancelled && !signal.aborted) { setJob(data.job); setError('') }
-                return data.job && ['queued', 'processing'].includes(data.job.state) ? 15000 : 60000
+                return data.job && ['queued', 'processing'].includes(data.job.state) ? 15000 : 300000
             } catch (error: any) {
                 if (!cancelled && !signal.aborted) setError(error.message)
                 throw error

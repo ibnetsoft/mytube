@@ -31,6 +31,46 @@ def test_no_overlapping_children_and_alternating_roles(isolated):
     assert 'ae_mouth_worker.py' in order[0][2]
     assert 'remote_drive_worker.py' in order[1][2]
 
+
+def test_resource_wait_checks_locally_without_requerying_database(isolated,monkeypatch):
+    manager=media.Supervisor(queue=lambda:(_ for _ in ()).throw(AssertionError('Blocked queue was queried')))
+    manager.state['status']='resources_busy'
+    monkeypatch.setattr(media,'busy_processes',lambda:[{'ProcessId':123,'Name':'aerender.exe'}])
+    manager.run(once=True)
+    assert manager.state['status']=='stopped'
+
+
+def test_resource_release_reenables_discovery_without_touching_other_apps(isolated,monkeypatch):
+    manager=media.Supervisor();manager.state.update(status='resources_busy',busy_processes=[{'ProcessId':123}])
+    monkeypatch.setattr(media,'busy_processes',lambda:[])
+    assert not manager.resources_blocked()
+    assert 'busy_processes' not in manager.state
+
+
+def test_discovery_projects_are_scoped_but_full_asset_json_is_not_selected(monkeypatch):
+    import requests
+    monkeypatch.setenv('SUPABASE_URL','https://fixture.invalid');monkeypatch.setenv('SUPABASE_SERVICE_ROLE_KEY','fixture')
+    seen=[]
+    class Response:
+        def raise_for_status(self):pass
+        def json(self):return []
+    def get(url,**kwargs):seen.append((url,kwargs['params']));return Response()
+    monkeypatch.setattr(requests.Session,'get',staticmethod(get));monkeypatch.setattr(requests.Session,'post',lambda *a,**kw:Response())
+    assert media.pending_roles()==[]
+    for url,params in seen:
+        if url.endswith('/std_project_assets'):
+            assert '*' not in params['select'] and params['limit']=='1'
+            if 'workflow_project.submitted_at' in params:
+                assert params['select']=='id,workflow_project:std_projects!inner(id)'
+                assert 'workflow_project.status' in params
+
+
+def test_unified_media_lane_never_starts_competing_chat_consumer(isolated,monkeypatch):
+    monkeypatch.setenv('AIR_UNIFIED_NO_CHAT','1')
+    monkeypatch.setattr('worker.codex_cloud_chat.start',lambda *a,**kw:(_ for _ in ()).throw(AssertionError('Duplicate chat')))
+    manager=media.Supervisor();manager.stop.set();manager.run()
+    assert manager.state['status']=='stopped'
+
 def test_failed_role_waits_for_backoff_and_render_pause_is_preserved(isolated,monkeypatch):
     manager = media.Supervisor()
     manager.failures['ae'] = 3
