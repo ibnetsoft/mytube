@@ -66,14 +66,20 @@ function VerifiedVideo({id,version,label}:{id:string;version:'before'|'after';la
 }
 function GeneratedImage({task}:{task:Task}){
     const {ui}=useChatUi()
-    const [url,setUrl]=useState(''),[error,setError]=useState('')
-    useEffect(()=>{let stopped=false,object='';void(async()=>{try{
-        const response=await api('/requests/'+task.id+'/image',undefined,true),blob=await response.blob()
+    const [url,setUrl]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false)
+    const host=useRef<HTMLDivElement>(null)
+    useEffect(()=>{let stopped=false,started=false,object='';const controller=new AbortController();setUrl('');setError('');setLoading(false)
+      const load=()=>{if(started||stopped)return;started=true;setLoading(true);void(async()=>{try{
+        const response=await api('/requests/'+task.id+'/image',undefined,true,controller.signal),blob=await response.blob()
         const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))).map(n=>n.toString(16).padStart(2,'0')).join('')
         if(sha!==task.result.sha256)throw Error('이미지 검증값이 다릅니다.')
         if(!stopped){object=URL.createObjectURL(blob);setUrl(object)}
-    }catch(e){if(!stopped)setError(e instanceof Error?e.message:'이미지 확인 실패')}})();return()=>{stopped=true;if(object)URL.revokeObjectURL(object)}},[task.id,task.attempt,task.result.sha256])
-    return <div className="mt-3">{url?<><img src={url} alt={ui("AI채팅 생성 이미지")} className="w-full rounded"/><a href={url} download={'ai-chat-'+task.id+'.png'} className="mt-2 inline-block text-xs text-blue-200 underline">{ui("이미지 다운로드")}</a></>:<p className="text-xs text-slate-400">{ui(error||ui("생성 이미지 검증 중…"))}</p>}<p className="mt-1 text-xs text-slate-400">{ui("새 이미지 후보 · 기존 선택 원화는 보존됩니다.")}</p></div>
+    }catch(e){if(!stopped)setError(e instanceof Error?e.message:'이미지 확인 실패')}finally{if(!stopped)setLoading(false)}})()}
+      const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){observer?.disconnect();load()}},{rootMargin:'200px'})
+      if(observer&&host.current)observer.observe(host.current);else load()
+      return()=>{stopped=true;observer?.disconnect();controller.abort();if(object)URL.revokeObjectURL(object)}
+    },[task.id,task.attempt,task.result.sha256])
+    return <div ref={host} className="mt-3 min-h-40">{url?<><img src={url} alt={ui("AI채팅 생성 이미지")} className="w-full rounded"/><a href={url} download={'ai-chat-'+task.id+'.png'} className="mt-2 inline-block text-xs text-blue-200 underline">{ui("이미지 다운로드")}</a></>:<p className="text-xs text-slate-400">{ui(error||(loading?"생성 이미지 검증 중…":"AI채팅 생성 이미지"))}</p>}<p className="mt-1 text-xs text-slate-400">{ui("새 이미지 후보 · 기존 선택 원화는 보존됩니다.")}</p></div>
 }
 function ScriptSettings({message,onStart,onClose,pending,requestError}:{message:string;onStart:(settings:any)=>void;onClose:()=>void;pending:boolean;requestError:string}){
     const {ui}=useChatUi()
