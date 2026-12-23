@@ -37,6 +37,8 @@ class NewsExplainerTests(unittest.TestCase):
   source='백예순여섯 미터, 백일흔 미터, 백열두 셀.';spoken=reading_text(source)
   self.assertEqual(spoken,'백육십육 미터, 백칠십 미터, 백십이 셀.');self.assertEqual(screen_text(source),screen_text(spoken))
   self.assertEqual(screen_text('이천이십오년 이월 삼십일'),'2025년 이월 삼십일')
+  self.assertEqual(screen_text('이천이십오년 구월 진수, 이천이십삼년 유월 인도. 시월 삼십일일.'),'2025년 9월 진수, 2023년 6월 인도. 10월 31일.')
+  self.assertEqual(screen_text('유월절, 세월, 일월오봉도, 십삼월.'),'유월절, 세월, 일월오봉도, 십삼월.')
  def test_graph_rejects_unpublished_value_and_fabricated_quote(self):
   sources=[{'id':'a','text':'기존 함정의 길이는 166m, 새 함정의 길이는 170m다.'}]
   quote=sources[0]['text'];spec={'kind':'lengths','title':'길이 비교','unit':'m','rows':[{'label':'기존','value':166,'source_id':'a','quote':quote},{'label':'신형','value':170,'source_id':'a','quote':quote}]}

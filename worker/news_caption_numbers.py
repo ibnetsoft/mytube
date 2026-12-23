@@ -33,16 +33,20 @@ def reading_text(text):
         except ValueError:return m[0]
     return re.sub(r'(?<![가-힣])([가-힣]{1,16})\s*(미터|셀|톤|노트)(?=$|[\s,.!?·]|입니|입니까|로|를|가|의|는|에|이|은|을|과|와|다)',metric,text)
 def screen_text(text):
+    def month_number(value):return {'유':6,'시':10}.get(value) or number(value)
     def date(m):
-        y=number(m[1]) if m[1] else None;month=number(m[2]);day=number(m[3])
+        y=number(m[1]) if m[1] else None;month=month_number(m[2]);day=number(m[3])
         try:datetime.date(y or 2000,month,day)
         except ValueError:return m[0]
         if y is not None and not 1000<=y<=9999:return m[0]
         return (str(y)+'년 ' if y else '')+str(month)+'월 '+str(day)+'일'
-    text=re.sub(r'(?<![가-힣])(?:(['+K+r']+)년\s*)?(['+K+r']+)월\s*(['+K+r']+)일',date,text)
+    text=re.sub(r'(?<![가-힣])(?:(['+K+r']+)년\s*)?(['+K+r']+|유|시)월\s*(['+K+r']+)일',date,text)
     def year(m):
         n=number(m[1]);return str(n)+'년' if 1000<=n<=9999 else m[0]
     text=re.sub(r'(?<![가-힣])(['+K+r']+)년',year,text)
+    def month(m):
+        n=month_number(m[1]);return str(n)+'월' if 1<=n<=12 else m[0]
+    text=re.sub(r'(?<![가-힣])(['+K+r']+|유|시)월(?!\s*['+K+r']+일)(?=$|[\s,.!?·]|에|로|부터|까지|은|의|을|과|이|말|초|중)',month,text)
     def measure(m):
         if m[2]=='개' and m[1] in '영공일이삼사오육칠팔구':return m[0]
         try:n=spoken_number(m[1])
