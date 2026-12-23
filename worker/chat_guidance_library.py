@@ -19,6 +19,9 @@ LIBRARY = {
  'docs/WUXIA_AE_PRODUCTION_PLAYBOOK.md':('wuxia',),
  'docs/wuxia-webtoon-production-defaults.md':('wuxia',),
  'docs/current-affairs-production-defaults.md':('current_affairs',),
+ 'docs/NEWS_URL_AUTOMATION.md':('current_affairs','sound','script'),
+ 'docs/NEWS_EXPLAINER_CONTRACT.md':('current_affairs','directing'),
+ 'docs/NEWS_NARRATION_STYLE.md':('current_affairs','voice','script'),
  'docs/CHAT_DIRECTION_WEB_SYNC.md':('directing','chat'),
  'docs/DIALOGUE_ACTING_PRODUCTION.md':('directing',),
  'docs/SCRIPT_WORKER_PRODUCTION_GUIDE.md':('script',),
@@ -29,7 +32,7 @@ TOPICS = {
  'voice':r'성우|목소리|발화|대사.*간격|음성|voice|speech|พากย์',
  'wuxia':r'무협|무공|wuxia',
  'script':r'대본|시나리오|script',
- 'current_affairs':r'시사|경제.*다큐|current.affairs',
+ 'current_affairs':r'시사|뉴스|기사|경제.*다큐|current.affairs|news',
  'chat':r'채팅|워커|chat|worker',
 }
 
