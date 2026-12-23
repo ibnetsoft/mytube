@@ -8,6 +8,13 @@ from worker.public_product_source import ProductSourceError,_address,_connection
 POLICY='https://www.dvidshub.net/about/copyright'
 HOST='d34w7g4gy10iej.cloudfront.net'
 
+def display_credit(asset):
+    credit=asset.get('credit','')
+    if asset.get('license')=='US-GOV-PD' and credit=='U.S. Navy / DVIDS':
+        author=re.search(r'Video by\s+(.{3,120}?)\s+(?:Commander\b|U\.S\. Navy\b|USS\b|Carrier\b|Naval\b)',asset.get('description',''))
+        if author and re.match(r'(?:Petty Officer|Chief Petty Officer|Seaman|Senior Chief|Master Chief)\b',author[1]):return 'U.S. Navy / '+author[1]
+    return credit
+
 def candidates(html,url,source_id):
     if re.match(r'^https://www\.dvidshub\.net/image/\d+(?:/|$)',url):return photo_candidates(html,url,source_id)
     if not re.match(r'^https://www\.dvidshub\.net/video/\d+(?:/|$)',url):return []
@@ -21,7 +28,7 @@ def candidates(html,url,source_id):
         credited=byline.select_one('h3 a[href^="/portfolio/"]');unit=byline.select_one('a[href^="/unit/"]')
         institutional=bool(credited and unit and re.match(r'(?:Petty Officer|Chief Petty Officer|Seaman|Senior Chief|Master Chief)\b',credited.get_text(' ',strip=True)) and re.search(r'U\.S\. Navy|Commander, Naval Surface Force, U\.S\. Pacific Fleet',unit.get_text(' ',strip=True)))
     if not (('U.S. Navy' in text and re.search(r'U\.S\. Navy [Vv]ideo (?:by|By)',text)) or institutional):return []
-    author=re.search(r'Video by\s+(.{3,100}?)\s+(?:Commander|U\.S\. Navy)',text)
+    author=re.search(r'Video by\s+(.{3,120}?)\s+(?:Commander\b|U\.S\. Navy\b|USS\b|Carrier\b|Naval\b)',text)
     taken=re.search(r'Date Taken:\s*(\d\d)\.(\d\d)\.(\d{4})',text)
     date='-'.join([taken[3],taken[1],taken[2]]) if taken else ''
     result=[]

@@ -104,11 +104,16 @@ class MotionTests(unittest.TestCase):
    r=subprocess.run([ffmpeg_path(),'-hide_banner',*map(str,args)],capture_output=True,check=True,**kw);return r.stdout,r.stderr
   with tempfile.TemporaryDirectory() as temp:
    home=Path(temp);source=home/'source.mp4';run(['-y','-v','error','-f','lavfi','-i','color=c=navy:size=320x180:rate=30:duration=5','-c:v','libx264','-threads','1',source])
-   p,v=self.fixture();p.update(presentation='motion_overlay_v1',_review_settings={'language':'ko','font_scale':1.5,'edit_profile':'explainer_news_v1','as_of':'2026-12-23'});p['scenes'][0]['headline']='검수 미리보기'
+   p,v=self.fixture();p.update(presentation='motion_overlay_v1',_review_settings={'presentation':'motion_overlay_v1','language':'ko','font_scale':1.5,'edit_profile':'explainer_news_v1','as_of':'2026-12-23'});p['scenes'][0]['headline']='검수 미리보기'
    p['media_catalog'][0].update(file=str(source),sha256=digest(source),source_id='s',credit='실제 출처',license='fixture',duration=5,sampled_windows=[{'start':0,'end':5}],depiction='archive_video',date='2025-09-17',event_label='실제 함정 자료')
    p['media_catalog'][1].update(sha256='chart',authored_spec_sha256='spec',credit='기사 원문');cut=v[0]['shots'][0];cut.update(start=0,weight=1,relation='comparison_subject',narration_anchor='함정 인도',visible_subject='실제 함정',composition='검토 구도');cut['overlay']['duration']=2;p['visual_edit']=[{'scene':1,'shots':[cut]}]
    images,manifest,visuals=frames(p,{'timeline':[{'start':0}]},5,home/'pixels',run)
    self.assertEqual(len(manifest),7)
    with Image.open(home/'pixels/s1-c1-0.jpg') as frame:arr=np.asarray(frame.convert('RGB'))
    self.assertGreater(np.sum(np.all(arr[320:360]>170,axis=2)),40)
+ def test_institutional_creator_credit_is_recovered_from_owned_source_text(self):
+  from worker.news_dvids import display_credit
+  a={'license':'US-GOV-PD','credit':'U.S. Navy / DVIDS','description':'Video by Petty Officer 2nd Class Example Person USS Example Ship Subscribe 12'}
+  self.assertEqual(display_credit(a),'U.S. Navy / Petty Officer 2nd Class Example Person')
+  a['license']='private';self.assertEqual(display_credit(a),'U.S. Navy / DVIDS')
 if __name__=='__main__':unittest.main()

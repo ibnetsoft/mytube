@@ -131,6 +131,15 @@ def overlay(path,scene,asset,settings,index,title=False):
     label=('자료영상 ' if asset.get('depiction')=='archive_video' else '자료사진 ') +asset.get('date','') if asset.get('depiction') in ('archive_photo','archive_video') else '과학 시각화'
     if asset.get('depiction')=='data_graphic':label='자체 인포그래픽'
     if asset.get('event_label'):label+=' '+asset['event_label']
+    if settings.get('presentation')=='motion_overlay_v1':
+        from worker.news_dvids import display_credit
+        date=asset.get('date','');date=date[:7] if asset.get('license')=='US-GOV-PD' else date
+        identity=('자료영상 ' if asset.get('kind')=='video' else '자료사진 ')+date+' · '+asset.get('event_label','')
+        d.rounded_rectangle((58,946,1862,1003),radius=8,fill=(0,0,0,190))
+        d.text((72,950),identity,font=f(28),fill='white',stroke_width=1,stroke_fill='black')
+        d.text((64,1008),display_credit(asset),font=f(20),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
+        if asset.get('license')=='US-GOV-PD':d.text((64,1054),'The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.',font=font(20,settings['language']),fill='#d4dce4',stroke_width=1,stroke_fill='black')
+        im.save(path);return
     credit=label+'  ·  '+asset['credit']
     credit_lines=wrap(d,credit,f(22),1780)[:2]
     for n,line in enumerate(credit_lines):d.text((64,(970 if len(credit_lines)>1 else 1000)+n*40) if scale>1 else (64,1038),line,font=f(22),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
