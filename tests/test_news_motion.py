@@ -78,4 +78,8 @@ class MotionTests(unittest.TestCase):
    with patch('worker.news_media_sources.fetch_product_page',return_value=fetched),patch('worker.news_media_sources.discover_subject_pages',return_value=[]),patch('worker.news_media_sources.archive_candidates',return_value=[candidate]),patch('worker.news_media_sources.download_preview',side_effect=download) as read:
     assets=collect_media(sources,settings,home,seed_assets=[seed]);self.assertEqual(len(assets),1);self.assertEqual(assets[0]['max_preview_seconds'],270);self.assertEqual(original.read_bytes(),b'original-short-preview')
     self.assertEqual(collect_media(sources,settings,home),assets);self.assertEqual(read.call_count,1)
+ def test_window_budget_includes_the_end_of_long_sources(self):
+  from worker.news_media_edit import motion_windows
+  ranges=[(i*8+.4,i*8+7.8) for i in range(32)];windows=motion_windows(ranges,263)
+  self.assertIn(ranges[-1],windows);self.assertTrue(any(start>240 for start,end in windows));self.assertLessEqual(len(windows),40)
 if __name__=='__main__':unittest.main()

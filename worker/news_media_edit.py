@@ -6,6 +6,13 @@ from worker.news_fonts import font
 from worker.foreign_shorts_source import SourceError,digest
 from worker.political_news_plan import fingerprint
 
+def motion_windows(ranges,duration):
+    """Bound the review budget across the whole source, not just its opening."""
+    if len(ranges)>24:ranges=[ranges[round(i*(len(ranges)-1)/23)] for i in range(24)]
+    count=min(16,max(1,math.ceil(duration/6)))
+    starts=[.4+i*max(0,duration-8.1)/max(1,count-1) for i in range(count)]
+    return ranges+[(round(start,3),round(min(duration-.2,start+7.5),3)) for start in starts if duration-start>3.3]
+
 def prepare_edit(job,plan,assets,directory,runner,run):
     home=Path(directory)/'media';cached=home/'edit.json'
     subject=job.row['settings'].get('edit_profile') in ('subject_news_v1','explainer_news_v1')
@@ -34,7 +41,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 if job.row['settings'].get('automation')=='news_auto_v1' and a.get('authorship')!='source_bound_infographic/v1':
                     # Alternatives inside long takes let the selected-clock review remove a bad pan.
                     stride=6 if motion else 8
-                    ranges=ranges[:(12 if motion else 8)]+[(round(.4+k*stride,3),min(a['duration']-.2,.4+k*stride+7.5 if motion else .4+k*stride+8.5)) for k in range(min(16 if motion else 10,math.ceil(a['duration']/stride))) if a['duration']-(.4+k*stride)>3.3]
+                    ranges=motion_windows(ranges,a['duration']) if motion else ranges[:8]+[(round(.4+k*stride,3),min(a['duration']-.2,.4+k*stride+8.5)) for k in range(min(10,math.ceil(a['duration']/stride))) if a['duration']-(.4+k*stride)>3.3]
                 windows=[]
                 for start,end in sorted(set(ranges)):
                     # One candidate per continuous camera shot avoids recycling a view.
