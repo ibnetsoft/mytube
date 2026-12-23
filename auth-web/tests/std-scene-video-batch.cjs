@@ -41,6 +41,10 @@ function fixture(){
   './stdFlowAllScenes':load('lib/stdFlowAllScenes.ts'),
  }
  function compile(file){const out={};new Function('exports','require',ts.transpile(fs.readFileSync(file,'utf8'),{module:1,target:9}))(out,id=>modules[id]||require(id));return out}
+ modules['./shoppingProductVisuals']=load('lib/shoppingProductVisuals.ts')
+ modules['./stdSceneVideoMimes']=load('lib/stdSceneVideoMimes.ts')
+ modules['./stdWeb']=modules['@/lib/stdWeb'];modules['./supabaseAdmin']=modules['@/lib/supabaseAdmin']
+ modules['./stdSceneVideoStatus']=compile('lib/stdSceneVideoStatus.ts')
  const requests=compile('lib/stdSceneVideoRequests.ts');modules['@/lib/stdSceneVideoRequests']=requests
  const batch=compile('lib/stdSceneVideoBatch.ts')
  const body={batch_id:batchId,common_instructions:'Keep camera fixed',duration:5,aspect:'16:9',camera:'fixed',scenes:scenes.map(s=>({scene_number:s.scene_number,instructions:'Action '+s.scene_number,image_url:`/api/std/assets/gcs-file?bucket=fixture&path=${s.scene_number}.png`,scene_seconds:4.61}))}

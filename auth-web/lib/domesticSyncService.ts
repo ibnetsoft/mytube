@@ -93,8 +93,8 @@ export class DomesticSyncService{
     }
     async automatic(p:Principal,b:any){const s=await this.source(p,b);if(!s.value.enabled)return{state:'disabled'};if(s.value.active_id||s.value.pause_reason)return{state:'idle'};try{const desired=this.desired(s.current,s.value.pricing);if(same(desired,s.value.last_source))return{state:'source_unchanged'};const preview=await this.preview(p,b,true);if(!preview.ready)throw Error(preview.issues.join(' · '));return(await this.start(p,{confirmed:true,expected_preview_hash:preview.preview_hash})).job}catch(e){await this.saveSettings(p,s,{...s.value,pause_reason:safe(e)});return{state:'needs_review'}}}
 }
-export async function processDomesticSyncQueue(){const out:any[]=[],db=supabaseAdmin,service=new DomesticSyncService()
+export async function processDomesticSyncQueue(selection?:Record<string,any[]>){const out:any[]=[],db=supabaseAdmin,service=new DomesticSyncService()
     for(const prefix of ['domestic_sync_queue_v1:','domestic_sync_watch_v1:']){
-        const q=await db.from('global_settings').select('key,value').like('key',prefix+'%').order('updated_at').limit(1).abortSignal(AbortSignal.timeout(10000));if(q.error)throw Error('가격·재고 동기화 대기열 조회 실패')
+        const q=selection?.[prefix]?{data:selection[prefix],error:null}:await db.from('global_settings').select('key,value').like('key',prefix+'%').order('updated_at').limit(1).abortSignal(AbortSignal.timeout(10000));if(q.error)throw Error('가격·재고 동기화 대기열 조회 실패')
         for(const row of q.data||[]){let remove=false;try{const v=JSON.parse(row.value),p={owner:v.owner,external:false},r=prefix==='domestic_sync_queue_v1:'?await service.process(p,v.id):await service.automatic(p,v);out.push({state:r.state});remove=prefix==='domestic_sync_queue_v1:'?terminal.includes(r.state):r.state==='disabled'}catch{out.push({state:'storage_retry'})}const action=remove?db.from('global_settings').delete():db.from('global_settings').update({updated_at:new Date().toISOString()});await action.eq('key',row.key).eq('value',row.value).abortSignal(AbortSignal.timeout(10000))}
     }return{processed:out}}

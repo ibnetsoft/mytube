@@ -164,8 +164,8 @@ export class DomesticMarketService{
         return publicJob(job)
     }
 }
-export async function processDomesticMarketQueue(){
-    const db=supabaseAdmin,result=await db.from('global_settings').select('key,value').like('key','domestic_market_queue_v1:%').order('updated_at').limit(1).abortSignal(AbortSignal.timeout(10000));if(result.error)throw Error('국내 마켓 대기열 조회 실패')
+export async function processDomesticMarketQueue(selection?:any[]){
+    const db=supabaseAdmin,result=selection?{data:selection,error:null}:await db.from('global_settings').select('key,value').like('key','domestic_market_queue_v1:%').order('updated_at').limit(1).abortSignal(AbortSignal.timeout(10000));if(result.error)throw Error('국내 마켓 대기열 조회 실패')
     const service=new DomesticMarketService(),out=[]
     for(const entry of result.data||[]){try{const job=await service.process(JSON.parse(entry.value).key);out.push({id:job?.id,state:job?.state});if(!job||['failed','needs_reconcile','on_sale'].includes(job.state)){await db.from('global_settings').delete().eq('key',entry.key)}else await db.from('global_settings').update({updated_at:new Date().toISOString()}).eq('key',entry.key)}catch{out.push({state:'storage_retry'})}}
     return{processed:out}

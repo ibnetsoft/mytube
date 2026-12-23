@@ -180,8 +180,8 @@ export class DailyFortuneService {
     }
 }
 
-export async function processDailyFortunes(service=new DailyFortuneService()){
-    const output:any[]=[],now=service.now(),schedules=await service.store.dueFortuneSchedules(now,3)
+export async function processDailyFortunes(service=new DailyFortuneService(),selection?:{now:number;schedules:SocialRow[];queue?:SocialRow[]}){
+    const output:any[]=[],now=selection?.now??service.now(),schedules=selection?.schedules??await service.store.dueFortuneSchedules(now,3)
     for(const pointer of schedules){try{
         const value=service.store.unpack(pointer),profile=await service.profile(value.owner)
         if(profile.revision<value.revision&&now-Date.parse(pointer.updated_at)<120000)continue
@@ -191,7 +191,7 @@ export async function processDailyFortunes(service=new DailyFortuneService()){
         }
         await service.store.remove(pointer)
     }catch{output.push({state:'schedule_retry'})}}
-    const queue=await service.store.list('air_fortune_queue_v1:',3)
+    const queue=selection?.queue??await service.store.list('air_fortune_queue_v1:',3)
     for(const pointer of queue){try{
         const value=service.store.unpack(pointer),result=await service.process({owner:value.owner},value.id)
         output.push({id:value.id,state:result.job?.state||'busy'})

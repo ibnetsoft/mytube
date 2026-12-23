@@ -1,6 +1,5 @@
 import { createHash } from 'crypto'
 import { supabaseAdmin } from './supabaseAdmin'
-import { loadStdProject, runTts } from './stdTtsGenerate'
 import { BACKGROUND_NARRATION_BATCH_SIZE } from './stdNarrationBatch'
 import {assertChatTtsActive} from './stdAiChatTtsGuard'
 
@@ -32,6 +31,7 @@ export async function processTtsJobs() {
     }
     try {
         await assertChatTtsActive(job.request,job.owner_email,job.project_id)
+        const {loadStdProject,runTts}=await import('./stdTtsGenerate')
         const projectResult = await loadStdProject(job.project_id, job.owner_email)
         if (projectResult.error) throw projectResult.error
         const project = projectResult.data

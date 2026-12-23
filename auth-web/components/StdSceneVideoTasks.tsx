@@ -15,6 +15,12 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
     const seen=useRef(new Set<string>()),refresh=useRef(onRefresh),poll=useRef<()=>void>()
     refresh.current=onRefresh
     const headerKey=JSON.stringify(headers)
+    const refreshTimer=useRef<ReturnType<typeof setTimeout>>()
+    const requestRefresh=useCallback(()=>{
+        clearTimeout(refreshTimer.current)
+        refreshTimer.current=setTimeout(()=>poll.current?.(),120)
+    },[])
+    useEffect(()=>()=>clearTimeout(refreshTimer.current),[projectId,headerKey])
     const key=`air:scene-video-seen:v1:${projectId}`
     useEffect(()=>{seen.current=new Set();setNotices([]);setJobs([]);setBatches([]);try{seen.current=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}},[key])
     const accept=useCallback((jobs:SceneVideoTask[],grouped=new Set<string>())=>{
@@ -46,17 +52,17 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
     },[projectId,headerKey,accept])
     useEffect(()=>{
         const listener=(event:Event)=>{const data=(event as CustomEvent).detail;if(data?.projectId===projectId){
-            poll.current?.()
+            requestRefresh()
             if(data.job?.state==='ready')accept([data.job])
             else setNotices(previous=>[{...data.job,state:'accepted'},...previous.filter(job=>job.id!==data.job?.id)].slice(0,5))
         }}
         window.addEventListener('air:scene-video-requested',listener)
         return()=>window.removeEventListener('air:scene-video-requested',listener)
-    },[projectId,accept])
+    },[projectId,accept,requestRefresh])
     useEffect(()=>{
-        const listener=(event:Event)=>{const d=(event as CustomEvent).detail;if(d?.projectId===projectId&&d.batch){setBatches(prev=>[d.batch,...prev.filter(b=>b.id!==d.batch.id)].slice(0,5));poll.current?.()}}
+        const listener=(event:Event)=>{const d=(event as CustomEvent).detail;if(d?.projectId===projectId&&d.batch){setBatches(prev=>[d.batch,...prev.filter(b=>b.id!==d.batch.id)].slice(0,5));requestRefresh()}}
         window.addEventListener('air:scene-video-batch-requested',listener);return()=>window.removeEventListener('air:scene-video-batch-requested',listener)
-    },[projectId])
+    },[projectId,requestRefresh])
     if(!notices.length&&!batches.length)return null
     return <aside aria-label={ui('영상 작업 알림')} className="fixed bottom-5 right-5 z-[80] flex max-h-[75dvh] w-[min(26rem,calc(100vw-2.5rem))] flex-col gap-3 overflow-y-auto">
         <StdSceneVideoBatchProgress projectId={projectId} batches={batches} jobs={jobs} headers={headers} locale={locale} onRefresh={n=>refresh.current(n)} onCancelled={id=>setJobs(prev=>prev.map(j=>j.id===id?{...j,state:'cancelled'}:j))}/>

@@ -113,9 +113,11 @@ export async function advanceProductionRun(run:any,ports:ProductionRunPorts) {
     return checkpoint({state:'waiting_input',detail:'다음 제작 단계의 연결과 설정을 확인해 주세요.'})
 }
 
-export async function processProductionRuns(id?:string,interactive=false) {
+export async function processProductionRuns(id?:string,interactive=false,preclaimed?:any) {
     if(id&&interactive){const row=await read(db.from('std_ai_chat_production_runs').select('stage,cancel_requested').eq('id',id).maybeSingle());if(row&&!row.cancel_requested&&['voice','postproduction','render'].includes(row.stage))return {idle:true}}
-    const run=await read(db.rpc('std_ai_chat_production_claim',{p_id:id||null}))
+    // Only the authenticated cron coordinator supplies its already-held DB
+    // lease. Public API handlers never accept this value from request bodies.
+    const run=preclaimed||await read(db.rpc('std_ai_chat_production_claim',{p_id:id||null}))
     if(!run)return {idle:true}
     let progressed=false
     const checkpoint=async(patch:any)=>{
@@ -172,10 +174,10 @@ export async function processProductionRuns(id?:string,interactive=false) {
     return {processed:run.id,progressed}
 }
 
-export async function processProductionRunBatch(id?:string,interactive=false) {
+export async function processProductionRunBatch(id?:string,interactive=false,preclaimed?:any) {
     const processed:string[]=[],deadline=Date.now()+(interactive?20000:180000)
     for(let i=0;i<8&&Date.now()<deadline;i++){
-        const result=await processProductionRuns(id,interactive)
+        const result=await processProductionRuns(id,interactive,i===0?preclaimed:undefined)
         if(result.idle)break
         if(result.processed)processed.push(result.processed)
         // Targeted browser wakeups must not claim/checkpoint the same waiting

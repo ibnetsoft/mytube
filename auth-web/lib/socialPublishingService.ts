@@ -176,11 +176,11 @@ export class SocialPublishingService {
     async cleanup(owner:string){for(const kind of ['previews','oauth','media']){const rows=await this.store.list(socialKey(owner,kind,''),5);for(const row of rows){const v=this.store.unpack(row);if(v.expires&&v.expires<Date.now()-86400000)await this.store.remove(row)}}}
 }
 const unreadableWatches=new Map<string,{revision:string;until:number}>()
-export async function processSocialPublishingQueue(service=new SocialPublishingService()){
-    const processed:any[]=[],pointers=await service.store.list('air_social_queue_v1:',3)
+export async function processSocialPublishingQueue(service=new SocialPublishingService(),selection?:{pointers:SocialRow[];watches?:SocialRow[]}){
+    const processed:any[]=[],pointers=selection?.pointers??await service.store.list('air_social_queue_v1:',3)
     await Promise.allSettled(pointers.map(async pointer=>{try{const v=service.store.unpack(pointer),row=await service.store.get(socialKey(v.owner,'jobs',v.id));if(!row){if(Date.now()-Date.parse(pointer.updated_at)>300000)await service.store.remove(pointer);return}const result=await service.drain({owner:v.owner},v.id);processed.push({id:v.id,state:result.job?.state||'busy'});if(result.job&&stopped.includes(result.job.state))await service.store.remove(pointer);else await service.store.cas(pointer,v)}catch{processed.push({state:'retry'})}}))
     // Bounded owner cursor, no project payload expansion and no retroactive publication.
-    const watches=await service.store.list('air_social_watch_v1:',2)
+    const watches=selection?.watches??await service.store.list('air_social_watch_v1:',2)
     for(const watch of watches){
         const blocked=unreadableWatches.get(watch.key)
         if(blocked?.revision===watch.updated_at&&blocked.until>Date.now()){processed.push({state:'credential_recovery_required'});continue}

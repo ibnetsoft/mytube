@@ -12,6 +12,11 @@ test('targeted batch stops at a waiting boundary, but continues actual stage cha
  calls=0;await batch();assert.equal(calls,8,'A global coordinator must retain its multi-owner batch budget')
  calls=0;const moving=fn('processProductionRunBatch',{processProductionRuns:async()=>({processed:'run',progressed:++calls<2})});await moving('run',true);assert.equal(calls,2)
 })
+test('cron supplies its preclaimed lease only to the first iteration; following owners are claimed normally',async()=>{
+ const held={id:'first',lease_token:'lease'},calls=[]
+ const batch=fn('processProductionRunBatch',{processProductionRuns:async(...args)=>{calls.push(args);return calls.length===1?{processed:'first',progressed:true}:{idle:true}}})
+ assert.deepEqual(await batch(undefined,false,held),{processed:['first']});assert.equal(calls.length,2);assert.equal(calls[0][2],held);assert.equal(calls[1][2],undefined)
+})
 test('waiting checkpoints still release the current lease; only a real field change allows another targeted step',async()=>{
  for(const [patch,want] of [[{detail:'still waiting'},false],[{stage:'script',scene_cursor:1},false],[{stage:'registration'},true],[{scene_cursor:2},true],[{state:'cancelled'},true]]){
   const run={id:'run',lease_token:'owned-lease',stage:'script',scene_cursor:1},writes=[]
