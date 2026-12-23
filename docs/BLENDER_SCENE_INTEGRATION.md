@@ -34,14 +34,19 @@ The optional director uses exactly `gpt-6.3-astra` through the existing Codex
 installation. It can select supplied fact indices and an accent color; it cannot
 invent product facts, change chart values or execute generated programs.
 
-An actual account check returned `model_not_in_accessible_catalog`:
-“The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.”
-The local accessible catalog did not contain this model. No other model was
-silently substituted. Consequently `director_ready` remains false and the option
-is disabled. Template-based Blender rendering works independently. After access
-is available, run `python worker/blender_scene_worker.py --check-director`; a
-successful structured response enables that worker's director capability for
-seven days. A failed check never advertises model access.
+The npm CLI 0.162.1 returned `model_not_in_accessible_catalog`. The same account
+successfully ran the exact model with the bundled Codex CLI 0.179.0. The Windows
+launcher finds the installed app runtime before the npm shim. For an explicit
+native CLI path set `AIR_BLENDER_CODEX_PATH`. Global Codex settings are unchanged.
+
+The idle worker probes the model with a small synthetic prompt on first use,
+after a runtime path change or after seven days without a verified response.
+Successful director jobs refresh the check. A failed check or director call
+disables the capability and the worker retries checks at most hourly while idle.
+The manual check is `python worker/blender_scene_worker.py --check-director`.
+The live worker reports capability every 20 seconds. Explicit Astra jobs
+require a valid direction and cannot silently use the default template.
+The template-only option remains independent.
 
 ## Local worker
 
@@ -58,7 +63,7 @@ for queued production; this is not a Vercel GPU process or an OS startup service
 
 ## Verification
 
-- Production-source checkout based on serving commit `da2639775e5333978a0a5f55c9be14b371713a3d`; unrelated working-copy changes were excluded.
+- Integration refreshed on production main `64fe8b20` to retain the feature across deployments.
 - TypeScript, ESLint, production Next build and relevant Node/Python tests.
 - Actual horizontal chart and vertical product renders, 48 frames each; full MP4
   decode, original image SHA preservation and `.blend` output verified.
@@ -75,7 +80,10 @@ for queued production; this is not a Vercel GPU process or an OS startup service
   Fixture browser/API assertions and production authenticated-user playback are
   distinct checks; existing customer projects were not used as test data.
 
-Evidence: `D:/AIRTools/blender-jobs/` contains smoke receipts, browser screenshots,
-the production queue fixture receipt and rendered files. No credentials belong in
+For a separate director fixture, set an explicit unique `AIR_BLENDER_SMOKE_HOME`
+under `G:/WorkData/TestOutputs` and run the smoke script with `--prepare --director`.
+Use the same location for the browser playback test after reading the candidate.
+The 2026-12-23 Astra fixture passed model selection, 48-frame render, storage
+roundtrip, playback and reviewed application. No credentials belong in
 those reports. The migration creates only the new private queue/worker tables and
 their service-role RPCs; existing renderer policies remain unchanged.

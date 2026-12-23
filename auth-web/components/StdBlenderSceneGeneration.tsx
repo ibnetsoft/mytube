@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
-import { startVisiblePolling } from '@/lib/stdVisiblePolling'
+import { denyPollingSession, pollingSessionAllowed, startVisiblePolling } from '@/lib/stdVisiblePolling'
 
 type Job={id:string;scene_number:number;status:string;title:string;error?:string;file_url?:string;sha256?:string;asset_id?:string}
 function Candidate({job,headers,busy,onApply}:{job:Job;headers:Record<string,string>;busy:boolean;onApply:()=>void}) {
@@ -26,7 +26,11 @@ export default function StdBlenderSceneGeneration({projectId,scenes,headers,onSc
     const [number,setNumber]=useState(Number(scenes[0]?.scene_number)||1),[template,setTemplate]=useState('product_card'),[title,setTitle]=useState(''),[facts,setFacts]=useState(''),[motion,setMotion]=useState('hold'),[director,setDirector]=useState(false),[bars,setBars]=useState('')
     const endpoint=`/api/std/projects/${projectId}/blender-scene`,headerKey=JSON.stringify(headers)
     const read=useCallback(async(signal?:AbortSignal)=>{
-        const r=await fetch(endpoint,{headers:JSON.parse(headerKey),signal,cache:'no-store'}),j=await r.json()
+        const session=JSON.parse(headerKey)
+        if(!pollingSessionAllowed(session))throw denyPollingSession(session)
+        const r=await fetch(endpoint,{headers:session,signal,cache:'no-store'})
+        if(r.status===401)throw denyPollingSession(session)
+        const j=await r.json()
         if(!r.ok)throw Error(j.error||'블렌더 제작 상태를 읽을 수 없습니다.')
         if(!signal?.aborted)setData(j)
         return j
@@ -44,7 +48,7 @@ export default function StdBlenderSceneGeneration({projectId,scenes,headers,onSc
     const jobs=(data?.jobs||[]).filter((j:Job)=>j.scene_number===number)
     return <details className="rounded-xl border border-sky-500/30 bg-[#141b25] p-4 text-white" onToggle={e=>setOpen(e.currentTarget.open)}><summary className="cursor-pointer font-semibold text-sky-200">블렌더 · 제품 소개와 설명 그래픽 제작</summary>{open&&<div className="mt-4 space-y-3 text-sm">
         <p className="text-xs text-gray-300">확정 음성의 장면 길이에 맞춰 최대 15초 영상을 제작합니다. 제품 소개는 업로드한 원본 이미지를 사용합니다. 그래프 수치는 직접 입력하며, 기존 음성·자막은 유지합니다.</p>
-        <p role="status" className="text-xs">{data?.worker_online?'제작 워커 연결됨':'제작 워커 연결 대기'}{data?.director_ready?' · 아스트라 연출 사용 가능':''}</p>
+        <p role="status" className="text-xs">{data?.worker_online?'제작 워커 연결됨':'제작 워커 연결 대기'}{data?.director_ready?' · 아스트라 6.3 연출 사용 가능':data?.worker_online?' · 아스트라 6.3 연결 대기':''}</p>
         <fieldset disabled={busy||data?.editable!==true} className="space-y-3">
             <label className="block">장면 <select value={number} onChange={e=>setNumber(Number(e.target.value))} className="rounded bg-slate-800 p-2">{scenes.map(s=><option key={s.id||s.scene_number} value={s.scene_number}>{s.scene_number} · {s.scene_title||'장면'}</option>)}</select></label>
             <label className="block">영상 종류 <select value={template} onChange={e=>setTemplate(e.target.value)} className="rounded bg-slate-800 p-2"><option value="product_card">제품 이미지 + 특징 소개</option><option value="bar_chart">수치 비교 막대 그래프</option></select></label>
@@ -52,8 +56,8 @@ export default function StdBlenderSceneGeneration({projectId,scenes,headers,onSc
             <label className="block">확인된 특징·설명 (한 줄에 하나)<textarea value={facts} maxLength={2000} rows={3} onChange={e=>setFacts(e.target.value)} className="mt-1 block w-full rounded bg-slate-800 p-2"/></label>
             {template==='bar_chart'&&<label className="block">항목과 수치 (한 줄에 ‘항목 = 숫자’)<textarea value={bars} rows={4} placeholder={'항목 A = 10\n항목 B = 20'} onChange={e=>setBars(e.target.value)} className="mt-1 block w-full rounded bg-slate-800 p-2"/></label>}
             <label className="block">카메라 <select value={motion} onChange={e=>setMotion(e.target.value)} className="rounded bg-slate-800 p-2"><option value="hold">고정</option><option value="push_in">천천히 가까이</option></select></label>
-            <label className="block text-xs"><input type="checkbox" checked={director} disabled={!data?.director_ready} onChange={e=>setDirector(e.target.checked)}/> 아스트라 6.3으로 특징과 강조색 선택</label>
-            <button type="button" disabled={!data?.worker_online||!title.trim()||!facts.trim()||jobs.some((j:Job)=>['queued','processing'].includes(j.status))} onClick={()=>{
+            <label className="block text-xs"><input type="checkbox" checked={director} disabled={!data?.director_ready&&!director} onChange={e=>setDirector(e.target.checked)}/> 아스트라 6.3으로 특징과 강조색 선택</label>
+            <button type="button" disabled={!data?.worker_online||(director&&!data?.director_ready)||!title.trim()||!facts.trim()||jobs.some((j:Job)=>['queued','processing'].includes(j.status))} onClick={()=>{
                 const values=template==='bar_chart'?bars.split('\n').filter(s=>s.trim()).map(s=>{const i=s.lastIndexOf('=');return {label:i>0?s.slice(0,i).trim():'',value:Number(i>0?s.slice(i+1).replaceAll(',',''):NaN)}}):[]
                 void request({action:'generate',scene_number:number,settings:{template,title,facts,motion,director,bars:values}})
             }} className="rounded bg-sky-700 px-4 py-2 disabled:opacity-40">장면 영상 제작</button>

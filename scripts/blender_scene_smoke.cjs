@@ -25,7 +25,7 @@ async function main(){
    {id:imageId,project_id:id,scene_id:scene,scene_number:1,asset_type:'image',status:'uploaded',file_name:'fixture.png',mime_type:'image/png',file_size:image.length,metadata:{...original,gcs_bucket:original.bucket,gcs_path:original.path,storage_provider:'gcs',sha256:hash(image),fixture_only:true}},
    {id:audioId,project_id:id,asset_type:'audio',status:'uploaded',file_name:'fixture-silence.wav',mime_type:'audio/wav',file_size:wav.length,metadata:{gcs_bucket:silent.bucket,gcs_path:silent.path,storage_provider:'gcs',sha256:hash(wav),audio_role:'narration',duration_seconds:2,tts_speed:1,scene_timing_starts:[0],subtitle_timeline:timeline,fixture_only:true}},
   ]));
-  const job=await jobs.queueBlenderScene(id,owner,1,{template:'product_card',title:'AIR 제품 소개',facts:'실제 입력 이미지 보존\n확정된 장면 길이 유지',motion:'hold',bars:[],director:false});
+  const job=await jobs.queueBlenderScene(id,owner,1,{template:'product_card',title:'AIR 제품 소개',facts:'실제 입력 이미지 보존\n확정된 장면 길이 유지',motion:'hold',bars:[],director:process.argv.includes('--director')});
   const r={fixture_only:true,project_id:id,scene_id:scene,owner,job_id:job.id,source_sha256:hash(image),audio_sha256:hash(wav)};
   fs.writeFileSync(receiptFile,JSON.stringify(r,null,2));console.log(JSON.stringify({project_id:id,job_id:job.id,status:job.status}));return;
  }

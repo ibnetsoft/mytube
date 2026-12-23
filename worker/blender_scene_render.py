@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 CONTRACT='blender_scene/v1'
+DIRECTOR_MODEL='gpt-6.3-astra'
 
 def digest(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -50,7 +51,9 @@ def fact_lines(spec):
 
 def direction(spec,value=None):
     lines=fact_lines(spec)
-    value=value or {'accent_hex':'#38BDF8','feature_indices':list(range(min(3,len(lines))))}
+    if value is None:
+        if spec['settings'].get('director'):raise ValueError('Astra direction is required')
+        value={'accent_hex':'#38BDF8','feature_indices':list(range(min(3,len(lines))))}
     if not isinstance(value,dict) or not re.fullmatch(r'#[0-9A-Fa-f]{6}',str(value.get('accent_hex',''))):raise ValueError('Invalid accent')
     indices=value.get('feature_indices')
     if not isinstance(indices,list) or not 1<=len(indices)<=3 or len(set(indices))!=len(indices) or any(type(i) is not int or not 0<=i<len(lines) for i in indices):raise ValueError('Invalid source fact selection')
@@ -107,6 +110,6 @@ def render(spec,directory,image=None,director=None,check=lambda:None):
     receipt={'contract':CONTRACT,'sha256':digest(output),'file_size':output.stat().st_size,'full_decode_passed':True,
         'generated_audio_used':False,'frames':expected,'fps':spec['clock']['fps'],'duration_seconds':expected/spec['clock']['fps'],**spec['size'],
         'source_sha256':original,'spec_sha256':digest(plan),'blend_sha256':digest(directory/'scene.blend'),
-        'director_model':'gpt-6.3-astra' if spec['settings'].get('director') else None,'visual_review':'not_reviewed'}
+        'director_model':DIRECTOR_MODEL if spec['settings'].get('director') else None,'visual_review':'not_reviewed'}
     (directory/'render-receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
     return output,receipt

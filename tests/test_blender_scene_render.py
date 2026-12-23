@@ -30,6 +30,34 @@ def test_declarative_model_output_preserves_source():
     assert direction(spec,{'accent_hex':'#38BDF8','feature_indices':[1,0]})['feature_indices']==[1,0]
     assert spec==original
 
+@pytest.mark.parametrize('value',[None,{},[],False])
+def test_director_does_not_silently_use_template(value):
+    spec=specimen();spec['settings']['director']=True
+    with pytest.raises(ValueError):direction(spec,value)
+
+def test_director_runtime_and_health(monkeypatch,tmp_path):
+    from worker import blender_scene_worker as worker
+    runtime=tmp_path/'desktop.exe';runtime.touch()
+    monkeypatch.setenv('AIR_BLENDER_WORK_DIR',str(tmp_path))
+    monkeypatch.delenv('AIR_BLENDER_CODEX_PATH',raising=False)
+    monkeypatch.setenv('CODEX_APP_RUNTIME_CLI_PATH',str(runtime))
+    assert worker.codex_command()==[str(runtime)]
+    assert not worker.director_ready()
+    def fake_run(command,directory,*args,**kwargs):
+        cmd=json.loads((directory/'director-launch.json').read_text())['command']
+        assert cmd[0]==str(runtime) and cmd[cmd.index('--model')+1]=='gpt-6.3-astra'
+        assert '--ignore-user-config' in cmd and 'read-only' in cmd
+        (directory/'astra-direction.json').write_text('{"accent_hex":"#123456","feature_indices":[1]}')
+    monkeypatch.setattr(worker,'run_owned',fake_run)
+    worker.check_director()
+    assert worker.director_ready()
+    monkeypatch.setenv('AIR_BLENDER_CODEX_PATH',str(tmp_path/'missing.exe'))
+    assert not worker.director_ready()
+    monkeypatch.delenv('AIR_BLENDER_CODEX_PATH')
+    monkeypatch.setattr(worker,'run_owned',lambda *a,**kw:None)
+    with pytest.raises(FileNotFoundError):worker.check_director()
+    assert not worker.director_ready()
+
 @pytest.mark.skipif(os.getenv('AIR_BLENDER_SMOKE')!='1',reason='Explicit real Blender render')
 def test_actual_blender_chart_and_product(tmp_path):
     from PIL import Image,ImageDraw

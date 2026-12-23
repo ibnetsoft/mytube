@@ -13,3 +13,8 @@ function fixture(){
 }
 test('Blender API requires authentication and owner matching',async()=>{const f=fixture();f.state.authorized=false;assert.equal((await f.post()).status,401);f.state.authorized=true;f.state.owned=false;assert.equal((await f.post()).status,404);assert.equal(f.state.queued,0)});
 test('Offline or unavailable Astra workers cannot receive generation requests',async()=>{const f=fixture();f.state.worker=false;assert.equal((await f.post()).status,409);f.state.worker=true;assert.equal((await f.post({settings:{director:true}})).status,409);assert.equal(f.state.queued,0);assert.equal((await f.post()).status,200);assert.equal(f.state.queued,1)});
+test('Ready Astra worker accepts a director request',async()=>{
+ const f=fixture();f.state.director=true;
+ assert.equal((await f.post({settings:{director:true}})).status,200);
+ assert.equal(f.state.queued,1);
+});
