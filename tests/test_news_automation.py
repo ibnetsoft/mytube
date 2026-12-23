@@ -8,6 +8,24 @@ from worker.news_auto_sound import mix
 from worker.news_auto_visual import select_reviewed
 
 class NewsAutomationTests(unittest.TestCase):
+ def test_targeted_text_repair_cannot_rewrite_unflagged_supported_scenes(self):
+  from worker.news_longform_plan import scoped_repair
+  before={'title':'유지','scenes':[{'text':'원문 1'},{'text':'원문 2'},{'text':'원문 3'}],'quality_notes':[]};proposal={'title':'바꾸지 못함','scenes':[{'text':'고친 문장 1'},{'text':'관계없는 새 주장'},{'text':'고친 문장 3'}],'quality_notes':['고친 기록']}
+  result=scoped_repair(before,proposal,'장면 1의 문체, 3번 장면 인용을 고치세요.')
+  self.assertEqual(result['title'],before['title']);self.assertEqual(result['scenes'],[proposal['scenes'][0],before['scenes'][1],proposal['scenes'][2]]);self.assertEqual(before['scenes'][1]['text'],'원문 2')
+ def test_failed_draft_recovery_requires_this_jobs_exact_sources_and_visual_context(self):
+  from worker.news_longform_plan import recover_failed_draft
+  class Job:
+   row={'id':'fixture','settings':{'automation':'news_auto_v1'}}
+   media_subject_brief={'subject':'verified current image'}
+   media_planning_gap={'error':'need conclusion coverage'}
+  job=Job();sources=[{'id':'source','text':'actual body'}]
+  with tempfile.TemporaryDirectory() as temp:
+   folder=Path(temp)/'review_requests';folder.mkdir();request=folder/'news-longform-fixture.video_toon_foreign_news_longform_review_3.hash.input.json';response=folder/'news-longform-fixture.video_toon_foreign_news_longform_review_3.hash.attempt-1.response.json'
+   context={'settings':job.row['settings'],'sources':sources,'actual_media_subject_brief':job.media_subject_brief,'visual_selection_gap':job.media_planning_gap,'proposed_plan':{'scenes':[{'text':'unapproved draft'}]}}
+   request.write_text(json.dumps(context),encoding='utf-8');response.write_text(json.dumps({'supported':False,'narration_style_ok':True,'issues':['장면 1 인용 보정']}),encoding='utf-8')
+   recovered=recover_failed_draft(job,sources,Path(temp));self.assertFalse(recovered['approved']);self.assertEqual(recovered['plan'],context['proposed_plan']);self.assertIsNone(recover_failed_draft(job,[{'id':'source','text':'changed body'}],Path(temp)))
+   job.media_planning_gap={'error':'different coverage'};self.assertIsNone(recover_failed_draft(job,sources,Path(temp)))
  def timing_fixture(self):
   text='함정과 실제 자료를 비교합니다.'
   def asset(key,kind='video',**kw):return {'id':key,'kind':kind,'sha256':key,'source_id':'s','credit':'fixture','license':'fixture','duration':20,'sampled_windows':[{'start':0,'end':20}],**kw}

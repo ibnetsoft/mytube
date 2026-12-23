@@ -13,6 +13,6 @@ The examples below illustrate wording only. They are not source evidence for ano
 
 Corrected passage for the current ship report:
 
-> 다산정약용함은 이지스 전투체계와 한국형 수직발사체계를 탑재했습니다. 방위사업청은 탄도미사일 요격과 원거리 정밀타격은 앞으로 갖출 능력이라고 설명했습니다. 발사체계를 탑재했다고 해서 새 미사일까지 실전 배치를 마쳤다는 뜻은 아닙니다.
+> 다산정약용함은 이지스 전투체계와 한국형 수직발사체계를 탑재했습니다. 방위사업청은 탄도미사일 요격과 원거리 정밀타격은 앞으로 갖출 능력이라고 설명했습니다.
 
 Evidence remains the [DAPA handover release](https://www.dapa.go.kr/dapa/doc/selectDoc.do?bbsSeq=326&docSeq=59683&menuSeq=3069), 2026-12-22, already retained in the source-bound project. This is a wording correction, not a new recording or a claim of a replaced final video.
