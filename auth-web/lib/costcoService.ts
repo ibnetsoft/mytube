@@ -8,7 +8,7 @@ import {CatalogError} from './costcoCatalog'
 import {collect,compare,lookup,type Access,type Schedule} from './costcoScan'
 import {clearance,estimate,priceQueue,type Book} from './costcoSourcing'
 
-const key='commerce_costco_control_v1'
+import {costcoControlKey as key} from './costcoSchedule'
 const objectPath='commerce/costco/v1/book.json.gz'
 type Control=Schedule & {revision:number; enabled:boolean; mode:'web'|'feed'; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
 const defaults:Control={revision:0,enabled:false,mode:'feed',interval:24,next:0,retry:0,message:'',source:'',
@@ -69,8 +69,8 @@ export async function configure(input:any,store=new DomesticRecordStore()){
     return {saved:true}
 }
 
-export async function tick(store=new DomesticRecordStore()){
-    const row=await store.get(key),c=config(row),now=Date.now()
+export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticStored){
+    const row=scheduled??await store.get(key),c=config(row),now=Date.now()
     if(!row||!c.enabled||!c.approvedAt||now<c.wake||now<c.lease)return {active:false}
     const lock=await store.cas(row,{...c,lease:now+330000})
     if(!lock)return {active:false}

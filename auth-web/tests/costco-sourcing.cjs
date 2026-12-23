@@ -85,3 +85,16 @@ test('default off, approval required, credentials never returned, revision and l
     row.value=JSON.stringify({...JSON.parse(row.value),lease:Date.now()+10000})
     assert.equal((await svc.tick(store)).active,false)
 })
+test('inactive scheduler reads only one control key and never claims a job',async()=>{
+    const {runCostcoSchedule}=lib('costcoSchedule')
+    for(const value of [null,{enabled:false},{enabled:true,approvedAt:1,wake:Date.now()+60000}]){
+        let reads=0
+        const result=await runCostcoSchedule({get:async k=>{
+            assert.equal(k,'commerce_costco_control_v1')
+            reads++
+            return value&&{value:JSON.stringify(value)}
+        }})
+        assert.equal(result.active,false)
+        assert.equal(reads,1)
+    }
+})

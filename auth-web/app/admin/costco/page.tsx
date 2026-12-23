@@ -97,7 +97,7 @@ export default function Costco(){
                             </div>
                             <div className="text-xs text-slate-400"><a className="underline" href="https://developers.naver.com/docs/serviceapi/search/shopping/shopping.md" target="_blank" rel="noreferrer">네이버 쇼핑 검색 API 안내</a> · 키가 없으면 매입가 변동과 목표 판매가만 확인합니다.</div>
                             {c.hasKey&&<label className="block"><input type="checkbox" name="clear"/> 검색 키 연결 해제</label>}
-                            <label className="block" key={mode}><input type="checkbox" name="approved" defaultChecked={mode===c.mode&&c.approved}/> 선택한 자료의 상업적 이용 및 정기 자동 수집 권한을 확인했습니다.</label>
+                            <label className="block pr-14 sm:pr-0" key={mode}><input type="checkbox" name="approved" defaultChecked={mode===c.mode&&c.approved}/> 선택한 자료의 상업적 이용 및 정기 자동 수집 권한을 확인했습니다.</label>
                             <label className="block"><input type="checkbox" name="enabled" defaultChecked={c.enabled}/> 정기 확인 켜기</label>
                             <button className="rounded-lg bg-emerald-300 px-5 py-2 font-bold text-slate-950">연결 설정 저장</button>
                         </fieldset>
@@ -105,7 +105,7 @@ export default function Costco(){
                 </details>
             </section>
             <nav className="grid grid-cols-2 gap-2 sm:grid-cols-5">{filters.map(([key,label])=><button key={key} aria-pressed={filter===key}
-                onClick={()=>{setFilter(key);setPage(1)}} className={'rounded-xl border p-4 text-left '+(filter===key?'border-emerald-400 bg-emerald-400/10':'border-slate-800 bg-slate-900')}>
+                onClick={()=>{setFilter(key);setPage(1)}} className={'rounded-xl border p-4 text-left last:col-span-2 sm:last:col-span-1 '+(filter===key?'border-emerald-400 bg-emerald-400/10':'border-slate-800 bg-slate-900')}>
                 <span className="text-xs text-slate-300">{label}</span><b className="mt-1 block text-2xl tabular-nums">{data.counts[key].toLocaleString()}</b></button>)}</nav>
             <form className="flex max-w-md gap-2" onSubmit={e=>{e.preventDefault();setQ(String(new FormData(e.currentTarget).get('q')||''));setPage(1)}}>
                 <input name="q" className={field} placeholder="상품명 또는 상품번호" maxLength={100}/><button className={button} aria-label="검색"><Search size={18}/></button>
@@ -128,7 +128,7 @@ export default function Costco(){
                 {!data.rows.length&&<p className="p-10 text-center text-sm text-slate-400">{data.last?'조건에 맞는 상품이 없습니다.':c.enabled?'첫 전체 확인이 끝나면 결과가 표시됩니다.':'자료 출처와 권한을 확인한 후 정기 확인을 켜세요.'}</p>}
             </section>
             {data.total>40&&<div className="flex items-center justify-center gap-4"><button className={button} disabled={data.page<=1} onClick={()=>setPage(data.page-1)}>이전</button>{data.page} / {Math.ceil(data.total/40)}<button className={button} disabled={data.page*40>=data.total} onClick={()=>setPage(data.page+1)}>다음</button></div>}
-            <p className="text-xs leading-6 text-slate-400">수익 후보는 네이버 검색 상위 결과 중 규격을 포함한 이름이 일치하는 상품의 최저 표시가로 추정합니다. 옵션·배송 조건은 판매 전에 확인하세요. 예상 이익은 1개 판매 기준으로 배송 수입을 더하고 매입비·수수료·배송비·포장비·기타 설정 비용을 뺀 값입니다. 세금 정산과 반품 비용은 별도입니다. 가격 끝자리는 할인 보장이 아닙니다. 이 화면에서는 등록이나 판매 상태 변경을 실행하지 않습니다.</p>
+            <p className="pb-12 text-xs leading-6 text-slate-400">수익 후보는 네이버 검색 상위 결과 중 규격을 포함한 이름이 일치하는 상품의 최저 표시가로 추정합니다. 옵션·배송 조건은 판매 전에 확인하세요. 예상 이익은 1개 판매 기준으로 배송 수입을 더하고 매입비·수수료·배송비·포장비·기타 설정 비용을 뺀 값입니다. 세금 정산과 반품 비용은 별도입니다. 가격 끝자리는 할인 보장이 아닙니다. 이 화면에서는 등록이나 판매 상태 변경을 실행하지 않습니다.</p>
             </>:token&&!msg&&<p>소싱 기록 확인 중…</p>}
         </div>
     </main>
