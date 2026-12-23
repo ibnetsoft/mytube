@@ -1,5 +1,5 @@
 """Selected-clock and final-pixel reviews with bounded, source-frozen cut repair."""
-import copy,json,math
+import copy,json,math,re
 from pathlib import Path
 from PIL import Image,ImageDraw
 import numpy as np
@@ -53,7 +53,7 @@ def review(job,plan,voice,total,directory,runner,run,output=None,attempt=0):
     preview={**plan,'_review_settings':job.row.get('settings',{'language':'ko','font_scale':1.5,'edit_profile':'explainer_news_v1'}),'_review_source_dates':{s['id']:s.get('published_at') for s in job.row['sources']},'_review_source_titles':{s['id']:s.get('title','') for s in job.row['sources']}}
     images,manifest,visuals=frames(preview,voice,total,home/binding[:16],run,output)
     result=runner._stage('news-auto-visual-'+job.row['id'],'video_toon_foreign_news_'+('final' if output else 'selected')+'_review_'+str(attempt),{'sources':job.row['sources'],'plan':plan,'timeline':voice['timeline'],'actual_duration':total,'visuals':visuals,'frame_manifest':manifest,'_local_image_paths':images},
-        'Review the ACTUAL attached sampled pixels of each exact selected cut on the recorded narration clock. Return {usable:boolean,bad_shots:[{scene:integer,shot:integer,reason:string}],quality_notes:[string]}. '
+        'Review the ACTUAL attached sampled pixels of each exact selected cut on the recorded narration clock. Return {usable:boolean,bad_shots:[{scene:integer,shot:integer,reason:string,repair_kind:"reselect"|"overlay"|"identity"|"timing"}],quality_notes:[string]}. Use reselect for repeated compositions, unrelated platforms or loss of the actual subject; use overlay/identity/timing only when the existing source view can actually fix the defect. '
         'Reject a shot if any samples lose the actual narrated subject to trees/empty water/shore, show an unrelated subject, misidentify a sister/baseline vessel/person/date, present future capability as current evidence, or contain illegible/overlapping essential data. Check all samples, not only first/last. '
         'Compare with exact scene narration and source identities. A panel cannot prove hidden sonar; labeled archives/comparison footage are allowed in their actual context. Check source date/name labels, numeric dates and readable graphs when reviewing final output pixels. '
         'This is a source-backed explainer, not a claim that every background is direct test evidence. Clearly identified current/sister/baseline vessels actually discussed may provide illustrative comparison context beneath a separately titled data panel. Published-spec proportional bars inside a labeled panel are not hull measurements. Do not reject solely because those two clearly identified vessel names differ; reject unrelated platforms, false attribution of capabilities to the pictured vessel, or inaccurate source identities. '
@@ -78,6 +78,40 @@ def cut_frames(plan,voice,total):
         for n,weight in enumerate(weights):
             count=remaining if n==len(weights)-1 else round(frames*weight/sum(weights));remaining-=count;result[(i+1,n+1)]=count
     return result
+
+def rejected_choices(job,plan,voice,total,directory):
+    """Recover source reselection failures from this recording's actual pixels."""
+    home=Path(directory);reports={};rejected={}
+    for group in ('selected','output'):
+        for cache in (home/'qa'/group).glob('review-*.json'):
+            result=json.loads(cache.read_text(encoding='utf-8')).get('review',{})
+            if result.get('method')=='actual_selected_frames/v1' and result.get('audio_sha256')==voice['audio_sha256'] and not result.get('usable'):
+                reports[result.get('sample_manifest_hash')]=result
+    for request in (home/'review_requests').glob('news-auto-visual-'+job.row['id']+'.video_toon_foreign_news_*_review_*.input.json'):
+        context=json.loads(request.read_text(encoding='utf-8'));prior=context.get('plan',{})
+        if context.get('sources')!=job.row.get('sources',[]) or context.get('timeline')!=voice['timeline'] or context.get('actual_duration')!=total:continue
+        if prior.get('scenes')!=plan['scenes'] or prior.get('media_catalog')!=plan.get('media_catalog'):continue
+        result=reports.get(fingerprint(context.get('frame_manifest',[])))
+        if not result:continue
+        for bad in result.get('bad_shots',[]):
+            reason=str(bad.get('reason',''))
+            kind=bad.get('repair_kind')
+            reselection=kind=='reselect' if kind in ('reselect','overlay','identity','timing') else re.search(r'반복|repea|near.identical|관련.{0,20}(?:없|부족)|무관|unrelated',reason,re.I)
+            if not reselection:continue
+            i,n=bad.get('scene'),bad.get('shot')
+            if type(i) is not int or type(n) is not int or not 1<=i<=len(prior.get('visual_edit',[])):continue
+            shots=prior['visual_edit'][i-1]['shots']
+            if not 1<=n<=len(shots):continue
+            s=shots[n-1];key=(i,s['asset_id'],s['start'])
+            rejected[key]={'scene':i,'asset_id':s['asset_id'],'start':s['start'],'reason':reason,'sample_manifest_hash':result['sample_manifest_hash']}
+    return list(rejected.values())
+
+def validate_reselection(plan,rejected):
+    blocked={(x['scene'],x['asset_id'],x['start']):x for x in rejected}
+    for target in plan.get('_repair_scope',[]):
+        i,n=target['scene'],target['shot'];shot=plan['visual_edit'][i-1]['shots'][n-1]
+        bad=blocked.get((i,shot['asset_id'],shot['start']))
+        if bad:raise SourceError(f'장면 {i} 컷 {n}: 실제 화면 검수에서 탈락한 원본 시작점으로 되돌릴 수 없습니다. 다른 구도·관련 자료를 선택하거나 해당 컷을 나누세요: '+bad['reason'])
 
 def scoped_candidate(plan,proposal,feedback,voice,total):
     targets={(b['scene'],b['shot']):b for b in feedback.get('bad_shots',[]) if isinstance(b,dict) and type(b.get('scene')) is int and type(b.get('shot')) is int}
@@ -137,12 +171,17 @@ def repair_images(directory,feedback,include_sequence=False):
 def repair(job,plan,voice,total,feedback,directory,runner,attempt):
     candidate_images=sorted((Path(directory)/'attachments').glob('windows-*.jpg'))
     actual_images=repair_images(directory,feedback)
-    sequence_images=[p for p in repair_images(directory,feedback,True) if p not in actual_images]
-    context={'sources':job.row['sources'],'plan':plan,'audio_sha256':voice['audio_sha256'],'actual_timeline':voice['timeline'],'actual_duration':total,'repair_feedback':feedback,'actual_failed_cut_images':actual_images,'existing_reviewed_cut_images':sequence_images,'current_cut_frame_budgets':{f'{i}:{n}':v for (i,n),v in cut_frames(plan,voice,total).items()},'_local_image_paths':actual_images+sequence_images+[str(p.resolve()) for p in candidate_images]}
+    reference=feedback
+    if not feedback.get('sample_manifest_hash'):
+        caches=sorted((Path(directory)/'qa').glob('*/review-*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
+        reference=next((r for p in caches if (r:=json.loads(p.read_text(encoding='utf-8')).get('review',{})).get('audio_sha256')==voice['audio_sha256'] and r.get('method')=='actual_selected_frames/v1'),feedback)
+    sequence_images=[p for p in repair_images(directory,reference,True) if p not in actual_images]
+    context={'sources':job.row['sources'],'plan':plan,'audio_sha256':voice['audio_sha256'],'actual_timeline':voice['timeline'],'actual_duration':total,'repair_feedback':feedback,'blocked_source_choices':rejected_choices(job,plan,voice,total,directory),'actual_failed_cut_images':actual_images,'existing_reviewed_cut_images':sequence_images,'current_cut_frame_budgets':{f'{i}:{n}':v for (i,n),v in cut_frames(plan,voice,total).items()},'_local_image_paths':actual_images+sequence_images+[str(p.resolve()) for p in candidate_images]}
     proposal=runner._stage('news-auto-visual-'+job.row['id'],'video_toon_foreign_news_clock_repair_'+str(attempt),context,
         'Repair the cut edit on the ACTUAL recorded clock. Return {scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,relation:string,narration_anchor:string,visible_subject:string,composition:string,reason:string,overlay?:object}]}]}. '
         'When bad_shots are supplied, instead return {repairs:[{scene:integer,shot:integer,replacement_shots:[shot,...],companion_rule?:string,companion_reason?:string}]}. Edit ONLY the flagged positions. You may split one bad cut into 1-3 replacement camera views with the same combined time budget; all unflagged sources remain unchanged and cannot be extended beyond their reviewed ranges. At most 2 unflagged companion edits are allowed only for a necessary timing, overlay_relocation, source_interval_conflict or ceremony_budget reason. Do not rewrite the whole edit. '
-        'Images are ordered: exact actual_failed_cut_images, then existing_reviewed_cut_images showing the rest of the CURRENT sequence, then source window candidates. Compare replacement candidates against ALL existing camera compositions, including different source files of the same event. For a repeated view, choose a visibly different camera angle, distance or relevant equipment; changing the time within the same view does not fix repetition. A readable chart does not make a repeated background different. '
+        'Images are ordered: exact actual_failed_cut_images, then existing_reviewed_cut_images showing the last ACTUALLY reviewed sequence, then source window candidates. The current plan may contain an unreviewed proposal in flagged slots; the reviewed reference is not approval of that proposal. Compare replacement candidates against ALL existing camera compositions, including different source files of the same event. For a repeated view, choose a visibly different camera angle, distance or relevant equipment; changing the time within the same view does not fix repetition. A readable chart does not make a repeated background different. '
+        'Never restore any blocked_source_choices in that scene: those exact source starts already failed ACTUAL review for repetition or unrelated content. Cosmetic label, duration or panel changes do not clear that rejection. If a photo is too short for the current slot, split that slot into 2-3 feasible views of at least 2 seconds each, or use a necessary timing companion edit; do not fall back to a previously failed choice. '
         'Preserve all narration, source catalog, infographics, chronology and footage rights. Change bad shots and invalid durations only as needed; retain other proven compositions. Use ONLY existing media_catalog IDs and exact sampled_windows.start values. Each actual duration plus .3s transition must fit the given window. '
         'The visible_subject field is rendered as the large archive identity: keep it <=32 Korean characters, starting with the actual source-proven vessel/person name. reason and composition are audit text only; editing them cannot fix a bad pan, internal camera cut or repeated view. Change the actual asset/start/timing for those defects. top is a shallow horizontal rail in the upper image; left/right are compact side panels. Choose the layout that leaves the real subject visible. Word-boundary title wrapping and a separate reported-subject heading are automatic. '
         'Weights .5-2; 1-12 shots per scene; motion_overlay_v1 uses 2-7s video and <=4s photos, >=85% actual moving video and <=15% photos. No source time interval reuse including transition handles. Distinct camera windows in one source file are allowed. Choose visibly framed subjects throughout, not empty pans. '
@@ -197,6 +236,7 @@ def select_reviewed(job,plan,voice,total,directory,runner,run,feedback=None):
                 save_draft(job,current,voice,total,directory)
             current=fit(current,voice['timeline'],total)
             if current.get('presentation')=='motion_overlay_v1':
+                validate_reselection(current,rejected_choices(job,current,voice,total,directory))
                 from worker.news_motion_anchors import calibrate
                 current=calibrate(job,current,voice,total,directory,runner,run)
             checked=review(job,current,voice,total,Path(directory)/'qa'/'selected',runner,run,attempt=attempt)

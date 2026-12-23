@@ -216,4 +216,29 @@ class MotionTests(unittest.TestCase):
    q=Path(temp)/'qa/output';q.mkdir(parents=True);binding='1234567890abcdef00';folder=q/binding[:16];folder.mkdir();(folder/'scene-2-cut-3.jpg').write_bytes(b'actual reviewed pixels');(folder/'scene-2-cut-4.jpg').write_bytes(b'other cut')
    feedback={'sample_manifest_hash':'pixels','audio_sha256':'voice','bad_shots':[{'scene':2,'shot':3}]};(q/'review-fixture.json').write_text(json.dumps({'binding':binding,'review':feedback}),encoding='utf-8')
    self.assertEqual(repair_images(temp,feedback),[str((folder/'scene-2-cut-3.jpg').resolve())]);self.assertEqual(repair_images(temp,feedback,True),[str((folder/'scene-2-cut-3.jpg').resolve()),str((folder/'scene-2-cut-4.jpg').resolve())]);self.assertEqual(repair_images(temp,{**feedback,'audio_sha256':'changed'},True),[])
+ def test_actual_reselection_history_blocks_returning_to_an_earlier_failed_view(self):
+  from worker.news_auto_visual import rejected_choices,validate_reselection
+  from worker.political_news_plan import fingerprint
+  import tempfile,json
+  from pathlib import Path
+  class Job:row={'id':'fixture','sources':[{'id':'source','text':'frozen'}]}
+  p={'scenes':[{'text':'fixed narration'}],'media_catalog':[{'id':'ship','sha256':'actual bytes'}],'visual_edit':[{'scene':1,'shots':[{'asset_id':'ship','start':0,'weight':1,'visible_subject':'ship'}]}],'_repair_scope':[{'scene':1,'shot':1}]};v={'audio_sha256':'voice','timeline':[{'start':0}]};manifest=[{'sample_sha256':'actual failed pixels'}]
+  with tempfile.TemporaryDirectory() as temp:
+   h=Path(temp);q=h/'qa/output';q.mkdir(parents=True);requests=h/'review_requests';requests.mkdir();context={'sources':Job.row['sources'],'timeline':v['timeline'],'actual_duration':5,'plan':p,'frame_manifest':manifest};request=requests/'news-auto-visual-fixture.video_toon_foreign_news_final_review_0.hash.input.json';request.write_text(json.dumps(context),encoding='utf-8');report={'method':'actual_selected_frames/v1','audio_sha256':'voice','usable':False,'sample_manifest_hash':fingerprint(manifest),'bad_shots':[{'scene':1,'shot':1,'reason':'Repeated camera view','repair_kind':'reselect'}]};(q/'review-fixture.json').write_text(json.dumps({'review':report}),encoding='utf-8');blocked=rejected_choices(Job(),p,v,5,h)
+   self.assertEqual(len(blocked),1)
+   with self.assertRaises(SourceError):validate_reselection(p,blocked)
+   cosmetic=copy.deepcopy(p);cosmetic['visual_edit'][0]['shots'][0].update(visible_subject='new label',weight=.5)
+   with self.assertRaises(SourceError):validate_reselection(cosmetic,blocked)
+   changed=copy.deepcopy(p);changed['visual_edit'][0]['shots'][0]['start']=8;validate_reselection(changed,blocked)
+   self.assertEqual(rejected_choices(Job(),p,{**v,'audio_sha256':'other recording'},5,h),[])
+   context['frame_manifest']=[{'sample_sha256':'unrelated pixels'}];request.write_text(json.dumps(context),encoding='utf-8');self.assertEqual(rejected_choices(Job(),p,v,5,h),[])
+ def test_panel_only_failures_do_not_ban_a_valid_background_source(self):
+  from worker.news_auto_visual import rejected_choices
+  from worker.political_news_plan import fingerprint
+  import tempfile,json
+  from pathlib import Path
+  class Job:row={'id':'fixture','sources':[]}
+  p={'scenes':[{'text':'fixed'}],'media_catalog':[],'visual_edit':[{'scene':1,'shots':[{'asset_id':'ship','start':0}]}]};v={'audio_sha256':'voice','timeline':[{'start':0}]};manifest=[{'sample_sha256':'panel pixels'}]
+  with tempfile.TemporaryDirectory() as temp:
+   h=Path(temp);q=h/'qa/selected';q.mkdir(parents=True);requests=h/'review_requests';requests.mkdir();(requests/'news-auto-visual-fixture.video_toon_foreign_news_selected_review_0.hash.input.json').write_text(json.dumps({'sources':[],'timeline':v['timeline'],'actual_duration':5,'plan':p,'frame_manifest':manifest}),encoding='utf-8');(q/'review-fixture.json').write_text(json.dumps({'review':{'method':'actual_selected_frames/v1','audio_sha256':'voice','usable':False,'sample_manifest_hash':fingerprint(manifest),'bad_shots':[{'scene':1,'shot':1,'reason':'반복된 패널의 숫자만 바꾸세요','repair_kind':'overlay'}]}}),encoding='utf-8');self.assertEqual(rejected_choices(Job(),p,v,5,h),[])
 if __name__=='__main__':unittest.main()
