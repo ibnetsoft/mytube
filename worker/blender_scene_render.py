@@ -36,6 +36,8 @@ def validate(spec):
     story=settings.get('template')=='script_3d'
     if story:
         context=settings.get('story')
+        if settings.get('physical') and (not settings.get('cast') or not settings.get('cinema')):
+            raise ValueError('인물 물리 효과에는 배역과 영화 조명이 필요합니다.')
         if (settings.get('director') is not True or not isinstance(context,dict)
             or not isinstance(context.get('current'),str) or not context['current'].strip()
             or len(json.dumps(context,ensure_ascii=False))>32000):raise ValueError('Missing or invalid script')
@@ -131,6 +133,11 @@ def render(spec,directory,image=None,director=None,check=lambda:None,recording=N
         receipt['storyboard']={'intent':selected['intent'],'shots':[{'start':s['start'],'action':s['action']} for s in selected['shots']]}
         if 'performers' in data:
             receipt['performance']=blender_actor.receipt(spec,data['performers'],selected)
+            if spec['settings'].get('physical'):
+                report=json.loads((directory/'physics.json').read_text())
+                if report['frames']!=expected or len(report['actors'])!=len(data['performers']):
+                    raise ValueError('인물 물리 프레임 검증 실패')
+                receipt['performance']['physics']=report
             if duel:
                 receipt['performance']['exchanges']=json.loads((directory/'choreography.json').read_text())
             if receipt['performance']['phonetic']:

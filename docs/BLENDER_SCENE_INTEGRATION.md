@@ -93,8 +93,36 @@ Astra chooses up to 16 exchanges and the camera. The worker drives each
 attack and response from one clock. Two-bone inverse kinematics solve the
 elbows, knees and planted feet against guard, dodge or recoil targets.
 Each exchange stores its planned impact frame and geometric reach error.
-This measures the goal against limb reach, not mesh collision or force.
+Reach error measures the pre-correction skeleton only.
 Review hands, feet and camera coverage, especially in portrait compositions.
+
+### Hair, cloth and contact
+
+The **머리카락·의상 물리와 피부 광원 효과** option is enabled by default
+with cinematic lighting on new web requests. Opt out for the faster path.
+Previously queued jobs retain their original settings. Use Blender 4.5.9.
+Cycles uses OptiX or CUDA when available. Eevee is the fallback when neither
+device is present. The actual engine is recorded with each result.
+
+The solver samples animated hair and clothing in world space. It integrates
+inertia, damping, gravity and edge constraints, limits inward folds and bakes
+up to 16 deformation modes per mesh as shape keys in the editable scene.
+Hair cards can carry extra tapered fibres that share their attachment weights.
+Cropped or scalp-only hairstyles may have no loose strands. Original skin,
+hair, garment and eye regions use separate material responses. Geometry and
+texture resolution still limit close-ups. This is a constrained simulation,
+with no full cloth self-collision or individual strand dynamics.
+
+For paired stunts the worker measures the posed striking hand or shoe against
+the other actor's head, skin, clothing and shoes around each strike. A bounded
+search offsets the wrist or ankle along the strike axis and solves the joints
+again with the existing end rotation preserved. An additional all-frame
+intersection pass checks both bodies. The viewer flags possible overlaps,
+missed contacts above 8 mm and close evasions below 12 mm. Check the original
+footage before adoption. These are sampled mesh distances. They exclude hair
+and cannot certify force, continuous collision between frames or anatomy.
+Detailed worker evidence stays alongside the Blender scene in
+`physics.json`, `contact-samples.json` and `crossings.json`.
 
 ### Job lifecycle
 

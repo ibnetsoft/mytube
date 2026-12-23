@@ -49,6 +49,11 @@ export function publicBlenderJob(job: any) {
     return {id:job.id,scene_number:job.scene_number,status:job.status,error:job.error,updated_at:job.updated_at,
         title:job.input?.settings?.title,selected:job.status==='completed',template:job.input?.settings?.template,
           ...(job.result?.performance?{cinema:job.result.performance.cinema===true,exchanges:job.result.performance.exchanges?.length,
+              physics:job.result.performance.physics?.contract==='actor_physics/v1'?{
+                  engine:job.result.performance.physics.engine,
+                  checked:job.result.performance.physics.checked,
+                  inspect:job.result.performance.physics.inspect,
+              }:undefined,
               actors:job.result.performance.roles.map((a:any)=>({role:a.role,model:a.model,moves:a.moves,speaking_frames:a.speaking_frames,korean_lines:a.korean_lines}))}:{}),
         ...(job.result?.review_sha256?{review_sha256:job.result.review_sha256,review_url:`/api/std/projects/${job.project_id}/blender-scene?preview=${job.id}`}:{}),
         ...(job.result?.storyboard?{storyboard:{intent:job.result.storyboard.intent,shots:job.result.storyboard.shots.map((s:any)=>({start:s.start,action:s.action})),fps:job.result.fps}}:{}),

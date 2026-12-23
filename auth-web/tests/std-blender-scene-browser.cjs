@@ -17,7 +17,7 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   if(req.url.startsWith('/api/')){
    assert.equal(req.headers.authorization,'Bearer fixture-only');res.setHeader('Content-Type','application/json');
    if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;const b=JSON.parse(body);requests.push(b);
-    if(b.action==='generate'&&b.scene_number===1)job={id:'job',scene_number:1,title:'점화와 이륙',storyboard:{intent:'로켓 발사',fps:24,shots:[{start:1,action:'점화'},{start:21,action:'이륙'}]},status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job',...(actor?{review_url:'/review.mp4',review_sha256,actors:[{role:'주인공',model:'mei_casual',moves:['Talk'],speaking_frames:77}]}:{})};
+    if(b.action==='generate'&&b.scene_number===1)job={id:'job',scene_number:1,title:'점화와 이륙',storyboard:{intent:'로켓 발사',fps:24,shots:[{start:1,action:'점화'},{start:21,action:'이륙'}]},status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job',...(actor?{review_url:'/review.mp4',review_sha256,physics:{engine:'Cycles OPTIX',checked:4,inspect:[12]},actors:[{role:'주인공',model:'mei_casual',moves:['Talk'],speaking_frames:77}]}:{})};
     if(b.action==='apply'){assert.equal(b.sha256,sha);assert.equal(b.review_sha256,review_sha256);assert.equal(b.actual_playback_reviewed,true);job.status='completed'}
     return res.end(JSON.stringify({job}));
    }
@@ -41,6 +41,7 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   if(actor){
    await page.getByLabel('인물 연기 · 배역 고정과 립싱크').check();
    assert.equal(await page.getByLabel('영화 조명 · 얼굴 디테일 · 한국어 발음 정렬').isChecked(),true);
+   assert.ok(await page.getByLabel('머리카락·의상 물리와 피부 광원 효과').isChecked());
    const paired=page.getByLabel('2인 격투 안무');
    assert.ok(await paired.isDisabled());
    await page.getByText('＋ 배역 추가').click();
@@ -52,12 +53,16 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   await page.getByLabel('추가 연출 요청').fill('두 컷으로 보여 줘');
   await page.getByRole('button',{name:'대본으로 2개 장면 제작'}).click();
   await page.getByText('0.83초 · 이륙').waitFor();
+  if(actor){
+   await page.getByText('접촉·회피 검사 4회',{exact:false}).waitFor()
+   await page.getByText('0.46초',{exact:false}).waitFor()
+  }
   const apply=page.getByRole('button',{name:'검수한 영상을 장면에 적용'});await apply.waitFor();assert.equal(await apply.isDisabled(),true);
   const video=page.locator('video');await video.evaluate(v=>v.play());await page.getByLabel('전체 영상을 재생하고 장면 내용과 움직임을 확인했습니다.').check({timeout:15000});
   await apply.click();await page.getByTestId('applied').filter({hasText:'applied=1'}).waitFor();
   assert.deepEqual(requests.map(r=>r.action),['generate','generate','apply']);
   assert.deepEqual(requests.slice(0,2).map(r=>r.scene_number),[1,2]);
-  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘',...(actor?{cast:[{role:'주인공',model:'mei_casual'}],narrate:true,cinema:true,duel:false}:{})});
+  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘',...(actor?{cast:[{role:'주인공',model:'mei_casual'}],narrate:true,cinema:true,duel:false,physical:true}:{})});
   assert.equal(requests[0].settings.director,true);
   fs.writeFileSync(path.join(home,'browser-playback-receipt.json'),JSON.stringify({sha256:sha,review_sha256,actual_playback_ended:true,director:true,fixture_api:true,requests:requests.map(r=>r.action)},null,2));
   await page.screenshot({path:path.join(home,'desktop.png'),fullPage:true});

@@ -17,7 +17,7 @@ def rotate(bone,world,delta,frame):
     bone.keyframe_insert('rotation_quaternion',frame=frame)
 
 
-def solve(rig,frame,side,leg,target,pole,tip):
+def solve(rig,frame,side,leg,target,pole,tip,keep_rotation=False):
     names=('UpLeg','Leg','Foot','ToeBase') if leg else ('Arm','ForeArm','Hand','HandMiddle1')
     upper,lower,end,finger=[rig.pose.bones[BASE+side+k] for k in names]
     m=rig.matrix_world
@@ -39,6 +39,8 @@ def solve(rig,frame,side,leg,target,pole,tip):
     if leg and tip is None:
         # A planted shoe retains its original pitch and roll, including the toe angle.
         q3=(m@end.bone.matrix_local).to_quaternion()@(total@(m@end.matrix).to_quaternion()).inverted()
+    if keep_rotation:
+        q3=total.inverted()
     rotate(end,total.to_matrix().to_4x4()@m@end.matrix,q3,frame)
     return endpoint
 
@@ -56,7 +58,9 @@ def stage_duel(scene,spec,rigs):
         # Body target follows the actual defender. A missed strike stays in the original lane.
         guard=rigs[1-first]
         chest=guard.matrix_world@guard.pose.bones[BASE+'Spine2'].head
-        contact=Vector((.46*forward.x,0,chest.z+(-.08 if kick else .042)))
+        physical=spec['settings'].get('physical')
+        torso=physical and defense=='React'
+        contact=Vector((.46*forward.x,0,chest.z+(-.115 if torso else -.08 if kick else .042)))
         if defense=='React':contact.x=chest.x
         contact-=forward*(.204 if defense=='Block' else .13)
         contact.y=forward.x*(.055 if strike=='Left' else -.055)
@@ -68,7 +72,7 @@ def stage_duel(scene,spec,rigs):
             attacking=first==j
             origin=Vector((-.46*s,0,0))
             retreat=(.25*p['retreat'] if defense=='Evade' else .125*p['recoil'] if defense=='React' else .035*p['recoil'])
-            travel=-.16 if kick else .058 if defense=='Block' else .125
+            travel=-.075 if kick and torso else -.16 if kick else .058 if defense=='Block' else .125
             shift=(travel*p['drive']-.045*p['wind']) if attacking else -retreat
             rig.location.x=origin.x+s*shift
             rig.location.z-=.065+.025*p['settle']
@@ -99,6 +103,11 @@ def stage_duel(scene,spec,rigs):
                     hand=hand.lerp(goal,p['drive'])
                 elif not attacking and defense=='Block' and side!=strike:
                     hand=hand.lerp(contact,p['brace'])
+                elif not attacking and torso:
+                    # Open the guard for a scripted body reaction, then close it on recovery.
+                    hand.y+=s*sign*.14*p['brace']
+                    hand.z+=.055*p['brace']
+                    hand.x-=s*.048*p['brace']
                 wrist=solve(rig,f,side,False,hand,Vector((-.24*s,.38*sign*s,-1)),None)
                 if attacking and not kick and side==strike:reach=wrist
         if p['hit']:

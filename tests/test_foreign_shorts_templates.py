@@ -1,4 +1,4 @@
-import copy,json,subprocess
+import copy,json,subprocess,wave
 from pathlib import Path
 import numpy as np
 import pytest
@@ -72,3 +72,23 @@ def test_no_audio_source_is_a_valid_silent_preview_without_tts(media,tmp_path):
     receipt=render_v2(source,plan(),None,None,tmp_path,selected(caption_mode='none'),run)
     assert receipt['narration']=='off' and receipt['audio_sha256'] is None
     assert any('오디오 트랙' in n for n in receipt['quality_notes'])
+
+def test_source_only_keeps_stereo_channels_and_frequencies_above_speech_band(media,tmp_path):
+    run,base,_,_=media;source_file=tmp_path/'stereo-original.mp4'
+    run(['-y','-i',base['file'],'-f','lavfi','-i','aevalsrc=0.1*sin(2*PI*211*t)|0.07*sin(2*PI*10500*t):s=48000:d=8','-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','256k',str(source_file)])
+    source=inspect_source({'file':str(source_file),'sha256':digest(source_file),'duration':8.},run)
+    assert source['audio_sample_rate']==48000 and source['audio_channels']==2
+    result=render_v2(source,plan(),None,None,tmp_path/'render',selected(layout='square'),run)
+    actual=inspect_source({'file':result['file']},run)
+    assert actual['audio_channels']==2 and actual['audio_sample_rate']==48000
+    assert result['original_audio_format_preserved'] is True and result['mix_gain']==1
+    with wave.open(str(tmp_path/'render/selected-mix.wav'),'rb') as wav:
+        assert wav.getnchannels()==2 and wav.getframerate()==48000
+        reference=np.frombuffer(wav.readframes(wav.getnframes()),dtype='<i2').reshape(-1,2).astype(float)
+    out=tmp_path/'stereo-final.pcm'
+    run(['-y','-v','error','-i',result['file'],'-vn','-ac','2','-ar','48000','-f','s16le',str(out)])
+    decoded=np.fromfile(out,dtype='<i2').reshape(-1,2).astype(float);n=min(len(reference),len(decoded))
+    for channel in (0,1):assert np.corrcoef(reference[:n,channel],decoded[:n,channel])[0,1]>.97
+    assert abs(np.corrcoef(decoded[:n,0],decoded[:n,1])[0,1])<.1
+    t=np.arange(n)/48000
+    assert abs(np.dot(decoded[:n,1],np.sin(2*np.pi*10500*t)))>abs(np.dot(decoded[:n,0],np.sin(2*np.pi*10500*t)))*20
