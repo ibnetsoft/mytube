@@ -64,7 +64,7 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
         if plan.get('presentation')=='motion_overlay_v1' and s.get('overlay'):
             from worker.news_motion_overlay import layer
             chart=next(x for x in plan['media_catalog'] if x['id']==s['overlay']['asset_id']);folder=directory/f'overlay-{i+1:02d}-{n+1:02d}';folder.mkdir(exist_ok=True)
-            info={**s['overlay'],'_cut_duration':s['duration'],'_credit':chart['credit']}
+            info={**s['overlay'],'_cut_duration':s['duration'],'_credit':chart['credit'],'_source_dates':{source['id']:source.get('published_at') for source in sources}}
             for frame_number in range(f):layer(chart['chart_spec'],info,frame_number/fps).save(folder/f'{frame_number:04d}.png')
             args+=['-framerate','30','-i',str(folder/'%04d.png')]
             graph=f'[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x05070c,setsar=1,fps={fps}[base];[base][2:v]overlay=0:0:format=auto[info];[info][1:v]overlay=0:0[out]'

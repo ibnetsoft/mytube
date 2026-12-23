@@ -86,4 +86,29 @@ class MotionTests(unittest.TestCase):
   p,v=self.fixture();p['analysis']={'visual_subject_kind':'naval'};spec=p['media_catalog'][1]['chart_spec'];spec.update(kind='dimensions',title='공표 선체 제원',unit='m',rows=[{'label':'길이','value':170},{'label':'폭','value':21}]);v[0]['shots'][0]['overlay']['rows']=[0,1]
   metrics=validate(p,v,10);self.assertEqual(metrics['dimension_shots'],1);self.assertEqual(metrics['measurement_shots'],0)
   image=layer(spec,v[0]['shots'][0]['overlay'],1.5);self.assertGreater(image.getpixel((110,493))[3],0);self.assertEqual(image.getpixel((1800,500))[3],0)
+ def test_relative_graphic_dates_use_the_article_year_without_changing_durations(self):
+  from worker.news_motion_overlay import display_value
+  o={'_source_dates':{'article':'2026-12-22'}}
+  self.assertEqual(display_value({'value':'지난해 9월','source_id':'article'},o,'process',''),'2025-09')
+  self.assertEqual(display_value({'value':'12월 22일','source_id':'article'},o,'process',''),'2026-12-22')
+  self.assertEqual(display_value({'value':'1년여 평가','source_id':'article'},o,'process',''),'1년여 평가')
+ def test_selected_pixel_review_contains_the_actual_source_date_and_credit_brand(self):
+  import tempfile,subprocess
+  import numpy as np
+  from pathlib import Path
+  from PIL import Image
+  from worker.news_auto_visual import frames
+  from worker.foreign_shorts_worker import ffmpeg_path
+  from worker.foreign_shorts_source import digest
+  def run(args,**kw):
+   r=subprocess.run([ffmpeg_path(),'-hide_banner',*map(str,args)],capture_output=True,check=True,**kw);return r.stdout,r.stderr
+  with tempfile.TemporaryDirectory() as temp:
+   home=Path(temp);source=home/'source.mp4';run(['-y','-v','error','-f','lavfi','-i','color=c=navy:size=320x180:rate=30:duration=5','-c:v','libx264','-threads','1',source])
+   p,v=self.fixture();p.update(presentation='motion_overlay_v1',_review_settings={'language':'ko','font_scale':1.5,'edit_profile':'explainer_news_v1','as_of':'2026-12-23'});p['scenes'][0]['headline']='검수 미리보기'
+   p['media_catalog'][0].update(file=str(source),sha256=digest(source),source_id='s',credit='실제 출처',license='fixture',duration=5,sampled_windows=[{'start':0,'end':5}],depiction='archive_video',date='2025-09-17',event_label='실제 함정 자료')
+   p['media_catalog'][1].update(sha256='chart',authored_spec_sha256='spec',credit='기사 원문');cut=v[0]['shots'][0];cut.update(start=0,weight=1,relation='comparison_subject',narration_anchor='함정 인도',visible_subject='실제 함정',composition='검토 구도');cut['overlay']['duration']=2;p['visual_edit']=[{'scene':1,'shots':[cut]}]
+   images,manifest,visuals=frames(p,{'timeline':[{'start':0}]},5,home/'pixels',run)
+   self.assertEqual(len(manifest),7)
+   with Image.open(home/'pixels/s1-c1-0.jpg') as frame:arr=np.asarray(frame.convert('RGB'))
+   self.assertGreater(np.sum(np.all(arr[320:360]>170,axis=2)),40)
 if __name__=='__main__':unittest.main()

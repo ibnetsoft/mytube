@@ -13,6 +13,11 @@ def schedule(plan,voice,total):return shot_schedule(plan,voice['timeline'],total
 def frames(plan,voice,total,directory,run,output=None):
     home=Path(directory);home.mkdir(parents=True,exist_ok=True);items,visuals=schedule(plan,voice,total);images=[];manifest=[];clock=0
     for scene,a,s,i,n in items:
+        brand=None
+        if not output:
+            from worker.news_media_render import overlay as brand_layer
+            brand_path=home/f'brand-{i+1}-{n+1}.png';brand_layer(brand_path,scene,a,plan.get('_review_settings',{}),i,title=i==0)
+            with Image.open(brand_path) as im:brand=im.convert('RGBA').copy()
         at_values=[.02,.1667,.3333,.5,.6667,.8333,.985] if a.get('authorship')!='source_bound_infographic/v1' else [.02,.12,.5,.985]
         sheet=Image.new('RGB',(1920,3*400),'#101720');draw=ImageDraw.Draw(sheet);previous_raw=None;deltas=[]
         for j,relative in enumerate(at_values):
@@ -26,10 +31,13 @@ def frames(plan,voice,total,directory,run,output=None):
                 with Image.open(file) as frame:raw=np.asarray(frame.convert('RGB').resize((160,90)),dtype=np.float32)
                 if previous_raw is not None:deltas.append(float(np.mean(np.abs(raw-previous_raw))))
                 previous_raw=raw
-            if not output and s.get('overlay'):
-                from worker.news_motion_overlay import layer
-                chart=next(c for c in plan['media_catalog'] if c['id']==s['overlay']['asset_id']);info={**s['overlay'],'_cut_duration':s['duration'],'_credit':chart['credit']}
-                with Image.open(file) as frame:composite=Image.alpha_composite(frame.convert('RGBA').resize((1920,1080)),layer(chart['chart_spec'],info,offset));composite.convert('RGB').resize((640,360)).save(file)
+            if not output:
+                with Image.open(file) as frame:composite=frame.convert('RGBA').resize((1920,1080))
+                if s.get('overlay'):
+                    from worker.news_motion_overlay import layer
+                    chart=next(c for c in plan['media_catalog'] if c['id']==s['overlay']['asset_id']);info={**s['overlay'],'_cut_duration':s['duration'],'_credit':chart['credit'],'_source_dates':plan.get('_review_source_dates',{})}
+                    composite=Image.alpha_composite(composite,layer(chart['chart_spec'],info,offset))
+                composite=Image.alpha_composite(composite,brand);composite.convert('RGB').resize((640,360)).save(file)
             x=j%3*640;y=j//3*400;draw.text((x+5,y+3),f'S{i+1}.{n+1} / {t:.2f}s',font=font(24,'ko'),fill='white')
             with Image.open(file) as im:sheet.paste(im.convert('RGB'),(x,y+38))
             manifest.append({'scene':i+1,'shot':n+1,'asset_id':a['id'],'source_sha256':a['sha256'],'time':t,'sample_sha256':digest(file),'source_motion_delta':deltas[-1] if deltas else None})
@@ -37,12 +45,13 @@ def frames(plan,voice,total,directory,run,output=None):
     return images,manifest,visuals
 
 def review(job,plan,voice,total,directory,runner,run,output=None,attempt=0):
-    home=Path(directory);binding=fingerprint({'plan':plan,'audio':voice['audio_sha256'],'timeline':voice['timeline'],'duration':total,'output':digest(output) if output else None});cache=home/f'review-{binding[:16]}.json'
+    home=Path(directory);binding=fingerprint({'plan':plan,'audio':voice['audio_sha256'],'timeline':voice['timeline'],'duration':total,'output':digest(output) if output else None,'preview_renderer':digest(Path(__file__)),'brand_renderer':digest(Path(__file__).with_name('news_media_render.py')),'information_renderer':digest(Path(__file__).with_name('news_motion_overlay.py'))});cache=home/f'review-{binding[:16]}.json'
     if cache.exists():
         saved=json.loads(cache.read_text(encoding='utf-8'))
         if saved['binding']!=binding:raise SourceError('자동 검수의 실제 파일 연결이 변경됐습니다.')
         return saved['review']
-    images,manifest,visuals=frames(plan,voice,total,home/binding[:16],run,output)
+    preview={**plan,'_review_settings':job.row.get('settings',{'language':'ko','font_scale':1.5,'edit_profile':'explainer_news_v1'}),'_review_source_dates':{s['id']:s.get('published_at') for s in job.row['sources']}}
+    images,manifest,visuals=frames(preview,voice,total,home/binding[:16],run,output)
     result=runner._stage('news-auto-visual-'+job.row['id'],'video_toon_foreign_news_'+('final' if output else 'selected')+'_review_'+str(attempt),{'sources':job.row['sources'],'plan':plan,'timeline':voice['timeline'],'actual_duration':total,'visuals':visuals,'frame_manifest':manifest,'_local_image_paths':images},
         'Review the ACTUAL attached sampled pixels of each exact selected cut on the recorded narration clock. Return {usable:boolean,bad_shots:[{scene:integer,shot:integer,reason:string}],quality_notes:[string]}. '
         'Reject a shot if any samples lose the actual narrated subject to trees/empty water/shore, show an unrelated subject, misidentify a sister/baseline vessel/person/date, present future capability as current evidence, or contain illegible/overlapping essential data. Check all samples, not only first/last. '
