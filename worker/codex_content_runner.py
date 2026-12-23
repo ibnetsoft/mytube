@@ -2755,7 +2755,7 @@ class CodexStagedContentRunner:
                 if not (resolved.is_relative_to(allowed) or news_allowed) or not resolved.is_file():
                     raise CodexContentError('Invalid local character reference path')
                 command.extend(['--image', str(resolved)])
-            if inline_motion_review:
+            if inline_motion_review or (os.name == 'nt' and name.startswith('video_toon_foreign_news_')):
                 command=windows_review_command(command)
             prompt_path = response_path.with_suffix('.prompt.txt')
             prompt_path.write_text(prompt, encoding='utf-8')
