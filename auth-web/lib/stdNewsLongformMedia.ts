@@ -85,7 +85,7 @@ export async function newsLongformMedia(input:any){
   if(j.settings.presentation==='motion_overlay_v1'){
    for(const scene of edit)for(const s of scene.shots)if(s.overlay){const c=j.plan.media_catalog.find((a:any)=>a.id===s.overlay.asset_id);if(!c||!licensed(c,j.sources)||c.sampled_review?.usable!==true)throw Error('실제 검수된 원문 도식만 반투명 정보로 사용하세요.')}
    const selectedAudio=await read(db.from('std_project_assets').select('metadata').eq('project_id',project.id).eq('id',project.progress_payload.tts_asset_id).single());const metrics=newsMotionMetrics(newsMotionEditVisuals(edit,selectedAudio.metadata.subtitle_timeline,review.duration),j.plan.media_catalog,j.plan.scenes,review.duration)
-   if(j.plan.analysis?.visual_subject_kind==='naval'&&j.plan.media_catalog.some((a:any)=>a.chart_spec?.kind==='dimensions')&&!metrics.measurement_shots)throw Error('실제 대상의 측면 길이 설명을 확인하세요.')
+   if(j.plan.analysis?.visual_subject_kind==='naval'&&j.plan.media_catalog.some((a:any)=>a.chart_spec?.kind==='dimensions')&&!metrics.dimension_shots)throw Error('공개 제원을 움직이는 자료영상 위에 연결하세요.')
   }
   const hash=sha(JSON.stringify(canonical(edit)))
   const previous=project.progress_payload.news_visual_edit_asset_id?await read(db.from('std_project_assets').select('id,metadata').eq('project_id',project.id).eq('id',project.progress_payload.news_visual_edit_asset_id).single()):null
@@ -192,7 +192,7 @@ export async function newsLongformMedia(input:any){
   if(r.presentation!==j.settings.presentation||r.pacing?.version!==j.settings.presentation)throw Error('움직이는 배경·정보 오버레이 검증이 필요합니다.')
   for(const scene of r.visuals)for(const s of scene.shots)if(s.overlay){const c=j.plan.media_catalog.find((a:any)=>a.id===s.overlay.asset_id);if(!c||!licensed(c,j.sources)||c.sampled_review?.usable!==true)throw Error('정보 오버레이의 실제 근거·검토 연결이 다릅니다.')}
   const metrics=newsMotionMetrics(r.visuals,j.plan.media_catalog,j.plan.scenes,info.duration_seconds)
-  if(j.plan.analysis?.visual_subject_kind==='naval'&&j.plan.media_catalog.some((a:any)=>a.chart_spec?.kind==='dimensions')&&!metrics.measurement_shots)throw Error('공개 제원을 실제 측면에 연결하세요.')
+  if(j.plan.analysis?.visual_subject_kind==='naval'&&j.plan.media_catalog.some((a:any)=>a.chart_spec?.kind==='dimensions')&&!metrics.dimension_shots)throw Error('공개 제원을 움직이는 자료영상 위에 연결하세요.')
   for(const key of ['video_seconds','photo_seconds','overlay_seconds','ceremony_seconds'])if(Math.abs(Number(metrics[key as keyof typeof metrics])-r.pacing[key])>.05)throw Error('출력의 실제 동영상·정보 노출 시간 검증이 다릅니다.')
  }else if(j.settings.edit_profile==='explainer_news_v1'){
   const all=r.visuals.flatMap((v:any)=>v.shots),catalog=new Map<string,any>((j.plan.media_catalog||[]).map((a:any)=>[a.id,a])),graphics=all.filter((s:any)=>catalog.get(s.asset_id)?.authorship==='source_bound_infographic/v1'),ceremony=all.filter((s:any)=>catalog.get(s.asset_id)?.coverage==='ceremony'),seconds=graphics.reduce((n:number,s:any)=>n+s.duration,0)

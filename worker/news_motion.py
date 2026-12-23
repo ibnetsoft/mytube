@@ -24,7 +24,7 @@ def overlay_data(plan,scene,asset,shot,duration=None):
             if abs(points[0][0]-points[1][0])<.3 or abs(points[0][1]-points[1][1])>.18:raise SourceError('길이 설명은 선수·선미가 모두 보이는 측면 구도를 선택하세요.')
     return chart
 def validate(plan,visuals,total):
-    by={a['id']:a for a in plan['media_catalog']};video=photo=information=ceremony=0;measures=0;long=[]
+    by={a['id']:a for a in plan['media_catalog']};video=photo=information=ceremony=0;measures=dimensions=0;long=[]
     for i,scene in enumerate(visuals):
         for n,s in enumerate(scene['shots']):
             a=by[s['asset_id']]
@@ -34,9 +34,9 @@ def validate(plan,visuals,total):
             else:photo+=s['duration']
             if a.get('coverage')=='ceremony':ceremony+=s['duration']
             chart=overlay_data(plan,i,a,s,s['duration'])
-            if chart:information+=s['overlay']['duration'];measures+=bool(s['overlay'].get('measurement'))
+            if chart:information+=s['overlay']['duration'];measures+=bool(s['overlay'].get('measurement'));dimensions+=chart['chart_spec']['kind']=='dimensions'
     if long:raise SourceError('긴 정지·단일 구간 자동 재편집 필요: '+', '.join(long))
     if video/total<.85-1e-6 or photo/total>.15+1e-6:raise SourceError(f'관련 동영상이 {video:.2f}/{total:.2f}초입니다. 동영상 85% 이상·사진 15% 이하로 재선정하세요.')
     if not .25-1e-6<=information/total<=.60+1e-6 or ceremony/total>.1001:raise SourceError('정보 노출 25~60%·진수식 10% 이하로 실제 동영상을 구성하세요.')
-    if plan.get('analysis',{}).get('visual_subject_kind')=='naval' and any(a.get('chart_spec',{}).get('kind')=='dimensions' for a in by.values()) and not measures:raise SourceError('제원이 확인된 실제 함정의 전체 측면을 찾아 길이 설명을 영상에 연결하세요.')
-    return {'version':PROFILE,'video_seconds':video,'photo_seconds':photo,'overlay_seconds':information,'ceremony_seconds':ceremony,'long_static_shots':long,'measurement_shots':measures,'needs_repair':False}
+    if plan.get('analysis',{}).get('visual_subject_kind')=='naval' and any(a.get('chart_spec',{}).get('kind')=='dimensions' for a in by.values()) and not dimensions:raise SourceError('공개 제원을 실제 동영상 위의 수치 도식으로 연결하세요. 전체 측면이 확인되면 선수·선미 길이선을 사용하세요.')
+    return {'version':PROFILE,'video_seconds':video,'photo_seconds':photo,'overlay_seconds':information,'ceremony_seconds':ceremony,'long_static_shots':long,'measurement_shots':measures,'dimension_shots':dimensions,'needs_repair':False}

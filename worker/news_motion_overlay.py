@@ -25,14 +25,20 @@ def layer(spec,overlay,time):
         for index in rows:
             row=spec['rows'][index];value=str(row['value'])+(spec.get('unit','') if spec['kind']!='process' else '')
             lines.append((row['label'],wrap(d,screen_text(value),face,width-70)[:2]))
-        title_lines=wrap(d,spec['title'],font(47,'ko'),width-64)[:2];height=40+len(title_lines)*56+sum(58+len(v)*60+20 for _,v in lines)+55
+        title_lines=wrap(d,spec['title'],font(47,'ko'),width-64)[:2];height=40+len(title_lines)*56+sum(58+len(v)*60+20 for _,v in lines)+80+(22*len(lines) if spec['kind']=='dimensions' else 0)
         d.rounded_rectangle((x,y,x+width,min(790,y+height)),radius=20,fill=(3,18,28,155),outline=(96,202,213,170),width=2)
         for title in title_lines:d.text((x+30,y+18),title,font=font(47,'ko'),fill='white');y+=56
         y+=30
         for index,(label,values) in enumerate(lines):
             d.text((x+30,y),label,font=font(40,'ko'),fill=colors[index]);y+=54
             for value in values:d.text((x+30,y),value,font=face,fill='white');y+=60
+            if spec['kind']=='dimensions':
+                row=spec['rows'][rows[index]];largest=max(float(r['value']) for r in spec['rows']);extent=(width-80)*float(row['value'])/largest*min(1,elapsed/.8)
+                d.line((x+35,y+2,x+35+extent,y+2),fill=colors[index],width=6)
+                for end in (x+35,x+35+extent):d.line((end,y-8,end,y+12),fill=colors[index],width=3)
+                y+=22
             y+=15
-        credit=overlay.get('_credit','출처: 기사 원문');d.text((x+30,min(y,742)),credit[:64],font=font(25,'ko'),fill='#d0e0e9')
+        credit=('공표 제원 · 비례 도식 / ' if spec['kind']=='dimensions' else '')+overlay.get('_credit','출처: 기사 원문')
+        for n,line in enumerate(wrap(d,credit,font(25,'ko'),width-60)[:2]):d.text((x+30,min(y,716)+n*29),line,font=font(25,'ko'),fill='#d0e0e9')
     if alpha<1:im.putalpha(im.getchannel('A').point(lambda x:round(x*alpha)))
     return im
