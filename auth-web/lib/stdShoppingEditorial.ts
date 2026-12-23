@@ -34,3 +34,10 @@ export function hasReadyCaptionOnlyShoppingEditorial(project:any,assets:any[]=[]
             || Boolean(project.project_payload?.content_identity?.script_sha256
                 && asset.metadata?.content_identity?.script_sha256===project.project_payload.content_identity.script_sha256)))
 }
+
+export function editorialTimeRange(row:any):string {
+    const start=Number(row?.start ?? row?.start_num ?? row?.start_time)
+    const end=Number(row?.end ?? row?.end_num ?? row?.end_time)
+    return Number.isFinite(start) && Number.isFinite(end) && start>=0 && end>start
+        ? `${start.toFixed(2)}–${end.toFixed(2)}초` : '시간 정보 없음'
+}

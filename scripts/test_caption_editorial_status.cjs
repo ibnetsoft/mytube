@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),rt=require('./std_web_runtime.cjs');
-const {isCaptionOnlyShoppingEditorial,hasReadyCaptionOnlyShoppingEditorial}=rt.load('stdShoppingEditorial');
+const {isCaptionOnlyShoppingEditorial,hasReadyCaptionOnlyShoppingEditorial,editorialTimeRange}=rt.load('stdShoppingEditorial');
 const {savedStdOutputStepStatus}=rt.load('stdOutputStepStatus');
 const hash='a'.repeat(64),clone=x=>structuredClone(x);
 const project={id:'qa-project',project_payload:{narration_mode:'none',strict_content_identity:true,content_identity:{script_sha256:hash},
@@ -13,6 +13,11 @@ const final={id:'final',project_id:'qa-project',asset_type:'video',status:'uploa
 assert.equal(isCaptionOnlyShoppingEditorial(project),true);
 assert.equal(hasReadyCaptionOnlyShoppingEditorial(project,[final]),true);
 const status=savedStdOutputStepStatus(project,[final]);
+assert.equal(editorialTimeRange(project.project_payload.shopping_editorial_revision.subtitles[0]),'0.00–17.40초');
+assert.equal(editorialTimeRange({start:1.8,end:4.2}),'1.80–4.20초');
+assert.equal(editorialTimeRange({start_time:'4.2',end_time:'6.6'}),'4.20–6.60초');
+assert.equal(editorialTimeRange({}),'시간 정보 없음');
+assert.equal(editorialTimeRange({start_num:5,end_num:2}),'시간 정보 없음');
 assert.equal(status.isTtsDone,true);assert.equal(status.isSubtitlesDone,true);assert.equal(status.isThumbnailDone,true);
 assert.equal(hasReadyCaptionOnlyShoppingEditorial(project,[]),false);
 for(const mutate of [p=>p.progress_payload.latest_render_version=2,p=>p.progress_payload.shopping_final_asset_id='other',p=>p.progress_payload.script_changed_requires_audio_regeneration=true,p=>p.project_payload.shopping_editorial_revision.source_audio_asset_id='approved-voice',p=>p.project_payload.shopping_editorial_revision.derived_audio_asset_id='excerpt',p=>p.project_payload.shopping_editorial_revision.subtitles=[],p=>p.project_payload.shopping_editorial_revision.subtitles[0].spoken=true,p=>p.project_payload.shopping_editorial_revision.subtitles[0].end_num=20,p=>p.project_payload.content_identity.script_sha256='b'.repeat(64)]){
