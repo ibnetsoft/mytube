@@ -43,6 +43,8 @@ def validate_plan(plan, sources, settings):
 def prepare_plan(job,sources,directory,runner):
     path=Path(directory)/'news-plan.json'; settings=job.row['settings']; source_hash=fingerprint(sources)
     subject_hash=fingerprint(getattr(job,'media_subject_brief',None))
+    visual_gap=getattr(job,'media_planning_gap',None) if settings.get('automation')=='news_auto_v1' else None
+    if visual_gap:subject_hash=fingerprint({'subject':subject_hash,'visual_selection_gap':visual_gap})
     if path.exists():
         old=json.loads(path.read_text(encoding='utf-8'))
         if old.get('source_hash')!=source_hash or old.get('settings_hash')!=job.row['settings_hash']: raise SourceError('보관 뉴스 대본의 자료·설정 연결이 바뀌었습니다.')
@@ -60,6 +62,7 @@ def prepare_plan(job,sources,directory,runner):
         'voice_profile': 'Native Korean Mina: measured public sample approximately 6.8 characters/second; follow numeric budget for selected voice.',
         'counting':'Sum Python len(scene.text), including spaces, punctuation and Latin letters; excludes headlines, points and citations.'}}
     context['plan_schema']={'scene.graphic':{'enum':['briefing','timeline','compare'],'purpose':'legacy layout; NEVER use a chart primitive here'},'scene.infographic.kind':{'enum':['bars','lengths','dimensions','process'],'purpose':'authored chart primitive; NEVER use compare/briefing/timeline here'},'scene.infographic.rows':'2-4 rows with label,value,source_id,exact quote','immutable':'source identities, dates, numeric values, direct quotes'}
+    if visual_gap:context['visual_selection_gap']=visual_gap
     korean_reporting=settings.get('language')=='ko' and settings.get('edit_profile')=='explainer_news_v1'
     if korean_reporting:context['narration_style']=Path(__file__).resolve().parents[1].joinpath('docs/NEWS_NARRATION_STYLE.md').read_text(encoding='utf-8')
     task=('Write an original researched news explanatory LONGFORM documentary in the selected language. '
@@ -85,6 +88,7 @@ def prepare_plan(job,sources,directory,runner):
             'Write "다산정약용함은 … 탑재했습니다" or "방위사업청에 따르면 …" when supported. Never write document-as-agent audit prose such as "인도 발표는 … 탑재를 확인합니다". '
             'Keep exact citations/verification in metadata. Use concise concrete actions and changes instead of abstract nominalizations and generic meta commentary. Preserve qualifications and current/future distinctions. ')
     if settings.get('automation')=='news_auto_v1':task=task.replace('No BGM/SFX in this version.','Music is generated and mixed in a later automatic stage; do not put music cues into the spoken text.')
+    if visual_gap:task+=(' Resolve the actual visual_selection_gap before recording. The earlier unregistered draft could not be edited from licensed footage. Reorganize that draft around the newly observed subjects, and add a source-bound explanatory graphic in a scene with no truthful documentary coverage (including the introduction or conclusion when needed). A graph still needs real sourced rows and useful analysis. Keep 25-60% total graphics, ceremony at most 10%, no filler, all chapters and the same narration budget. Do not repeat an unillustratable scene unchanged or mislabel another subject to fill it. ')
     if settings.get('automation')=='news_auto_v1':
         task+=f" The actual clip clock requires at least {max(3,math.ceil(settings['target_seconds']*.3/14))} DISTINCT scene infographic specs (3-4 for a two-minute video), because each chart clip is 15 seconds and total graphic screen time must be at least 25%. Include a sourced quantitative chart/dimension diagram and multiple informative process comparisons."
     if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1'):

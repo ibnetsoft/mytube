@@ -41,6 +41,7 @@ def execute(job,directory,runner):
                 if preproduction_attempt==2 or packet.get('reused_plan'):raise
                 gap={'attempt':preproduction_attempt,'error':str(exc),'narration':plan['scenes'],'quality_notes':getattr(job,'media_edit_gap',[])}
                 save(qa/f'preproduction-gap-{preproduction_attempt}.json',gap)
+                job.media_planning_gap=gap
                 job.stage('visuals','실제 컷 선정에서 발견한 대상·장면 부족분을 추가 취재 중')
                 from worker.news_media_sources import collect_automatic_media
                 collect_automatic_media(job,sources,home,runner,run,feedback=gap)

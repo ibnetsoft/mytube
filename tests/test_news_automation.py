@@ -8,6 +8,22 @@ from worker.news_auto_sound import mix
 from worker.news_auto_visual import select_reviewed
 
 class NewsAutomationTests(unittest.TestCase):
+ def test_unregistered_visual_gap_invalidates_a_previously_valid_cached_script(self):
+  from worker.news_longform_plan import prepare_plan
+  from worker.political_news_plan import fingerprint
+  class Job:
+   row={'id':'fixture','settings':{'automation':'news_auto_v1','language':'ko','target_seconds':120,'voice_id':'aiUUgjHa4mpHf6UenZuf','edit_profile':'explainer_news_v1'},'settings_hash':'settings'}
+   media_subject_brief={'subject':'same verified media'}
+   media_planning_gap={'error':'No truthful footage for conclusion','quality_notes':['Use a sourced conclusion diagram']}
+   def check(self):pass
+  class Runner:
+   def _stage(self,job,name,context,task):
+    self.context=context;raise SourceError('new draft requested')
+  job=Job();runner=Runner();sources=[{'id':'source'}]
+  with tempfile.TemporaryDirectory() as temp:
+   home=Path(temp);(home/'news-plan.json').write_text(json.dumps({'source_hash':fingerprint(sources),'settings_hash':'settings','subject_hash':fingerprint(job.media_subject_brief),'plan':{'title':'old valid but unillustratable draft'}}),encoding='utf-8')
+   with self.assertRaisesRegex(SourceError,'new draft requested'):prepare_plan(job,sources,home,runner)
+   self.assertEqual(runner.context['visual_selection_gap'],job.media_planning_gap);self.assertTrue(list(home.glob('news-plan-history-*.json')))
  def test_visual_enum_adapter_preserves_all_story_facts_and_citations(self):
   from worker.news_longform_plan import normalize_visual_types
   p={'scenes':[{'text':'확정 문장','citations':[{'source_id':'s','quote':'동일한 실제 인용문을 보존합니다.'}],'graphic':'process','infographic':{'kind':'compare','unit':'m','rows':[{'label':'길이','value':170},{'label':'폭','value':21}]}}]};original=copy.deepcopy(p);normalize_visual_types(p)
