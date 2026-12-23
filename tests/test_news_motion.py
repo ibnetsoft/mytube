@@ -36,4 +36,28 @@ class MotionTests(unittest.TestCase):
   html='<h1>Ship tour</h1><h4 class="public-domain">PUBLIC DOMAIN</h4><div class="asset_information"><h3>Video by <a href="/portfolio/123/name">Petty Officer 2nd Class Person</a></h3><a href="/unit/abc">Commander, Naval Surface Force, U.S. Pacific Fleet</a></div><source src="https://d34w7g4gy10iej.cloudfront.net/video/2310/DOD_109926340/DOD_109926340.mp4">'
   url='https://www.dvidshub.net/video/899679/tour';self.assertEqual(len(candidates(html,url,'s')),1)
   for bad in (html.replace('Petty Officer 2nd Class','Civilian'),html.replace('Commander, Naval Surface Force, U.S. Pacific Fleet','Private Company'),html.replace('PUBLIC DOMAIN','COPYRIGHT')):self.assertFalse(candidates(bad,url,'s'))
+ def test_motion_timing_fits_the_actual_clock_without_extending_hold_limits(self):
+  from worker.news_edit_timing import fit
+  from worker.news_media_render import shot_schedule
+  p,v=self.fixture();p['presentation']='motion_overlay_v1';base=p['media_catalog'][0];base.update(sha256='source',source_id='s',credit='source',license='fixture',duration=40,sampled_windows=[{'start':x,'end':x+8} for x in (0,8,16,24)])
+  p['media_catalog'][1].update(sha256='chart',authored_spec_sha256='spec')
+  shots=[]
+  for i,start in enumerate((0,8,16,24)):
+   cut={'asset_id':'sea','start':start,'weight':1,'relation':'comparison_subject','narration_anchor':'함정 인도','visible_subject':'검증된 실제 함정','composition':str(i),'reason':'장면 설명'}
+   if i<3:cut['overlay']={'asset_id':'chart','start':.5,'duration':3,'rows':[0],'layout':'left'}
+   shots.append(cut)
+  p['visual_edit']=[{'scene':1,'shots':shots}]
+  for total in (20,22):
+   result=fit(p,[{'start':0}],total);items,visuals=shot_schedule(result,[{'start':0}],total,subject_mode=True,explainer_mode=True)
+   self.assertEqual(sum(s['frames'] for _,_,s,_,_ in items),round(total*30));self.assertTrue(all(s['duration']<=7 for _,_,s,_,_ in items));self.assertEqual(validate(result,visuals,total)['overlay_seconds'],9)
+ def test_static_source_is_repaired_even_if_model_only_records_a_note(self):
+  from unittest.mock import patch
+  import tempfile
+  from worker.news_auto_visual import review
+  class Job:row={'id':'test','sources':[]}
+  class Runner:
+   def _stage(self,*args):return {'usable':True,'bad_shots':[],'quality_notes':['동작이 적음']}
+  p,_=self.fixture();p['presentation']='motion_overlay_v1';voice={'audio_sha256':'voice','timeline':[]}
+  with tempfile.TemporaryDirectory() as temp,patch('worker.news_auto_visual.frames',return_value=([],[{'scene':1,'shot':1,'source_motion_delta':0.01}],[])):
+   result=review(Job(),p,voice,10,temp,Runner(),None);self.assertFalse(result['usable']);self.assertEqual(result['bad_shots'][0]['shot'],1)
 if __name__=='__main__':unittest.main()
