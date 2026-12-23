@@ -69,7 +69,7 @@ def prepare_plan(job,sources,directory,runner):
     if path.exists():
         old=json.loads(path.read_text(encoding='utf-8'))
         if old.get('source_hash')!=source_hash or old.get('settings_hash')!=job.row['settings_hash']: raise SourceError('보관 뉴스 대본의 자료·설정 연결이 바뀌었습니다.')
-        if settings.get('automation')!='news_auto_v1' or old.get('subject_hash')==subject_hash:
+        if settings.get('automation')!='news_auto_v1' or old.get('subject_hash')==subject_hash or getattr(job,'try_existing_narration',False):
             try:return validate_plan(old['plan'],sources,settings)
             except SourceError:
                 if settings.get('automation')!='news_auto_v1' or job.row.get('project_id'):raise

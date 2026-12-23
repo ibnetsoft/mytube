@@ -30,6 +30,8 @@ def execute(job,directory,runner):
         save(runtime,{'model':model,'selection':'explicit configuration or supported account default','validated_by':'official model/list'})
     if settings.get('contract')!='news_longform/v1' or settings.get('publish')!='save_only' or settings.get('visual_mode')!='media_first':raise SourceError('뉴스 자동 제작 계약을 확인하세요.')
     if not job.row.get('project_id'):
+        # Try the accepted source-valid text with new diagram options once before rewriting it.
+        job.try_existing_narration=(home/'news-plan.json').exists() and not (home/'graphic-coverage.json').exists()
         saved_gaps=sorted(qa.glob('preproduction-gap-*.json'),key=lambda p:p.stat().st_mtime)
         if saved_gaps:job.media_planning_gap=json.loads(saved_gaps[-1].read_text(encoding='utf-8'))
         job.stage('research','URL 원문·비교 자료를 조사하고 부족한 근거를 추가 취재 중')
@@ -41,6 +43,7 @@ def execute(job,directory,runner):
             try:
                 plan=job.prepare_visual_edit(plan,sources,home,runner,run);break
             except SourceError as exc:
+                job.try_existing_narration=False
                 if preproduction_attempt==2 or packet.get('reused_plan'):raise
                 gap={'attempt':preproduction_attempt,'error':str(exc),'narration':plan['scenes'],'quality_notes':getattr(job,'media_edit_gap',[])}
                 save(qa/f'preproduction-gap-{preproduction_attempt}.json',gap)
