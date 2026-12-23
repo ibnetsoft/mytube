@@ -161,6 +161,38 @@ class MotionTests(unittest.TestCase):
    shots.append(cut)
   p['visual_edit']=[{'scene':1,'shots':shots}];original=copy.deepcopy(p);result=fit(p,[{'start':0}],20);items,visuals=shot_schedule(result,[{'start':0}],20,subject_mode=True,explainer_mode=True)
   self.assertGreaterEqual(result['visual_edit'][0]['shots'][0]['overlay']['duration'],5);self.assertEqual(result['scenes'],original['scenes']);self.assertEqual(result['media_catalog'],original['media_catalog']);self.assertEqual([s['start'] for s in result['visual_edit'][0]['shots']],[0,8,16,24]);self.assertEqual(p,original);self.assertFalse(validate(result,visuals,20)['needs_repair'])
+  protected=copy.deepcopy(p);protected['_source_safe_caps']={'1:1':{'asset_id':'sea','start':0,'frames':90}}
+  with self.assertRaises(SourceError):fit(protected,[{'start':0}],20)
   p['media_catalog'][0]['sampled_windows'][0]['end']=3.6
   with self.assertRaises(SourceError):fit(p,[{'start':0}],20)
+ def test_visual_repairs_cannot_rewrite_unflagged_sources_or_screen_text(self):
+  from worker.news_auto_visual import scoped_candidate
+  def shot(name):return {'asset_id':name,'start':0,'weight':1,'visible_subject':name}
+  plan={'scenes':[{'text':'확정 대본'}],'visual_edit':[{'scene':1,'shots':[shot('a'),shot('b'),shot('c')]}]};original=copy.deepcopy(plan);proposal={'scenes':[{'scene':1,'shots':[shot('wrong-a'),shot('fixed-b'),shot('wrong-c')]}]};feedback={'bad_shots':[{'scene':1,'shot':2,'reason':'나쁜 구도'}]}
+  result=scoped_candidate(plan,proposal,feedback,{'timeline':[{'start':0}]},15)
+  self.assertEqual([s['asset_id'] for s in result['visual_edit'][0]['shots']],['a','fixed-b','c']);self.assertEqual(result['_source_safe_caps']['1:1']['frames'],150);self.assertEqual(plan,original)
+ def test_scoped_repair_can_split_one_bad_cut_and_preserve_other_time_budgets(self):
+  from worker.news_auto_visual import scoped_candidate
+  def shot(name):return {'asset_id':name,'start':0,'weight':1,'visible_subject':name}
+  plan={'scenes':[{'text':'대본'}],'visual_edit':[{'scene':1,'shots':[shot('a'),shot('b'),shot('c')]}]};proposal={'repairs':[{'scene':1,'shot':2,'replacement_shots':[shot('d'),shot('e')]}]};feedback={'bad_shots':[{'scene':1,'shot':2,'reason':'범위가 짧음'}]}
+  result=scoped_candidate(plan,proposal,feedback,{'timeline':[{'start':0}]},15);shots=result['visual_edit'][0]['shots'];self.assertEqual([s['asset_id'] for s in shots],['a','d','e','c']);self.assertEqual(sum(s['weight'] for s in shots[1:3]),1);self.assertEqual(result['_source_safe_caps']['1:4']['asset_id'],'c');self.assertEqual([b['shot'] for b in result['_repair_scope']],[2,3])
+ def test_unnecessary_companion_rewrites_are_rejected(self):
+  from worker.news_auto_visual import scoped_candidate
+  plan={'scenes':[{'text':'대본'}],'visual_edit':[{'scene':1,'shots':[{'asset_id':'a','start':0,'weight':1},{'asset_id':'b','start':0,'weight':1}]}]};proposal={'repairs':[{'scene':1,'shot':1,'replacement_shots':[{'asset_id':'wrong'}]}]}
+  with self.assertRaises(SourceError):scoped_candidate(plan,proposal,{'bad_shots':[{'scene':1,'shot':2}]},{'timeline':[{'start':0}]},10)
+ def test_recovery_keeps_the_best_actual_reviewed_layout_instead_of_a_regressed_edit(self):
+  from worker.news_auto_visual import recover_draft
+  import tempfile,json
+  from pathlib import Path
+  class Job:row={'id':'fixture','sources':[]}
+  p={'scenes':[{'text':'대본'}],'media_catalog':[],'visual_edit':[]};voice={'audio_sha256':'voice','timeline':[{'start':0}]}
+  with tempfile.TemporaryDirectory() as temp:
+   home=Path(temp);folder=home/'review_requests';folder.mkdir()
+   for n,count in ((1,1),(2,2)):
+    edit=[{'scene':1,'shots':[{'asset_id':f'layout-{n}','weight':1}]*3}];feedback={'method':'actual_selected_frames/v1','audio_sha256':'voice','bad_shots':[{'scene':1,'shot':i+1} for i in range(count)]};context={'sources':[],'audio_sha256':'voice','actual_timeline':voice['timeline'],'actual_duration':15,'plan':{**p,'visual_edit':edit},'repair_feedback':feedback};(folder/f'news-auto-visual-fixture.video_toon_foreign_news_clock_repair_{n}.hash.input.json').write_text(json.dumps(context),encoding='utf-8')
+   result=recover_draft(Job(),p,voice,15,home);self.assertEqual(result['visual_edit'][0]['shots'][0]['asset_id'],'layout-1');self.assertEqual(len(result['_recovery_feedback']['bad_shots']),1);self.assertFalse(json.loads((home/'qa/repair-draft.json').read_text())['approved'])
+ def test_panel_subject_comes_from_its_own_quoted_article_and_story(self):
+  from worker.news_motion_overlay import display_title
+  spec={'title':'대잠전·추진체계','rows':[{'source_id':'a'},{'source_id':'a'}]};o={'_source_titles':{'a':'국가의 방패 ‘동방함’ 인도'},'_story_text':'동방함은 새 체계를 탑재했습니다.'}
+  self.assertEqual(display_title(spec,o),'동방함 · 대잠전·추진체계');self.assertEqual(spec['title'],'대잠전·추진체계');spec['rows'][1]['source_id']='b';self.assertEqual(display_title(spec,o),spec['title'])
 if __name__=='__main__':unittest.main()

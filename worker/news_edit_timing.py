@@ -22,6 +22,10 @@ def fit(plan,timeline,total,fps=30,transition=.3):
             if not a or type(start) not in (int,float) or not math.isfinite(start) or start<0:raise SourceError('시간 보정은 기존 자료와 검토한 시작점만 사용합니다.')
             handle=transition if i<len(plan['scenes'])-1 or j<len(edit['shots'])-1 else 0
             cap=maximum(a) if motion else 16;minimum=2
+            safe=plan.get('_source_safe_caps',{}).get(f'{i+1}:{j+1}')
+            if safe:
+                if safe.get('asset_id')!=a['id'] or safe.get('start')!=start:raise SourceError('검수를 통과한 다른 컷의 원본·시작점을 유지하세요.')
+                cap=min(cap,safe['frames']/fps)
             if motion and shot.get('overlay'):
                 overlay_data(plan,i,a,shot);minimum=max(minimum,shot['overlay']['start']+2+.2)
             if a['kind']=='video':

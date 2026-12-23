@@ -15,6 +15,14 @@ def display_value(row,overlay,kind,unit):
         if match:value=f'{year[1]}-{int(match[1]):02d}-{int(match[2]):02d}'
     return screen_text(value)
 
+def display_title(spec,overlay):
+    ids={row.get('source_id') for row in spec['rows']}
+    if len(ids)!=1:return spec['title']
+    source=overlay.get('_source_titles',{}).get(next(iter(ids)),'');story=overlay.get('_story_text','');normalize=lambda s:re.sub(r'[^가-힣a-z0-9]','',s.lower())
+    names=[name for name in re.findall(r"[‘“'\"]([^’”'\"]{2,35})[’”'\"]",source) if normalize(name) in normalize(story)]
+    names=list(dict.fromkeys(names))
+    return names[0]+' · '+spec['title'] if len(names)==1 and normalize(names[0]) not in normalize(spec['title']) else spec['title']
+
 def layer(spec,overlay,time):
     im=Image.new('RGBA',(1920,1080));start=overlay['start'];span=overlay['duration'];elapsed=time-start
     if not 0<=elapsed<span:return im
@@ -31,7 +39,7 @@ def layer(spec,overlay,time):
     elif spec['kind']=='dimensions':
         x=990 if overlay.get('layout')=='right' else 70;rows=overlay.get('rows',[0,1]);bottom=470+len(rows)*130
         d.rounded_rectangle((x,220,x+860,bottom),radius=20,fill=(3,18,28,175),outline=(96,202,213,170),width=2)
-        for n,title in enumerate(wrap(d,spec['title'],font(47,'ko'),796)[:2]):d.text((x+30,240+n*54),title,font=font(47,'ko'),fill='white')
+        for n,title in enumerate(wrap(d,display_title(spec,overlay),font(47,'ko'),796)[:2]):d.text((x+30,240+n*54),title,font=font(47,'ko'),fill='white')
         d.text((x+30,354),'공표 제원 · 비례 도식 (실측 아님)',font=font(32,'ko'),fill='#bfe6e9')
         largest=max(float(r['value']) for r in spec['rows'])
         for index,row_index in enumerate(rows):
@@ -46,7 +54,7 @@ def layer(spec,overlay,time):
         for index in rows:
             row=spec['rows'][index];value=display_value(row,overlay,spec['kind'],spec.get('unit',''))
             lines.append((row['label'],wrap(d,value,face,width-70)[:2]))
-        title_lines=wrap(d,spec['title'],font(47,'ko'),width-64)[:2];height=40+len(title_lines)*56+sum(58+len(v)*60+20 for _,v in lines)+80+(22*len(lines) if spec['kind']=='dimensions' else 0)
+        title_lines=wrap(d,display_title(spec,overlay),font(47,'ko'),width-64)[:2];height=40+len(title_lines)*56+sum(58+len(v)*60+20 for _,v in lines)+80+(22*len(lines) if spec['kind']=='dimensions' else 0)
         d.rounded_rectangle((x,y,x+width,min(790,y+height)),radius=20,fill=(3,18,28,155),outline=(96,202,213,170),width=2)
         for title in title_lines:d.text((x+30,y+18),title,font=font(47,'ko'),fill='white');y+=56
         y+=30
