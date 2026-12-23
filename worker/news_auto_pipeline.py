@@ -12,7 +12,7 @@ def execute(job,directory,runner):
     home=Path(directory);home.mkdir(parents=True,exist_ok=True);qa=home/'qa';qa.mkdir(exist_ok=True);runner.stage_output_dir=home/'review_requests';settings=job.row['settings'];run=lambda args,**kw:job.process([ffmpeg_path(),'-hide_banner',*args],**kw)
     root=Path(__file__).resolve().parents[1]
     production_files=['worker/news_auto_pipeline.py','worker/news_auto_research.py','worker/news_auto_visual.py','worker/news_auto_sound.py','worker/news_longform_worker.py','worker/news_article_sources.py','worker/news_longform_plan.py','worker/news_media_sources.py','worker/news_media_edit.py','worker/news_media_render.py','worker/news_infographics.py','worker/news_dvids.py','worker/news_public_archive.py','worker/news_subject_brief.py','worker/news_caption_numbers.py','worker/political_news_plan.py','worker/political_shorts_worker.py','worker/codex_content_runner.py','worker/flow_model_catalog.py','auth-web/lib/newsLongform.ts','auth-web/lib/newsCaptionText.ts','auth-web/lib/stdNewsLongformMedia.ts','auth-web/lib/newsGeneratedMusic.ts','docs/NEWS_NARRATION_STYLE.md']
-    production_files+=['worker/news_edit_timing.py','requirements-news-longform.txt']
+    production_files+=['worker/news_edit_timing.py','worker/news_auto_graphics.py','requirements-news-longform.txt']
     runtime_code={p:digest(root/p) for p in production_files}
     if (qa/'runtime-code.json').exists():
         prior=json.loads((qa/'runtime-code.json').read_text(encoding='utf-8'))

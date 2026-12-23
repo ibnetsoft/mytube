@@ -8,6 +8,36 @@ from worker.news_auto_sound import mix
 from worker.news_auto_visual import select_reviewed
 
 class NewsAutomationTests(unittest.TestCase):
+ def graphic_fixture(self):
+  body='함정은 해군에 인도됐으며 앞으로 추가 능력을 갖출 계획입니다.'
+  return [{'id':'source','text':body}],{'kind':'process','title':'현재와 향후','unit':'','rows':[{'label':'현재','value':'함정 인도','source_id':'source','quote':body},{'label':'향후','value':'추가 능력 확보 계획','source_id':'source','quote':body}],'note':'공개된 단계 구분'}
+ def test_extra_graphic_candidates_preserve_narration_and_reuse_only_evidence_bound_reviews(self):
+  from worker.news_auto_graphics import complete
+  sources,spec=self.graphic_fixture()
+  class Job:
+   row={'id':'fixture','settings_hash':'settings'}
+   def check(self):pass
+  class Runner:
+   calls=0
+   def _stage(self,job,name,context,task):
+    self.calls+=1
+    if 'candidate_review' in name:return {'supported':True,'issues':[],'quality_notes':[]}
+    return {'scenes':[{'scene':1,'text':'무단 변경 시도','infographic':spec}]}
+  original={'scenes':[{'text':'확정된 보도 문장','citations':['original']}],'quality_notes':[]};runner=Runner()
+  with tempfile.TemporaryDirectory() as temp:
+   result=complete(Job(),original,sources,Path(temp),runner);self.assertEqual(result['scenes'][0]['text'],original['scenes'][0]['text']);self.assertEqual(result['scenes'][0]['citations'],['original']);self.assertNotIn('infographic',original['scenes'][0]);self.assertEqual(result['scenes'][0]['infographic'],spec)
+   self.assertEqual(complete(Job(),original,sources,Path(temp),runner),result);self.assertEqual(runner.calls,2)
+ def test_optional_graphic_cannot_reuse_an_approval_after_source_body_changes(self):
+  from worker.news_auto_graphics import complete
+  sources,spec=self.graphic_fixture()
+  class Job:
+   row={'id':'fixture','settings_hash':'settings'}
+   def check(self):pass
+  class Runner:
+   def _stage(self,job,name,context,task):return {'supported':True,'issues':[],'quality_notes':[]} if 'candidate_review' in name else {'scenes':[{'scene':1,'infographic':spec}]}
+  with tempfile.TemporaryDirectory() as temp:
+   plan={'scenes':[{'text':'원래 문장'}]};complete(Job(),plan,sources,Path(temp),Runner())
+   with self.assertRaises(SourceError):complete(Job(),plan,[{'id':'source','text':'원문 내용이 달라져 기존 인용문이 없습니다.'}],Path(temp),Runner())
  def test_targeted_text_repair_cannot_rewrite_unflagged_supported_scenes(self):
   from worker.news_longform_plan import scoped_repair
   before={'title':'유지','scenes':[{'text':'원문 1'},{'text':'원문 2'},{'text':'원문 3'}],'quality_notes':[]};proposal={'title':'바꾸지 못함','scenes':[{'text':'고친 문장 1'},{'text':'관계없는 새 주장'},{'text':'고친 문장 3'}],'quality_notes':['고친 기록']}

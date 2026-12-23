@@ -61,6 +61,9 @@ class NewsLongformJob(PoliticalJob):
             labels={r['id']:r for r in (getattr(self,'media_subject_brief',{}).get('asset_labels',[]) or []) if isinstance(r,dict) and isinstance(r.get('id'),str) and isinstance(r.get('label'),str) and 1<=len(r['label'])<=32}
             assets=[{**a,**({'event_label':labels[a['id']]['label']} if a['id'] in labels else {}),**({'coverage':'underway'} if a.get('kind')=='video' and a.get('coverage')!='ceremony' and labels.get(a['id'],{}).get('coverage')=='underway' else {})} for a in assets]
         if self.row['settings'].get('edit_profile')=='explainer_news_v1':
+            if self.row['settings'].get('automation')=='news_auto_v1':
+                from worker.news_auto_graphics import complete
+                plan=complete(self,plan,sources,directory,runner)
             from worker.news_infographics import author_assets
             assets=assets+author_assets(plan,sources,directory,run,self.check)
         return prepare_edit(self,plan,assets,directory,runner,run)
