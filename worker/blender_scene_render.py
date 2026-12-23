@@ -34,6 +34,8 @@ def validate(spec):
     if spec.get('contract')!=CONTRACT:raise ValueError('Unsupported Blender contract')
     settings=spec['settings'];clock=spec['clock'];size=spec['size']
     story=settings.get('template')=='script_3d'
+    if settings.get('capture') and not (story and settings.get('physical') and settings.get('cinema') and settings.get('cast')):
+        raise ValueError('정밀 연기에는 배역과 영화 조명, 물리 효과가 필요합니다.')
     if story:
         context=settings.get('story')
         if settings.get('physical') and (not settings.get('cast') or not settings.get('cinema')):
@@ -111,6 +113,13 @@ def render(spec,directory,image=None,director=None,check=lambda:None,recording=N
     if story and spec['settings'].get('cast'):
         from worker import blender_actor
         data['performers']=blender_actor.prepare(spec,recording,directory,check)
+        if spec['settings'].get('capture'):
+            from worker.blender_capture import tracks,MOTION_CREDIT
+            credits=[v['scan']['credit'] for v in data['performers'].values() if v.get('scan')]
+            if duel:
+                data['tracks']=tracks(blender_actor.library()/'capture-v1',selected['exchanges'],spec['clock']['frames'])
+                credits.append(MOTION_CREDIT)
+            data['credits']=' '.join(credits)
     plan=directory/'scene-spec.json';plan.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
     run_owned([blender_binary(),'--background','--factory-startup','--disable-autoexec','--threads','4','--python-exit-code','1','--python',str(Path(__file__).with_name('blender_scene_program.py')),'--',str(plan)],directory,check,timeout=5400 if story else 1800)
     expected=spec['clock']['frames'];files=sorted(frames.glob('frame-*.png'))
@@ -120,7 +129,8 @@ def render(spec,directory,image=None,director=None,check=lambda:None,recording=N
         with Image.open(file) as im:
             if im.size!=(spec['size']['width'],spec['size']['height']):raise ValueError('Blender frame size changed')
     output=directory/'scene.mp4'
-    run_owned([ffmpeg_binary(),'-v','error','-y','-framerate',str(spec['clock']['fps']),'-start_number','1','-i',str(frames/'frame-%04d.png'),'-frames:v',str(expected),'-an','-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(output)],directory,check)
+    credit=['-metadata','comment='+data['credits']] if data.get('credits') else []
+    run_owned([ffmpeg_binary(),'-v','error','-y','-framerate',str(spec['clock']['fps']),'-start_number','1','-i',str(frames/'frame-%04d.png'),'-frames:v',str(expected),'-an','-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',*credit,str(output)],directory,check)
     decoded=directory/'decoded.framemd5'
     run_owned([ffmpeg_binary(),'-v','error','-xerror','-i',str(output),'-map','0:v:0','-an','-f','framemd5',str(decoded)],directory,check)
     rows=[line for line in decoded.read_text().splitlines() if line and not line.startswith('#')]
@@ -133,6 +143,14 @@ def render(spec,directory,image=None,director=None,check=lambda:None,recording=N
         receipt['storyboard']={'intent':selected['intent'],'shots':[{'start':s['start'],'action':s['action']} for s in selected['shots']]}
         if 'performers' in data:
             receipt['performance']=blender_actor.receipt(spec,data['performers'],selected)
+            if spec['settings'].get('capture'):
+                info=json.loads((directory/'capture.json').read_text())
+                if (info['frames']!=expected or info['motion_frames']!=(expected if duel else 0)
+                    or [row['role'] for row in info['actors']]!=[a['role'] for a in selected['actors']]
+                    or any(row['channels']<40 or ('scan' in data['performers'][row['role']] and row['registered']<100)
+                           for row in info['actors'])):
+                    raise ValueError('정밀 연기 검증 실패')
+                receipt['performance']['capture']=dict(info,credits=data['credits'])
             if spec['settings'].get('physical'):
                 report=json.loads((directory/'physics.json').read_text())
                 if report['frames']!=expected or len(report['actors'])!=len(data['performers']):

@@ -55,6 +55,16 @@ def stage_duel(scene,spec,rigs):
         strike='Left' if event['move']=='Jab' else 'Right'
         forward=Vector((1-2*first,0,0))
         defense=event['response']
+        pose=spec.get('tracks',{}).get(str(f))
+        mix=pose['weight'] if pose else 0.
+        if pose:
+            # Keep the partner's timing and replace the attacker's generic ramp.
+            p['drive']+=.91*mix*(pose['drive']-p['drive'])
+            def vector(key):
+                x,y,z=pose[key]
+                return Vector((forward.x*x,forward.x*y,z))
+            arc=vector('arc')*mix
+            if arc.length>.16:arc=arc.normalized()*.16
         # Body target follows the actual defender. A missed strike stays in the original lane.
         guard=rigs[1-first]
         chest=guard.matrix_world@guard.pose.bones[BASE+'Spine2'].head
@@ -76,6 +86,9 @@ def stage_duel(scene,spec,rigs):
             shift=(travel*p['drive']-.045*p['wind']) if attacking else -retreat
             rig.location.x=origin.x+s*shift
             rig.location.z-=.065+.025*p['settle']
+            if pose and attacking:
+                root=vector('root')
+                rig.location+=Vector((.33*root.x,.49*root.y,.46*root.z))*mix
             rig.keyframe_insert('location',frame=f)
             # Bone matrices remain valid in armature space after translating the root.
             rig.matrix_world.translation=rig.location.copy()
@@ -87,6 +100,9 @@ def stage_duel(scene,spec,rigs):
                 if kicking:
                     foot=foot.lerp(origin+Vector((.31*s,-s*.12,.55)),p['chamber'])
                     foot=foot.lerp(goal,p['drive'])
+                    if pose:
+                        foot+=arc*.79
+                        foot.z=max(.103,foot.z)
                     toe=Vector((s,sign*.25*s,-.74)).lerp(Vector((s,0,-.12)),p['drive'])
                 pole=Vector((s,.28*sign*s,.42))
                 if kicking:
@@ -94,13 +110,22 @@ def stage_duel(scene,spec,rigs):
                     hip=rig.matrix_world@rig.pose.bones[BASE+side+'UpLeg'].head
                     ray=foot-hip
                     pole=Vector((-ray.z*s,.09*sign*s,ray.x*s))
+                    if pose:pole=pole.normalized().lerp(vector('pole').normalized(),.54*mix)
                 ankle=solve(rig,f,side,True,foot,pole,toe)
                 if kicking:reach=ankle
                 shoulder=rig.matrix_world@rig.pose.bones[BASE+side+'Arm'].head
                 hand=Vector((origin.x+s*(shift+.235+.035*sign),s*sign*.125,shoulder.z+.07))
+                wrist_pole=Vector((-.24*s,.38*sign*s,-1))
                 if attacking and side==strike and not kick:
                     hand.x-=s*.07*p['wind']
                     hand=hand.lerp(goal,p['drive'])
+                    if pose:
+                        hand+=arc*.85
+                        wrist_pole=wrist_pole.lerp(vector('pole').normalized(),.68*mix)
+                elif attacking and pose and side!=strike:
+                    guard_motion=vector('guard')
+                    if guard_motion.length>.1:guard_motion=guard_motion.normalized()*.1
+                    hand+=guard_motion*(.65*mix)
                 elif not attacking and defense=='Block' and side!=strike:
                     hand=hand.lerp(contact,p['brace'])
                 elif not attacking and torso:
@@ -108,8 +133,9 @@ def stage_duel(scene,spec,rigs):
                     hand.y+=s*sign*.14*p['brace']
                     hand.z+=.055*p['brace']
                     hand.x-=s*.048*p['brace']
-                wrist=solve(rig,f,side,False,hand,Vector((-.24*s,.38*sign*s,-1)),None)
+                wrist=solve(rig,f,side,False,hand,wrist_pole,None)
                 if attacking and not kick and side==strike:reach=wrist
         if p['hit']:
             notes.append(dict(frame=f,move=event['move'],response=defense,reach_error_m=round((goal-reach).length,4)))
+            if pose:notes[-1].update(clip=pose['clip'],source_sample=pose['source'])
     (Path(spec['directory'])/'choreography.json').write_text(json.dumps(notes))

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { bindLines,validateCast,performanceMode,type Actor } from './stdBlenderCast'
+import { bindLines,validateCast,performanceMode,captureVerified,type Actor } from './stdBlenderCast'
 import { blenderSpeechIdentity } from './stdBlenderSpeech'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { selectNarrationAsset, assertAssetScope, assetContentIdentity } from './stdContentIdentity'
@@ -111,6 +111,8 @@ export async function applyBlenderScene(job:any,owner:string,sha:string,reviewed
     if(job.input.settings.cast){
         validateCast(job.input.settings.cast,await savedCast(job.project_id,owner))
         const p=job.result.performance
+        if(job.input.settings.capture&&!captureVerified(job.input.settings,p,job.input.clock.frames))
+            throw Error('얼굴 리그 또는 모션 캡처 검증 기록이 없습니다. 다시 제작해 주세요.')
         if(job.input.settings.physical&&(p?.physics?.contract!=='actor_physics/v1'||
             p.physics.frames!==job.input.clock.frames||p.physics.actors?.length!==job.input.settings.cast.length||
             (job.input.settings.duel&&p.physics.checked!==p.exchanges?.length)))

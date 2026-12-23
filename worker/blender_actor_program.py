@@ -9,8 +9,9 @@ VISEMES={'X':(0,0,0),'A':(0,0,0),'B':(.17,.0,.25),'C':(.43,.05,.23),
          'I':(.20,0,.57),'EU':(.14,.13,.18),'EO':(.59,.25,.04),
          'D':(.82,.03,.06),'E':(.44,.66,0),'F':(.21,.95,0),'G':(.09,0,.2),'H':(.29,.04,.23)}
 
-def face_keys(head,track,beats,n,seed=0):
+def face_keys(head,track,beats,n,seed=0,capture=False):
     blocks=head.data.shape_keys.key_blocks
+    previous={}
     mouth={f:(v,a) for f,v,a in track}
     for frame in range(1,n+1):
         mood=next(b['face'] for b in reversed(beats) if b['start']<=frame)
@@ -33,9 +34,13 @@ def face_keys(head,track,beats,n,seed=0):
                            'mouthFrown'+side:.38 if mood=='worried' else 0,
                            'eyeBlink'+side:blink,'browDown'+side:.65 if mood=='angry' else 0,
                            'eyeWide'+side:.45 if mood=='surprised' else 0})
+        if capture:
+            from blender_capture_program import refine
+            refine(values,shape,frame,seed,mood,previous,blocks)
         for key,value in values.items():
             blocks[key].value=value
             blocks[key].keyframe_insert('value',frame=frame)
+    return len(previous)
 
 def motion(move,t,duration):
     # Vectors are expressed in the actor's local space (-Y forward, Z vertical).
@@ -76,7 +81,7 @@ def motion(move,t,duration):
                 targets[side+joint]=Vector((s*spread,-sin(a),-cos(a))).normalized()
     return targets,lift,radians(lean)
 
-def rig_motion(rig,actions,actor,scene,duel=False):
+def rig_motion(rig,actions,actor,scene,duel=False,tracks=None):
     # Sample imported motion capture, blend local rotations across beats and
     # solve target directions against the actual bind skeleton for action beats.
     rig.animation_data_clear()
@@ -113,6 +118,7 @@ def rig_motion(rig,actions,actor,scene,duel=False):
             t=(frame-start)/max(1,end-start)
             sample=((frame-start)+(12 if clip in ('Talk','Wave','Clap') else 0))%span
             targets,lift,lean=motion(move,t,duration)
+            sample_pose=tracks.get(str(frame)) if tracks and move in ('Jab','Cross','Kick') else None
             if duel:
                 from blender_duel import pulse
                 phase=frame-start-min(16,(end-start)//2)
@@ -120,6 +126,9 @@ def rig_motion(rig,actions,actor,scene,duel=False):
                 lean=radians(7+{'React':-22*pulse(phase,-1,3,10),'Evade':-18*pulse(phase,-7,1,10),
                                 'Jab':12*drive,'Cross':15*drive,'Kick':-16*drive}.get(move,0))
                 targets,_,_=motion('Punch',0,duration)
+                if sample_pose:
+                    mix=.76*sample_pose['weight']
+                    lean=lean*(1-mix)+(sample_pose['lean']+.067)*mix
             blend=min(1,(frame-start+1)/min(5,end-start+1)) if previous else 1
             world={};pose={}
             for bone in bones:
@@ -142,6 +151,7 @@ def rig_motion(rig,actions,actor,scene,duel=False):
                 if duel and key=='Spine1':
                     rot=base.to_quaternion()
                     twist={'Jab':-21,'Cross':23,'Kick':14}.get(move,0)*drive
+                    if sample_pose:twist=twist*(1-mix)+sample_pose['twist']*57.29578*mix
                     q=rot.inverted()@Quaternion((0,0,1),radians(twist))@rot@q
                 if targets and key.endswith('Foot'):
                     # Keep weight-bearing feet level as the knees flex.
@@ -174,6 +184,8 @@ def perform(scene,spec):
     cinema=spec['settings'].get('cinema')
     rigs=[]
     costumes=[]
+    capture=spec['settings'].get('capture')
+    report=[]
     for i,actor in enumerate(spec['direction']['actors']):
         data=spec['performers'][actor['role']]
         before=set(bpy.data.objects)
@@ -195,6 +207,11 @@ def perform(scene,spec):
         if cinema:
             from blender_cinema_program import skin
             skin(head,data)
+        fitted=0
+        if data.get('scan'):
+            from blender_capture_program import fit_scan
+            fitted=fit_scan(head,data['scan'])
+            if 'Hair' in parts:parts['Hair']['portrait']=True
         for mat in head.data.materials:
             for node in mat.node_tree.nodes:
                 if node.type=='BSDF_PRINCIPLED':
@@ -203,8 +220,9 @@ def perform(scene,spec):
         rig.name=actor['role']+' · '+data['model']
         rigs.append(rig)
         costumes.append(parts)
-        rig_motion(rig,actions,actor,scene,spec['settings'].get('duel'))
-        face_keys(head,data['mouth'],actor['beats'],scene.frame_end,29*i)
+        rig_motion(rig,actions,actor,scene,spec['settings'].get('duel'),spec.get('tracks'))
+        channels=face_keys(head,data['mouth'],actor['beats'],scene.frame_end,29*i,capture)
+        report.append(dict(role=actor['role'],channels=channels,registered=fitted))
         for a in actions.values():a.use_fake_user=False
     if spec['settings'].get('duel'):
         from blender_duel_program import stage_duel
@@ -212,6 +230,21 @@ def perform(scene,spec):
     if spec['settings'].get('physical'):
         from blender_physical_program import setup
         setup(scene,spec,rigs,costumes)
+    if capture:
+        from pathlib import Path
+        import json
+        for parts in costumes:
+            if parts['Body'].get('Registered vertices'):
+                from blender_capture_program import portrait_finish
+                portrait_finish(parts)
+            sub=parts['Body'].modifiers.new('Facial smoothing','SUBSURF')
+            sub.levels=1
+            sub.render_levels=2
+        tracks=spec.get('tracks',{})
+        summary=dict(contract='capture/v1',frames=scene.frame_end,actors=report,
+                     motion_frames=len(tracks),clips=sorted(set(t['clip'] for t in tracks.values())))
+        scene['AIR credits']=spec['credits']
+        (Path(spec['directory'])/'capture.json').write_text(json.dumps(summary),encoding='utf8')
     if cinema:return
     # Soft key and rim for the performers.
     for x,y,z,power,size in [(-2.1,-3.2,3.7,130,3.2),(1.3,1.2,3.1,85,2.3)]:

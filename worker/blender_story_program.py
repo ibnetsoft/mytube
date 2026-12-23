@@ -241,6 +241,8 @@ def stage(scene,spec):
     bpy.ops.object.camera_add()
     cam=bpy.context.object;scene.camera=cam
     cam.data.lens=44;cam.data.clip_start=.025;cam.data.clip_end=600
+    portrait=any(v.get('scan') for v in spec.get('performers',{}).values()) and len(plan['actors'])==1
+    if portrait:cam.data.lens=72
     cam.rotation_mode='QUATERNION'
     for i,shot in enumerate(plan['shots']):
         start=shot['start']
@@ -261,3 +263,10 @@ def stage(scene,spec):
     if spec.get('performers') and spec['settings'].get('cinema'):
         from blender_cinema_program import light_camera
         light_camera(scene,plan,cam)
+        if portrait and scene.render.engine=='CYCLES':
+            scene.view_settings.exposure-=.48
+            for lamp in scene.objects:
+                if lamp.type=='LIGHT' and lamp.data.type=='AREA':
+                    if lamp.location.y>plan['actors'][0]['at'][1]:lamp.data.energy*=.38
+                    elif lamp.location.x>plan['actors'][0]['at'][0]:lamp.data.energy*=.54
+                    else:lamp.data.size*=.68
