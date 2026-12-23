@@ -94,6 +94,11 @@ class NewsAutomationTests(unittest.TestCase):
    home=Path(temp);(home/'news-plan.json').write_text(json.dumps({'source_hash':fingerprint(sources),'settings_hash':'settings','subject_hash':fingerprint(job.media_subject_brief),'plan':{'title':'old valid but unillustratable draft'}}),encoding='utf-8')
    with self.assertRaisesRegex(SourceError,'new draft requested'):prepare_plan(job,sources,home,runner)
    self.assertEqual(runner.context['visual_selection_gap'],job.media_planning_gap);self.assertTrue(list(home.glob('news-plan-history-*.json')))
+   job.try_existing_narration=True
+   with patch('worker.news_longform_plan.validate_plan',return_value={'title':'validated existing text'}) as validate:
+    self.assertEqual(prepare_plan(job,sources,home,runner),{'title':'validated existing text'});validate.assert_called_once()
+   with self.assertRaisesRegex(SourceError,'new draft requested'):prepare_plan(job,sources,home,runner)
+   with self.assertRaisesRegex(SourceError,'자료·설정'):prepare_plan(job,[{'id':'changed-source'}],home,runner)
  def test_visual_enum_adapter_preserves_all_story_facts_and_citations(self):
   from worker.news_longform_plan import normalize_visual_types
   p={'scenes':[{'text':'확정 문장','citations':[{'source_id':'s','quote':'동일한 실제 인용문을 보존합니다.'}],'graphic':'process','infographic':{'kind':'compare','unit':'m','rows':[{'label':'길이','value':170},{'label':'폭','value':21}]}}]};original=copy.deepcopy(p);normalize_visual_types(p)
