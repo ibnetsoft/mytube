@@ -150,4 +150,17 @@ class MotionTests(unittest.TestCase):
   from worker.news_media_render import source_identity
   asset={'event_label':'다국적 함정 귀항 자료'};shot={'visible_subject':'정조대왕함 DDG-995 선수'}
   self.assertEqual(source_identity(asset,shot),'정조대왕함 DDG-995 선수');self.assertEqual(asset['event_label'],'다국적 함정 귀항 자료');self.assertEqual(source_identity(asset),asset['event_label'])
+ def test_joint_timing_repairs_overlay_exposure_without_new_sources_or_facts(self):
+  from worker.news_edit_timing import fit
+  from worker.news_media_render import shot_schedule
+  p,v=self.fixture();p['presentation']='motion_overlay_v1';p['media_catalog'][0].update(sha256='source',source_id='s',credit='source',license='fixture',duration=40,sampled_windows=[{'start':x,'end':x+8} for x in (0,8,16,24)]);p['media_catalog'][1].update(sha256='chart',authored_spec_sha256='spec')
+  shots=[]
+  for n,start in enumerate((0,8,16,24)):
+   cut={'asset_id':'sea','start':start,'weight':1,'relation':'comparison_subject','narration_anchor':'함정 인도','visible_subject':'검증한 함정','composition':str(n)}
+   if n==0:cut['overlay']={'asset_id':'chart','start':.5,'duration':3,'rows':[0],'layout':'left'}
+   shots.append(cut)
+  p['visual_edit']=[{'scene':1,'shots':shots}];original=copy.deepcopy(p);result=fit(p,[{'start':0}],20);items,visuals=shot_schedule(result,[{'start':0}],20,subject_mode=True,explainer_mode=True)
+  self.assertGreaterEqual(result['visual_edit'][0]['shots'][0]['overlay']['duration'],5);self.assertEqual(result['scenes'],original['scenes']);self.assertEqual(result['media_catalog'],original['media_catalog']);self.assertEqual([s['start'] for s in result['visual_edit'][0]['shots']],[0,8,16,24]);self.assertEqual(p,original);self.assertFalse(validate(result,visuals,20)['needs_repair'])
+  p['media_catalog'][0]['sampled_windows'][0]['end']=3.6
+  with self.assertRaises(SourceError):fit(p,[{'start':0}],20)
 if __name__=='__main__':unittest.main()

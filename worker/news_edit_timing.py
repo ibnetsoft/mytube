@@ -23,7 +23,7 @@ def fit(plan,timeline,total,fps=30,transition=.3):
             handle=transition if i<len(plan['scenes'])-1 or j<len(edit['shots'])-1 else 0
             cap=maximum(a) if motion else 16;minimum=2
             if motion and shot.get('overlay'):
-                overlay_data(plan,i,a,shot);minimum=max(minimum,shot['overlay']['start']+shot['overlay']['duration']+.2)
+                overlay_data(plan,i,a,shot);minimum=max(minimum,shot['overlay']['start']+2+.2)
             if a['kind']=='video':
                 window=next((w for w in a.get('sampled_windows',[]) if w['start']==start),None)
                 if not window:raise SourceError(f'장면 {i+1} 컷 {j+1}: 검토한 촬영 구간이 없습니다.')
@@ -52,22 +52,33 @@ def fit(plan,timeline,total,fps=30,transition=.3):
                 if k!=other:constraint({k:1,other:-4},-np.inf,0)
     for k,item in enumerate(chosen):constraint({k:1,count+k:-1,count*2+k:1},item['desired'],item['desired'])
     frames=round(total*fps);graphics={k:1 for k,x in enumerate(chosen) if x['asset'].get('authorship')=='source_bound_infographic/v1'};ceremony={k:1 for k,x in enumerate(chosen) if x['asset'].get('coverage')=='ceremony'}
+    span_items=[k for k,x in enumerate(chosen) if motion and x['overlay']];span_count=len(span_items)
     if motion:
         video={k:1 for k,x in enumerate(chosen) if x['asset']['kind']=='video' and not x['asset'].get('authorship')}
         constraint(video,math.ceil(total*fps*.85),np.inf)
-        exposure=sum(x['overlay']['duration'] for x in chosen if x['overlay'])
-        if not total*.25<=exposure<=total*.60:raise SourceError(f'반투명 정보 노출이 {exposure:.2f}초입니다. 전체의 25~60%가 되게 2~6초씩 배치하세요.')
+        if not span_items:raise SourceError('실제 동영상 위에 해당 장면의 정보 오버레이를 배치하세요.')
+        for n,k in enumerate(span_items):
+            span=count*3+n;plus=count*3+span_count+n;minus=count*3+span_count*2+n;o=chosen[k]['overlay']
+            constraint({k:1,span:-1},math.ceil((o['start']+.2)*fps-1e-7),np.inf)
+            constraint({span:1,plus:-1,minus:1},o['duration']*fps,o['duration']*fps)
+        constraint({count*3+n:1 for n in range(span_count)},math.ceil(total*fps*.25),math.floor(total*fps*.60))
     else:constraint(graphics,math.ceil(total*fps*.25),math.floor(total*fps*.60))
     if ceremony:constraint(ceremony,0,math.floor(total*fps*.10))
     if any(cap<2*fps for cap in caps):raise SourceError('선택 구간 사이에 2초와 전환 여유를 확보할 수 없습니다. 중복·인접 시작점을 다시 선택하세요.')
-    matrix=coo_matrix((values,(rows,cols)),shape=(len(low),count*3)).tocsc()
-    result=milp(np.r_[np.zeros(count),np.ones(count*2)],integrality=np.r_[np.ones(count),np.zeros(count*2)],bounds=Bounds(np.r_[floors,np.zeros(count*2)],np.r_[caps,np.full(count*2,np.inf)]),constraints=LinearConstraint(matrix,low,high),options={'time_limit':5,'mip_rel_gap':.001})
+    matrix=coo_matrix((values,(rows,cols)),shape=(len(low),count*3+span_count*3)).tocsc()
+    objective=np.r_[np.zeros(count),np.ones(count*2),np.zeros(span_count),np.full(span_count*2,8)]
+    integral=np.r_[np.ones(count),np.zeros(count*2),np.ones(span_count),np.zeros(span_count*2)]
+    lower=np.r_[floors,np.zeros(count*2),np.full(span_count,2*fps),np.zeros(span_count*2)]
+    upper=np.r_[caps,np.full(count*2,np.inf),np.full(span_count,6*fps),np.full(span_count*2,np.inf)]
+    result=milp(objective,integrality=integral,bounds=Bounds(lower,upper),constraints=LinearConstraint(matrix,low,high),options={'time_limit':5,'mip_rel_gap':.001})
     if result.x is None:raise SourceError('선택 컷으로 장면 길이·그래프 25~60%·진수식 10%·중복 금지를 동시에 맞출 수 없습니다. 선택을 바꾸거나 녹음 전 대본을 재구성하세요.')
     fitted=copy.deepcopy(plan);allocated=[int(round(x)) for x in result.x[:count]]
     for ids,_ in groups:
         largest=max(allocated[k] for k in ids)
         for k in ids:
             item=chosen[k];fitted['visual_edit'][item['scene']]['shots'][item['shot']]['weight']=2*allocated[k]/largest
+    for n,k in enumerate(span_items):
+        item=chosen[k];fitted['visual_edit'][item['scene']]['shots'][item['shot']]['overlay']['duration']=int(round(result.x[count*3+n]))/fps
     # This independent production validator remains authoritative after the solver.
     shot_schedule(fitted,timeline,total,fps,transition,subject_mode=True,explainer_mode=True)
     return fitted
