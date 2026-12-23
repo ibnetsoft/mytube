@@ -2631,6 +2631,12 @@ class CodexStagedContentRunner:
                 model = 'gpt-6.1-sol'
         inline_shorts = shorts_context is not None
         if inline_shorts: context = shorts_context
+        shopping_runtime = job_id.startswith('shopping-') or (
+            inline_shorts and ((context.get('confirmed_settings') or {}).get('web_brief') or {}).get('content_type')=='shopping_shorts'
+        )
+        if shopping_runtime and not model:
+            from worker.flow_model_catalog import resolve
+            model,reasoning=resolve(self.config)
         # Changed instructions, rewritten text and QA feedback must never hit an old response.
         cache_key = [SENIOR_PROFILE, "astra-dialogue-v1", model, context, task]
         inline_detail = name.startswith('shopping_detail_')
@@ -2730,10 +2736,11 @@ class CodexStagedContentRunner:
             command.append('-')
             # Only internally prepared local attachments are passed to the CLI.
             for image_path in context.get('_local_image_paths', []):
-                resolved = Path(image_path).resolve()
-                allowed = (PROJECT_ROOT / 'output' / 'codex-local-console').resolve()
-                if not resolved.is_relative_to(allowed) or not resolved.is_file():
-                    raise CodexContentError('Invalid local character reference path')
+                from worker.shopping_reference_paths import reference_path
+                try:
+                    resolved = reference_path(image_path, PROJECT_ROOT, job_id)
+                except (ValueError, OSError) as exc:
+                    raise CodexContentError('Invalid local character reference path') from exc
                 command.extend(['--image', str(resolved)])
             if inline_motion_review:
                 command=windows_review_command(command)

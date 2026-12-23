@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 from worker.codex_cloud_chat import CloudExecutor, public
 from .scheduler import tenant_key
@@ -60,7 +61,21 @@ def main(file):
             task=self.task;timeline=task.get('timeline') or []
             progress={'state':task.get('state'),'detail':task.get('detail'),
                 'signal':task.get('last_event_at') or (timeline[-1].get('at') if timeline else None)}
-            temporary=directory/'progress.tmp';temporary.write_text(json.dumps(progress,ensure_ascii=False),encoding='utf-8');temporary.replace(directory/'progress.json')
+            temporary=directory/('progress-'+uuid.uuid4().hex+'.tmp')
+            temporary.write_text(json.dumps(progress,ensure_ascii=False),encoding='utf-8')
+            try:
+                for attempt in range(40):
+                    try:
+                        temporary.replace(directory/'progress.json')
+                        break
+                    except PermissionError:
+                        if attempt==39:
+                            import logging
+                            logging.warning('Local progress readback deferred; durable request state is saved')
+                        else:time.sleep(.025)
+            finally:
+                try:temporary.unlink(missing_ok=True)
+                except OSError:pass
 
         def scene_guard(self):
             from contextlib import contextmanager,ExitStack

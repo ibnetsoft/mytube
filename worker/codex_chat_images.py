@@ -185,7 +185,7 @@ def script_source(executor):
     scenes=candidate.get('manual_workflow',{}).get('stages',[{}])[0].get('output',{}).get('scenes',[])
     number=receipt['source_scene_number']
     if number<1 or number>len(scenes):raise ValueError('선택한 대본 씬이 없습니다.')
-    result={'script_request_id':identity,'settings':bundle['request'],'scene_number':number,'preceding':scenes[number-2] if number>1 else None,
+    result={'script_request_id':identity,'source_job_id':bundle['job']['id'],'settings':bundle['request'],'scene_number':number,'preceding':scenes[number-2] if number>1 else None,
             'current':scenes[number-1],'following':scenes[number] if number<len(scenes) else None}
     brief=bundle['request'].get('web_brief') or {}
     if (brief.get('shopping_automation') or {}).get('contract')=='shopping_video_settings/v1':
