@@ -215,5 +215,5 @@ class MotionTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as temp:
    q=Path(temp)/'qa/output';q.mkdir(parents=True);binding='1234567890abcdef00';folder=q/binding[:16];folder.mkdir();(folder/'scene-2-cut-3.jpg').write_bytes(b'actual reviewed pixels');(folder/'scene-2-cut-4.jpg').write_bytes(b'other cut')
    feedback={'sample_manifest_hash':'pixels','audio_sha256':'voice','bad_shots':[{'scene':2,'shot':3}]};(q/'review-fixture.json').write_text(json.dumps({'binding':binding,'review':feedback}),encoding='utf-8')
-   self.assertEqual(repair_images(temp,feedback),[str((folder/'scene-2-cut-3.jpg').resolve())]);self.assertEqual(repair_images(temp,{**feedback,'audio_sha256':'changed'}),[])
+   self.assertEqual(repair_images(temp,feedback),[str((folder/'scene-2-cut-3.jpg').resolve())]);self.assertEqual(repair_images(temp,feedback,True),[str((folder/'scene-2-cut-3.jpg').resolve()),str((folder/'scene-2-cut-4.jpg').resolve())]);self.assertEqual(repair_images(temp,{**feedback,'audio_sha256':'changed'},True),[])
 if __name__=='__main__':unittest.main()
