@@ -1,7 +1,7 @@
 'use client'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {CheckCircle2,Clapperboard,RefreshCw,X} from 'lucide-react'
-import {startVisiblePolling} from '@/lib/stdVisiblePolling'
+import {startVisiblePolling,pollingSessionAllowed,denyPollingSession} from '@/lib/stdVisiblePolling'
 import {createSceneEffectUi} from '@/lib/stdSceneEffectUi'
 import type {SupportedLocale} from '@/lib/i18n'
 import StdSceneVideoBatchProgress from './StdSceneVideoBatchProgress'
@@ -12,7 +12,7 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
     const [notices,setNotices]=useState<SceneVideoTask[]>([])
     const [refreshing,setRefreshing]=useState('')
     const [jobs,setJobs]=useState<VideoJob[]>([]),[batches,setBatches]=useState<VideoBatch[]>([])
-    const seen=useRef(new Set<string>()),refresh=useRef(onRefresh)
+    const seen=useRef(new Set<string>()),refresh=useRef(onRefresh),poll=useRef<()=>void>()
     refresh.current=onRefresh
     const headerKey=JSON.stringify(headers)
     const key=`air:scene-video-seen:v1:${projectId}`
@@ -26,10 +26,12 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
         setNotices(previous=>[...fresh,...previous.filter(job=>!fresh.some(item=>item.id===job.id))].slice(0,5))
     },[key])
     useEffect(()=>{
-        if(!projectId)return
-        return startVisiblePolling(async signal=>{
+        const requestHeaders=JSON.parse(headerKey)
+        if(!projectId||!pollingSessionAllowed(requestHeaders))return
+        const stop=startVisiblePolling(async signal=>{
             const response=await fetch(`/api/std/projects/${encodeURIComponent(projectId)}/scene-video`,{headers:JSON.parse(headerKey),signal,cache:'no-store'})
-            if(!response.ok)return 15000
+            if(response.status===401||response.status===403)throw denyPollingSession(requestHeaders)
+            if(!response.ok)throw Error('영상 작업 상태 조회 실패')
             const data=await response.json()
             if(!signal.aborted){
                 setJobs(data.jobs||[]);setBatches(data.batches||[])
@@ -37,11 +39,14 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
                 accept(data.jobs||[],grouped)
                 window.dispatchEvent(new CustomEvent('air:scene-video-status',{detail:{projectId,jobs:data.jobs||[]}}))
             }
-            return(data.jobs||[]).some((job:SceneVideoTask)=>['queued','processing'].includes(job.state))?3000:10000
+            return(data.jobs||[]).some((job:SceneVideoTask)=>['queued','processing'].includes(job.state))?3000:60000
         },3000)
+        poll.current=stop.refresh
+        return()=>{poll.current=undefined;stop()}
     },[projectId,headerKey,accept])
     useEffect(()=>{
         const listener=(event:Event)=>{const data=(event as CustomEvent).detail;if(data?.projectId===projectId){
+            poll.current?.()
             if(data.job?.state==='ready')accept([data.job])
             else setNotices(previous=>[{...data.job,state:'accepted'},...previous.filter(job=>job.id!==data.job?.id)].slice(0,5))
         }}
@@ -49,7 +54,7 @@ export default function StdSceneVideoTasks({projectId,headers,locale,onRefresh}:
         return()=>window.removeEventListener('air:scene-video-requested',listener)
     },[projectId,accept])
     useEffect(()=>{
-        const listener=(event:Event)=>{const d=(event as CustomEvent).detail;if(d?.projectId===projectId&&d.batch)setBatches(prev=>[d.batch,...prev.filter(b=>b.id!==d.batch.id)].slice(0,5))}
+        const listener=(event:Event)=>{const d=(event as CustomEvent).detail;if(d?.projectId===projectId&&d.batch){setBatches(prev=>[d.batch,...prev.filter(b=>b.id!==d.batch.id)].slice(0,5));poll.current?.()}}
         window.addEventListener('air:scene-video-batch-requested',listener);return()=>window.removeEventListener('air:scene-video-batch-requested',listener)
     },[projectId])
     if(!notices.length&&!batches.length)return null

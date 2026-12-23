@@ -10,6 +10,14 @@ function harness(hidden = false) {
         visibility(hidden) {document.hidden=hidden;listeners.get('visibilitychange')?.()} };
 }
 const flush = async () => {for(let i=0;i<6;i++) await Promise.resolve()};
+test('a mutation wakes idle polling and coalesces hints during an active read',async()=>{
+    const h=harness();let calls=0,finish;
+    const stop=h.start(()=>{calls++;return new Promise(r=>finish=r)},3000);
+    stop.refresh();stop.refresh();assert.equal(calls,1);
+    finish(60000);await flush();h.tick(0);assert.equal(calls,2);
+    finish(60000);await flush();assert([...h.timers.values()].some(t=>t.ms===60000));
+    stop.refresh();assert.equal(calls,3);stop();finish();await flush();assert.equal(h.timers.size,0);
+});
 test('slow requests serialize, hidden tabs stop, and visible tabs resume once',async()=>{
     const h=harness();let calls=0,finish,signal;
     const stop=h.start(s=>{calls++;signal=s;return new Promise(r=>finish=r)},10000);

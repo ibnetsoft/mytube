@@ -40,6 +40,13 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   await page.getByLabel('제작 범위').selectOption('2');
   if(actor){
    await page.getByLabel('인물 연기 · 배역 고정과 립싱크').check();
+   assert.equal(await page.getByLabel('영화 조명 · 얼굴 디테일 · 한국어 발음 정렬').isChecked(),true);
+   const paired=page.getByLabel('2인 격투 안무');
+   assert.ok(await paired.isDisabled());
+   await page.getByText('＋ 배역 추가').click();
+   await paired.check();assert.ok(await paired.isChecked());
+   await paired.uncheck();
+   await page.getByText('배역 빼기').last().click();
    await page.getByLabel('내레이션도 첫 번째 배역이 말하도록 설정').check();
   }
   await page.getByLabel('추가 연출 요청').fill('두 컷으로 보여 줘');
@@ -50,7 +57,7 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   await apply.click();await page.getByTestId('applied').filter({hasText:'applied=1'}).waitFor();
   assert.deepEqual(requests.map(r=>r.action),['generate','generate','apply']);
   assert.deepEqual(requests.slice(0,2).map(r=>r.scene_number),[1,2]);
-  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘',...(actor?{cast:[{role:'주인공',model:'mei_casual'}],narrate:true}:{})});
+  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘',...(actor?{cast:[{role:'주인공',model:'mei_casual'}],narrate:true,cinema:true,duel:false}:{})});
   assert.equal(requests[0].settings.director,true);
   fs.writeFileSync(path.join(home,'browser-playback-receipt.json'),JSON.stringify({sha256:sha,review_sha256,actual_playback_ended:true,director:true,fixture_api:true,requests:requests.map(r=>r.action)},null,2));
   await page.screenshot({path:path.join(home,'desktop.png'),fullPage:true});

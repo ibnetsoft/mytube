@@ -122,13 +122,35 @@ class CloudExecutor(LocalChat):
                 'employee_email':'eq.'+self.record['owner_email'],'limit':'1'})
             if not rows or rows[0]['status'] in ('canceled','cancelled'):raise ValueError('프로젝트 소유권 또는 실행 상태가 바뀌었습니다.')
 
+    def prepare_question_context(self):
+        # Own blocking DB/history/git reads so cancellation stops this request's
+        # read-only preparation, never a shared app or another user's work.
+        record={k:self.record[k] for k in ('id','owner_email','created_at','message','context')}
+        command=[sys.executable,'-X','utf8','-u','-m','worker.codex_chat_context']
+        bundle=None
+        for event in self.stream(command,json.dumps({'record':record,'workspace':str(self.workspace)},ensure_ascii=False)):
+            self.check_cancel()
+            if event.get('type')=='context.ready':bundle=event.get('bundle')
+        self.check_cancel()
+        if not isinstance(bundle,dict) or bundle.get('contract')!='ai_chat_knowledge/v1':
+            raise ValueError('대화 문맥 조회 결과를 확인하지 못했습니다.')
+        key=(self.record['id'],self.record['attempt']);owner=self._owners.get(key)
+        if owner:
+            if not owner.stop():raise ValueError('대화 문맥 조회 프로세스 종료를 확인하지 못했습니다.')
+            owner.close();self._owners.pop(key,None)
+        self.task.pop('_job_name',None)
+        return bundle
+
     def question(self):
         from worker.codex_chat_dispatch import plan_path, dispatch_prompt, bind_scene_command
         identity=self.record['id'];attempt=self.record['attempt'];key=(identity,attempt)
         self._active_key=key;self._running.add(key);self._execution.key=key;self._execution.event=self._controls.setdefault(key,threading.Event())
         self.task.update(attempt=attempt,_attempt_id=self.record['attempt_id'],_artifact_attempt=attempt)
         try:
-            self.check_cancel();self.phase(identity,'working','통합워커에서 Codex가 답변하고 있습니다.')
+            self.check_cancel();self.phase(identity,'working','대화 자료를 확인하고 있습니다.')
+            self._knowledge=self.prepare_question_context()
+            self.check_cancel()
+            self.phase(identity,'working','통합워커에서 Codex가 답변하고 있습니다.')
             executable=shutil.which(os.getenv('CODEX_EXECUTABLE','codex')) or 'codex'
             dispatch=plan_path(self);dispatch.parent.mkdir(parents=True,exist_ok=True)
             # The directory belongs to this request/attempt, including on an output junction.

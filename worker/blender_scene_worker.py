@@ -60,11 +60,12 @@ def direct(spec,directory,check=lambda:None):
         frames=spec['clock']['frames']
         prompt=blender_story.prompt(spec)
         cast=spec['settings'].get('cast')
-        schema=blender_story.schema(frames,cast)
+        duel=spec['settings'].get('duel',False)
+        schema=blender_story.schema(frames,cast,duel)
         for attempt in range(2):
             check()
             plan=ask_astra(prompt,schema,Path(directory)/str(attempt),check)
-            try:return blender_story.validate_plan(plan,frames,cast)
+            try:return blender_story.validate_plan(plan,frames,cast,duel)
             except blender_story.PlanError as exc:
                 if attempt:raise
                 prompt+='\nCorrect the following failed validation when regenerating: '+str(exc)

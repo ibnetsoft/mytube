@@ -59,6 +59,45 @@ Keep the library operator-managed. No model-generated paths or code are accepted
 
 ## Execution
 
+### Cinematic actors
+
+With acting enabled, **영화 조명 · 얼굴 디테일 · 한국어 발음 정렬** defaults on.
+Blender uses a neutral, per-rig facial detail texture, AgX color management,
+soft area lights and focus animated to follow the camera target. Detail is
+baked once onto the original mesh. The lips and silhouette are preserved.
+The camera and all action still render in 3D. The underlying hair, clothing
+and anatomy are limited by the eight original assets. This is CGI.
+
+Install the original library first. On the Windows worker install NumPy,
+opencv-python and onnxruntime (tested with 2.2.1, 4.13.0 and 1.23.2 respectively).
+Run `python tools/install_blender_cinema.py` once with Blender 4.5.9. The
+installer verifies the pinned ONNX downloads and input rigs before generating
+the additional `cinema-v1` directory. Keep its license and model cards.
+Use an absolute `--source` folder with the filenames in FILES for offline
+installation. [GFPGAN](https://github.com/TencentARC/GFPGAN) via the
+[ONNX conversion](https://huggingface.co/sidkonduru/gfpgan-v1.4-onnx)
+is used only for baking texture detail. No user footage or speech is sent to
+these model repositories. Review model and data terms before redistribution.
+
+For Korean dialogue the local [ko-jamo-base](https://huggingface.co/chegrowk/ko-jamo-base)
+acoustic model aligns consonants and vowels to the approved 16 kHz audio.
+Repeated tokens require a blank transition. The solver smooths adjacent vowel
+poses, closes the lips for bilabials and does not bridge silent intervals.
+The review shows how many lines actually used this alignment. Mixed scripts,
+unusable alignments and other languages use the original acoustic recognizer.
+Disabling cinematic mode retains the lightweight renderer and recognizer.
+
+**2인 격투 안무** requires exactly two roles and at least one second.
+It enables cinematic mode. Give the order and responses in the note.
+Astra chooses up to 16 exchanges and the camera. The worker drives each
+attack and response from one clock. Two-bone inverse kinematics solve the
+elbows, knees and planted feet against guard, dodge or recoil targets.
+Each exchange stores its planned impact frame and geometric reach error.
+This measures the goal against limb reach, not mesh collision or force.
+Review hands, feet and camera coverage, especially in portrait compositions.
+
+### Job lifecycle
+
 The owner-authenticated `blender-scene` project endpoint freezes the current
 scene/project versions, source SHA, narration/subtitle identity and settings in
 `std_blender_scene_jobs`. The separate Blender worker claims with a short renewed

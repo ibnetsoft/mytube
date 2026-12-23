@@ -1,5 +1,7 @@
 import copy
 import pytest
+from worker.blender_korean import align, decompose, pose, track
+from worker.blender_duel import compile_duel,exchange_clock
 from worker.blender_actor import actors_for, mouth_frames
 from worker.blender_story import validate_plan,PlanError,prompt
 
@@ -8,6 +10,35 @@ def example():
     actor=dict(role='진행자',at=[0,0],yaw=0,beats=[dict(start=1,move='Talk',face='smile',to=[0,0],yaw=0)])
     return dict(intent='인사',light='studio',sky='#EEEEEE',ground='floor',ground_color='#616161',
                 shots=[dict(start=1,action='인사',opening=view,closing=view)],actors=[actor],objects=[])
+
+def test_korean_acoustic_alignment_and_silence():
+    import numpy as np
+    assert ''.join(decompose('함께 볼까요?'))=='ㅎㅏㅁㄲㅔ ㅂㅗㄹㄲㅏㅇㅛ'
+    assert decompose('10%')==[]
+    assert all(pose(c)=='A' for c in 'ㅂㅃㅍㅁ')
+    assert len({pose(c) for c in 'ㅏㅓㅜㅣㅡ'})==5
+    logits=np.eye(3)[[2,0,2,0,2,1,2]]*8
+    assert align(logits,[0,0,1],2)==[1,3,5]
+    assert align(logits[:2],[0,0],2) is None
+    assert align(np.eye(3)[[2]*12],[0,1],2) is None
+    keys=track('ㅂㅏ',[3,7],10,26,24,[.08]*16+[0]*10)
+    assert keys[0][0]>=10 and keys[-1][0]<=16
+    assert 'A' in [k[1] for k in keys] and 'D' in [k[1] for k in keys]
+
+def test_paired_actors_and_timing():
+    cast=[dict(role='A'),dict(role='B')]
+    plan=example()
+    del plan['actors']
+    plan['exchanges']=[dict(start=1,attacker='B',move='Kick',response='Evade'),
+                       dict(start=25,attacker='A',move='Jab',response='Block')]
+    result=compile_duel(validate_plan(plan,48,cast,True),cast)
+    assert [[b['move'] for b in actor['beats']] for actor in result['actors']]==[['Evade','Jab'],['Kick','Block']]
+    assert [f for f,e,p in exchange_clock(plan['exchanges'],48) if p['hit']]==[12,36]
+    with pytest.raises(PlanError):validate_plan(plan,48,cast[:1],True)
+    for change in [dict(start=7),dict(move='invalid'),dict(attacker='C')]:
+        wrong=copy.deepcopy(plan)
+        wrong['exchanges'][1].update(change)
+        with pytest.raises(PlanError):validate_plan(wrong,48,cast,True)
 
 def test_voice_cues_never_animate_listener_or_silence():
     cues=[dict(start=0,end=.25,value='D'),dict(start=.25,end=.5,value='X'),dict(start=.5,end=1,value='E')]

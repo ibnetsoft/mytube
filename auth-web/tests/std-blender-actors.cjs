@@ -1,6 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),load=require('./load-ts-module.cjs')
 const {validateCast,bindLines,speakerFor}=load('lib/stdBlenderCast.ts')
 const cast=[{role:'은영',model:'mei_casual'},{role:'석현',model:'kenji_formal'}]
+test('Paired stunt requires two actors and enough frames, legacy requests retain normal lighting',()=>{
+ const {performanceMode}=load('lib/stdBlenderCast.ts')
+ assert.deepEqual(performanceMode({},cast,100),{cinema:false,duel:false})
+ assert.deepEqual(performanceMode({duel:true},cast,24),{cinema:true,duel:true})
+ assert.throws(()=>performanceMode({duel:true},cast,23))
+ assert.throws(()=>performanceMode({duel:true},cast.slice(0,1),48))
+})
 test('Project actors cannot change identities by injecting a web model or a file path',()=>{
  assert.deepEqual(validateCast(cast,cast),cast)
  for(const bad of [[cast[0],cast[0]],[{...cast[1],model:cast[0].model}],[{role:'a',model:'../../model.glb'}],[]])

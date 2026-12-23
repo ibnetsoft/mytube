@@ -7,6 +7,12 @@ export const modelLabels={
 export type Actor={role:string,model:keyof typeof modelLabels}
 export const modelNames=Object.keys(modelLabels) as Actor['model'][]
 
+export function performanceMode(value:any,cast:Actor[],frames:number){
+    const duel=value.duel===true
+    if(duel&&(cast.length!==2||frames<24))throw Error('2인 격투는 배역 2명과 1초 이상의 장면이 필요합니다.')
+    return {cinema:duel||value.cinema===true,duel}
+}
+
 export function speakerFor(row:any){
     if(row.dialogue_kind==='thought'||row.dialogue_kind==='narration')return ''
     return subtitleDialogueSpeakerName(row).normalize('NFC').trim()

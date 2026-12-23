@@ -100,7 +100,11 @@ def render(spec,directory,image=None,director=None,check=lambda:None,recording=N
     font=next((str(p) for p in [Path(os.getenv('AIR_BLENDER_FONT','C:/Windows/Fonts/malgun.ttf')),Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')] if p.is_file()),None)
     story=spec['settings']['template']=='script_3d'
     if not story and not font:raise ValueError('A readable scene font is required')
-    selected=validate_plan(director,spec['clock']['frames'],spec['settings'].get('cast')) if story else direction(spec,director)
+    duel=spec['settings'].get('duel',False)
+    selected=validate_plan(director,spec['clock']['frames'],spec['settings'].get('cast'),duel) if story else direction(spec,director)
+    if duel:
+        from worker.blender_duel import compile_duel
+        selected=compile_duel(selected,spec['settings']['cast'])
     data={**spec,'direction':selected,'fact_lines':[] if story else fact_lines(spec),'directory':str(directory),'font':font,'image':str(directory/'product.png')}
     if story and spec['settings'].get('cast'):
         from worker import blender_actor
@@ -127,6 +131,8 @@ def render(spec,directory,image=None,director=None,check=lambda:None,recording=N
         receipt['storyboard']={'intent':selected['intent'],'shots':[{'start':s['start'],'action':s['action']} for s in selected['shots']]}
         if 'performers' in data:
             receipt['performance']=blender_actor.receipt(spec,data['performers'],selected)
+            if duel:
+                receipt['performance']['exchanges']=json.loads((directory/'choreography.json').read_text())
             if receipt['performance']['phonetic']:
                 review=directory/'review.mp4'
                 run_owned([ffmpeg_binary(),'-v','error','-nostdin','-i',str(output),'-i',str(directory/'speech.wav'),

@@ -258,3 +258,6 @@ def stage(scene,spec):
             cam.rotation_quaternion=(aim-cam.location).to_track_quat('-Z','Y')
             cam.keyframe_insert('location',frame=frame)
             cam.keyframe_insert('rotation_quaternion',frame=frame)
+    if spec.get('performers') and spec['settings'].get('cinema'):
+        from blender_cinema_program import light_camera
+        light_camera(scene,plan,cam)

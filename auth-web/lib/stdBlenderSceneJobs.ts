@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { bindLines,validateCast,type Actor } from './stdBlenderCast'
+import { bindLines,validateCast,performanceMode,type Actor } from './stdBlenderCast'
 import { blenderSpeechIdentity } from './stdBlenderSpeech'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { selectNarrationAsset, assertAssetScope, assetContentIdentity } from './stdContentIdentity'
@@ -57,7 +57,7 @@ export async function queueBlenderScene(id:string,owner:string,number:number,val
     if(sourceStory&&value.cast!==undefined){
         const cast=validateCast(value.cast,await savedCast(id,owner))
         const lines=bindLines(sourceStory.lines,cast,value.narrate===true)
-        settings={...settings,story:{...sourceStory,lines},cast,narrate:value.narrate===true}
+        settings={...settings,story:{...sourceStory,lines},cast,narrate:value.narrate===true,...performanceMode(value,cast,clock.frames)}
         if(lines.some((l:any)=>l.actor)){
             const ref=storageSourceForAsset(c.audio)
             const sha256=String(c.audio.metadata?.sha256||'')
@@ -111,6 +111,9 @@ export async function applyBlenderScene(job:any,owner:string,sha:string,reviewed
     if(job.input.settings.cast){
         validateCast(job.input.settings.cast,await savedCast(job.project_id,owner))
         const p=job.result.performance
+        if(job.input.settings.cinema&&(!p?.cinema||!p.roles?.every((a:any)=>/^[a-f0-9]{64}$/.test(a.detail_sha256))))
+            throw Error('인물 세부 묘사 결과를 확인할 수 없습니다.')
+        if(job.input.settings.duel&&!p?.exchanges?.length)throw Error('격투 동작 검증 결과가 없습니다.')
         if(p?.contract!=='blender_cast/v1'||!job.input.settings.cast.every((a:Actor)=>p.roles?.some((r:any)=>r.role===a.role&&r.model===a.model&&/^[a-f0-9]{64}$/.test(r.model_sha256))))
             throw Error('인물 연기 결과가 원래 배역과 다릅니다.')
         if(job.input.recording&&(!reviewSha||reviewSha!==job.result.review_sha256||!p.phonetic||p.audio_id!==c.audio.id||p.audio_sha256!==c.audio.metadata.sha256||p.speech_id!==blenderSpeechIdentity(c.project,c.audio,job.scene_number)))
