@@ -56,7 +56,14 @@ class NewsLongformJob(PoliticalJob):
         from worker.news_media_edit import prepare_edit
         self.stage('visuals','관련 사진·짧은 클립의 이용 근거와 실제 화면 검토 중')
         self.row['sources']=sources
-        assets=collect_media(sources,self.row['settings'],directory,self.check)
+        if self.row['settings'].get('presentation')=='motion_overlay_v1':
+            from worker.news_media_sources import collect_automatic_media
+            from worker.news_subject_brief import prepare_brief
+            self.motion_seed_assets=[a for a in plan.get('media_catalog',[]) if not a.get('authorship')]
+            assets=collect_automatic_media(self,sources,directory,runner,run,feedback={'presentation':'motion_overlay_v1','need':'At least 85% relevant actual moving video; current/sister ship whole-side, exact foreign ship and equipment B-roll, not photo holds.','narration':plan['scenes']})
+            self.media_subject_brief=prepare_brief(self,sources,assets,directory,runner,run)
+            plan={**plan,'presentation':'motion_overlay_v1'}
+        else:assets=collect_media(sources,self.row['settings'],directory,self.check)
         if self.row['settings'].get('automation')=='news_auto_v1':
             labels={r['id']:r for r in (getattr(self,'media_subject_brief',{}).get('asset_labels',[]) or []) if isinstance(r,dict) and isinstance(r.get('id'),str) and isinstance(r.get('label'),str) and 1<=len(r['label'])<=32}
             assets=[{**a,**({'event_label':labels[a['id']]['label']} if a['id'] in labels else {}),**({'coverage':'underway'} if a.get('kind')=='video' and a.get('coverage')!='ceremony' and labels.get(a['id'],{}).get('coverage')=='underway' else {})} for a in assets]

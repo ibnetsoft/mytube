@@ -40,7 +40,7 @@ def nasa_candidates(html,url,source_id):
         result.append({'url':media,'page_url':url,'source_id':source_id,'kind':kind,'description':(label+' '+description)[-2000:],'credit':credit.group(1),'license':'NASA-media-guidelines','policy_url':POLICY,'page_sha256':hashlib.sha256(html.encode()).hexdigest(),'depiction':'scientific_visualization'})
     return result
 
-def collect_media(sources,settings,directory,check=lambda:None):
+def collect_media(sources,settings,directory,check=lambda:None,seed_assets=None):
     directory=Path(directory);home=directory/'media';home.mkdir(exist_ok=True)
     cache=home/'catalog-v2.json';base=fingerprint({'sources':sources,'references':settings.get('media_source_urls',[])})
     extra_file=home/'media-extra.json';extra=json.loads(extra_file.read_text(encoding='utf-8')).get('references',[]) if settings.get('automation')=='news_auto_v1' and extra_file.exists() else []
@@ -126,7 +126,8 @@ def collect_media(sources,settings,directory,check=lambda:None):
     for c in candidates:
         if c['policy_url'] not in policies:
             r=fetch_product_page(c['policy_url']);(home/('policy-'+str(len(policies))+'.html')).write_bytes(r['raw']);policies[c['policy_url']]=r['source']['sha256']
-    assets=list(old['assets']) if old and settings.get('automation')=='news_auto_v1' else [];seen={a['url'] for a in assets}
+    assets=list(old['assets']) if old and settings.get('automation')=='news_auto_v1' else list(seed_assets or []);seen={a['url'] for a in assets}
+    if any(a.get('authorship') or digest(a['file'])!=a['sha256'] for a in assets):raise SourceError('재사용 자료의 실제 파일·원본 연결을 확인하세요.')
     for c in candidates:
         check()
         identity=c['url']
@@ -168,7 +169,7 @@ def collect_automatic_media(job,sources,directory,runner,run,feedback=None):
         old.update(search_queries=[q for q in queries['queries'][:4] if isinstance(q,str) and 2<=len(q)<=100])
         extra_file.write_text(json.dumps(old,ensure_ascii=False,indent=2),encoding='utf-8')
     for attempt in range(3):
-        try:assets=collect_media(sources,job.row['settings'],directory,job.check)
+        try:assets=collect_media(sources,job.row['settings'],directory,job.check,seed_assets=getattr(job,'motion_seed_assets',None))
         except SourceError as exc:
             if '관련 사진·영상' not in str(exc):raise
             assets=[]
@@ -184,6 +185,7 @@ def collect_automatic_media(job,sources,directory,runner,run,feedback=None):
         found=runner._stage('news-media-gap-'+job.row['id'],'00_news_explainer_research',{'media_only':True,'search_attempt':attempt,'visual_selection_gap':feedback,'mandatory_queries':old.get('search_queries',[]),'sources':[{'title':s['title'],'url':s['url'],'text':s['text'][:2000]} for s in sources],'already_tried':old['references']+[u for s in sources for u in s.get('research_media_urls',[])],'available_media':[{k:(a[k][:1200] if k=='description' else a[k]) for k in ['id','page_url','description','kind','coverage'] if k in a} for a in assets],'missing_nonceremony_seconds':max(0,job.row['settings']['target_seconds']*.75-available)},
             'Find FIVE NEW supported item-level media URLs using live web search and opening the pages. Return {media_urls:[string]}. This is a media gap repair, not article research. '
             'Need actual subject/class underway, development/test or equipment details, plus useful baseline/external comparison footage. Avoid all already_tried URLs and ceremony-only reels. '
+            'For motion_overlay_v1, prioritize VIDEO of each named current/sister class, the exact foreign comparison ship, and the actual equipment. A still photo cannot fill the required moving-background duration. Include whole-side ship shots for a truthful published-length annotation. Official ship virtual tours may supply useful equipment B-roll: the independent reader accepts a ranked US Navy creator and an explicit Navy institutional byline with an item PUBLIC DOMAIN badge, not just a repeated credit phrase in the caption. '
             'When visual_selection_gap is supplied, raw duration was NOT enough: resolve the exact missing named subjects/events and scene coverage from the failed edit. Search current/sister class, the named historical baseline, and the named foreign comparison directly, not a generic substitute destroyer. Photographs of the exact ship/equipment can fill a specific explanatory gap. '
             'Run broad searches for EACH mandatory_query, including the historical baseline vessel as well as the new class. Do not add restrictive credit/licence phrases or current-year filters to the queries: these often hide relevant older footage. already_tried excludes individual URLs, NOT every video of that vessel. '
             'Return candidate public item pages; the worker separately checks PUBLIC DOMAIN plus employee U.S. Navy video-by credit and the actual player. A Courtesy heading is not itself disqualifying when the item caption explicitly identifies the Navy employee author and PUBLIC DOMAIN. Unknown authorship is excluded by the reader. KTV item KOGL1, NASA own credited media and Commons explicit CC BY 2.0 also supported. '

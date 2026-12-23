@@ -12,7 +12,7 @@ def execute(job,directory,runner):
     home=Path(directory);home.mkdir(parents=True,exist_ok=True);qa=home/'qa';qa.mkdir(exist_ok=True);runner.stage_output_dir=home/'review_requests';settings=job.row['settings'];run=lambda args,**kw:job.process([ffmpeg_path(),'-hide_banner',*args],**kw)
     root=Path(__file__).resolve().parents[1]
     production_files=['worker/news_auto_pipeline.py','worker/news_auto_research.py','worker/news_auto_visual.py','worker/news_auto_sound.py','worker/news_longform_worker.py','worker/news_article_sources.py','worker/news_longform_plan.py','worker/news_media_sources.py','worker/news_media_edit.py','worker/news_media_render.py','worker/news_infographics.py','worker/news_dvids.py','worker/news_public_archive.py','worker/news_subject_brief.py','worker/news_caption_numbers.py','worker/political_news_plan.py','worker/political_shorts_worker.py','worker/codex_content_runner.py','worker/flow_model_catalog.py','auth-web/lib/newsLongform.ts','auth-web/lib/newsCaptionText.ts','auth-web/lib/stdNewsLongformMedia.ts','auth-web/lib/newsGeneratedMusic.ts','docs/NEWS_NARRATION_STYLE.md']
-    production_files+=['worker/news_edit_timing.py','worker/news_auto_graphics.py','requirements-news-longform.txt']
+    production_files+=['worker/news_edit_timing.py','worker/news_auto_graphics.py','worker/news_motion.py','worker/news_motion_overlay.py','worker/news_motion_anchors.py','auth-web/lib/newsMotionPolicy.ts','requirements-news-longform.txt']
     runtime_code={p:digest(root/p) for p in production_files}
     if (qa/'runtime-code.json').exists():
         prior=json.loads((qa/'runtime-code.json').read_text(encoding='utf-8'))
@@ -60,7 +60,7 @@ def execute(job,directory,runner):
     plan,version=select_reviewed(job,frozen,voice,total,home,runner,run)
     music=music_path=None
     if settings['music']=='elevenlabs':
-        job.stage('music','기사 분위기에 맞춘 ElevenLabs 배경음악 생성·저장 중');music,music_path=prepare_music(job,plan,voice,total,home,runner)
+        job.stage('music','원본 ElevenLabs 음악 연결 확인 중' if settings.get('reuse_job_id') else '기사 분위기에 맞춘 ElevenLabs 배경음악 생성·저장 중');music,music_path=prepare_music(job,plan,voice,total,home,runner)
     feedback=None
     for attempt in range(3):
         job.check()
@@ -75,7 +75,7 @@ def execute(job,directory,runner):
             receipt['visual_edit_hash']=version['edit_hash'];receipt['automation_review']={**final,'output_sha256':receipt['sha256'],'full_decode_passed':receipt['full_decode_passed'],'visual_edit_revision':version['revision'],'automatic':True,'runtime_code_sha256':fingerprint(runtime_code)}
             receipt['quality_notes']+=final['quality_notes'];save(home/'render-receipt.json',receipt)
             result=job.bridge(home,'finish',receipt=receipt);save(home/'delivery.json',result)
-            save(qa/'automation-result.json',{'job_id':job.row['id'],'input_urls':settings['source_urls'],'reference_urls_supplied':settings.get('media_source_urls',[]),'sources':len(sources),'source_sha256':receipt['sha256'],'narration_sha256':voice['audio_sha256'],'visual_edit_hash':version['edit_hash'],'music_generated':bool(music),'mix_verified':bool(receipt.get('sound_mix')),'output_review':receipt['automation_review'],'manual_plan_or_cut_overrides':False,'project_id':result['project_id'],'asset_id':result['asset_id']})
+            save(qa/'automation-result.json',{'job_id':job.row['id'],'input_urls':settings['source_urls'],'reference_urls_supplied':settings.get('media_source_urls',[]),'sources':len(sources),'source_sha256':receipt['sha256'],'narration_sha256':voice['audio_sha256'],'visual_edit_hash':version['edit_hash'],'music_generated':bool(music) and not music.get('reused',False),'music_reused':bool(music and music.get('reused')),'mix_verified':bool(receipt.get('sound_mix')),'output_review':receipt['automation_review'],'manual_plan_or_cut_overrides':False,'project_id':result['project_id'],'asset_id':result['asset_id']})
             (qa/'quality-notes.md').write_text('# 뉴스 URL 자동 제작 검토\n\n'+f"완성 {receipt['duration']:.2f}초 / 1920×1080 / 30fps. 실제 원문 {len(sources)}개, 컷 수정 이력 {version['revision']}.\n\n"+'\n'.join('- '+n for n in receipt['quality_notes'])+'\n\n전체 디코드와 컷별 실제 표본 화면을 자동 검토했습니다. 표본 검토는 모든 프레임의 연속 재생·사람의 청취와 다릅니다. 원문·대본·음성·음악·컷별 검토·수정 이력은 함께 보존했습니다. 관리자 게시·YouTube 업로드는 별도입니다.\n',encoding='utf-8')
             return
         feedback=final;save(qa/f'output-issues-{attempt}.json',final)

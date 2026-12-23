@@ -4,7 +4,7 @@ export type NewsLongformSettings = {
     language: 'ko' | 'ja'; target_seconds: number; as_of: string;
     visual_mode: 'graphics' | 'media_first'; media_source_urls?: string[]; reuse_job_id?: string; style: 'briefing' | 'timeline' | 'compare';
     voice_id?: string; font_scale?: number; edit_profile?: 'smooth_news_v1' | 'subject_news_v1' | 'explainer_news_v1';
-    automation?: 'news_auto_v1'; music: 'none' | 'elevenlabs'; publish: 'save_only'; output_format: {version: 1; mode: 'longform'; aspect_ratio: '16:9'};
+    automation?: 'news_auto_v1'; presentation?: 'motion_overlay_v1'; music: 'none' | 'elevenlabs'; publish: 'save_only'; output_format: {version: 1; mode: 'longform'; aspect_ratio: '16:9'};
 }
 
 export function newsArticleUrl(value: unknown): string {
@@ -22,6 +22,8 @@ export function newsArticleUrl(value: unknown): string {
 export function newsLongformSettings(value: any): NewsLongformSettings {
     if(value?.automation==='news_auto_v1')value={topic:'',language:'ko',target_seconds:120,as_of:new Date(Date.now()+9*3600000).toISOString().slice(0,10),visual_mode:'media_first',style:'compare',voice_id:'aiUUgjHa4mpHf6UenZuf',font_scale:1.5,edit_profile:'explainer_news_v1',music:'elevenlabs',publish:'save_only',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'},...value}
     if(value?.automation!==undefined&&value.automation!=='news_auto_v1')throw Error('뉴스 자동 제작 버전을 확인하세요.')
+    if(value?.automation==='news_auto_v1'&&value.presentation===undefined)value={...value,presentation:'motion_overlay_v1'}
+    if(value?.presentation!==undefined&&(value.presentation!=='motion_overlay_v1'||value.automation!=='news_auto_v1'))throw Error('뉴스 동영상 정보 오버레이 설정을 확인하세요.')
     if (!value || !Array.isArray(value.source_urls) || value.source_urls.length < 1 || value.source_urls.length > 5) throw Error('뉴스 기사 URL을 1~5개 입력하세요.')
     const source_urls = [...new Set<string>(value.source_urls.map(newsArticleUrl))]
     if (!['ko', 'ja'].includes(value.language) || !Number.isInteger(value.target_seconds) || value.target_seconds < 120 || value.target_seconds > 3600 || value.target_seconds % 60) throw Error('대본 언어와 2~60분 목표 길이를 확인하세요.')
@@ -40,5 +42,5 @@ export function newsLongformSettings(value: any): NewsLongformSettings {
     if (!/^\d{4}-\d\d-\d\d$/.test(value.as_of || '') || !Number.isFinite(Date.parse(value.as_of + 'T00:00:00Z')) || new Date(value.as_of + 'T00:00:00Z').toISOString().slice(0,10) !== value.as_of || value.as_of > new Date(Date.now()+9*3600000).toISOString().slice(0,10)) throw Error('뉴스 기준일을 확인하세요.')
     if (value.output_format?.version !== 1 || value.output_format.mode !== 'longform' || value.output_format.aspect_ratio !== '16:9') throw Error('뉴스 롱폼은 가로 16:9로 제작합니다.')
     return {contract: NEWS_LONGFORM_CONTRACT, source_urls, topic: value.topic.trim(), language: value.language, target_seconds: value.target_seconds,
-        ...(value.automation?{automation:value.automation}:{}),...(value.voice_id?{voice_id:value.voice_id}:{}),...(value.font_scale?{font_scale:value.font_scale}:{}),...(value.edit_profile?{edit_profile:value.edit_profile}:{}), as_of: value.as_of, visual_mode: value.visual_mode, ...(references.length?{media_source_urls:references}:{}),...(value.reuse_job_id?{reuse_job_id:value.reuse_job_id}:{}), style: value.style, music: value.music, publish: 'save_only', output_format: {version:1,mode:'longform',aspect_ratio:'16:9'}}
+        ...(value.automation?{automation:value.automation}:{}),...(value.presentation?{presentation:value.presentation}:{}),...(value.voice_id?{voice_id:value.voice_id}:{}),...(value.font_scale?{font_scale:value.font_scale}:{}),...(value.edit_profile?{edit_profile:value.edit_profile}:{}), as_of: value.as_of, visual_mode: value.visual_mode, ...(references.length?{media_source_urls:references}:{}),...(value.reuse_job_id?{reuse_job_id:value.reuse_job_id}:{}), style: value.style, music: value.music, publish: 'save_only', output_format: {version:1,mode:'longform',aspect_ratio:'16:9'}}
 }

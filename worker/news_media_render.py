@@ -8,9 +8,11 @@ from worker.foreign_shorts_render import write_subtitles,ass_time,ass_text
 from worker.foreign_shorts_source import SourceError,digest
 
 def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False,explainer_mode=False):
+    from worker.news_motion import enabled,overlay_data,validate as validate_motion
+    motion=enabled(plan)
     assets={a['id']:a for a in plan['media_catalog']};result=[];visuals=[];previous=0;used={};last=None
     for i,(scene,edit) in enumerate(zip(plan['scenes'],plan['visual_edit'])):
-        if edit['scene']!=i+1 or not 1<=len(edit['shots'])<=5:raise SourceError('자료화면 장면 연결을 확인하세요.')
+        if edit['scene']!=i+1 or not 1<=len(edit['shots'])<=(12 if motion else 5):raise SourceError('자료화면 장면 연결을 확인하세요.')
         stop=round(timeline[i+1]['start']*fps) if i+1<len(timeline) else round(total*fps)
         frames=stop-previous;previous=stop;weights=[s.get('weight',1) for s in edit['shots']]
         if any(type(w) not in (int,float) or not math.isfinite(w) or not .5<=w<=2 for w in weights):raise SourceError('컷별 시간 가중치를 확인하세요.')
@@ -31,9 +33,12 @@ def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False,ex
             intervals.append((start,end));last=a['id']
             s={'asset_id':a['id'],'kind':a['kind'],'source_sha256':a['sha256'],'source_id':a['source_id'],'start':start,'duration':duration,'frames':f,'transition_handle':handle,'license':a['license'],'credit':a['credit']}
             if subject_mode:s.update({k:shot[k] for k in ['relation','narration_anchor','visible_subject','composition']})
+            if motion and shot.get('overlay'):
+                chart=overlay_data(plan,i,a,shot,duration);s['overlay']={**shot['overlay'],'source_sha256':chart['sha256'],'spec_sha256':chart['authored_spec_sha256']}
             shots.append(s);result.append((scene,a,s,i,n))
         visuals.append({'scene':i+1,'kind':'licensed_media','frames':frames,'duration':frames/fps,'shots':shots})
-    if explainer_mode:
+    if motion:validate_motion(plan,visuals,total)
+    elif explainer_mode:
         graphic=sum(s['duration'] for _,a,s,_,_ in result if a.get('authorship')=='source_bound_infographic/v1')
         ceremony=sum(s['duration'] for _,a,s,_,_ in result if a.get('coverage')=='ceremony')
         naval=plan.get('analysis',{}).get('visual_subject_kind','naval')=='naval'
@@ -56,6 +61,13 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
         f=s['frames']+round(s['transition_handle']*fps)
         args=['-y','-threads','1']+(['-loop','1'] if a['kind']=='image' else ['-ss',str(s['start'])])+['-i',a['file'],'-i',str(png)]
         graph=f'[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x05070c,setsar=1,fps={fps}[base];[base][1:v]overlay=0:0[out]'
+        if plan.get('presentation')=='motion_overlay_v1' and s.get('overlay'):
+            from worker.news_motion_overlay import layer
+            chart=next(x for x in plan['media_catalog'] if x['id']==s['overlay']['asset_id']);folder=directory/f'overlay-{i+1:02d}-{n+1:02d}';folder.mkdir(exist_ok=True)
+            info={**s['overlay'],'_cut_duration':s['duration'],'_credit':chart['credit']}
+            for frame_number in range(f):layer(chart['chart_spec'],info,frame_number/fps).save(folder/f'{frame_number:04d}.png')
+            args+=['-framerate','30','-i',str(folder/'%04d.png')]
+            graph=f'[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x05070c,setsar=1,fps={fps}[base];[base][2:v]overlay=0:0:format=auto[info];[info][1:v]overlay=0:0[out]'
         run(args+['-filter_complex_threads','1','-filter_complex',graph,'-map','[out]','-an','-frames:v',str(f),'-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',str(part)],cwd=directory);parts.append(part)
     display_timeline=timeline
     if settings.get('edit_profile')=='explainer_news_v1':
@@ -77,6 +89,9 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
     a=np.memmap(pcm,dtype='<i2',mode='r');b=np.memmap(decoded,dtype='<i2',mode='r');length=min(len(a),len(b));stride=max(1,length//1000000);corr=float(np.corrcoef(np.asarray(a[:length:stride],dtype=float),np.asarray(b[:length:stride],dtype=float))[0,1])
     if not math.isfinite(corr) or corr<.97 or abs(len(a)-len(b))/16000>.15:raise SourceError('확정 내레이션 보존 검증에 실패했습니다.')
     receipt={'file':str(out.resolve()),'sha256':digest(out),'audio_sha256':voice['audio_sha256'],'evidence_sha256':voice['evidence_sha256'],'settings_hash':voice['settings_hash'],'duration':total,'fps':fps,'font_scale':settings.get('font_scale',1),'edit_profile':settings['edit_profile'],'transition_seconds':transition,'full_decode_passed':True,'audio_preserved':True,'audio_correlation':corr,'visuals':visuals,'quality_notes':list(plan.get('quality_notes',[]))+['자료사진·자료영상은 원출처와 촬영 날짜를 표시하며 오늘 현장 영상으로 주장하지 않습니다.','원본 소리·음악 없이 ElevenLabs 확정 녹음, 30fps 정상 속도와 0.3초 디졸브를 사용했습니다.',('동일 원본 시간 구간의 재사용을 검사하고 각 컷의 실제 보도 대상·행동과 내레이션 연결을 검토했습니다.' if subject else '동일 원본 시간 구간 재사용과 연속 동일 자료 사용을 검사했습니다.')+' 표본 화면 검토는 전체 동작·청취 평가와 다릅니다.']}
+    if plan.get('presentation')=='motion_overlay_v1':
+        from worker.news_motion import validate as motion_metrics
+        receipt.update(presentation='motion_overlay_v1',pacing=motion_metrics(plan,visuals,total))
     (directory/'render-receipt.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2),encoding='utf-8');return receipt
 
 def captions(path,timeline,language,scale=1):

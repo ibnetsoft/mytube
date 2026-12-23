@@ -8,6 +8,9 @@ from worker.political_shorts_worker import acquire_audio
 
 def prepare_music(job,plan,voice,total,directory,runner):
     home=Path(directory)/'sound';home.mkdir(exist_ok=True);cache=home/'direction.json'
+    if job.row['settings'].get('reuse_job_id'):
+        music=job.bridge(directory,'music',reuse_parent=True,duration=total,audio_sha256=voice['audio_sha256'])
+        return music,acquire_audio(job,music,home)
     binding=fingerprint({'scenes':plan['scenes'],'audio':voice['audio_sha256'],'duration':total})
     if cache.exists():
         saved=json.loads(cache.read_text(encoding='utf-8'))
