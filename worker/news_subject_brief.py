@@ -12,8 +12,9 @@ def prepare_brief(job,sources,assets,directory,runner,run):
     binding=fingerprint({'sources':sources,'assets':assets,'settings_hash':job.row['settings_hash']})
     if cache.exists():
         old=json.loads(cache.read_text(encoding='utf-8'))
-        if old['binding']!=binding:raise SourceError('보도 대상 사전 검토의 원본 연결이 변경됐습니다.')
-        return old['review']
+        if old['binding']==binding:return old['review']
+        if job.row['settings'].get('automation')!='news_auto_v1' or job.row.get('project_id'):raise SourceError('보도 대상 사전 검토의 원본 연결이 변경됐습니다.')
+        (home/('subject-brief-history-'+old['binding'][:16]+'.json')).write_text(json.dumps(old,ensure_ascii=False,indent=2),encoding='utf-8')
     attach=Path('G:/WorkData/TestOutputs/AIRStudioNews')/job.row['id']/'attachments';attach.mkdir(parents=True,exist_ok=True)
     images=[]
     for a in assets:
@@ -34,7 +35,9 @@ def prepare_brief(job,sources,assets,directory,runner,run):
         p=attach/(a['id']+'-subject.jpg');sheet.save(p,quality=90);images.append(str(p.resolve()))
     context={'sources':sources,'settings':job.row['settings'],'assets':[{k:v for k,v in a.items() if k!='file'} for a in assets],'_local_image_paths':images}
     review=runner._stage('news-subject-'+job.row['id'],'video_toon_foreign_news_subject_brief',context,
-        'Inspect these ACTUAL source frames before narration is written. Return {usable:boolean,subject:string,observations:[string],available_events:[{asset_id:string,event:string,date:string,visible_subjects:[string]}],avoid:[string],quality_notes:[string]}. '
+        'Inspect these ACTUAL source frames before narration is written. Return {usable:boolean,subject:string,observations:[string],asset_labels:[{id:string,label:string,coverage:"underway"|"documentary"}],available_events:[{asset_id:string,event:string,date:string,visible_subjects:[string]}],avoid:[string],quality_notes:[string]}. '
+        'asset_labels are short accurate Korean screen labels (<=32 characters), naming the actual vessel/person/event and sister/baseline status when relevant. Never label a related vessel as the current reported vessel. '
+        'Only mark coverage=underway when a video actually shows a vessel moving at sea with source-event support; do not infer trials or weapon operation. Ceremony classification cannot be overridden. '
         'Find the exact news subject, not merely a city or institution nearby. Distinguish the current reported event from archival development/launch/meeting footage, with the true supplied date. '
         'Describe only visible subjects/actions and metadata. Do not infer hidden hardware, classified details, weapon construction/operation, current capability from pictures, personal motives or quotations. '
         'Identify what can be shown directly and what cannot. Do not approve generic skyline/office filler or another weapon/ship as the reported subject. This is sampled pixel review, not full-motion/audio review.')

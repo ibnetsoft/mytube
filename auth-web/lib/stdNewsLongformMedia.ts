@@ -8,12 +8,16 @@ import {newsCaptionText} from './newsCaptionText'
 const sha=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex')
 const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v
 function licensed(a:any,sources:any[]=[]){
- if(a.license==='US-GOV-PD')return a.policy_url==='https://www.dvidshub.net/about/copyright'&&a.license_notice==='PUBLIC DOMAIN'&&/^https:\/\/www\.dvidshub\.net\/video\/\d+(?:\/|$)/.test(a.page_url)&&/^https:\/\/d34w7g4gy10iej\.cloudfront\.net\/video\/\d{4}\/DOD_\d+\/[A-Za-z0-9_-]+\.mp4$/.test(a.url)&&a.credit?.startsWith('U.S. Navy')
+ if(a.license==='US-GOV-PD'){
+  const photo=/^https:\/\/www\.dvidshub\.net\/image\/(\d+)(?:\/|$)/.exec(a.page_url||'')
+  const item=photo&&a.kind==='image'&&a.acquisition==='public_dvids_photo'&&new RegExp('^https://d1ldvf68ux039x\\.cloudfront\\.net/thumbs/photos/\\d{4}/'+photo[1]+'/\\d+w_q\\d+\\.jpg$').test(a.url)
+  return a.policy_url==='https://www.dvidshub.net/about/copyright'&&a.license_notice==='PUBLIC DOMAIN'&&a.credit?.startsWith('U.S. Navy')&&(item||a.kind==='video'&&/^https:\/\/www\.dvidshub\.net\/video\/\d+(?:\/|$)/.test(a.page_url)&&/^https:\/\/d34w7g4gy10iej\.cloudfront\.net\/video\/\d{4}\/DOD_\d+\/[A-Za-z0-9_-]+\.mp4$/.test(a.url))
+ }
  if(a.license==='AIR-Studio-original'){
   if(a.authorship!=='source_bound_infographic/v1'||a.policy_url!=='air-studio:original-graphic/v1'||!a.url?.startsWith('air-studio://infographics/')||typeof a.authored_spec_json!=='string'||sha(a.authored_spec_json)!==a.authored_spec_sha256)return false
   const spec=JSON.parse(a.authored_spec_json)
-  if(JSON.stringify(canonical(spec))!==JSON.stringify(canonical(a.chart_spec))||!['bars','lengths','process'].includes(spec.kind)||!Array.isArray(spec.rows)||spec.rows.length<2||spec.rows.length>4)return false
-  return spec.rows.every((row:any)=>{const source=sources.find(s=>s.id===row.source_id);if(!source||typeof row.quote!=='string'||row.quote.length<12||row.quote.length>600||!source.text.replace(/\s/g,'').includes(row.quote.replace(/\s/g,'')))return false;if(spec.kind==='process')return typeof row.value==='string'&&row.value.length>0;const tokens=row.quote.replace(/,/g,'').match(/\d+(?:\.\d+)?/g)||[];return typeof row.value==='number'&&Number.isFinite(row.value)&&row.value>0&&tokens.includes(String(row.value))})
+  if(JSON.stringify(canonical(spec))!==JSON.stringify(canonical(a.chart_spec))||!['bars','lengths','dimensions','process'].includes(spec.kind)||!Array.isArray(spec.rows)||spec.rows.length<2||spec.rows.length>4||spec.kind==='dimensions'&&(spec.rows.length!==2||spec.unit!=='m'))return false
+  return spec.rows.every((row:any)=>{const source=sources.find(s=>s.id===row.source_id);if(!source||typeof row.quote!=='string'||row.quote.length<12||row.quote.length>600||!source.text.replace(/\s/g,'').includes(row.quote.replace(/\s/g,'')))return false;if(spec.kind==='process')return typeof row.value==='string'&&row.value.length>0;const tokens=row.quote.replace(/,/g,'').match(/\d+(?:\.\d+)?/g)||[];if(typeof row.value!=='number'||!Number.isFinite(row.value)||row.value<=0)return false;const c=row.calculation;if(c)return c.conversion==='ft_to_m'&&spec.unit==='m'&&Number.isFinite(c.input)&&Number.isInteger(c.digits)&&c.digits>=0&&c.digits<=2&&tokens.includes(String(c.input))&&/\bfeet\b|\bft\b|피트/i.test(row.quote)&&Math.abs(row.value-Number((c.input*.3048).toFixed(c.digits)))<1e-8;return tokens.includes(String(row.value))})
  }
  if(a.license==='NASA-media-guidelines')return a.policy_url==='https://www.nasa.gov/nasa-brand-center/images-and-media/'&&/^https:\/\/(assets.science.nasa.gov|images-assets.nasa.gov|science.nasa.gov|www.nasa.gov)\//.test(a.url)&&/^https:\/\/(science.nasa.gov|www.nasa.gov|images-api.nasa.gov)\//.test(a.page_url)
  if(a.license==='KOGL-1')return a.policy_url==='https://www.kogl.or.kr/info/licenseType1.do'&&/^https:\/\/nanuri.ktv.go.kr\//.test(a.page_url)&&/^https:\/\/cdnplay.g.ktv.go.kr\/Lowres\//.test(a.url)&&a.acquisition==='public_preview_no_login'&&/^[a-f0-9]{64}$/.test(a.playlist_sha256)&&/^[a-f0-9]{64}$/.test(a.transport_sha256)
@@ -69,11 +73,61 @@ export async function newsLongformMedia(input:any){
   const bytes=await downloadGcsObject({bucket:asset.metadata.gcs_bucket,objectPath:asset.metadata.gcs_path});if(sha(bytes)!==asset.metadata.sha256)throw Error('저장된 뉴스 음원 해시가 다릅니다.')
   return {project_id:project.id,asset_id:asset.id,audio_sha256:sha(bytes),timeline,audio_url:await createGcsSignedReadUrl({bucket:asset.metadata.gcs_bucket,objectPath:asset.metadata.gcs_path,expiresInMinutes:30}),evidence_sha256:j.evidence_hash,settings_hash:j.settings_hash}
  }
+ if(input.action==='visual_edit'){
+  if(j.settings.automation!=='news_auto_v1')throw Error('뉴스 전체 자동 제작의 재검수 요청을 확인하세요.')
+  const selected=await read(db.from('std_project_assets').select('metadata').eq('project_id',project.id).eq('id',project.progress_payload.tts_asset_id).single()),edit=input.edit,review=input.review
+  if(review?.method!=='actual_selected_frames/v1'||review.usable!==true||!Array.isArray(review.bad_shots)||review.bad_shots.length||!Number.isInteger(review.sample_count)||review.sample_count<1||!/^[a-f0-9]{64}$/.test(review.sample_manifest_hash||'')||review.audio_sha256!==selected.metadata.sha256||!Array.isArray(edit)||edit.length!==j.plan.scenes.length)throw Error('실제 녹음과 컷별 표본 검토가 필요합니다.')
+  for(let i=0;i<edit.length;i++){
+   const s=edit[i];if(s.scene!==i+1||!Array.isArray(s.shots)||s.shots.length<1||s.shots.length>5)throw Error('자동 재편집의 장면 구성을 확인하세요.')
+   for(const shot of s.shots){const a=j.plan.media_catalog.find((x:any)=>x.id===shot.asset_id);if(!a||!licensed(a,j.sources)||a.sampled_review?.usable!==true||!Number.isFinite(shot.start)||shot.start<0||a.kind==='video'&&!a.sampled_windows?.some((w:any)=>w.start===shot.start)||typeof shot.narration_anchor!=='string'||shot.narration_anchor.length<4||!j.plan.scenes[i].text.includes(shot.narration_anchor)||!shot.composition||!shot.visible_subject)throw Error('확정한 기사·자료 목록 안에서 재편집하세요.')}
+  }
+  const hash=sha(JSON.stringify(canonical(edit)))
+  const previous=project.progress_payload.news_visual_edit_asset_id?await read(db.from('std_project_assets').select('id,metadata').eq('project_id',project.id).eq('id',project.progress_payload.news_visual_edit_asset_id).single()):null
+  if(previous?.metadata.edit_hash===hash&&previous.metadata.audio_sha256===selected.metadata.sha256)return previous.metadata
+  const revision=(Number(previous?.metadata.revision)||0)+1,record={kind:'news_visual_edit',news_longform_job:j.id,evidence_hash:j.evidence_hash,audio_sha256:selected.metadata.sha256,edit_hash:hash,revision,edit,review},data=Buffer.from(JSON.stringify(record)),digest=sha(data),h=sha(j.id+hash+revision),id=`${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`
+  const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/news-edits/${digest}.json`,data,contentType:'application/json'})
+  if(sha(await downloadGcsObject({bucket:stored.bucket,objectPath:stored.path}))!==digest)throw Error('자동 컷 수정 이력의 저장 해시가 다릅니다.')
+  await active(input)
+  const existing=await read(db.from('std_project_assets').select('id,metadata').eq('project_id',project.id).eq('id',id).maybeSingle())
+  if(!existing)await read(db.from('std_project_assets').insert({id,project_id:project.id,asset_type:'other',status:'uploaded',file_name:`news-visual-edit-${revision}.json`,mime_type:'application/json',file_size:data.length,metadata:{...record,sha256:digest,storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path}}))
+  else if(existing.metadata.sha256!==digest)throw Error('보관한 컷 수정 이력이 변경되었습니다.')
+  const saved=await read(db.from('std_projects').update({progress_payload:{...project.progress_payload,news_visual_edit_asset_id:id}}).eq('id',project.id).eq('employee_email',j.owner_email).eq('updated_at',project.updated_at).select('id').maybeSingle())
+  if(!saved)throw Error('뉴스 프로젝트 수정본을 보존하고 컷 후보 저장을 중단했습니다.')
+  return record
+ }
+ if(input.action==='music'){
+  if(j.settings.automation!=='news_auto_v1'||j.settings.music!=='elevenlabs')throw Error('뉴스 배경음악 설정을 확인하세요.')
+  const selected=await read(db.from('std_project_assets').select('metadata').eq('project_id',project.id).eq('id',project.progress_payload.tts_asset_id).single())
+  if(selected.metadata.sha256!==input.audio_sha256||!Number.isFinite(selected.metadata.subtitle_timeline?.at(-1)?.end)||!Number.isFinite(input.duration)||Math.abs(selected.metadata.subtitle_timeline.at(-1).end-input.duration)>.2)throw Error('배경음악과 실제 뉴스 녹음의 연결이 다릅니다.')
+  const duration=Math.min(600,input.duration),binding=sha(JSON.stringify(canonical({job:j.id,evidence:j.evidence_hash,audio:input.audio_sha256,prompt:input.prompt,duration,provider:'elevenlabs'})))
+  let asset=project.progress_payload.news_bgm_asset_id?await read(db.from('std_project_assets').select('*').eq('id',project.progress_payload.news_bgm_asset_id).eq('project_id',project.id).maybeSingle()):null
+  if(asset&&asset.metadata?.binding!==binding)throw Error('선택한 뉴스 배경음악이 변경되었습니다.')
+  if(!asset){
+   const {generateNewsMusic}=await import('./newsGeneratedMusic'),generated=await generateNewsMusic({jobId:j.id,prompt:input.prompt,duration,binding},()=>active(input))
+   const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/news-bgm/${generated.record.sha256}.mp3`,data:generated.bytes,contentType:'audio/mpeg'})
+   if(sha(await downloadGcsObject({bucket:stored.bucket,objectPath:stored.path}))!==generated.record.sha256)throw Error('뉴스 음악 저장소 재조회 해시가 다릅니다.')
+   await active(input);const h=sha(j.id+'bgm'+binding),id=`${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`
+   asset={id,project_id:project.id,asset_type:'other',status:'uploaded',file_name:'news-bgm.mp3',mime_type:'audio/mpeg',file_size:generated.bytes.length,metadata:{kind:'news_generated_bgm',audio_role:'bgm',provider:'elevenlabs',model_id:generated.record.model_id,binding,sha256:generated.record.sha256,duration_seconds:duration,source_audio_sha256:input.audio_sha256,evidence_sha256:j.evidence_hash,storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path,prompt:input.prompt}}
+   await read(db.from('std_project_assets').upsert(asset,{onConflict:'id'}))
+   const saved=await read(db.from('std_projects').update({progress_payload:{...project.progress_payload,news_bgm_asset_id:id}}).eq('id',project.id).eq('employee_email',j.owner_email).eq('updated_at',project.updated_at).select('id').maybeSingle())
+   if(!saved)throw Error('뉴스 프로젝트가 변경되어 음악 후보를 보존했습니다.')
+  }
+  return {project_id:project.id,asset_id:asset.id,audio_sha256:asset.metadata.sha256,duration_seconds:asset.metadata.duration_seconds,binding,audio_url:await createGcsSignedReadUrl({bucket:asset.metadata.gcs_bucket,objectPath:asset.metadata.gcs_path,expiresInMinutes:30})}
+ }
  if(input.action!=='finish')throw Error('뉴스 롱폼 미디어 요청을 확인하세요.')
  const r=input.receipt,bytes=fs.readFileSync(r.file)
  if(r.full_decode_passed!==true||r.audio_preserved!==true||sha(bytes)!==r.sha256||r.evidence_sha256!==j.evidence_hash||r.settings_hash!==j.settings_hash||!Array.isArray(r.quality_notes)||!Array.isArray(r.visuals)||r.visuals.length!==doc.structure.scenes.length)throw Error('뉴스 출력 파일·자료·설정 검증을 확인하세요.')
  const audio=await read(db.from('std_project_assets').select('metadata').eq('id',project.progress_payload.tts_asset_id).eq('project_id',project.id).single())
  if(audio.metadata.sha256!==r.audio_sha256)throw Error('선택한 뉴스 녹음이 변경되었습니다.')
+ let autoEdit:any=null
+ if(j.settings.automation==='news_auto_v1'){
+  const selected=await read(db.from('std_project_assets').select('metadata').eq('project_id',project.id).eq('id',project.progress_payload.news_visual_edit_asset_id).single());autoEdit=selected?.metadata
+  if(autoEdit?.kind!=='news_visual_edit'||autoEdit.news_longform_job!==j.id||autoEdit.evidence_hash!==j.evidence_hash||autoEdit.audio_sha256!==r.audio_sha256||autoEdit.edit_hash!==r.visual_edit_hash||autoEdit.review?.usable!==true||r.automation_review?.method!=='actual_selected_frames/v1'||r.automation_review.usable!==true||!Array.isArray(r.automation_review.bad_shots)||r.automation_review.bad_shots.length||r.automation_review.audio_sha256!==r.audio_sha256||r.automation_review.full_decode_passed!==true||r.automation_review.output_sha256!==r.sha256)throw Error('실제 녹음·자동 재검수·최종 출력의 연결을 확인하세요.')
+ }
+ if(j.settings.music==='elevenlabs'){
+  const music=await read(db.from('std_project_assets').select('metadata').eq('project_id',project.id).eq('id',project.progress_payload.news_bgm_asset_id).single()),mix=r.sound_mix
+  if(music.metadata?.kind!=='news_generated_bgm'||music.metadata.provider!=='elevenlabs'||mix?.music_asset_id!==project.progress_payload.news_bgm_asset_id||mix.music_sha256!==music.metadata.sha256||mix.narration_sha256!==r.audio_sha256||mix.full_decode_passed!==true||!Number.isFinite(mix.reference_correlation)||mix.reference_correlation<.97||!/^[a-f0-9]{64}$/.test(mix.full_mix_sha256||''))throw Error('ElevenLabs 음악과 최종 믹싱 검증을 확인하세요.')
+ }
  const info=foreignMp4Info(bytes,'landscape');if(info.duration_seconds>5400||Math.abs(info.duration_seconds-r.duration)>.15)throw Error('뉴스 최종 영상의 실제 길이를 확인하세요.')
  if(info.duration_seconds<j.settings.target_seconds*.9||info.duration_seconds>j.settings.target_seconds*1.1)throw Error('실제 녹음 길이가 목표 분량의 허용 범위(±10%)를 벗어났습니다. 녹음·출력 후보를 보존했으니 기사 근거와 분량을 확인하세요.')
  for(const v of r.visuals){
@@ -97,7 +151,7 @@ export async function newsLongformMedia(input:any){
  }
  if(['subject_news_v1','explainer_news_v1'].includes(j.settings.edit_profile)){
   for(let i=0;i<r.visuals.length;i++){
-   const shots=r.visuals[i].shots,selected=j.plan.visual_edit?.[i]?.shots
+   const shots=r.visuals[i].shots,selected=(autoEdit?.edit||j.plan.visual_edit)?.[i]?.shots
    if(!Array.isArray(selected)||shots.length!==selected.length)throw Error('확정한 기사·자료화면 연결이 다릅니다.')
    const text=doc.structure.scenes[i].scene_text
    for(let n=0;n<shots.length;n++){
@@ -108,7 +162,8 @@ export async function newsLongformMedia(input:any){
  }
  if(j.settings.edit_profile==='explainer_news_v1'){
   const all=r.visuals.flatMap((v:any)=>v.shots),catalog=new Map<string,any>((j.plan.media_catalog||[]).map((a:any)=>[a.id,a])),graphics=all.filter((s:any)=>catalog.get(s.asset_id)?.authorship==='source_bound_infographic/v1'),ceremony=all.filter((s:any)=>catalog.get(s.asset_id)?.coverage==='ceremony'),seconds=graphics.reduce((n:number,s:any)=>n+s.duration,0)
-  if(seconds/info.duration_seconds<.25||seconds/info.duration_seconds>.60||ceremony.reduce((n:number,s:any)=>n+s.duration,0)/info.duration_seconds>.1001||!all.some((s:any)=>catalog.get(s.asset_id)?.coverage==='underway'))throw Error('실제 항해 화면과 원문 데이터 인포그래픽을 교차해 구성하세요.')
+  const naval=j.plan.analysis?.visual_subject_kind!=='general'
+  if(seconds/info.duration_seconds<.25||seconds/info.duration_seconds>.60||ceremony.reduce((n:number,s:any)=>n+s.duration,0)/info.duration_seconds>.1001||!all.some((s:any)=>naval?catalog.get(s.asset_id)?.coverage==='underway':catalog.get(s.asset_id)?.authorship!=='source_bound_infographic/v1'))throw Error('실제 대상 화면과 원문 데이터 인포그래픽을 교차해 구성하세요.')
   for(let i=0;i<r.visuals.length;i++)for(const s of r.visuals[i].shots){const a=catalog.get(s.asset_id);if((a?.authorship==='source_bound_infographic/v1')!==(s.relation==='data_explanation')||a?.chart_scene&&a.chart_scene!==i+1)throw Error('설명과 실제 그래프 연결이 다릅니다.')}
  }
  const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/news-longform/${r.sha256}.mp4`,data:bytes,contentType:'video/mp4'})
@@ -119,6 +174,8 @@ export async function newsLongformMedia(input:any){
  const originals=new Set((j.plan.media_catalog||[]).filter((a:any)=>a.authorship==='source_bound_infographic/v1').map((a:any)=>a.id))
  const output={infographic_shots:shots.filter((s:any)=>originals.has(s.asset_id)).length,infographic_seconds:shots.filter((s:any)=>originals.has(s.asset_id)).reduce((n:number,s:any)=>n+s.duration,0),fps:r.fps||24,font_scale:r.font_scale||1,voice_id:doc.voice_id,edit_profile:r.edit_profile||'legacy',project_id:project.id,asset_id:id,title:project.title,duration:info.duration_seconds,public_video_scenes:r.visuals.filter((v:any)=>v.kind==='public_video').length,graphic_scenes:r.visuals.filter((v:any)=>v.kind==='graphic').length,media_scenes:r.visuals.filter((v:any)=>v.kind==='licensed_media').length,video_shots:shots.filter((s:any)=>s.kind==='video'&&!originals.has(s.asset_id)).length,photo_shots:shots.filter((s:any)=>s.kind==='image').length,media_credits:(j.plan.media_catalog||[]).map(({id,credit,page_url,policy_url,license}:any)=>({id,credit,page_url,policy_url,license})),sources:j.sources.map((s:any)=>({id:s.id,url:s.url,title:s.title,published_at:s.published_at,license:s.license}))}
  const metadata={kind:'news_longform_final',news_longform_job:j.id,evidence_sha256:j.evidence_hash,settings_hash:j.settings_hash,audio_sha256:r.audio_sha256,sha256:r.sha256,full_decode_passed:true,fps:r.fps||24,font_scale:r.font_scale||1,voice_id:doc.voice_id,edit_profile:r.edit_profile||'legacy',duration_seconds:info.duration_seconds,width:info.width,height:info.height,storage_provider:'gcs',gcs_bucket:stored.bucket,gcs_path:stored.path,visuals:r.visuals,sources:output.sources,review:{method:'source_claim_review_and_recording_clock',perceptual_audio_review:'not_performed',quality_notes:r.quality_notes}}
+ Object.assign(output,{automation:j.settings.automation||null,music:j.settings.music,music_asset_id:project.progress_payload.news_bgm_asset_id||null,visual_edit_revision:autoEdit?.revision||null})
+ Object.assign(metadata,{sound_mix:r.sound_mix||null,automation_review:r.automation_review||null,visual_edit_hash:autoEdit?.edit_hash||null})
  const ok=await read(db.rpc('std_news_longform_commit',{p_id:j.id,p_lease:j.lease_token,p_project_revision:project.updated_at,p_asset:{id,asset_type:'video',file_name:'news-longform.mp4',mime_type:'video/mp4',file_size:bytes.length,metadata},p_output:output}))
  if(ok!==true)throw Error('저장 중 뉴스 작업 또는 웹 프로젝트가 변경되었습니다. 출력 후보를 보존했습니다.')
  return output

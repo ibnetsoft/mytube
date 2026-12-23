@@ -7,9 +7,11 @@ from bs4 import BeautifulSoup
 from worker.public_product_source import ProductSourceError,_address,_connection,public_url
 POLICY='https://www.dvidshub.net/about/copyright'
 HOST='d34w7g4gy10iej.cloudfront.net'
+
 def candidates(html,url,source_id):
+    if re.match(r'^https://www\.dvidshub\.net/image/\d+(?:/|$)',url):return photo_candidates(html,url,source_id)
     if not re.match(r'^https://www\.dvidshub\.net/video/\d+(?:/|$)',url):return []
-    soup=BeautifulSoup(html,'html.parser');notice=soup.select_one('h4.public-domain');title=soup.h1
+    soup=BeautifulSoup(html,'html.parser');notice=next((n for n in soup.select('h4.public-domain') if n.get_text(' ',strip=True)=='PUBLIC DOMAIN'),None);title=soup.h1
     if not notice or 'PUBLIC DOMAIN' not in notice.get_text() or not title:return []
     text=soup.get_text(' ',strip=True)
     # An item badge alone is insufficient for courtesy/private imagery.
@@ -24,6 +26,17 @@ def candidates(html,url,source_id):
         result.append({'url':u,'page_url':url,'source_id':source_id,'kind':'video','description':text[-18000:],'credit':'U.S. Navy / '+(author[1] if author else 'DVIDS'),'license':'US-GOV-PD','license_notice':'PUBLIC DOMAIN','policy_url':POLICY,'page_sha256':hashlib.sha256(html.encode()).hexdigest(),'date':date,'depiction':'archive_video','event_label':title.get_text(' ',strip=True)[:55],'acquisition':'public_dvids_player','coverage':'underway' if re.search(r'depart|underway|transit',title.get_text(),re.I) else 'documentary'})
         break
     return result
+
+def photo_candidates(html,url,source_id):
+    item=re.match(r'^https://www\.dvidshub\.net/image/(\d+)(?:/|$)',url)
+    if not item:return []
+    soup=BeautifulSoup(html,'html.parser');notice=next((n for n in soup.select('h4.public-domain') if n.get_text(' ',strip=True)=='PUBLIC DOMAIN'),None);image=soup.select_one('meta[property="og:image"]');title=soup.h1;text=soup.get_text(' ',strip=True)
+    author=re.search(r'U\.S\. Navy [Pp]hoto by\s+([^)]{3,160})\)',text)
+    if not notice or 'PUBLIC DOMAIN' not in notice.get_text() or not title or not image or not author:return []
+    media=image.get('content','');p=urlsplit(media)
+    if p.scheme!='https' or p.hostname!='d1ldvf68ux039x.cloudfront.net' or not re.fullmatch(r'/thumbs/photos/\d{4}/'+item[1]+r'/\d+w_q\d+\.jpg',p.path) or p.query:return []
+    taken=re.search(r'Date Taken:\s*(\d\d)\.(\d\d)\.(\d{4})',text);date='-'.join([taken[3],taken[1],taken[2]]) if taken else ''
+    return [{'url':media,'page_url':url,'source_id':source_id,'kind':'image','description':text[-18000:],'credit':'U.S. Navy / '+author[1]+' · DVIDS','license':'US-GOV-PD','license_notice':'PUBLIC DOMAIN','policy_url':POLICY,'page_sha256':hashlib.sha256(html.encode()).hexdigest(),'date':date,'depiction':'archive_photo','event_label':title.get_text(' ',strip=True)[:55],'acquisition':'public_dvids_photo','coverage':'documentary'}]
 def download(candidate):
     u=public_url(candidate['url']);p=urlsplit(u)
     if p.scheme!='https' or p.hostname!=HOST or not re.fullmatch(r'/video/\d{4}/DOD_\d+/[A-Za-z0-9_-]+\.mp4',p.path) or p.query:raise ProductSourceError('공개 DVIDS 원본 주소를 확인하세요.')

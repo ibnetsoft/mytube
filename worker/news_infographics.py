@@ -11,9 +11,11 @@ CONTRACT=Path(__file__).resolve().parents[1]/'docs/NEWS_EXPLAINER_CONTRACT.md'
 LICENSE='AIR-Studio-original'
 def validate_spec(spec,sources):
     by={s['id']:s for s in sources}
-    if not isinstance(spec,dict) or spec.get('kind') not in ('bars','lengths','process') or not isinstance(spec.get('title'),str) or not 1<=len(spec['title'])<=44:raise SourceError('인포그래픽 유형·제목을 확인하세요.')
+    if not isinstance(spec,dict) or spec.get('kind') not in ('bars','lengths','dimensions','process') or not isinstance(spec.get('title'),str) or not 1<=len(spec['title'])<=44:raise SourceError('인포그래픽 유형·제목을 확인하세요.')
     rows=spec.get('rows',[])
     if not 2<=len(rows)<=4:raise SourceError('인포그래픽은 근거가 있는 2~4개 항목이 필요합니다.')
+    if spec['kind']=='dimensions' and (len(rows)!=2 or spec.get('unit')!='m'):raise SourceError('치수 도식은 같은 m 단위의 길이·폭 두 항목이 필요합니다.')
+    if spec['kind']=='dimensions' and any(len(str(r.get('label','')))>8 for r in rows):raise SourceError('치수 도식의 항목 이름을 짧게 쓰세요.')
     if len(spec.get('note',''))>90:raise SourceError('인포그래픽 주석이 너무 깁니다.')
     if spec['kind']!='process' and (not isinstance(spec.get('unit'),str) or not 1<=len(spec['unit'])<=12):raise SourceError('그래프 단위가 필요합니다.')
     for row in rows:
@@ -25,7 +27,11 @@ def validate_spec(spec,sources):
         else:
             value=row.get('value')
             if type(value) not in (int,float) or not math.isfinite(value) or value<=0:raise SourceError('유효한 그래프 수치가 필요합니다.')
-            if not re.search(r'(?<![\d.])'+re.escape(f'{value:g}')+r'(?![\d.])',quote.replace(',','')):raise SourceError('그래프 수치가 인용 원문에 없습니다. 임의 점수·비율을 만들지 마세요.')
+            numeric=lambda n:bool(re.search(r'(?<![\d.])'+re.escape(f'{n:g}')+r'(?![\d.])',quote.replace(',','')))
+            conversion=row.get('calculation')
+            if conversion:
+                if not isinstance(conversion,dict) or conversion.get('conversion')!='ft_to_m' or spec['unit']!='m' or type(conversion.get('input')) not in (int,float) or not math.isfinite(conversion['input']) or type(conversion.get('digits')) is not int or not 0<=conversion['digits']<=2 or not numeric(conversion['input']) or not re.search(r'\bfeet\b|\bft\b|피트',quote,re.I) or not re.search(r'피트|feet|\bft\b',spec.get('note',''),re.I) or abs(value-round(conversion['input']*.3048,conversion['digits']))>1e-8:raise SourceError('그래프의 원문 단위 환산·반올림 근거가 다릅니다.')
+            elif not numeric(value):raise SourceError('그래프 수치가 인용 원문에 없습니다. 임의 점수·비율을 만들지 마세요.')
     return spec
 
 def validate_analysis(plan,sources):
@@ -34,7 +40,7 @@ def validate_analysis(plan,sources):
     comparisons=analysis.get('comparisons',[])
     if not isinstance(comparisons,list) or len(comparisons)<2 or any(not c.get('basis') or not c.get('source_ids') or not set(c['source_ids'])<=ids for c in comparisons):raise SourceError('기존 기준·관련 외부 사례와 비교할 근거가 필요합니다.')
     specs=[s['infographic'] for s in plan['scenes'] if s.get('infographic')]
-    if len(specs)<2 or not any(s.get('kind') in ('bars','lengths') for s in specs):raise SourceError('수치 그래프와 설명 도식을 실제 영상에 교차 배치해야 합니다.')
+    if len(specs)<2 or not any(s.get('kind') in ('bars','lengths','dimensions') for s in specs):raise SourceError('수치 그래프와 설명 도식을 실제 영상에 교차 배치해야 합니다.')
     for spec in specs:validate_spec(spec,sources)
 
 def frame(spec,progress):
@@ -42,7 +48,13 @@ def frame(spec,progress):
     for x in range(80,1880,80):d.line((x,290,x,730),fill='#112839',width=1)
     d.text((82,215),spec['title'],font=font(55,'ko'),fill='white')
     rows=spec['rows'];step=138 if len(rows)<=3 else 108;y0=345
-    if spec['kind']!='process':
+    if spec['kind']=='dimensions':
+        length,beam=[float(r['value']) for r in rows];scale=min(1080/length,300/beam);target=length*scale;w=target*progress;h=beam*scale
+        d.rounded_rectangle((420,440,420+max(1,w),440+h),radius=min(30,max(1,w/2)),fill='#16475a',outline=colors[0],width=5)
+        d.line((420,385,420+target,385),fill=colors[0],width=4);d.line((1555,440,1555,440+h),fill=colors[1],width=4)
+        d.text((650,305),f"{rows[0]['label']} {length:g}m",font=font(54,'ko'),fill=colors[0]);d.text((1575,450),rows[1]['label'],font=font(36,'ko'),fill=colors[1]);d.text((1575,505),f'{beam:g}m',font=font(46,'ko'),fill=colors[1])
+        d.text((430,690),'공개 제원에 따른 비례 도식',font=font(29,'ko'),fill='#b6cddd')
+    elif spec['kind']!='process':
         highest=max(float(r['value']) for r in rows);axis=math.ceil(highest/20)*20
         x0=500;width=1120
         for tick in range(5):

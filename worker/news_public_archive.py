@@ -86,7 +86,7 @@ def download_preview(candidate,path,ffmpeg,check=lambda:None):
         if line.startswith('#EXTINF:'):duration=float(line.split(':')[1].split(',')[0])
         elif line and not line.startswith('#'):
             if duration is None or not 0<duration<=20:raise ProductSourceError('공개 미리보기 구간 형식 오류')
-            if clock+duration>270:break
+            if clock+duration>min(270,candidate.get('max_preview_seconds',270)):break
             items.append(urljoin(base,line));clock+=duration;duration=None
     if not items or len(items)>180:raise ProductSourceError('미리보기 구간 수를 확인하세요.')
     ts=path.with_suffix('.ts');size=0;sha=hashlib.sha256()

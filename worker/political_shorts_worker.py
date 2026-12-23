@@ -71,6 +71,9 @@ def execute(job,home=None,runner=None):
     if shutil.disk_usage(directory).free<1024**3:raise SourceError('뉴스 제작 드라이브의 여유 공간이 1GB 미만입니다.')
     from worker.codex_content_runner import CodexStagedContentRunner
     runner=runner or CodexStagedContentRunner();runner.cancel_check=job.check
+    if job.contract=='news_longform/v1' and job.row['settings'].get('automation')=='news_auto_v1':
+        from worker.news_auto_pipeline import execute as auto_execute
+        return auto_execute(job,directory,runner)
     ffmpeg=ffmpeg_path();run=lambda args,**kw:job.process([ffmpeg,'-hide_banner',*args],**kw)
     settings=job.row['settings']
     if settings.get('contract')!=job.contract or settings.get('publish')!='save_only' or settings.get('music')!='none':raise SourceError('확정 뉴스 제작 설정을 확인하세요.')
@@ -115,10 +118,12 @@ def once(identity=None,home=None,store=None,job_class=PoliticalJob):
         try:job.checkpoint(state='cancelled',detail='취소 확인 완료 · 자료·녹음·이전 결과 보존')
         except Exception:pass
     except Exception as exc:
-        message=str(exc) if isinstance(exc,SourceError) else '정치 뉴스 현재 단계 처리 실패 ('+type(exc).__name__+'). 연결·실행 기록을 확인하세요.'
+        label='뉴스 롱폼' if job.contract=='news_longform/v1' else '정치 뉴스'
+        message=str(exc) if isinstance(exc,SourceError) else label+' 현재 단계 처리 실패 ('+type(exc).__name__+'). 연결·실행 기록을 확인하세요.'
+        if job.contract=='news_longform/v1':save(Path(home or ROOT/'output'/job.output_family)/row['id']/'qa'/'execution-failure.json',{'stage':job.row.get('stage'),'error_type':type(exc).__name__,'message':message,'completed':False})
         try:job.checkpoint(state='failed',detail=message[:1000])
         except Exception:pass
-        print('Political Shorts failed:',row['id'],message,flush=True)
+        print(label+' failed:',row['id'],message,flush=True)
     finally:job.finished.set();thread.join(timeout=3)
     return True
 

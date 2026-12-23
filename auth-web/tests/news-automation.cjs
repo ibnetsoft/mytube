@@ -1,0 +1,40 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),{randomUUID}=require('node:crypto'),rt=require('../../scripts/std_web_runtime.cjs')
+test('one URL resolves the complete automatic defaults while legacy jobs preserve no music',()=>{
+ const settings=rt.load('newsLongform').newsLongformSettings({automation:'news_auto_v1',source_urls:['https://news.example.org/a']})
+ assert.equal(settings.target_seconds,120);assert.equal(settings.language,'ko');assert.equal(settings.voice_id,'aiUUgjHa4mpHf6UenZuf');assert.equal(settings.music,'elevenlabs');assert.equal(settings.edit_profile,'explainer_news_v1');assert.equal(settings.publish,'save_only')
+ assert.throws(()=>rt.load('newsLongform').newsLongformSettings({...settings,automation:'invalid'}));assert.throws(()=>rt.load('newsLongform').newsLongformSettings({...settings,visual_mode:'graphics'}))
+})
+test('paid music generation is durable: reuse bytes, stop unknown outcomes and check cancellation',async()=>{
+ const output={},file=path.resolve(__dirname,'../lib/newsGeneratedMusic.ts'),code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText
+ new Function('exports','require',code)(output,id=>id==='./elevenLabsKeys'?{async getConfiguredElevenLabsKeys(){return ['test-only-key']}}:require(id))
+ const root='G:/WorkData/TestOutputs/news-automation-tests/'+randomUUID();fs.mkdirSync(root,{recursive:true});const priorRoot=process.env.AIR_NEWS_OUTPUT_ROOT,priorFetch=global.fetch;process.env.AIR_NEWS_OUTPUT_ROOT=root;let requests=0,checks=0
+ try{
+  global.fetch=async()=>{requests++;return new Response(Buffer.alloc(2048,7),{headers:{'content-type':'audio/mpeg'}})}
+  const input={jobId:randomUUID(),binding:'source-and-recording',prompt:'Original restrained instrumental news background music.',duration:120}
+  const first=await output.generateNewsMusic(input,async()=>checks++),second=await output.generateNewsMusic(input,async()=>checks++);assert.equal(requests,1);assert.deepEqual(first.bytes,second.bytes);assert.ok(checks>=3)
+  await assert.rejects(()=>output.generateNewsMusic({...input,binding:'changed'},async()=>{}),/연결/)
+  const stopped={...input,jobId:randomUUID()};await assert.rejects(()=>output.generateNewsMusic(stopped,async()=>{throw Error('cancelled')}),/cancelled/);assert.equal(requests,1)
+  global.fetch=async()=>{requests++;throw Error('network outcome unknown')};const unknown={...input,jobId:randomUUID()};await assert.rejects(()=>output.generateNewsMusic(unknown,async()=>{}),/unknown/);await assert.rejects(()=>output.generateNewsMusic(unknown,async()=>{}),/중복/);assert.equal(requests,2)
+ }finally{global.fetch=priorFetch;if(priorRoot===undefined)delete process.env.AIR_NEWS_OUTPUT_ROOT;else process.env.AIR_NEWS_OUTPUT_ROOT=priorRoot}
+})
+
+test('owner-bound bridge saves immutable cut versions and generated music without changing narration',async()=>{
+ const {createHash}=require('node:crypto'),sha=v=>createHash('sha256').update(v).digest('hex'),assets=new Map(),files=new Map();let generated=0,revision=0
+ const text='실제 기사 근거에 맞춰 함정을 비교합니다.',voiceSha='a'.repeat(64),scene={scene_text:text,news_graphic:{},citations:[]},doc={script:'immutable',voice_id:'Mina',tts_speed:1,tts_model_id:'model',render_settings:{},subtitles:Array.from({length:6},()=>({text,voice_id:'Mina'})),structure:{scenes:Array.from({length:6},()=>scene)}}
+ const media={id:'sea',kind:'video',sha256:'b'.repeat(64),license:'NASA-media-guidelines',url:'https://assets.science.nasa.gov/sea.mp4',page_url:'https://science.nasa.gov/example/',policy_url:'https://www.nasa.gov/nasa-brand-center/images-and-media/',credit:'NASA',sampled_review:{usable:true},full_decode_passed:true,sampled_windows:[{start:0,end:20}]}
+ const job={id:randomUUID(),owner_email:'owner@example.org',state:'running',lease_token:'lease',lease_until:new Date(Date.now()+60000).toISOString(),project_id:'project',settings:{automation:'news_auto_v1',music:'elevenlabs'},evidence_hash:'c'.repeat(64),document:doc,plan:{scenes:Array.from({length:6},()=>({text})),media_catalog:[media]}}
+ const originalPlan=JSON.stringify(job.plan),project={id:'project',employee_email:job.owner_email,status:'in_progress',updated_at:'r0',project_payload:structuredClone(doc),progress_payload:{tts_asset_id:'voice'}}
+ assets.set('voice',{id:'voice',project_id:'project',metadata:{sha256:voiceSha,subtitle_timeline:Array.from({length:6},(_,i)=>({text,start:i*20,end:(i+1)*20}))}})
+ const db={from(table){let filters=[],action='',value;const q={eq(k,v){filters.push([k,v]);return q},select(){return q},order(){return q},limit(){return q},single(){return q},maybeSingle(){return q},insert(v){action='insert';value=v;return q},upsert(v){action='insert';value=v;return q},update(v){action='update';value=v;return q},then(resolve){let data,error=null;if(table==='std_projects'&&action==='update'){if(filters.some(([k,v])=>project[k]!==v))data=null;else{Object.assign(project,value,{updated_at:'r'+(++revision)});data={id:project.id}}}else if(table==='std_project_assets'&&action==='insert'){assets.set(value.id,structuredClone(value));data=value}else if(table==='std_news_longform_jobs')data=job;else if(table==='std_projects')data=project;else if(table==='std_project_scenes')data=doc.structure.scenes.map((s,i)=>({scene_number:i+1,scene_text:s.scene_text,metadata:{citations:s.citations,news_graphic:s.news_graphic}}));else data=assets.get(filters.find(([k])=>k==='id')?.[1])||null;return Promise.resolve({data:structuredClone(data),error}).then(resolve)}};return q}}
+ const dependencies={'./supabaseAdmin':{supabaseAdmin:db},'./stdTtsGenerate':{runTts(){throw Error('Must not regenerate narration')}},'./gcsStorage':{async uploadGcsBuffer(v){files.set(v.objectPath,v.data);return {bucket:'test',path:v.objectPath}},async downloadGcsObject(v){return files.get(v.objectPath)},async createGcsSignedReadUrl(){return 'https://storage.googleapis.com/test/music.mp3'}},'./newsGeneratedMusic':{async generateNewsMusic(input,check){await check();generated++;const bytes=Buffer.alloc(2000,8);return {bytes,record:{sha256:sha(bytes),model_id:'music_v2_5'}}}}}
+ const output={},code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../lib/stdNewsLongformMedia.ts'),'utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText
+ new Function('exports','require',code)(output,id=>dependencies[id]||(id.startsWith('./')?rt.load(id.slice(2)):require(id)))
+ const base={job_id:job.id,lease_token:'lease'},edit=Array.from({length:6},(_,i)=>({scene:i+1,shots:[{asset_id:'sea',start:0,weight:1,relation:'comparison_subject',narration_anchor:'함정을 비교합니다',visible_subject:'실제 함정',composition:'검토한 전경',reason:'기사 비교'}]})),review={method:'actual_selected_frames/v1',usable:true,bad_shots:[],sample_count:42,sample_manifest_hash:'d'.repeat(64),audio_sha256:voiceSha}
+ await assert.rejects(()=>output.newsLongformMedia({...base,action:'visual_edit',edit,review:{...review,bad_shots:[{reason:'misidentified vessel'}]}}),/검토/)
+ const first=await output.newsLongformMedia({...base,action:'visual_edit',edit,review});assert.equal(first.revision,1)
+ const same=await output.newsLongformMedia({...base,action:'visual_edit',edit,review});assert.equal(same.revision,1)
+ const changed=structuredClone(edit);changed[0].shots[0].weight=1.1;assert.equal((await output.newsLongformMedia({...base,action:'visual_edit',edit:changed,review})).revision,2)
+ assert.equal(JSON.stringify(job.plan),originalPlan);assert.equal(project.project_payload.script,'immutable')
+ const music={...base,action:'music',duration:120,audio_sha256:voiceSha,prompt:'Original instrumental broadcast news background music.'};await output.newsLongformMedia(music);await output.newsLongformMedia(music);assert.equal(generated,1);assert.ok(project.progress_payload.news_bgm_asset_id)
+ project.project_payload.script='user edit';await assert.rejects(()=>output.newsLongformMedia(music),/수정본/);project.project_payload.script='immutable';job.cancel_requested=true;await assert.rejects(()=>output.newsLongformMedia(music),/취소/)
+})

@@ -3,6 +3,8 @@
 ## News explanation and visual defaults — user direction 2026-12-23
 
 - For new news videos, follow `docs/NEWS_EXPLAINER_CONTRACT.md`: research beyond the submitted article, verify meaningful baseline/external comparisons, interleave actual subject/underway/test/equipment footage with sourced data graphics, and limit ceremonies. Separate numeric screen dates from Korean voice pronunciation. Apply this as the default without making the user repeat the feedback. Preserve previous completed versions.
+- Korean news narration follows `docs/NEWS_NARRATION_STYLE.md`: report facts with a real subject or natural source attribution; do not narrate evidence-audit phrasing such as “the handover announcement confirms the installation.” Check spoken style as well as factual support before TTS.
+- New single-URL news production follows `docs/NEWS_URL_AUTOMATION.md`: run research-gap repair, copy editing, actual-clock clip/output review and source-frozen cut revisions, ElevenLabs music generation and speech-first ducked mixing in the owned worker. Validate fresh one-URL jobs without operator-seeded plans/media/timecodes before claiming end-to-end automation. The user's 2026-12-23 request authorizes these automatic stages after the production start action.
 
 ## AIR Studio web chat knowledge (2026-12-11)
 

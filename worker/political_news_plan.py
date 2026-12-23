@@ -15,7 +15,7 @@ def validate_plan(plan,sources,settings):
             if not isinstance(s.get(field),str) or not 1<=len(s[field].strip())<=limit:raise SourceError('장면별 설명·제목을 확인하세요.')
         if settings['language']=='ko' and not re.search('[가-힣]',s['text']):raise SourceError('한국어 설명이 필요합니다.')
         if settings['language']=='ja' and not re.search('[ぁ-ゟ゠-ヿ一-鿿]',s['text']):raise SourceError('일본어 설명이 필요합니다.')
-        if s.get('graphic') not in ('briefing','timeline','compare'):raise SourceError('지원하는 정보 그래픽을 선택하세요.')
+        if s.get('graphic') not in ('briefing','timeline','compare'):raise SourceError('scene.graphic은 briefing/timeline/compare 중 하나여야 합니다. 차트 종류는 scene.infographic.kind에만 쓰세요.')
         if not isinstance(s.get('points'),list) or not 1<=len(s['points'])<=3 or any(not isinstance(p,str) or not 1<=len(p)<=65 for p in s['points']):raise SourceError('읽을 수 있는 그래픽 항목 1~3개가 필요합니다.')
         if not isinstance(s.get('citations'),list) or not 1<=len(s['citations'])<=3:raise SourceError('모든 뉴스 장면에 원문 근거가 필요합니다.')
         for c in s['citations']:
