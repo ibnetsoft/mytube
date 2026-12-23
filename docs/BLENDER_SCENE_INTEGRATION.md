@@ -1,10 +1,32 @@
 # Blender scene production
 
-The STD image/video workspace offers **블렌더 · 제품 소개와 설명 그래픽 제작**.
-This first version renders product-photo cards and numeric bar charts with a
-fixed camera or a small push-in. It preserves the uploaded photograph, supplied
-numbers and exact recorded scene clock. Maximum 15 seconds, 24 fps, 1280×720 or
-720×1280. Blender saves an editable `scene.blend` alongside each render attempt.
+Open **영상 → 블렌더 · 대본 3D 연출과 제품·그래프 영상**. The default
+**일반 영상 · 대본 3D 연출** uses the scene's finalized script and timing.
+Select one scene or a consecutive range of up to eight. Each request has its
+own job and review. Earlier requests stay queued if a later request fails.
+The optional note applies to each selected scene. Review the intent, timed shot
+descriptions and actual MP4 before adoption. Users can still choose product
+photos or bar charts with their previous 15-second limit.
+
+## Script-driven scenes
+
+The server checks the recording and subtitle identity, reads actual timed lines
+and falls back to saved scene text for intervals without words. Two adjacent
+script excerpts provide context. The client cannot set the source, paths,
+camera plan or duration. The scene uses 2–1440 frames at 24 fps, 1280×720 or
+720×1280. No uploaded picture or separate generated audio is required.
+
+GPT-6.3 Astra sets the scene, light, objects, transform keyframes and up to
+eight camera shots using the recorded frame numbers. A local validator enforces
+strict keys, finite values, bounds, increasing timelines and subject motion.
+One regeneration is allowed for an invalid plan. The trusted Blender program
+builds original stylized meshes, animates joints, wheels and wings, and keys a
+perspective camera for every frame. Blender saves an editable `scene.blend`
+and the detailed plan locally. The web receives shot summaries and the MP4.
+This is a limited procedural 3D vocabulary. Exact actor likeness, complex
+physical interactions, continuous character identity across independently
+directed scenes and dialogue lip sync are outside this mode. Keep existing
+final production checks and review every shot.
 
 ## Execution
 
@@ -30,9 +52,9 @@ honors this explicitly selected, reviewed Blender clip.
 
 ## Astra 6.3
 
-The optional director uses exactly `gpt-6.3-astra` through the existing Codex
-installation. It can select supplied fact indices and an accent color; it cannot
-invent product facts, change chart values or execute generated programs.
+The director uses exactly `gpt-6.3-astra` through the existing Codex
+installation. Script mode requires the director. Product and chart modes
+optionally use it to select supplied fact indices and an accent color.
 
 The npm CLI 0.162.1 returned `model_not_in_accessible_catalog`. The same account
 successfully ran the exact model with the bundled Codex CLI 0.179.0. The Windows
@@ -63,7 +85,9 @@ for queued production; this is not a Vercel GPU process or an OS startup service
 
 ## Verification
 
-- Integration refreshed on production main `64fe8b20` to retain the feature across deployments.
+- Script mode tested from main `fc67ae9c`. Run the isolated queue fixture with
+  `--prepare --story` for a timed rocket scene with a silent WAV and no image.
+  A synthetic silent track verifies timing and preservation only.
 - TypeScript, ESLint, production Next build and relevant Node/Python tests.
 - Actual horizontal chart and vertical product renders, 48 frames each; full MP4
   decode, original image SHA preservation and `.blend` output verified.

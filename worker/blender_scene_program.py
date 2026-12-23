@@ -19,6 +19,14 @@ def build(spec):
     scene.render.filepath=str(Path(spec['directory'])/'frames'/'frame-')
     scene.world=bpy.data.worlds.new('AIR Studio world');scene.world.color=(.02,.025,.04)
     scene.view_settings.view_transform='Standard'
+    if spec['settings']['template']=='script_3d':
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from blender_story_program import stage
+        stage(scene,spec)
+        scene.frame_set(1)
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(spec['directory'])/'scene.blend'))
+        bpy.ops.render.render(animation=True)
+        return
     width=8*scene.render.resolution_x/scene.render.resolution_y
     accent=tuple(int(spec['direction']['accent_hex'][i:i+2],16)/255 for i in (1,3,5))
     def material(name,color):

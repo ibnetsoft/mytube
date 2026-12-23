@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from worker.blender_story import validate_plan
 
 CONTRACT='blender_scene/v1'
 DIRECTOR_MODEL='gpt-6.3-astra'
@@ -32,10 +33,16 @@ def blender_binary():
 def validate(spec):
     if spec.get('contract')!=CONTRACT:raise ValueError('Unsupported Blender contract')
     settings=spec['settings'];clock=spec['clock'];size=spec['size']
-    if settings.get('template') not in ('product_card','bar_chart') or settings.get('motion') not in ('hold','push_in'):raise ValueError('Unsupported scene template')
+    story=settings.get('template')=='script_3d'
+    if story:
+        context=settings.get('story')
+        if (settings.get('director') is not True or not isinstance(context,dict)
+            or not isinstance(context.get('current'),str) or not context['current'].strip()
+            or len(json.dumps(context,ensure_ascii=False))>32000):raise ValueError('Missing or invalid script')
+    elif settings.get('template') not in ('product_card','bar_chart') or settings.get('motion') not in ('hold','push_in'):raise ValueError('Unsupported scene template')
     if not isinstance(settings.get('title'),str) or not 1<=len(settings['title'])<=60:raise ValueError('Invalid title')
-    if not isinstance(settings.get('facts'),str) or not 1<=len(settings['facts'])<=2000:raise ValueError('Invalid facts')
-    if clock.get('fps') not in (24,25,30) or type(clock.get('frames')) is not int or not 1<=clock['frames']<=clock['fps']*15:raise ValueError('Invalid frame clock')
+    if not story and (not isinstance(settings.get('facts'),str) or not 1<=len(settings['facts'])<=2000):raise ValueError('Invalid facts')
+    if clock.get('fps') not in (24,25,30) or type(clock.get('frames')) is not int or not (2 if story else 1)<=clock['frames']<=clock['fps']*(60 if story else 15):raise ValueError('Invalid frame clock')
     if not math.isclose(clock.get('duration_seconds',-1),clock['frames']/clock['fps'],abs_tol=1e-6):raise ValueError('Invalid duration')
     if (size.get('width'),size.get('height')) not in ((1280,720),(720,1280)):raise ValueError('Invalid render dimensions')
     bars=settings.get('bars',[])
@@ -91,10 +98,12 @@ def render(spec,directory,image=None,director=None,check=lambda:None):
             if im.width*im.height>36_000_000:raise ValueError('Product image is too large')
             ImageOps.exif_transpose(im).convert('RGB').save(directory/'product.png')
     font=next((str(p) for p in [Path(os.getenv('AIR_BLENDER_FONT','C:/Windows/Fonts/malgun.ttf')),Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')] if p.is_file()),None)
-    if not font:raise ValueError('A readable scene font is required')
-    data={**spec,'direction':direction(spec,director),'fact_lines':fact_lines(spec),'directory':str(directory),'font':font,'image':str(directory/'product.png')}
+    story=spec['settings']['template']=='script_3d'
+    if not story and not font:raise ValueError('A readable scene font is required')
+    selected=validate_plan(director,spec['clock']['frames']) if story else direction(spec,director)
+    data={**spec,'direction':selected,'fact_lines':[] if story else fact_lines(spec),'directory':str(directory),'font':font,'image':str(directory/'product.png')}
     plan=directory/'scene-spec.json';plan.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
-    run_owned([blender_binary(),'--background','--factory-startup','--disable-autoexec','--threads','4','--python',str(Path(__file__).with_name('blender_scene_program.py')),'--',str(plan)],directory,check)
+    run_owned([blender_binary(),'--background','--factory-startup','--disable-autoexec','--threads','4','--python-exit-code','1','--python',str(Path(__file__).with_name('blender_scene_program.py')),'--',str(plan)],directory,check,timeout=5400 if story else 1800)
     expected=spec['clock']['frames'];files=sorted(frames.glob('frame-*.png'))
     if len(files)!=expected:raise ValueError('Blender did not produce the exact frame count')
     for number,file in enumerate(files,1):
@@ -111,5 +120,7 @@ def render(spec,directory,image=None,director=None,check=lambda:None):
         'generated_audio_used':False,'frames':expected,'fps':spec['clock']['fps'],'duration_seconds':expected/spec['clock']['fps'],**spec['size'],
         'source_sha256':original,'spec_sha256':digest(plan),'blend_sha256':digest(directory/'scene.blend'),
         'director_model':DIRECTOR_MODEL if spec['settings'].get('director') else None,'visual_review':'not_reviewed'}
+    if story:
+        receipt['storyboard']={'intent':selected['intent'],'shots':[{'start':s['start'],'action':s['action']} for s in selected['shots']]}
     (directory/'render-receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
     return output,receipt

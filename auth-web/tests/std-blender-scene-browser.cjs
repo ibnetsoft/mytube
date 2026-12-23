@@ -14,7 +14,7 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   if(req.url.startsWith('/api/')){
    assert.equal(req.headers.authorization,'Bearer fixture-only');res.setHeader('Content-Type','application/json');
    if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;const b=JSON.parse(body);requests.push(b);
-    if(b.action==='generate')job={id:'job',scene_number:1,title:b.settings.title,status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job'};
+    if(b.action==='generate'&&b.scene_number===1)job={id:'job',scene_number:1,title:'점화와 이륙',storyboard:{intent:'로켓 발사',fps:24,shots:[{start:1,action:'점화'},{start:21,action:'이륙'}]},status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job'};
     if(b.action==='apply'){assert.equal(b.sha256,sha);assert.equal(b.actual_playback_reviewed,true);job.status='completed'}
     return res.end(JSON.stringify({job}));
    }
@@ -25,17 +25,25 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage({viewport:{width:900,height:1100}});await page.goto(`http://127.0.0.1:${server.address().port}`);await page.locator('summary').click();
+  assert.equal(await page.getByRole('button',{name:'대본으로 1개 장면 제작'}).isDisabled(),true);
+  await page.getByLabel('영상 종류').selectOption('product_card');
   await page.getByLabel('제목',{exact:true}).fill('테스트 제품');await page.getByLabel('확인된 특징·설명').fill('입력한 제품 사진 유지\n확정 음성 길이 유지');
   assert.equal(await page.getByRole('button',{name:'장면 영상 제작'}).isDisabled(),true);
   assert.equal(await page.getByLabel('아스트라 6.3으로 특징과 강조색 선택').isDisabled(),true);
   online=true;await page.waitForFunction(()=>document.querySelector('button')?.disabled===false,null,{timeout:30000});
   await page.getByLabel('아스트라 6.3으로 특징과 강조색 선택').check();
   await page.getByText('아스트라 6.3 연출 사용 가능',{exact:false}).waitFor();
-  await page.getByRole('button',{name:'장면 영상 제작'}).click();
+  await page.getByLabel('영상 종류').selectOption('script_3d');
+  await page.getByLabel('제작 범위').selectOption('2');
+  await page.getByLabel('추가 연출 요청').fill('두 컷으로 보여 줘');
+  await page.getByRole('button',{name:'대본으로 2개 장면 제작'}).click();
+  await page.getByText('0.83초 · 이륙').waitFor();
   const apply=page.getByRole('button',{name:'검수한 영상을 장면에 적용'});await apply.waitFor();assert.equal(await apply.isDisabled(),true);
-  const video=page.locator('video');await video.evaluate(v=>v.play());await page.getByLabel('전체 영상을 재생하고 제품·문구·수치·움직임을 확인했습니다.').check({timeout:15000});
+  const video=page.locator('video');await video.evaluate(v=>v.play());await page.getByLabel('전체 영상을 재생하고 장면 내용과 움직임을 확인했습니다.').check({timeout:15000});
   await apply.click();await page.getByTestId('applied').filter({hasText:'applied=1'}).waitFor();
-  assert.deepEqual(requests.map(r=>r.action),['generate','apply']);
+  assert.deepEqual(requests.map(r=>r.action),['generate','generate','apply']);
+  assert.deepEqual(requests.slice(0,2).map(r=>r.scene_number),[1,2]);
+  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘'});
   assert.equal(requests[0].settings.director,true);
   fs.writeFileSync(path.join(home,'browser-playback-receipt.json'),JSON.stringify({sha256:sha,actual_playback_ended:true,director:true,fixture_api:true,requests:requests.map(r=>r.action)},null,2));
   await page.screenshot({path:path.join(home,'desktop.png'),fullPage:true});

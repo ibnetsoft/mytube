@@ -5,7 +5,7 @@ import { lipSyncPlan, lipSyncSceneStarts } from './stdLipSync'
 import { sceneVideoGeneration } from './stdVideoGeneration'
 import { storageSourceForAsset } from './stdSceneMedia'
 import { downloadGcsObject, getGcsObjectMetadata } from './gcsStorage'
-import { BLENDER_CONTRACT, blenderHash, blenderSettings, blenderEditable, blenderClock } from './stdBlenderScenePolicy'
+import { BLENDER_CONTRACT, blenderHash, blenderSettings, blenderEditable, blenderClock, storySource } from './stdBlenderScenePolicy'
 
 export const BLENDER_COLUMNS='id,project_id,scene_id,scene_number,owner_email,fingerprint,status,input,result,error,lease_token,lease_until,created_at,updated_at'
 export async function blenderContext(id:string,owner:string) {
@@ -26,10 +26,14 @@ export async function blenderContext(id:string,owner:string) {
 export async function queueBlenderScene(id:string,owner:string,number:number,value:any) {
     const c=await blenderContext(id,owner)
     if(!blenderEditable(c.project))throw Error('제출 전 편집 가능한 프로젝트에서 요청해 주세요.')
-    const settings=blenderSettings(value),index=c.scenes.findIndex((s:any)=>Number(s.scene_number)===number),scene=c.scenes[index]
+    const index=c.scenes.findIndex((s:any)=>Number(s.scene_number)===number),scene=c.scenes[index]
     if(!scene)throw Error('프로젝트에 없는 씬입니다.')
     const starts=lipSyncSceneStarts(c.project,c.scenes,c.audio)
-    const clock=blenderClock(starts[index],starts[index+1]??c.audio.metadata.subtitle_timeline.at(-1)?.end)
+    const story=value?.template==='script_3d'
+    const clock=blenderClock(index===0&&story?0:starts[index],starts[index+1]??c.audio.metadata.subtitle_timeline.at(-1)?.end,24,story)
+    const note=String(value?.note||'').trim()
+    if(note.length>500)throw Error('추가 연출 요청은 500자 이내로 입력해 주세요.')
+    const settings=blenderSettings(value,story?storySource(c.project,c.scenes,index,c.audio,clock,note):undefined)
     let source:any=null,sourceSha:string|null=null
     if(settings.template==='product_card') {
         const found=await db.from('std_project_assets').select('*').eq('project_id',id).eq('scene_number',number).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(50)
@@ -71,6 +75,14 @@ export async function applyBlenderScene(job:any,owner:string,sha:string,reviewed
     if(job.status!=='needs_review'||reviewed!==true||sha!==job.result?.sha256)throw Error('영상을 재생하고 검수 확인을 체크해 주세요.')
     const c=await blenderContext(job.project_id,owner)
     if(c.recording!==job.input.recording_fingerprint)throw Error('음성·자막·시간표가 변경되었습니다. 새 작업을 요청해 주세요.')
+    if(job.input.settings.template==='script_3d'){
+        const index=c.scenes.findIndex((s:any)=>s.id===job.scene_id)
+        const story=job.input.settings.story
+        const current=storySource(c.project,c.scenes,index,c.audio,job.input.clock,story.note)
+        if(index<0||['previous','current','next'].some(k=>story[k]!==current[k as keyof typeof current]))
+            throw Error('대본 또는 앞뒤 장면이 변경되었습니다. 새로 제작해 주세요.')
+        if(!job.result.storyboard?.shots?.length||job.result.director_model!=='gpt-6.3-astra')throw Error('아스트라 6.3 연출 정보를 확인할 수 없습니다.')
+    }
     const result=await db.rpc('apply_std_blender_scene_job',{p_job_id:job.id,p_owner:owner,p_sha256:sha,p_project_updated_at:c.project.updated_at})
     if(result.error)throw Error('씬 또는 프로젝트가 변경되어 적용하지 않았습니다. 결과 영상은 보존됩니다.')
     return {...job,status:'completed'}

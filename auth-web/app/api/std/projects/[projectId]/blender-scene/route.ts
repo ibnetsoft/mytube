@@ -35,7 +35,7 @@ export async function POST(req:Request,{params}:{params:{projectId:string}}) {
             const w=await db.from('std_blender_workers').select('director_ready').eq('ready',true).gte('last_seen_at',new Date(Date.now()-90000).toISOString()).limit(10)
             if(w.error)throw w.error
             if(!w.data?.length)throw Error('블렌더 제작 워커가 연결되어 있지 않습니다.')
-            if(body.settings?.director===true&&!w.data.some(r=>r.director_ready))throw Error('아스트라 연출 워커 연결을 확인해 주세요.')
+            if((body.settings?.director===true||body.settings?.template==='script_3d')&&!w.data.some(r=>r.director_ready))throw Error('아스트라 연출 워커 연결을 확인해 주세요.')
             if(!Number.isSafeInteger(body.scene_number)||body.scene_number<1)throw Error('씬 번호를 확인해 주세요.')
             return NextResponse.json({job:publicBlenderJob(await queueBlenderScene(p.id,owner,body.scene_number,body.settings))})
         }
