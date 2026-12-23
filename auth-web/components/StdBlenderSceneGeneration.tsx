@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { denyPollingSession, pollingSessionAllowed, startVisiblePolling } from '@/lib/stdVisiblePolling'
 import { modelNames, modelLabels, speakerFor, type Actor } from '@/lib/stdBlenderCast'
 
-type Job={id:string;scene_number:number;status:string;title:string;error?:string;file_url?:string;sha256?:string;asset_id?:string;storyboard?:{intent:string;fps:number;shots:{start:number;action:string}[]};review_url?:string;review_sha256?:string;cinema?:boolean;exchanges?:number;physics?:{engine:string;checked:number;inspect:number[]};actors?:(Actor&{moves:string[];speaking_frames:number;korean_lines?:number})[]}
+type Job={id:string;scene_number:number;status:string;title:string;error?:string;file_url?:string;sha256?:string;asset_id?:string;storyboard?:{intent:string;fps:number;shots:{start:number;action:string}[]};review_url?:string;review_sha256?:string;capture?:{channels:number;motion:number;credits:string};cinema?:boolean;exchanges?:number;physics?:{engine:string;checked:number;inspect:number[]};actors?:(Actor&{moves:string[];speaking_frames:number;korean_lines?:number})[]}
 function Candidate({job,headers,busy,onApply}:{job:Job;headers:Record<string,string>;busy:boolean;onApply:()=>void}) {
     const [url,setUrl]=useState(''),[played,setPlayed]=useState(false),[checked,setChecked]=useState(false),[error,setError]=useState('')
     const headerKey=JSON.stringify(headers)
@@ -38,6 +38,8 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
         .sort((a,b)=>Number(known.some(k=>k.model===a))-Number(known.some(k=>k.model===b)))
     const defaults:Actor[]=names.length?names.slice(0,3).map(role=>known.find(a=>a.role===role)||{role,model:free.shift()!}):[known[0]||{role:'주인공',model:'mei_casual'}]
     const cast=custom||defaults
+    const scan=cast.some(a=>a.model==='jun_scan')
+    const [capture,setCapture]=useState(true)
     const edit=(i:number,patch:Partial<Actor>)=>setCustom(cast.map((a,k)=>i===k?{...a,...patch}:a))
     const endpoint=`/api/std/projects/${projectId}/blender-scene`,headerKey=JSON.stringify(headers)
     const read=useCallback(async(signal?:AbortSignal)=>{
@@ -74,9 +76,11 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
             {story?<><label className="block">제작 범위 <select value={count} onChange={e=>setCount(Number(e.target.value))} className="max-w-full rounded bg-slate-800 p-2">{scenes.slice(index,index+8).map((s,i)=><option key={s.scene_number} value={i+1}>{i?`${s.scene_number}번까지 · 총 ${i+1}개 장면`:'이 장면만'}</option>)}</select></label>
                 <label className="block rounded bg-sky-950 p-3"><input type="checkbox" checked={acting} onChange={e=>setActing(e.target.checked)}/> 인물 연기 · 배역 고정과 립싱크</label>
                 {acting&&<div className="space-y-3 rounded border border-sky-300/30 p-3">
-                    <label className="block"><input type="checkbox" checked={cinema||duel} disabled={duel} onChange={e=>setCinema(e.target.checked)}/> 영화 조명 · 얼굴 디테일 · 한국어 발음 정렬</label>
-                    {(cinema||duel)&&<div className="space-y-1">
-                        <label className="block"><input type="checkbox" checked={physical} onChange={e=>setPhysical(e.target.checked)}/> 머리카락·의상 물리와 피부 광원 효과</label>
+                    <label className="block"><input type="checkbox" checked={cinema||duel||scan} disabled={duel||scan} onChange={e=>setCinema(e.target.checked)}/> 영화 조명 · 얼굴 디테일 · 한국어 발음 정렬</label>
+                    {(cinema||duel||scan)&&<div className="space-y-1">
+                        <label className="block"><input type="checkbox" checked={physical||scan} disabled={scan} onChange={e=>setPhysical(e.target.checked)}/> 머리카락·의상 물리와 피부 광원 효과</label>
+                        {(physical||scan)&&<label className="block"><input type="checkbox" checked={capture||scan} disabled={scan} onChange={e=>setCapture(e.target.checked)}/> 정밀 얼굴 연기 · 격투 모션 캡처</label>}
+                        {scan?<p className="text-xs text-sky-200">준은 4K 머리 스캔을 적용한 배역입니다. 게시할 때 결과에 표시되는 스캔 출처를 포함해 주세요.</p>:<p className="text-xs text-slate-300">4K 얼굴 스캔은 새 배역에서 ‘준’을 선택하세요. 정밀 연기를 켜면 2인 격투에서 실제 잽·스트레이트·앞차기 기록을 사용합니다.</p>}
                         {physical&&<p className="text-xs text-slate-300">움직임에 따라 머리카락과 옷자락이 흔들립니다. 2인 격투에서는 타격 시점의 표면 접촉도 보정합니다. 렌더링 시간이 늘어날 수 있습니다.</p>}
                     </div>}
                     <p className="text-xs text-slate-300">한국어 대사는 녹음과 자막을 자모 단위로 맞춥니다. 혼합 언어나 정렬이 어려운 대사는 음성 분석을 사용합니다.</p>
@@ -106,7 +110,7 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
             <label className="block text-xs"><input type="checkbox" checked={director} disabled={!data?.director_ready&&!director} onChange={e=>setDirector(e.target.checked)}/> 아스트라 6.3으로 특징과 강조색 선택</label>
             </>}
             <button type="button" disabled={!data?.worker_online||(story?(!data?.director_ready||!range.length):((director&&!data?.director_ready)||!title.trim()||!facts.trim()))||jobs.some((j:Job)=>['queued','processing'].includes(j.status))} onClick={()=>{
-                if(story){void request({action:'generate',scene_number:number,settings:{template,director:true,note,...(acting?{cast,narrate,cinema:cinema||duel,duel,physical:physical&&(cinema||duel)}:{})}});return}
+                if(story){void request({action:'generate',scene_number:number,settings:{template,director:true,note,...(acting?{cast,narrate,cinema:scan||cinema||duel,duel,physical:scan||(physical&&(cinema||duel)),capture:scan||(capture&&physical&&(cinema||duel))}:{})}});return}
                 const values=template==='bar_chart'?bars.split('\n').filter(s=>s.trim()).map(s=>{const i=s.lastIndexOf('=');return {label:i>0?s.slice(0,i).trim():'',value:Number(i>0?s.slice(i+1).replaceAll(',',''):NaN)}}):[]
                 void request({action:'generate',scene_number:number,settings:{template,title,facts,motion,director,bars:values}})
             }} className="rounded bg-sky-700 px-4 py-2 disabled:opacity-40">{story?`대본으로 ${range.length}개 장면 제작`:'장면 영상 제작'}</button>
@@ -116,6 +120,9 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
         {jobs.slice(0,5).map((job:Job)=><div key={job.id} className="space-y-2 rounded border border-white/10 p-3"><p>{job.title} · {({queued:'제작 대기',processing:'장면 제작 중',needs_review:'영상 검수 필요',completed:'장면 적용 완료',failed:'제작 확인 필요',cancelled:'취소됨'} as Record<string,string>)[job.status]}</p>{job.error&&<p role="alert" className="text-xs text-rose-200">{job.error}</p>}
             {job.storyboard&&<div className="space-y-1 text-xs text-sky-100"><p>아스트라 6.3 · {job.storyboard.intent}</p>{job.storyboard.shots.map(s=><p key={s.start}>{((s.start-1)/job.storyboard!.fps).toFixed(2)}초 · {s.action}</p>)}</div>}
             {job.cinema&&<p className="text-xs">영화 조명 · 얼굴 디테일 적용{job.exchanges?` · 격투 공방 ${job.exchanges}회`:''}</p>}
+            {job.capture&&<div className="text-xs text-sky-100">얼굴 제어 {job.capture.channels}채널{job.capture.motion>0&&` · 격투 모션 캡처 ${job.capture.motion}프레임`}
+                {job.capture.credits&&<p className="mt-1 select-text break-words text-slate-300">게시용 출처 · {job.capture.credits}</p>}
+            </div>}
             {job.physics&&<p className="text-xs text-sky-100">{job.physics.engine} · 머리카락과 의상 물리 적용{job.physics.checked>0&&` · 접촉·회피 검사 ${job.physics.checked}회`}</p>}
             {job.physics?.inspect?.length?<p className="text-xs text-amber-200">손발의 간격이나 겹침을 확인해 주세요. {job.physics.inspect.map(f=>((f-1)/24).toFixed(2)+'초').join(', ')}</p>:null}
             {job.actors?.map(a=><p key={a.role} className="text-xs">{a.role} · {modelLabels[a.model]} · {a.speaking_frames?`립싱크 ${a.speaking_frames}프레임`:'대사 없음'}{a.korean_lines?` · 한국어 발음 정렬 ${a.korean_lines}개 구간`:''}</p>)}

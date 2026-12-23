@@ -30,12 +30,19 @@ def actors_for(spec):
     actors={}
     for a in cast:
         name=a['role'];model=a['model']
+        scan=model=='jun_scan'
+        if scan:model='james_formal'
         if not isinstance(name,str) or not name.strip() or len(name)>64 or name in actors or model not in MODELS:
             raise ValueError('배역과 인물 모델을 확인해 주세요.')
-        if any(m['model']==model for m in actors.values()):raise ValueError('다른 배역에 같은 얼굴을 쓸 수 없습니다.')
+        if any(m['sha256']==MODELS[model] for m in actors.values()):raise ValueError('다른 배역에 같은 얼굴을 쓸 수 없습니다.')
         path=library()/(model+'.glb')
         if not path.is_file() or checksum(path)!=MODELS[model]:raise ValueError('등록된 3D 인물 모델과 파일이 일치하지 않습니다.')
-        actors[name]=dict(model=model,path=str(path.resolve()),sha256=MODELS[model],mouth=[])
+        actors[name]=dict(model=a['model'],path=str(path.resolve()),sha256=MODELS[model],mouth=[])
+        if scan:
+            from worker.blender_capture import verified,CREDIT
+            if not spec['settings'].get('capture'):raise ValueError('스캔 배역에는 정밀 연기가 필요합니다.')
+            root=library()/'capture-v1'
+            actors[name]['scan']=dict(mesh=verified(root,'Head.fbx'),albedo=verified(root,'lambertian.jpg'),credit=CREDIT)
         if spec['settings'].get('cinema'):
             folder=library()/'cinema-v1'
             tex=folder/(model+'-detail.png')

@@ -1,6 +1,21 @@
 const test=require('node:test'),assert=require('node:assert/strict'),load=require('./load-ts-module.cjs')
 const {validateCast,bindLines,speakerFor}=load('lib/stdBlenderCast.ts')
 const cast=[{role:'은영',model:'mei_casual'},{role:'석현',model:'kenji_formal'}]
+test('The scan stays pinned, opts into the full rig, and rejects unverified motion',()=>{
+ const {performanceMode,captureVerified}=load('lib/stdBlenderCast.ts')
+ const actor={role:'진행',model:'jun_scan'}
+ assert.deepEqual(performanceMode({},[actor],48),{cinema:true,duel:false,physical:true,capture:true})
+ assert.deepEqual(performanceMode({capture:true},cast,48),{cinema:false,duel:false})
+ assert.throws(()=>validateCast([actor,{role:'다른 사람',model:'james_formal'}],[]))
+ assert.throws(()=>validateCast([actor],[{...actor,model:'james_formal'}]))
+ const settings={duel:true,cast:[actor,cast[0]]}
+ const p={exchanges:[{move:'Kick',clip:'144_05.bvh',source_sample:360}],capture:{contract:'capture/v1',frames:48,motion_frames:48,
+  actors:settings.cast.map(a=>({role:a.role,channels:48,registered:a.model==='jun_scan'?419:0})),credits:'CC BY 3.0'}}
+ assert.equal(captureVerified(settings,p,48),true)
+ for(const patch of [{motion_frames:47},{actors:[]},{credits:''},{frames:96}])
+  assert.equal(captureVerified(settings,{...p,capture:{...p.capture,...patch}},48),false)
+ assert.equal(captureVerified(settings,{...p,exchanges:[{move:'Kick'}]},48),false)
+})
 test('Paired stunt requires two actors and enough frames, legacy requests retain normal lighting',()=>{
  const {performanceMode}=load('lib/stdBlenderCast.ts')
  assert.deepEqual(performanceMode({},cast,100),{cinema:false,duel:false})

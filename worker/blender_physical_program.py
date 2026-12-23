@@ -59,22 +59,31 @@ def strands(obj,rig,baked):
     area=np.linalg.norm(np.cross(abc[:,1]-abc[:,0],abc[:,2]-abc[:,0]),axis=1)*scalp
     if area.sum()<1e-6:return 0
     rng=np.random.default_rng(157)
-    count=1450
+    portrait=obj.get('portrait')
+    count=8500 if portrait else 1450
     ids=rng.choice(len(area),size=count,p=area/area.sum())
     tri=triangles[ids]
     weights=rng.dirichlet([1,1,1],size=count)
     roots=np.einsum('ni,nij->nj',weights,coords[tri])
     radial=roots-[0,.035,1.61]
+    if portrait:radial=roots-[0,-.006,1.696]
     radial[:,2]=np.maximum(0,radial[:,2])
     def unit(a):return a/np.maximum(np.linalg.norm(a,axis=1,keepdims=True),1e-7)
     normal=unit(radial)
     tangent=np.tile([0.,.32,-1.],(count,1))
     tangent[:,0]=-.22
+    if portrait:
+        tangent[:,0]=np.where(roots[:,0]>-.029,.62,-.59)
+        tangent[:,1]=np.where(roots[:,1]<-.055,-.62,.52)
     tangent=unit(tangent-normal*(tangent*normal).sum(1,keepdims=True))
     width=unit(np.cross(tangent,normal))
     length=rng.uniform(.012,.039,(count,1))
     bow=rng.uniform(.0007,.0038,(count,1))
     sweep=rng.normal(0,.002,(count,1))
+    if portrait:
+        length*=.56
+        bow*=.73
+        sweep*=.47
     radius=rng.uniform(.000063,.00019,(count,1))
     points=[]
     for t in np.linspace(0,1,6):

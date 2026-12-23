@@ -124,6 +124,51 @@ and cannot certify force, continuous collision between frames or anatomy.
 Detailed worker evidence stays alongside the Blender scene in
 `physics.json`, `contact-samples.json` and `crossings.json`.
 
+### Scanned portrait and captured strikes
+
+Install the original rigs and cinema library, then run
+`python tools/install_blender_capture.py` from the repository root.
+The installer verifies the SHA-256 of each source in `capture-v1` and
+preserves existing files. A mismatched file fails verification. This
+installation uses fixed revisions, no project-supplied URLs or paths.
+
+With physical effects on, **정밀 얼굴 연기 · 격투 모션 캡처** defaults on
+for new requests. Choose **준 · 4K 얼굴 스캔 · 정장** for a new role to
+use the scan. This variant requires capture mode and shares James's
+underlying rig and suit, so the two cannot be cast together. An assigned
+role keeps its identity. Existing queued settings remain unchanged.
+
+The scan is registered in rest space against the face cage. Surface depth
+is transferred to the basis and all expressions. Barycentric UV transfer
+applies the 4096×4096 albedo and relief while excluding eyes, hairline and
+mouth margins. The clothed body is still Rocketbox. The face controller
+keys 48 expression channels from recorded speech and directed affect,
+including lid motion, lip seal, asymmetry and gaze. The facial performance
+is procedural. The source is a static head scan.
+
+In paired scenes the worker evaluates BVH joint transforms at 120 Hz.
+CMU 143_23 supplies the left jab and right cross. CMU 144_05 supplies
+the front kick. The worker maps source peaks to the directed impacts,
+transfers the effector path, joint bend, root displacement and torso
+rotation into the actor's local frame and then solves the partner targets.
+Guards, evasion, recoil and grounded support are choreographed. This is
+a hybrid performance, with no paired capture. Contact diagnostics use
+the posed cages before cosmetic face subdivision. `capture.json` records
+the face channel count, scan registration and motion sample coverage.
+`choreography.json` records each source clip and zero-based sample.
+
+When publishing, carry the credits shown with the job into the final
+video description or credits. Intermediate MP4 comments may be stripped
+by external editors. The following credits also appear in CREDITS.txt.
+
+- Infinite, 3D Head Scan by Lee Perry-Smith via
+  [keijiro/InfiniteScan](https://github.com/keijiro/InfiniteScan),
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+  Adapted to a fictional rig by AIR Studio.
+- Motion data from [CMU](http://mocap.cs.cmu.edu/), NSF EIA-0196217.
+  BVH via [Shriinivas/cmubvh](https://github.com/Shriinivas/cmubvh).
+  Retimed and retargeted by AIR Studio.
+
 ### Job lifecycle
 
 The owner-authenticated `blender-scene` project endpoint freezes the current
