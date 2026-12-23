@@ -36,6 +36,11 @@ def actors_for(spec):
         path=library()/(model+'.glb')
         if not path.is_file() or checksum(path)!=MODELS[model]:raise ValueError('등록된 3D 인물 모델과 파일이 일치하지 않습니다.')
         actors[name]=dict(model=model,path=str(path.resolve()),sha256=MODELS[model],mouth=[])
+        if spec['settings'].get('cinema'):
+            folder=library()/'cinema-v1'
+            tex=folder/(model+'-detail.png')
+            actors[name].update(detail=str(tex.resolve()),detail_sha256=checksum(tex),
+                                projection=json.loads((folder/(model+'.json')).read_text()))
     return actors
 
 def mouth_frames(clock,lines,cues,levels):
@@ -76,12 +81,24 @@ def prepare(spec,original,directory,check):
     for f in range(clock['frames']):
         chunk=samples[round(16000*f/clock['fps']):round(16000*(f+1)/clock['fps'])]
         levels.append(math.sqrt(sum(v*v for v in chunk)/max(1,len(chunk)))/32768)
-    out=directory/'phonetic.json'
-    run_owned([str(library()/'rhubarb/rhubarb.exe'),'-q','-r','phonetic','-f','json','-o',str(out),str(wav)],directory,check,timeout=240)
-    cues=json.loads(out.read_text(encoding='utf-8'))['mouthCues']
-    for role,keys in mouth_frames(clock,lines,cues,levels).items():
+    from worker.blender_korean import korean_tracks
+    aligned=korean_tracks(lines,samples,clock,levels,library()/'cinema-v1',check) if spec['settings'].get('cinema') else {}
+    cues=None
+    for i,line in enumerate(lines):
+        role=line.get('actor')
+        if not role:continue
         if role not in actors:raise ValueError('대사에 연결된 배우가 없습니다.')
-        actors[role]['mouth']=keys
+        if not 1<=line['start']<=line['end']<=clock['frames']:raise ValueError('대사 시간표 오류')
+        if i in aligned:
+            keys=aligned[i]
+            actors[role]['korean_lines']=actors[role].get('korean_lines',0)+1
+        else:
+            if cues is None:
+                out=directory/'phonetic.json'
+                run_owned([str(library()/'rhubarb/rhubarb.exe'),'-q','-r','phonetic','-f','json','-o',str(out),str(wav)],directory,check,timeout=240)
+                cues=json.loads(out.read_text(encoding='utf-8'))['mouthCues']
+            keys=mouth_frames(clock,[line],cues,levels)[role]
+        actors[role]['mouth'].extend(keys)
     return actors
 
 def receipt(spec,actors,plan):
@@ -89,6 +106,8 @@ def receipt(spec,actors,plan):
                 audio_sha256=(spec.get('recording') or {}).get('sha256'),
                 speech_id=(spec.get('recording') or {}).get('speech_id'),
                 phonetic=any(a['mouth'] for a in actors.values()),
+                cinema=bool(spec['settings'].get('cinema')),
                 roles=[dict(role=k,model=v['model'],model_sha256=v['sha256'],speaking_frames=len(v['mouth']),
+                            detail_sha256=v.get('detail_sha256'),korean_lines=v.get('korean_lines',0),
                             moves=[b['move'] for b in next(p for p in plan['actors'] if p['role']==k)['beats']])
                        for k,v in actors.items()])

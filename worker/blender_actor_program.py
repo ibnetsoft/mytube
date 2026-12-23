@@ -6,20 +6,30 @@ from mathutils import Vector,Quaternion,Matrix
 BASE='mixamorig:'
 # jaw aperture, rounding, lateral spread. Silence never opens the jaw.
 VISEMES={'X':(0,0,0),'A':(0,0,0),'B':(.17,.0,.25),'C':(.43,.05,.23),
+         'I':(.20,0,.57),'EU':(.14,.13,.18),'EO':(.59,.25,.04),
          'D':(.82,.03,.06),'E':(.44,.66,0),'F':(.21,.95,0),'G':(.09,0,.2),'H':(.29,.04,.23)}
 
-def face_keys(head,track,beats,n):
+def face_keys(head,track,beats,n,seed=0):
     blocks=head.data.shape_keys.key_blocks
     mouth={f:(v,a) for f,v,a in track}
     for frame in range(1,n+1):
         mood=next(b['face'] for b in reversed(beats) if b['start']<=frame)
         shape,power=mouth.get(frame,('X',0))
         jaw,rounding,spread=VISEMES[shape]
-        blink=max(0,1-abs(frame%91-34)/2.5)
-        values={'jawOpen':power*jaw,'mouthFunnel':power*rounding*.64,'mouthPucker':power*rounding*.48,
+        if shape not in ('X','A'):
+            def neighbor(f,i):
+                code,weight=mouth.get(f,(shape,power))
+                return VISEMES[code][i]*weight
+            jaw,rounding,spread=[(.22*neighbor(frame-1,i)+.51*neighbor(frame,i)+.27*neighbor(frame+1,i))
+                                 for i in range(3)]
+            power=1
+        blink=max(0,1-abs((frame+seed)%(91+seed%17)-34)/2.5)
+        values={'jawOpen':power*jaw*.81,'mouthFunnel':power*rounding*.64,'mouthPucker':power*rounding*.48,
                 'mouthClose':.32 if shape=='A' else 0,'browInnerUp':.58 if mood in ('worried','surprised') else .04}
         for side in ('Left','Right'):
-            values.update({'mouthStretch'+side:power*spread,'mouthSmile'+side:.44 if mood=='smile' else 0,
+            values.update({'mouthStretch'+side:power*spread,'mouthSmile'+side:.32*(1-rounding) if mood=='smile' else 0,
+                           'mouthPress'+side:.44 if shape=='A' else 0,'mouthLowerDown'+side:.13*jaw*power,
+                           'cheekSquint'+side:.16 if mood=='smile' else 0,
                            'mouthFrown'+side:.38 if mood=='worried' else 0,
                            'eyeBlink'+side:blink,'browDown'+side:.65 if mood=='angry' else 0,
                            'eyeWide'+side:.45 if mood=='surprised' else 0})
@@ -66,7 +76,7 @@ def motion(move,t,duration):
                 targets[side+joint]=Vector((s*spread,-sin(a),-cos(a))).normalized()
     return targets,lift,radians(lean)
 
-def rig_motion(rig,actions,actor,scene):
+def rig_motion(rig,actions,actor,scene,duel=False):
     # Sample imported motion capture, blend local rotations across beats and
     # solve target directions against the actual bind skeleton for action beats.
     rig.animation_data_clear()
@@ -103,6 +113,13 @@ def rig_motion(rig,actions,actor,scene):
             t=(frame-start)/max(1,end-start)
             sample=((frame-start)+(12 if clip in ('Talk','Wave','Clap') else 0))%span
             targets,lift,lean=motion(move,t,duration)
+            if duel:
+                from blender_duel import pulse
+                phase=frame-start-min(16,(end-start)//2)
+                drive=pulse(phase,-6,0,8)
+                lean=radians(7+{'React':-22*pulse(phase,-1,3,10),'Evade':-18*pulse(phase,-7,1,10),
+                                'Jab':12*drive,'Cross':15*drive,'Kick':-16*drive}.get(move,0))
+                targets,_,_=motion('Punch',0,duration)
             blend=min(1,(frame-start+1)/min(5,end-start+1)) if previous else 1
             world={};pose={}
             for bone in bones:
@@ -121,12 +138,16 @@ def rig_motion(rig,actions,actor,scene):
                     q=baseq.inverted()@current.rotation_difference(targets[key])@baseq@q
                 if targets and name in grip:
                     axis_local,angle=grip[name]
-                    q=Quaternion(axis_local,angle*(1 if move in ('Punch','Kick') else .42))
+                    q=Quaternion(axis_local,angle*(1 if duel or move in ('Punch','Kick') else .42))
+                if duel and key=='Spine1':
+                    rot=base.to_quaternion()
+                    twist={'Jab':-21,'Cross':23,'Kick':14}.get(move,0)*drive
+                    q=rot.inverted()@Quaternion((0,0,1),radians(twist))@rot@q
                 if targets and key.endswith('Foot'):
                     # Keep weight-bearing feet level as the knees flex.
                     foot=relative[name.replace('Foot','ToeBase')].translation.normalized()
                     baseq=base.to_quaternion()
-                    target=Vector((0,-1,-.34)).normalized()
+                    target=Vector((.25 if key.startswith('Left') else -.25,-1,-.74)).normalized()
                     q=baseq.inverted()@(baseq@q@foot).rotation_difference(target)@baseq@q
                 if key=='Spine' and lean:
                     rot=base.to_quaternion()
@@ -150,7 +171,9 @@ def rig_motion(rig,actions,actor,scene):
 
 def perform(scene,spec):
     scene.eevee.taa_render_samples=18
-    for actor in spec['direction']['actors']:
+    cinema=spec['settings'].get('cinema')
+    rigs=[]
+    for i,actor in enumerate(spec['direction']['actors']):
         data=spec['performers'][actor['role']]
         before=set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=data['path'])
@@ -168,15 +191,23 @@ def perform(scene,spec):
             parts[name]=ob
         if not {'Body','Outfit_original','Skin_original'}.issubset(parts):raise ValueError('Incomplete actor')
         head=parts['Body']
+        if cinema:
+            from blender_cinema_program import skin
+            skin(head,data)
         for mat in head.data.materials:
             for node in mat.node_tree.nodes:
                 if node.type=='BSDF_PRINCIPLED':
                     node.inputs['Subsurface Weight'].default_value=.045
                     node.inputs['Subsurface Scale'].default_value=.008
         rig.name=actor['role']+' · '+data['model']
-        rig_motion(rig,actions,actor,scene)
-        face_keys(head,data['mouth'],actor['beats'],scene.frame_end)
+        rigs.append(rig)
+        rig_motion(rig,actions,actor,scene,spec['settings'].get('duel'))
+        face_keys(head,data['mouth'],actor['beats'],scene.frame_end,29*i)
         for a in actions.values():a.use_fake_user=False
+    if spec['settings'].get('duel'):
+        from blender_duel_program import stage_duel
+        stage_duel(scene,spec,rigs)
+    if cinema:return
     # Soft key and rim for the performers.
     for x,y,z,power,size in [(-2.1,-3.2,3.7,130,3.2),(1.3,1.2,3.1,85,2.3)]:
         bpy.ops.object.light_add(type='AREA',location=(x,y,z))

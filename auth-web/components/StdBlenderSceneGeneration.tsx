@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { denyPollingSession, pollingSessionAllowed, startVisiblePolling } from '@/lib/stdVisiblePolling'
 import { modelNames, modelLabels, speakerFor, type Actor } from '@/lib/stdBlenderCast'
 
-type Job={id:string;scene_number:number;status:string;title:string;error?:string;file_url?:string;sha256?:string;asset_id?:string;storyboard?:{intent:string;fps:number;shots:{start:number;action:string}[]};review_url?:string;review_sha256?:string;actors?:(Actor&{moves:string[];speaking_frames:number})[]}
+type Job={id:string;scene_number:number;status:string;title:string;error?:string;file_url?:string;sha256?:string;asset_id?:string;storyboard?:{intent:string;fps:number;shots:{start:number;action:string}[]};review_url?:string;review_sha256?:string;cinema?:boolean;exchanges?:number;actors?:(Actor&{moves:string[];speaking_frames:number;korean_lines?:number})[]}
 function Candidate({job,headers,busy,onApply}:{job:Job;headers:Record<string,string>;busy:boolean;onApply:()=>void}) {
     const [url,setUrl]=useState(''),[played,setPlayed]=useState(false),[checked,setChecked]=useState(false),[error,setError]=useState('')
     const headerKey=JSON.stringify(headers)
@@ -27,6 +27,7 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
     const [number,setNumber]=useState(Number(scenes[0]?.scene_number)||1),[template,setTemplate]=useState('script_3d'),[title,setTitle]=useState(''),[facts,setFacts]=useState(''),[motion,setMotion]=useState('hold'),[director,setDirector]=useState(false),[bars,setBars]=useState('')
     const [note,setNote]=useState(''),[count,setCount]=useState(1)
     const [acting,setActing]=useState(false),[narrate,setNarrate]=useState(false),[custom,setCustom]=useState<Actor[]|null>(null)
+    const [cinema,setCinema]=useState(true),[duel,setDuel]=useState(false)
     const story=template==='script_3d'
     const index=scenes.findIndex(s=>Number(s.scene_number)===number)
     const range=index<0?[]:scenes.slice(index,index+Math.min(8,count))
@@ -73,16 +74,20 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
             {story?<><label className="block">제작 범위 <select value={count} onChange={e=>setCount(Number(e.target.value))} className="max-w-full rounded bg-slate-800 p-2">{scenes.slice(index,index+8).map((s,i)=><option key={s.scene_number} value={i+1}>{i?`${s.scene_number}번까지 · 총 ${i+1}개 장면`:'이 장면만'}</option>)}</select></label>
                 <label className="block rounded bg-sky-950 p-3"><input type="checkbox" checked={acting} onChange={e=>setActing(e.target.checked)}/> 인물 연기 · 배역 고정과 립싱크</label>
                 {acting&&<div className="space-y-3 rounded border border-sky-300/30 p-3">
+                    <label className="block"><input type="checkbox" checked={cinema||duel} disabled={duel} onChange={e=>setCinema(e.target.checked)}/> 영화 조명 · 얼굴 디테일 · 한국어 발음 정렬</label>
+                    <p className="text-xs text-slate-300">한국어 대사는 녹음과 자막을 자모 단위로 맞춥니다. 혼합 언어나 정렬이 어려운 대사는 음성 분석을 사용합니다.</p>
+                    <label className="block"><input type="checkbox" checked={duel} disabled={!duel&&cast.length!==2} onChange={e=>{setDuel(e.target.checked);if(e.target.checked)setCustom(cast)}}/> 2인 격투 안무</label>
+                    <p className="text-xs text-slate-300">{duel?'1초 이상 장면에서 두 인물의 공방을 연출합니다. 예) 주인공이 잽을 날리고 상대가 막은 뒤 앞차기로 반격한다.':'격투는 배역을 2명으로 맞추면 선택할 수 있습니다.'}</p>
                     <p className="text-xs text-slate-300">실사풍 3D 인물 최대 3명이 선택한 장면마다 출연합니다. 대사 화자 이름과 배역을 맞춰 주세요. 같은 프로젝트의 같은 배역은 모델과 의상을 유지합니다.</p>
                     {cast.map((actor,i)=><div key={i} className="flex flex-wrap gap-2">
                         <input aria-label={`배역 ${i+1}`} className="w-32 max-w-full rounded bg-slate-800 p-2" value={actor.role} maxLength={64} list="actor-names" onChange={e=>edit(i,{role:e.target.value,model:known.find(a=>a.role===e.target.value)?.model||actor.model})}/>
                         <select aria-label={`인물 모델 ${i+1}`} className="max-w-full rounded bg-slate-800 p-2" value={actor.model} disabled={known.some(a=>a.role===actor.role&&a.model===actor.model)} onChange={e=>edit(i,{model:e.target.value as Actor['model']})}>
                             {modelNames.map(m=><option key={m} value={m}>{modelLabels[m]}</option>)}
                         </select>
-                        {cast.length>1&&<button type="button" className="px-1 text-xs" onClick={()=>setCustom(cast.filter((_,k)=>k!==i))}>배역 빼기</button>}
+                        {!duel&&cast.length>1&&<button type="button" className="px-1 text-xs" onClick={()=>setCustom(cast.filter((_,k)=>k!==i))}>배역 빼기</button>}
                     </div>)}
                     <datalist id="actor-names">{Array.from(new Set([...names,...known.map(a=>a.role)])).map(n=><option key={n} value={n}/>)}</datalist>
-                    {cast.length<3&&<button type="button" className="text-sky-200" onClick={()=>setCustom([...cast,{role:'',model:free.find(m=>!cast.some(a=>a.model===m))||modelNames.find(m=>!cast.some(a=>a.model===m))!}])}>＋ 배역 추가</button>}
+                    {!duel&&cast.length<3&&<button type="button" className="text-sky-200" onClick={()=>setCustom([...cast,{role:'',model:free.find(m=>!cast.some(a=>a.model===m))||modelNames.find(m=>!cast.some(a=>a.model===m))!}])}>＋ 배역 추가</button>}
                     <label className="block text-xs"><input type="checkbox" checked={narrate} onChange={e=>setNarrate(e.target.checked)}/> 내레이션도 첫 번째 배역이 말하도록 설정</label>
                     <p className="text-xs text-slate-300">확정 음성에서 화자별 입 모양을 추출합니다. 추가 연출 요청에 달리기, 점프, 몸 낮추기, 피하기, 펀치, 발차기 등의 순서를 적을 수 있습니다.</p>
                 </div>}
@@ -97,7 +102,7 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
             <label className="block text-xs"><input type="checkbox" checked={director} disabled={!data?.director_ready&&!director} onChange={e=>setDirector(e.target.checked)}/> 아스트라 6.3으로 특징과 강조색 선택</label>
             </>}
             <button type="button" disabled={!data?.worker_online||(story?(!data?.director_ready||!range.length):((director&&!data?.director_ready)||!title.trim()||!facts.trim()))||jobs.some((j:Job)=>['queued','processing'].includes(j.status))} onClick={()=>{
-                if(story){void request({action:'generate',scene_number:number,settings:{template,director:true,note,...(acting?{cast,narrate}:{})}});return}
+                if(story){void request({action:'generate',scene_number:number,settings:{template,director:true,note,...(acting?{cast,narrate,cinema:cinema||duel,duel}:{})}});return}
                 const values=template==='bar_chart'?bars.split('\n').filter(s=>s.trim()).map(s=>{const i=s.lastIndexOf('=');return {label:i>0?s.slice(0,i).trim():'',value:Number(i>0?s.slice(i+1).replaceAll(',',''):NaN)}}):[]
                 void request({action:'generate',scene_number:number,settings:{template,title,facts,motion,director,bars:values}})
             }} className="rounded bg-sky-700 px-4 py-2 disabled:opacity-40">{story?`대본으로 ${range.length}개 장면 제작`:'장면 영상 제작'}</button>
@@ -106,7 +111,8 @@ export default function StdBlenderSceneGeneration({projectId,scenes,subtitles=[]
         {error&&<p role="alert" className="text-rose-200">{error}</p>}
         {jobs.slice(0,5).map((job:Job)=><div key={job.id} className="space-y-2 rounded border border-white/10 p-3"><p>{job.title} · {({queued:'제작 대기',processing:'장면 제작 중',needs_review:'영상 검수 필요',completed:'장면 적용 완료',failed:'제작 확인 필요',cancelled:'취소됨'} as Record<string,string>)[job.status]}</p>{job.error&&<p role="alert" className="text-xs text-rose-200">{job.error}</p>}
             {job.storyboard&&<div className="space-y-1 text-xs text-sky-100"><p>아스트라 6.3 · {job.storyboard.intent}</p>{job.storyboard.shots.map(s=><p key={s.start}>{((s.start-1)/job.storyboard!.fps).toFixed(2)}초 · {s.action}</p>)}</div>}
-            {job.actors?.map(a=><p key={a.role} className="text-xs">{a.role} · {modelLabels[a.model]} · {a.speaking_frames?`립싱크 ${a.speaking_frames}프레임`:'대사 없음'}</p>)}
+            {job.cinema&&<p className="text-xs">영화 조명 · 얼굴 디테일 적용{job.exchanges?` · 격투 공방 ${job.exchanges}회`:''}</p>}
+            {job.actors?.map(a=><p key={a.role} className="text-xs">{a.role} · {modelLabels[a.model]} · {a.speaking_frames?`립싱크 ${a.speaking_frames}프레임`:'대사 없음'}{a.korean_lines?` · 한국어 발음 정렬 ${a.korean_lines}개 구간`:''}</p>)}
             {job.review_url&&<p className="text-xs text-amber-200">소리를 켜고 입 모양을 확인해 주세요. 검수본에는 음성이 들어 있으며 최종 편집은 기존 확정 음성을 사용합니다.</p>}
             {job.file_url&&<Candidate job={job} headers={headers} busy={busy} onApply={()=>void request({action:'apply',job_id:job.id,sha256:job.sha256,review_sha256:job.review_sha256,actual_playback_reviewed:true})}/>}
             {['queued','processing','needs_review'].includes(job.status)&&<button disabled={busy} type="button" onClick={()=>void request({action:'cancel',job_id:job.id})}>작업 취소</button>}
