@@ -119,12 +119,28 @@ def scoped_candidate(plan,proposal,feedback,voice,total):
         edits.append({'scene':i,'shots':shots})
     return {**plan,'visual_edit':edits,'_source_safe_caps':safe,'_repair_scope':scope}
 
+def repair_images(directory,feedback):
+    """Attach only the exact failed pixels bound to this review and recording."""
+    if not feedback.get('sample_manifest_hash') or not feedback.get('audio_sha256'):return []
+    home=Path(directory)
+    for group in ('output','selected'):
+        for cache in (home/'qa'/group).glob('review-*.json'):
+            saved=json.loads(cache.read_text(encoding='utf-8'));review=saved.get('review',{})
+            if any(review.get(k)!=feedback[k] for k in ('sample_manifest_hash','audio_sha256')):continue
+            folder=cache.parent/saved['binding'][:16]
+            targets={(b['scene'],b['shot']) for b in feedback.get('bad_shots',[]) if isinstance(b,dict) and 'scene' in b and 'shot' in b}
+            paths=[folder/f'scene-{i}-cut-{n}.jpg' for i,n in sorted(targets)]
+            return [str(p.resolve()) for p in paths if p.is_file()]
+    return []
+
 def repair(job,plan,voice,total,feedback,directory,runner,attempt):
     candidate_images=sorted((Path(directory)/'attachments').glob('windows-*.jpg'))
-    context={'sources':job.row['sources'],'plan':plan,'audio_sha256':voice['audio_sha256'],'actual_timeline':voice['timeline'],'actual_duration':total,'repair_feedback':feedback,'current_cut_frame_budgets':{f'{i}:{n}':v for (i,n),v in cut_frames(plan,voice,total).items()},'_local_image_paths':[str(p.resolve()) for p in candidate_images]}
+    actual_images=repair_images(directory,feedback)
+    context={'sources':job.row['sources'],'plan':plan,'audio_sha256':voice['audio_sha256'],'actual_timeline':voice['timeline'],'actual_duration':total,'repair_feedback':feedback,'actual_failed_cut_images':actual_images,'current_cut_frame_budgets':{f'{i}:{n}':v for (i,n),v in cut_frames(plan,voice,total).items()},'_local_image_paths':actual_images+[str(p.resolve()) for p in candidate_images]}
     proposal=runner._stage('news-auto-visual-'+job.row['id'],'video_toon_foreign_news_clock_repair_'+str(attempt),context,
         'Repair the cut edit on the ACTUAL recorded clock. Return {scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,relation:string,narration_anchor:string,visible_subject:string,composition:string,reason:string,overlay?:object}]}]}. '
         'When bad_shots are supplied, instead return {repairs:[{scene:integer,shot:integer,replacement_shots:[shot,...],companion_rule?:string,companion_reason?:string}]}. Edit ONLY the flagged positions. You may split one bad cut into 1-3 replacement camera views with the same combined time budget; all unflagged sources remain unchanged and cannot be extended beyond their reviewed ranges. At most 2 unflagged companion edits are allowed only for a necessary timing, overlay_relocation, source_interval_conflict or ceremony_budget reason. Do not rewrite the whole edit. '
+        'The first actual_failed_cut_images are the exact failed cut pixels; the remaining images are source window candidates. Compare the real images, not only descriptions. For a repeated view, choose a visibly different camera angle, distance or relevant equipment; changing the time within the same view does not fix repetition. '
         'Preserve all narration, source catalog, infographics, chronology and footage rights. Change bad shots and invalid durations only as needed; retain other proven compositions. Use ONLY existing media_catalog IDs and exact sampled_windows.start values. Each actual duration plus .3s transition must fit the given window. '
         'The visible_subject field is rendered as the large archive identity: keep it <=32 Korean characters, starting with the actual source-proven vessel/person name. reason and composition are audit text only; editing them cannot fix a bad pan, internal camera cut or repeated view. Change the actual asset/start/timing for those defects. top is a shallow horizontal rail in the upper image; left/right are compact side panels. Choose the layout that leaves the real subject visible. Word-boundary title wrapping and a separate reported-subject heading are automatic. '
         'Weights .5-2; 1-12 shots per scene; motion_overlay_v1 uses 2-7s video and <=4s photos, >=85% actual moving video and <=15% photos. No source time interval reuse including transition handles. Distinct camera windows in one source file are allowed. Choose visibly framed subjects throughout, not empty pans. '

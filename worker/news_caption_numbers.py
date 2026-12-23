@@ -44,6 +44,8 @@ def screen_text(text):
     def year(m):
         n=number(m[1]);return str(n)+'년' if 1000<=n<=9999 else m[0]
     text=re.sub(r'(?<![가-힣])(['+K+r']+)년',year,text)
+    # Spoken spacing such as '일 년여의' is one duration on screen.
+    text=re.sub(r'(?<![가-힣])(['+K+r']+)\s*년여(?=$|[\s,.!?·]|의|를|가|는|에|간)',lambda m:str(number(m[1]))+'년여',text)
     def month(m):
         n=month_number(m[1]);return str(n)+'월' if 1<=n<=12 else m[0]
     text=re.sub(r'(?<![가-힣])(['+K+r']+|유|시)월(?!\s*['+K+r']+일)(?=$|[\s,.!?·]|에|로|부터|까지|은|의|을|과|이|말|초|중)',month,text)

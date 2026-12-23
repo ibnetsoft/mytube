@@ -204,4 +204,16 @@ class MotionTests(unittest.TestCase):
   from PIL import Image,ImageDraw
   draw=ImageDraw.Draw(Image.new('RGB',(2,2)));lines=wrap_words(draw,'탑재 체계와 향후 확보 능력',font(47,'ko'),400)
   self.assertTrue(any('능력' in line for line in lines));self.assertFalse(any(line.endswith('능') or line.startswith('력') for line in lines))
+ def test_spoken_year_duration_stays_one_numeric_caption_token(self):
+  from worker.news_caption_numbers import screen_text
+  self.assertEqual(screen_text('이후 일 년여의 평가를 거쳤습니다.'),'이후 1년여의 평가를 거쳤습니다.')
+  self.assertEqual(screen_text('이천이십육년 십이월 이십이일'),'2026년 12월 22일')
+ def test_repair_uses_only_the_bound_failed_cut_pixels(self):
+  from worker.news_auto_visual import repair_images
+  import tempfile,json
+  from pathlib import Path
+  with tempfile.TemporaryDirectory() as temp:
+   q=Path(temp)/'qa/output';q.mkdir(parents=True);binding='1234567890abcdef00';folder=q/binding[:16];folder.mkdir();(folder/'scene-2-cut-3.jpg').write_bytes(b'actual reviewed pixels');(folder/'scene-2-cut-4.jpg').write_bytes(b'other cut')
+   feedback={'sample_manifest_hash':'pixels','audio_sha256':'voice','bad_shots':[{'scene':2,'shot':3}]};(q/'review-fixture.json').write_text(json.dumps({'binding':binding,'review':feedback}),encoding='utf-8')
+   self.assertEqual(repair_images(temp,feedback),[str((folder/'scene-2-cut-3.jpg').resolve())]);self.assertEqual(repair_images(temp,{**feedback,'audio_sha256':'changed'}),[])
 if __name__=='__main__':unittest.main()
