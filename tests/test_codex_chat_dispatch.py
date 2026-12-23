@@ -106,6 +106,7 @@ def test_cloud_chat_continues_bound_command_in_same_request(tmp_path,monkeypatch
         runs.append(args)
         assert not e._running
         e.phase(row['id'],'completed','실제 작업 결과 검증 완료')
+    monkeypatch.setattr(e,'prepare_question_context',lambda:{'contract':'ai_chat_knowledge/v1'})
     monkeypatch.setattr(e,'stream',stream)
     monkeypatch.setattr('worker.codex_chat_dispatch.bind_scene_command',bind)
     monkeypatch.setattr(e,'run',run)

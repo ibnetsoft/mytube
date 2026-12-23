@@ -1,9 +1,17 @@
 import copy
 import threading
+import pytest
 from datetime import datetime, timezone
 from worker.codex_cloud_chat import CloudExecutor,public
 
 ID='11111111-1111-4111-a111-111111111111'
+prepare_context=CloudExecutor.prepare_question_context
+
+
+@pytest.fixture(autouse=True)
+def inline_question_context(monkeypatch):
+    # Model/lease tests isolate the context subprocess; its lifecycle is tested below.
+    monkeypatch.setattr(CloudExecutor,'prepare_question_context',lambda self:{'contract':'ai_chat_knowledge/v1'})
 
 
 class Store:
@@ -86,6 +94,50 @@ def test_question_model_override_is_scoped_and_empty_override_uses_default(monke
     assert question_model_arguments('own-thread')==['resume','own-thread','--model','gpt-6.1-terra']
     monkeypatch.setenv('AIR_CHAT_CODEX_MODEL','  ')
     assert question_model_arguments()==['--model','gpt-6-astra']
+
+
+def test_context_preparation_passes_only_owner_scoped_read_data_and_closes_helper(tmp_path,monkeypatch):
+    import json
+    row=record();row['receipt']={'motion_grant':'do-not-forward'}
+    executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row));key=(ID,1)
+    class Owner:
+        stopped=False;closed=False
+        def stop(self):self.stopped=True;return True
+        def close(self):self.closed=True
+    owner=Owner();executor._owners[key]=owner;executor.task['_job_name']='helper'
+    def stream(command,prompt):
+        assert command[-1]=='worker.codex_chat_context'
+        payload=json.loads(prompt)
+        assert set(payload['record'])=={'id','owner_email','created_at','message','context'}
+        assert 'do-not-forward' not in prompt
+        yield {'type':'context.ready','bundle':{'contract':'ai_chat_knowledge/v1','history':[]}}
+    monkeypatch.setattr(executor,'stream',stream)
+    assert prepare_context(executor)['history']==[]
+    assert owner.stopped and owner.closed and key not in executor._owners
+    assert '_job_name' not in executor.task
+    executor.pool.shutdown()
+
+
+def test_cancel_stops_blocked_context_process_without_waiting_for_reads(tmp_path,monkeypatch):
+    import json,sys,time
+    from worker.codex_chat_process import ChatCancelled
+    row=record();executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row));key=(ID,1)
+    executor._execution.key=key;executor._execution.event=executor._controls.setdefault(key,threading.Event())
+    original=executor.stream
+    def stream(command,prompt):
+        helper=[sys.executable,'-u','-c','import time;print(\'{"type":"context.started"}\',flush=True);time.sleep(120)']
+        for event in original(helper,''):
+            executor._controls[key].set()
+            yield event
+    monkeypatch.setattr(executor,'stream',stream)
+    started=time.monotonic()
+    with pytest.raises(ChatCancelled):prepare_context(executor)
+    assert time.monotonic()-started<5
+    owner=executor._owners[key]
+    assert owner.stopped and owner.active_count()==0
+    executor.finish_cancel(ID,1)
+    assert executor.task['state']=='cancelled' and executor.task['_execution_stopped']
+    executor.pool.shutdown()
 
 
 def test_web_receives_final_answer_without_interim_lookup_promise(tmp_path,monkeypatch):

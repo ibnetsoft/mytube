@@ -52,6 +52,7 @@ async function main(){
  job={...job,state:'failed',error:'fixture runtime interruption'}
  await expect(page.getByText('씬 2 영상 작업 확인 필요',{exact:true})).toBeVisible({timeout:15000})
  job={...job,state:'ready',error:'',clip_id:'real-fixture-clip',result:{prompt:'fixture generated prompt'}}
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
  await expect(page.getByText('씬 2 영상 생성 완료',{exact:true})).toBeVisible({timeout:15000})
  await page.getByRole('button',{name:'이 씬 새로고침',exact:true}).click()
  await expect(page.getByText('scene-refreshed:2',{exact:true})).toBeVisible()
@@ -64,7 +65,7 @@ async function main(){
  assert.doesNotMatch(await dialog.innerText(),/[가-힣]/)
  await page.setViewportSize({width:390,height:844})
  const box=await dialog.boundingBox();assert(box.width<=390&&box.x>=0)
- const out=path.resolve(web,'../_dev/artifacts/scene-video-workflow');fs.mkdirSync(out,{recursive:true});await page.screenshot({path:path.join(out,'mobile.png')})
+ const out=process.env.AIR_TEST_OUTPUT_DIR||path.resolve(web,'../_dev/artifacts/scene-video-workflow');fs.mkdirSync(out,{recursive:true});await page.screenshot({path:path.join(out,'mobile.png')})
  console.log('PASS: one request closes modal; completion arrives outside it; scene refresh preserves edits; duplicate clicks, auth, Thai and mobile checked. Media were fixtures.')
  }finally{await browser.close()}
 }

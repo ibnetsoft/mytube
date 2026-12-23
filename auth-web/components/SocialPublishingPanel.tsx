@@ -1,5 +1,6 @@
 'use client'
 import {useCallback,useEffect,useState} from 'react'
+import {startVisiblePolling,pollingSessionAllowed,denyPollingSession} from '@/lib/stdVisiblePolling'
 import {SOCIAL_CHANNELS,SOCIAL_STATE_LABELS,type SocialChannel,type SocialSettings} from '@/lib/socialPublishing'
 
 const field='w-full min-w-0 rounded-lg border border-white/15 bg-[#161821] p-3 text-sm'
@@ -44,9 +45,25 @@ export default function SocialPublishingPanel({headers,projectId}:{headers:Recor
     const api=useCallback<Api>(async(path,body)=>{const r=await fetch('/api/commerce/social/'+path,{method:body?'POST':'GET',headers:{...headers,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(d.error||'채널 요청을 확인하세요.');return d},[headers])
     const refresh=useCallback(async()=>{const [s,p]=await Promise.all([api('state'),api('projects')]);setChannels(s.channels);setJobs(s.jobs);setPreservedHistory(s.preserved_history||0);setOrigin(s.origin);setProjects(p.items)},[api])
     useEffect(()=>{void refresh().catch(e=>setError(e.message));const result=new URLSearchParams(window.location.search).get('social_oauth');if(result)setMessage(result==='connected'?'게시 계정을 연결했습니다. 게시 설정을 저장해 주세요.':'계정 연결에 실패했습니다. 앱의 콜백 주소·권한·테스터 설정을 확인하고 다시 연결하세요.')},[refresh])
-    useEffect(()=>{let active=true;const timer=setInterval(()=>{void api('state').then(s=>{if(active)setJobs(s.jobs)}).catch(()=>{})},20000);return()=>{active=false;clearInterval(timer)}},[api])
+    const pollingKey=JSON.stringify(headers)
+    useEffect(()=>{
+        const requestHeaders=JSON.parse(pollingKey)
+        if(!pollingSessionAllowed(requestHeaders))return
+        let active=true
+        const stop=startVisiblePolling(async signal=>{
+            const response=await fetch('/api/commerce/social/state',{headers:requestHeaders,signal,cache:'no-store'})
+            if(response.status===401||response.status===403)throw denyPollingSession(requestHeaders)
+            if(!response.ok)throw Error('게시 상태 조회 실패')
+            const data=await response.json()
+            if(active&&!signal.aborted)setJobs(data.jobs)
+            return(data.jobs||[]).some((job:any)=>!['completed','failed','cancelled','manual_ready','awaiting_confirmation'].includes(job.state))?15000:60000
+        },15000,{initialDelayMs:15000})
+        const update=()=>stop.refresh()
+        window.addEventListener('air:social-updated',update)
+        return()=>{active=false;stop();window.removeEventListener('air:social-updated',update)}
+    },[pollingKey])
     function reset(channel=selected,project=target){setSaveNotice('');setSelected(channel);setTarget(project);setPreview(null);setEdit(null);setPreviewClean(true);setUploadConsent(false);setMusicConsent(false);setTik(t=>({...t,privacy_level:'',confirmed:false}))}
-    async function run(task:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setMessage('');try{await task()}catch(e){setError(e instanceof Error?e.message:'게시 요청을 확인하세요.')}finally{setBusy(false)}}
+    async function run(task:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setMessage('');try{await task();window.dispatchEvent(new Event('air:social-updated'))}catch(e){setError(e instanceof Error?e.message:'게시 요청을 확인하세요.')}finally{setBusy(false)}}
     async function loadPreview(){const r=await api('preview',{channel:selected,project_id:target,...(edit?{edit}:{})});setPreview(r);setEdit(r.content);setPreviewClean(true);setUploadConsent(false);setMusicConsent(false);setTik(t=>({...t,privacy_level:'',confirmed:false,commercial_disclosure:false,brand_content_toggle:false,brand_organic_toggle:false,is_aigc:r.settings.synthetic_media}))}
     const item=channels.find(c=>c.id===selected)
     async function publishYoutube(){const r=await api('publish',{channel:'youtube',project_id:target,expected_revision:item.revision,confirmed:true});setMessage(r.job.state==='completed'?'이미 확인된 게시 결과를 불러왔습니다. 같은 최종 파일은 다시 업로드하지 않습니다.':'게시 작업을 접수했습니다. 화면을 닫아도 자동 업로드·결과 확인·알림이 이어집니다.');setPreview(null);setEdit(null);await refresh();return r}

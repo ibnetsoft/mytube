@@ -11,13 +11,13 @@ export function denyPollingSession(headers:Record<string,string>){
     if(deniedSessions.size>32)deniedSessions.delete(deniedSessions.values().next().value!)
     return new PollingAuthenticationError('Session expired')
 }
-export function startVisiblePolling(task: (signal: AbortSignal) => Promise<number | void>, intervalMs: number, options: { timeoutMs?: number } = {}) {
-    let stopped = false, running = false, failures = 0, authenticationExpired = false
+export function startVisiblePolling(task: (signal: AbortSignal) => Promise<number | void>, intervalMs: number, options: { timeoutMs?: number; initialDelayMs?: number } = {}) {
+    let stopped = false, running = false, failures = 0, authenticationExpired = false, dirty = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let controller: AbortController | undefined
     const run = async () => {
         if (stopped || running || authenticationExpired || document.hidden) return
-        running = true
+        running = true; dirty = false
         controller = new AbortController()
         const timeout = setTimeout(() => controller?.abort(), options.timeoutMs ?? 20000)
         let delay = intervalMs
@@ -32,7 +32,7 @@ export function startVisiblePolling(task: (signal: AbortSignal) => Promise<numbe
         } finally {
             clearTimeout(timeout)
             running = false
-            if (!stopped && !authenticationExpired && !document.hidden) timer = setTimeout(() => void run(), delay)
+            if (!stopped && !authenticationExpired && !document.hidden) timer = setTimeout(() => void run(), dirty ? 0 : delay)
         }
     }
     const visibility = () => {
@@ -40,11 +40,19 @@ export function startVisiblePolling(task: (signal: AbortSignal) => Promise<numbe
         if (!document.hidden) void run()
     }
     document.addEventListener('visibilitychange', visibility)
-    void run()
-    return () => {
+    if (options.initialDelayMs) timer = setTimeout(() => void run(), options.initialDelayMs)
+    else void run()
+    const refresh = () => {
+        clearTimeout(timer)
+        if (stopped || authenticationExpired || document.hidden) return
+        if (running) dirty = true
+        else void run()
+    }
+    const stop = () => {
         stopped = true
         clearTimeout(timer)
         controller?.abort()
         document.removeEventListener('visibilitychange', visibility)
     }
+    return Object.assign(stop, { refresh })
 }
