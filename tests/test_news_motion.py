@@ -195,4 +195,13 @@ class MotionTests(unittest.TestCase):
   from worker.news_motion_overlay import display_title
   spec={'title':'대잠전·추진체계','rows':[{'source_id':'a'},{'source_id':'a'}]};o={'_source_titles':{'a':'국가의 방패 ‘동방함’ 인도'},'_story_text':'동방함은 새 체계를 탑재했습니다.'}
   self.assertEqual(display_title(spec,o),'동방함 · 대잠전·추진체계');self.assertEqual(spec['title'],'대잠전·추진체계');spec['rows'][1]['source_id']='b';self.assertEqual(display_title(spec,o),spec['title'])
+ def test_top_information_is_a_shallow_translucent_rail_above_the_hull(self):
+  p,v=self.fixture();spec=p['media_catalog'][1]['chart_spec'];o={**v[0]['shots'][0]['overlay'],'layout':'top','rows':[0,1]};image=layer(spec,o,1.5)
+  self.assertGreater(image.getpixel((100,240))[3],0);self.assertLess(image.getpixel((100,240))[3],255);self.assertEqual(image.getpixel((100,600))[3],0);self.assertEqual(image.getpixel((1800,600))[3],0)
+ def test_title_wrapping_keeps_short_korean_words_whole(self):
+  from worker.news_motion_overlay import wrap_words
+  from worker.news_fonts import font
+  from PIL import Image,ImageDraw
+  draw=ImageDraw.Draw(Image.new('RGB',(2,2)));lines=wrap_words(draw,'탑재 체계와 향후 확보 능력',font(47,'ko'),400)
+  self.assertTrue(any('능력' in line for line in lines));self.assertFalse(any(line.endswith('능') or line.startswith('력') for line in lines))
 if __name__=='__main__':unittest.main()
