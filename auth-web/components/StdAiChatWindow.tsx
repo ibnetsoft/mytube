@@ -12,7 +12,9 @@ import {CHAT_LOCALE_KEY,chatLocale,chatUiText} from '@/lib/stdAiChatLocale'
 import type {SupportedLocale} from '@/lib/i18n'
 import styles from './StdAiChatWindow.module.css'
 import {supabase} from '@/lib/supabaseClient'
-import {startVisiblePolling} from '@/lib/stdVisiblePolling'
+import {startChatRealtime} from '@/lib/stdAiChatRealtime'
+import {connectChatRealtime} from '@/lib/stdAiChatRealtimeBrowser'
+import {executionConnection} from '@/lib/stdExecutionServer'
 import {fetchStdAssetFile} from '@/lib/stdAssetFileFetch'
 import {chatCursorHeader,mergeChatSnapshot,trackedChatRequests} from '@/lib/stdAiChatSnapshot'
 import {scriptDefaults,scriptFields,scriptOptionLabels,validatedScriptSettings} from '@/lib/stdAiChatProduction'
@@ -28,13 +30,13 @@ async function api(path='',body?:any,raw=false,signal?:AbortSignal,extraHeaders?
     const scope=impersonation
     const storedToken=localStorage.getItem('std_session_token')||''
     const token=storedToken||(await supabase.auth.getSession()).data.session?.access_token||''
-    if(!token)throw Error('로그인 후 AI채팅을 이용해 주세요.')
+    if(!token)throw Object.assign(Error('로그인 후 AI채팅을 이용해 주세요.'),{status:401})
     const response=await fetch('/api/std/ai-chat'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(scope?{'x-impersonate-email':scope}:{}),...extraHeaders},cache:'no-store',
         ...(body?{method:'POST',body:JSON.stringify(body)}:{}),signal:signal||AbortSignal.timeout(30000)})
     const data=raw&&response.ok?null:await response.json()
     if(scope!==impersonation||storedToken!==(localStorage.getItem('std_session_token')||''))throw Error('사용자 선택이 바뀌었습니다. 현재 대화를 다시 확인해 주세요.')
     if(!storedToken&&(await supabase.auth.getSession()).data.session?.access_token!==token)throw Error('로그인 계정이 바뀌었습니다. 현재 대화를 다시 확인해 주세요.')
-    if(!response.ok)throw Error(data.error||'채팅 저장소에 연결하지 못했습니다.')
+    if(!response.ok)throw Object.assign(Error(data.error||'채팅 저장소에 연결하지 못했습니다.'),{status:response.status})
     return raw?response:data
 }
 function VerifiedVideo({id,version,label}:{id:string;version:'before'|'after';label:string}){
@@ -164,7 +166,6 @@ export function StdAiChatWindow(){
     const commandFlight=useRef(false),commandOperation=useRef<{key:string;id:string}|null>(null),commandTarget=useRef(''),commandMedia=useRef('')
     const clearCommandMedia=()=>{if(commandMedia.current.startsWith('blob:'))URL.revokeObjectURL(commandMedia.current);commandMedia.current=''}
     useEffect(()=>()=>clearCommandMedia(),[])
-    useEffect(()=>{knownTasks.current=trackedChatRequests(data);pollSnapshot.current=data},[data])
     useEffect(()=>{if(follow.current&&list.current)list.current.scrollTop=list.current.scrollHeight},[data.messages,data.tasks,data.actions])
     useEffect(()=>{
         if(!conversation.current)return
@@ -173,7 +174,10 @@ export function StdAiChatWindow(){
         if(list.current)observer.observe(list.current)
         return()=>observer.disconnect()
     },[])
-    const merge=useCallback((next:any,older=false)=>setData((old:any)=>mergeChatSnapshot(old,next,older)),[])
+    const merge=useCallback((next:any,older=false)=>{
+        const merged=mergeChatSnapshot(pollSnapshot.current||{messages:[],tasks:{},actions:[],state:'idle'},next,older)
+        pollSnapshot.current=merged;knownTasks.current=trackedChatRequests(merged);setData(merged)
+    },[])
     const selected=useCallback((task:Task)=>{if(source.current&&!source.current.closed)source.current.postMessage({type:task.project_registered?'air:chat:project-registered':'air:chat:media-selected',bridge:bridge.current,project_id:task.context?.project_id,scene_number:task.context?.scene_number},location.origin)},[])
     useEffect(()=>{
         bridge.current=new URLSearchParams(location.hash.slice(1)).get('bridge')||''
@@ -185,33 +189,49 @@ export function StdAiChatWindow(){
                 const nextScope=typeof event.data.impersonate_email==='string'?event.data.impersonate_email:''
                 const target=JSON.stringify([event.data.context?.project_id,event.data.context?.scene_number,nextScope,localStorage.getItem('std_session_token')])
                 if(commandTarget.current!==target){commandTarget.current=target;clearCommandMedia();setCommandResult(null);commandOperation.current=null;for(const [id,request] of pending.current)if(id.startsWith('scene-cmd-')){clearTimeout(request.timer);pending.current.delete(id);request.reject(Error('선택한 사용자·프로젝트·씬이 변경되었습니다. 기존 작업 상태는 해당 씬에서 확인해 주세요.'))}}
-                if(nextScope!==impersonation){impersonation=nextScope;setScope(nextScope);setProductionOpen(false);mutation.current++;setData({messages:[],tasks:{},actions:[],state:'idle'});operation.current=null}
+                if(nextScope!==impersonation){impersonation=nextScope;setScope(nextScope);setProductionOpen(false);mutation.current++;pollSnapshot.current=null;knownTasks.current=[];setData({messages:[],tasks:{},actions:[],state:'idle'});operation.current=null}
                 source.current=event.source as Window;setContext(event.data.context);contextAt.current=Date.now();setConnected(true)
             }
             if(event.data.type==='air:chat:prepared'){const request=pending.current.get(event.data.id);if(!request)return;clearTimeout(request.timer);pending.current.delete(event.data.id);if(event.data.error)request.reject(Error(event.data.error));else request.resolve(event.data.prepared)}
             if(event.data.type==='air:chat:scene-command-result'){const request=pending.current.get(event.data.id);if(!request){if(event.data.result?.videoUrl?.startsWith('blob:'))URL.revokeObjectURL(event.data.result.videoUrl);return}clearTimeout(request.timer);pending.current.delete(event.data.id);if(event.data.error)request.reject(Error(event.data.error));else request.resolve(event.data.result)}
         }
         window.addEventListener('message',receive)
-        const sessionChanged=(event:StorageEvent)=>{if(event.key===CHAT_LOCALE_KEY)setLocale(chatLocale(event.newValue));if(event.key==='std_session_token'){setSessionVersion(n=>n+1);setProductionOpen(false);mutation.current++;commandTarget.current='';clearCommandMedia();setCommandResult(null);setData({messages:[],tasks:{},actions:[],state:'idle'});setConnected(false);setText('');setError('로그인 계정이 바뀌어 대화를 다시 불러옵니다.');operation.current=null}}
+        const sessionChanged=(event:StorageEvent)=>{if(event.key===CHAT_LOCALE_KEY)setLocale(chatLocale(event.newValue));if(event.key==='std_session_token'){setSessionVersion(n=>n+1);setProductionOpen(false);mutation.current++;commandTarget.current='';clearCommandMedia();setCommandResult(null);pollSnapshot.current=null;knownTasks.current=[];setData({messages:[],tasks:{},actions:[],state:'idle'});setConnected(false);setText('');setError('로그인 계정이 바뀌어 대화를 다시 불러옵니다.');operation.current=null}}
         window.addEventListener('storage',sessionChanged)
         const timer=setInterval(()=>{if(source.current?.closed||Date.now()-contextAt.current>15000)setConnected(false)},3000)
         return()=>{window.removeEventListener('message',receive);window.removeEventListener('storage',sessionChanged);clearInterval(timer);for(const request of pending.current.values()){clearTimeout(request.timer);request.reject(Error('채팅 창 연결이 종료됐습니다.'))}pending.current.clear()}
     },[])
     useEffect(()=>{
         let stopped=false
-        const stop=startVisiblePolling(async signal=>{
+        let workerTimer:ReturnType<typeof setTimeout>|undefined
+        const updateWorkers=(hint?:any)=>{
+            clearTimeout(workerTimer)
+            const snapshot=pollSnapshot.current
+            if(!snapshot||stopped)return
+            const workers=new Map<string,any>((snapshot.worker_connections||[]).map((w:any)=>[w.id,w]))
+            if(hint&&typeof hint.id==='string'&&typeof hint.heartbeat_at==='string'&&Number.isFinite(Date.parse(hint.heartbeat_at)))workers.set(hint.id,{id:hint.id,status:hint.status,heartbeat_at:hint.heartbeat_at})
+            const alive=[...workers.values()].filter(w=>w.status!=='stopped'&&Date.parse(w.heartbeat_at)>Date.now()-90000)
+            const next={...snapshot,worker_connections:[...workers.values()],...executionConnection([...workers.keys()],alive),server_paired:snapshot.server_paired}
+            pollSnapshot.current=next;setData(next)
+            if(alive.length)workerTimer=setTimeout(()=>updateWorkers(),Math.max(100,Math.min(...alive.map(w=>Date.parse(w.heartbeat_at)+90000))-Date.now()+50))
+        }
+        const stop=startChatRealtime({
+          credentials:signal=>api('/realtime',undefined,false,signal),connect:connectChatRealtime,
+          worker:updateWorkers,error:e=>{if(!stopped)setError(e instanceof Error?e.message:'채팅 연결 실패')},
+          read:async signal=>{
             const version=mutation.current
             try{
                 const cursor=chatCursorHeader(pollSnapshot.current||{},knownTasks.current)
                 const next=await api(knownTasks.current.length?'?requests='+encodeURIComponent(knownTasks.current.join(',')):'',undefined,false,signal,cursor?{'x-std-chat-cursor':cursor}:undefined)
-                if(!stopped&&!signal.aborted&&version===mutation.current)merge(next)
-                return next.has_more||next.state==='running'||Object.values(next.tasks||{}).some((task:any)=>active.includes(task.state))||(next.actions||[]).some((task:any)=>active.includes(task.state))?2000:10000
+                if(!stopped&&!signal.aborted&&version===mutation.current){merge(next);updateWorkers();window.dispatchEvent(new Event('air:chat:realtime-sync'))}
+                return {has_more:next.has_more}
             }catch(e){
                 if(!stopped&&!signal.aborted)setError(e instanceof Error?e.message:'채팅 연결 실패')
                 throw e
             }
-        },2000)
-        return()=>{stopped=true;stop()}
+          }
+        })
+        return()=>{stopped=true;clearTimeout(workerTimer);stop()}
     },[merge,scope,sessionVersion])
     const [scriptSettings,setScriptSettings]=useState(false),[sourceScript,setSourceScript]=useState('auto'),[sourceScene,setSourceScene]=useState(1)
     const scriptTasks=Object.values(data.tasks).filter((t:any)=>t.mode==='script_generate'&&t.state==='completed').sort((a:any,b:any)=>b.created_at-a.created_at) as Task[]
