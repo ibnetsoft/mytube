@@ -1,0 +1,138 @@
+import {gzipSync,gunzipSync} from 'node:zlib'
+import {DomesticRecordStore,domesticHash,type DomesticStored} from './domesticMarketStore'
+
+import {protectYoutubeCredentials,readYoutubeCredentials} from './stdYoutubeChannelOAuth'
+import {loadAutopilotPolicy} from './commerceAutopilotPolicy'
+import {publicProductUrl} from './shoppingProductSource'
+import {CatalogError} from './costcoCatalog'
+import {collect,compare,lookup,type Access,type Schedule} from './costcoScan'
+import {clearance,estimate,priceQueue,type Book} from './costcoSourcing'
+
+const key='commerce_costco_control_v1'
+const objectPath='commerce/costco/v1/book.json.gz'
+type Control=Schedule & {revision:number; enabled:boolean; mode:'web'|'feed'; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
+const defaults:Control={revision:0,enabled:false,mode:'feed',interval:24,next:0,retry:0,message:'',source:'',
+    sealed:'',lease:0,wake:0,stored:false,approvedAt:0}
+const config=(row:DomesticStored|null):Control=>row?JSON.parse(row.value):{...defaults}
+function secret(){
+    const k=process.env.DOMESTIC_MARKET_ENCRYPTION_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY
+    if(!k)throw Error('storage unavailable')
+    return 'air-costco/v1:'+k
+}
+function credentials(c:Control):Access{
+    return c.sealed?readYoutubeCredentials(c.sealed,secret()):{}
+}
+async function load(c:Control):Promise<Book>{
+    if(!c.stored)return {items:{}}
+    const {downloadGcsObject}=await import('./gcsStorage')
+    const data=await downloadGcsObject({objectPath})
+    return JSON.parse(gunzipSync(data,{maxOutputLength:64*1024*1024}).toString())
+}
+export async function configure(input:any,store=new DomesticRecordStore()){
+    const row=await store.get(key),c=config(row), now=Date.now()
+    if(now<c.lease)throw new CatalogError('작업 중입니다. 잠시 후 저장하세요.')
+    if(input.revision!==c.revision)throw new CatalogError('설정이 변경되었습니다. 새로고침하세요.')
+    if(input.action==='stop'){
+        c.enabled=false
+    }else if(input.action==='run'){
+        if(!c.enabled||!c.approvedAt)throw new CatalogError('먼저 자료 이용 권한과 정기 확인을 설정하세요.')
+        if(c.message&&c.wake>now)throw new CatalogError('재시도 대기 중입니다.')
+        c.next=0;c.wake=0
+    }else if(input.action==='save'){
+        if(!['web','feed'].includes(input.mode)||![6,12,24].includes(input.interval)||typeof input.enabled!=='boolean')
+            throw new CatalogError('자료 출처와 주기를 확인하세요.')
+        const access=credentials(c)
+        if(input.mode==='web')delete access.feed
+        else if(input.feed){
+            try{
+                const url=publicProductUrl(input.feed)
+                if(url.protocol!=='https:')throw Error()
+                access.feed=url.href
+            }catch{throw new CatalogError('접근 가능한 HTTPS 피드 URL을 입력하세요.')}
+        }
+        if(input.enabled&&input.mode==='feed'&&!access.feed)throw new CatalogError('전체 상품 피드 주소가 필요합니다.')
+        if(input.enabled&&input.approved!==true)throw new CatalogError('상업적 자동 수집·이용 권한을 확인하세요.')
+        if(input.clear){delete access.id;delete access.secret}
+        else if(input.id||input.secret){
+            if(![input.id,input.secret].every(v=>typeof v==='string'&&/^[\x21-\x7e]{4,256}$/.test(v)))throw new CatalogError('검색용 ID와 Secret을 함께 입력하세요.')
+            access.id=input.id;access.secret=input.secret
+            try{await lookup('코스트코',access)}catch(e){throw e instanceof CatalogError?e:new CatalogError('네이버 키 확인 실패')}
+        }
+        const source=domesticHash(input.mode+':'+(access.feed||''))
+        if(c.source!==source||!c.enabled||c.interval!==input.interval)c.next=0
+        c.approvedAt=input.approved===true?now:0
+        Object.assign(c,{mode:input.mode,interval:input.interval,enabled:input.enabled,source,
+            sealed:protectYoutubeCredentials(access,secret()),wake:0,message:'',retry:0})
+    }else throw new CatalogError('지원하지 않는 요청입니다.')
+    c.revision++
+    if(!(row?await store.cas(row,c):await store.insert(key,c)))throw new CatalogError('작업 상태가 변경되었습니다. 새로고침하세요.')
+    return {saved:true}
+}
+
+export async function tick(store=new DomesticRecordStore()){
+    const row=await store.get(key),c=config(row),now=Date.now()
+    if(!row||!c.enabled||!c.approvedAt||now<c.wake||now<c.lease)return {active:false}
+    const lock=await store.cas(row,{...c,lease:now+330000})
+    if(!lock)return {active:false}
+    try{
+        const book=await load(c),access=credentials(c)
+        if(c.mode==='feed'&&!access.feed)throw Error('feed missing')
+        if(c.retry<=now)c.message=''
+        let changed=false
+        try{
+            changed=await collect(book,c,access,now+145000)
+        }catch(e){
+            book.failed=true
+            changed=true
+            c.message=e instanceof CatalogError?e.message:'상품 목록을 읽지 못했습니다. 기존 기록을 유지합니다.'
+            c.wake=now+6*3600000
+        }
+        const compared=await compare(book,c,access,now+218000)
+        if(changed||compared){
+            if(Date.now()>now+255000)throw Error('lease window')
+            const json=Buffer.from(JSON.stringify(book))
+            if(json.length>64*1024*1024)throw Error('snapshot limit')
+            const {uploadGcsBuffer}=await import('./gcsStorage')
+            await uploadGcsBuffer({objectPath,data:gzipSync(json),contentType:'application/gzip'})
+            c.stored=true
+        }
+        if(!book.failed){
+            const due=access.id&&book.last?Math.max(c.retry,priceQueue(book,Date.now()).length?0:now+3600000):Infinity
+            c.wake=book.scan?0:Math.min(c.next,due)
+        }
+    }catch{
+        // Don't persist a moved cursor after a failed save.
+        Object.assign(c,config(row),{message:'수집 저장소 연결 실패 · 30분 후 재시도',wake:now+1800000})
+    }
+    c.lease=0
+    if(!await store.cas(lock,c))throw Error('lock changed')
+    return {active:true,ok:!c.message}
+}
+
+export async function overview(params:URLSearchParams,store=new DomesticRecordStore()){
+    const c=config(await store.get(key)),access=credentials(c),now=Date.now()
+    const [book,policy]=await Promise.all([load(c),loadAutopilotPolicy(store)])
+    const same=book.source===c.source
+    const scan=book.scan?.source===c.source?book.scan:null
+    const current=same&&!book.failed&&!book.scan?.errors.length && !book.errors?.length && book.started && now-book.started<36*3600000
+    const q=params.get('q')?.slice(0,100).trim().toLowerCase()||'',filter=params.get('filter')||'all'
+    const rows=Object.values(book.items).map(i=>{
+        const result=estimate(access.id?i:{...i,match:null},policy.markets.naver,now,current?book.last:undefined)
+        return {...i,match:result.market?i.match:null,...result,ending:clearance(i.price)}
+    })
+    const filters:Record<string,(i:typeof rows[number])=>boolean>={
+        all:()=>true,profit:i=>i.qualified,change:i=>!!i.signals.length,ending:i=>i.ending,priced:i=>!!i.market
+    }
+    const counts=Object.fromEntries(Object.entries(filters).map(([name,f])=>[name,rows.filter(f).length]))
+    const selected=rows.filter(i=>(Object.hasOwn(filters,filter)?filters[filter](i):true)&&
+        (!q||(i.name+' '+i.code).toLowerCase().includes(q)))
+        .sort((a,b)=>Number(b.qualified)-Number(a.qualified)||(b.profit??-Infinity)-(a.profit??-Infinity)||
+            b.signals.length-a.signals.length||Number(b.ending)-Number(a.ending)||a.name.localeCompare(b.name,'ko'))
+    const page=Math.min(Math.max(1,Number.parseInt(params.get('page')||'1')||1),Math.max(1,Math.ceil(selected.length/40)))
+    return {config:{revision:c.revision,enabled:c.enabled,mode:c.mode,interval:c.interval,hasFeed:!!access.feed,
+        hasKey:!!access.id,approved:!!c.approvedAt,busy:c.lease>now,next:c.enabled?Math.max(c.wake,c.next):null,message:c.message},
+        policy:policy.markets.naver.confirmed?policy.markets.naver:null,
+        scan:scan?{done:scan.done,left:scan.queue.length,count:Object.keys(scan.pending).length,errors:scan.errors.length}:null,
+        last:book.last,pages:book.pages,missing:book.missing,errors:book.errors?.length||0,held:!!book.last&&!current,
+        counts,total:selected.length,page,rows:selected.slice((page-1)*40,page*40)}
+}

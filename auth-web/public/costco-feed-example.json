@@ -1,0 +1,8 @@
+{
+  "complete": true,
+  "asOf": "2026-12-23T00:00:00Z",
+  "total": 1,
+  "items": [
+    {"code": "DEMO-001", "name": "예시 상품 500g x 2", "price": 19970, "stock": "inStock", "url": "https://www.costco.co.kr/p/DEMO-001"}
+  ]
+}
