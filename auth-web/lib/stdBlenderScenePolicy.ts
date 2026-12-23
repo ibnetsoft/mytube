@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { speakerFor } from './stdBlenderCast'
 
 export const BLENDER_CONTRACT = 'blender_scene/v1'
 export const blenderHash = (value: unknown) => createHash('sha256').update(value instanceof Uint8Array || typeof value === 'string' ? value : JSON.stringify(value)).digest('hex')
@@ -18,7 +19,7 @@ export function storySource(project:any,scenes:any[],index:number,audio:any,cloc
         if(!text)return []
         const frame=(v:number)=>Math.round((v-clock.start_seconds)*clock.fps)
         const start=Math.min(clock.frames,Math.max(1,1+frame(t.start)))
-        return [{text,speaker:String(row.dialogue_speaker||'').slice(0,64),start,end:Math.min(clock.frames,Math.max(start,frame(t.end)))}]
+        return [{text,speaker:speakerFor(row),kind:String(row.dialogue_kind||''),start,end:Math.min(clock.frames,Math.max(start,frame(t.end)))}]
     })
     const context=(i:number)=>sceneLines(i).map((l:any)=>l.text).join(' ')||String(scenes[i]?.scene_text||'').trim()
     const lines=sceneLines(index),current=context(index)
@@ -47,6 +48,8 @@ export function blenderSettings(value: any,source?:ReturnType<typeof storySource
 export function publicBlenderJob(job: any) {
     return {id:job.id,scene_number:job.scene_number,status:job.status,error:job.error,updated_at:job.updated_at,
         title:job.input?.settings?.title,selected:job.status==='completed',template:job.input?.settings?.template,
+        ...(job.result?.performance?{actors:job.result.performance.roles.map((a:any)=>({role:a.role,model:a.model,moves:a.moves,speaking_frames:a.speaking_frames}))}:{}),
+        ...(job.result?.review_sha256?{review_sha256:job.result.review_sha256,review_url:`/api/std/projects/${job.project_id}/blender-scene?preview=${job.id}`}:{}),
         ...(job.result?.storyboard?{storyboard:{intent:job.result.storyboard.intent,shots:job.result.storyboard.shots.map((s:any)=>({start:s.start,action:s.action})),fps:job.result.fps}}:{}),
         ...(job.result?.sha256 ? {asset_id:job.id,sha256:job.result.sha256,duration_seconds:job.result.duration_seconds,
             file_url:`/api/std/projects/${job.project_id}/assets/file?assetId=${job.id}`} : {})}

@@ -4,18 +4,21 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
  const home=process.env.AIR_BLENDER_SMOKE_HOME;
  assert.ok(home&&path.isAbsolute(home),'Provide AIR_BLENDER_SMOKE_HOME');
  const bytes=fs.readFileSync(process.env.AIR_BLENDER_BROWSER_VIDEO||path.join(home,'queue-output.mp4')),sha=crypto.createHash('sha256').update(bytes).digest('hex');
+ const actor=process.env.AIR_BLENDER_BROWSER_ACTOR==='1',review=actor?fs.readFileSync(path.join(home,'queue-review.mp4')):null;
+ const review_sha256=review?crypto.createHash('sha256').update(review).digest('hex'):undefined;
  const bundle=await esbuild.build({entryPoints:[path.join(__dirname,'fixtures/blender-scene.tsx')],bundle:true,write:false,format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"test"'},alias:{'@':path.resolve(__dirname,'..')},logLevel:'silent'});
  const cssDirectory=path.resolve(__dirname,'../.next/static/css');
  const css=fs.readdirSync(cssDirectory).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDirectory,f),'utf8')).join('\n');
  const requests=[];let job=null,online=false;
  const server=http.createServer(async(req,res)=>{
   if(req.url==='/bundle.js'){res.setHeader('Content-Type','application/javascript');return res.end(bundle.outputFiles[0].contents)}
+  if(review&&req.url==='/review.mp4'){res.setHeader('Content-Type','video/mp4');return res.end(review)}
   if(req.url==='/video.mp4'){res.setHeader('Content-Type','video/mp4');return res.end(bytes)}
   if(req.url.startsWith('/api/')){
    assert.equal(req.headers.authorization,'Bearer fixture-only');res.setHeader('Content-Type','application/json');
    if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;const b=JSON.parse(body);requests.push(b);
-    if(b.action==='generate'&&b.scene_number===1)job={id:'job',scene_number:1,title:'점화와 이륙',storyboard:{intent:'로켓 발사',fps:24,shots:[{start:1,action:'점화'},{start:21,action:'이륙'}]},status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job'};
-    if(b.action==='apply'){assert.equal(b.sha256,sha);assert.equal(b.actual_playback_reviewed,true);job.status='completed'}
+    if(b.action==='generate'&&b.scene_number===1)job={id:'job',scene_number:1,title:'점화와 이륙',storyboard:{intent:'로켓 발사',fps:24,shots:[{start:1,action:'점화'},{start:21,action:'이륙'}]},status:'needs_review',file_url:'/video.mp4',sha256:sha,asset_id:'job',...(actor?{review_url:'/review.mp4',review_sha256,actors:[{role:'주인공',model:'mei_casual',moves:['Talk'],speaking_frames:77}]}:{})};
+    if(b.action==='apply'){assert.equal(b.sha256,sha);assert.equal(b.review_sha256,review_sha256);assert.equal(b.actual_playback_reviewed,true);job.status='completed'}
     return res.end(JSON.stringify({job}));
    }
    return res.end(JSON.stringify({editable:true,worker_online:online,director_ready:online,jobs:job?[job]:[]}));
@@ -35,6 +38,10 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   await page.getByText('아스트라 6.3 연출 사용 가능',{exact:false}).waitFor();
   await page.getByLabel('영상 종류').selectOption('script_3d');
   await page.getByLabel('제작 범위').selectOption('2');
+  if(actor){
+   await page.getByLabel('인물 연기 · 배역 고정과 립싱크').check();
+   await page.getByLabel('내레이션도 첫 번째 배역이 말하도록 설정').check();
+  }
   await page.getByLabel('추가 연출 요청').fill('두 컷으로 보여 줘');
   await page.getByRole('button',{name:'대본으로 2개 장면 제작'}).click();
   await page.getByText('0.83초 · 이륙').waitFor();
@@ -43,9 +50,9 @@ test('Browser submits a scene and verifies the actual MP4 before applying it',as
   await apply.click();await page.getByTestId('applied').filter({hasText:'applied=1'}).waitFor();
   assert.deepEqual(requests.map(r=>r.action),['generate','generate','apply']);
   assert.deepEqual(requests.slice(0,2).map(r=>r.scene_number),[1,2]);
-  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘'});
+  assert.deepEqual(requests[0].settings,{template:'script_3d',director:true,note:'두 컷으로 보여 줘',...(actor?{cast:[{role:'주인공',model:'mei_casual'}],narrate:true}:{})});
   assert.equal(requests[0].settings.director,true);
-  fs.writeFileSync(path.join(home,'browser-playback-receipt.json'),JSON.stringify({sha256:sha,actual_playback_ended:true,director:true,fixture_api:true,requests:requests.map(r=>r.action)},null,2));
+  fs.writeFileSync(path.join(home,'browser-playback-receipt.json'),JSON.stringify({sha256:sha,review_sha256,actual_playback_ended:true,director:true,fixture_api:true,requests:requests.map(r=>r.action)},null,2));
   await page.screenshot({path:path.join(home,'desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);await page.screenshot({path:path.join(home,'mobile.png'),fullPage:true});
  }finally{await browser.close();await new Promise(r=>server.close(r))}

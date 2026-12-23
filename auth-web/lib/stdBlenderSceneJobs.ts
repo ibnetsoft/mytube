@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { bindLines,validateCast,type Actor } from './stdBlenderCast'
+import { blenderSpeechIdentity } from './stdBlenderSpeech'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { selectNarrationAsset, assertAssetScope, assetContentIdentity } from './stdContentIdentity'
 import { lipSyncPlan, lipSyncSceneStarts } from './stdLipSync'
@@ -8,6 +10,22 @@ import { downloadGcsObject, getGcsObjectMetadata } from './gcsStorage'
 import { BLENDER_CONTRACT, blenderHash, blenderSettings, blenderEditable, blenderClock, storySource } from './stdBlenderScenePolicy'
 
 export const BLENDER_COLUMNS='id,project_id,scene_id,scene_number,owner_email,fingerprint,status,input,result,error,lease_token,lease_until,created_at,updated_at'
+export async function savedCast(id:string,owner:string):Promise<Actor[]>{
+    const known=new Map<string,Actor>()
+    // First assignment wins even if two tabs submit different casts at once.
+    for(let start=0;;start+=500){
+        const result=await db.from('std_blender_scene_jobs').select('actors:input->settings->cast')
+            .eq('project_id',id).eq('owner_email',owner).not('input->settings->cast','is',null)
+            .neq('status','cancelled').order('created_at').order('id').range(start,start+499)
+        if(result.error)throw result.error
+        const rows=result.data||[]
+        for(const row of rows)for(const a of (Array.isArray(row.actors)?validateCast(row.actors,[]):[])){
+            if(!known.has(a.role))known.set(a.role,{role:a.role,model:a.model})
+        }
+        if(rows.length<500)break
+    }
+    return Array.from(known.values())
+}
 export async function blenderContext(id:string,owner:string) {
     const p=await db.from('std_projects').select('*').eq('id',id).eq('employee_email',owner).maybeSingle()
     if(p.error)throw p.error
@@ -33,7 +51,22 @@ export async function queueBlenderScene(id:string,owner:string,number:number,val
     const clock=blenderClock(index===0&&story?0:starts[index],starts[index+1]??c.audio.metadata.subtitle_timeline.at(-1)?.end,24,story)
     const note=String(value?.note||'').trim()
     if(note.length>500)throw Error('추가 연출 요청은 500자 이내로 입력해 주세요.')
-    const settings=blenderSettings(value,story?storySource(c.project,c.scenes,index,c.audio,clock,note):undefined)
+    const sourceStory=story?storySource(c.project,c.scenes,index,c.audio,clock,note):undefined
+    let settings:any=blenderSettings(value,sourceStory)
+    let recording:any=null
+    if(sourceStory&&value.cast!==undefined){
+        const cast=validateCast(value.cast,await savedCast(id,owner))
+        const lines=bindLines(sourceStory.lines,cast,value.narrate===true)
+        settings={...settings,story:{...sourceStory,lines},cast,narrate:value.narrate===true}
+        if(lines.some((l:any)=>l.actor)){
+            const ref=storageSourceForAsset(c.audio)
+            const sha256=String(c.audio.metadata?.sha256||'')
+            if(!ref||!ref.gcsBucket||!ref.gcsPath||!/^[a-f0-9]{64}$/.test(sha256))
+                throw Error('확정 음성 원본과 파일 검증값이 필요합니다. 음성 저장 상태를 확인해 주세요.')
+            recording={id:c.audio.id,bucket:ref.gcsBucket,path:ref.gcsPath,sha256,
+                speech_id:blenderSpeechIdentity(c.project,c.audio,number)}
+        }
+    }
     let source:any=null,sourceSha:string|null=null
     if(settings.template==='product_card') {
         const found=await db.from('std_project_assets').select('*').eq('project_id',id).eq('scene_number',number).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(50)
@@ -51,7 +84,7 @@ export async function queueBlenderScene(id:string,owner:string,number:number,val
         source={id:image.id,bucket:ref.gcsBucket,path:ref.gcsPath,sha256:sourceSha}
     }
     const spec=sceneVideoGeneration(c.project,index),size=spec.width<spec.height?{width:720,height:1280}:{width:1280,height:720}
-    const input={contract:BLENDER_CONTRACT,settings,clock,size,source,source_sha256:sourceSha,
+    const input={contract:BLENDER_CONTRACT,settings,clock,size,source,source_sha256:sourceSha,...(recording?{recording}:{}),
         project_updated_at:c.project.updated_at,scene_updated_at:scene.updated_at,recording_fingerprint:c.recording,
         content_identity:assetContentIdentity(c.project,{type:'video',scene,audioId:c.audio.id})}
     const fingerprint=blenderHash([id,owner,scene.id,input])
@@ -70,11 +103,19 @@ export async function queueBlenderScene(id:string,owner:string,number:number,val
     if(row.error)throw row.error
     return row.data
 }
-export async function applyBlenderScene(job:any,owner:string,sha:string,reviewed:boolean) {
+export async function applyBlenderScene(job:any,owner:string,sha:string,reviewed:boolean,reviewSha?:string) {
     if(job.status==='completed')return job
     if(job.status!=='needs_review'||reviewed!==true||sha!==job.result?.sha256)throw Error('영상을 재생하고 검수 확인을 체크해 주세요.')
     const c=await blenderContext(job.project_id,owner)
     if(c.recording!==job.input.recording_fingerprint)throw Error('음성·자막·시간표가 변경되었습니다. 새 작업을 요청해 주세요.')
+    if(job.input.settings.cast){
+        validateCast(job.input.settings.cast,await savedCast(job.project_id,owner))
+        const p=job.result.performance
+        if(p?.contract!=='blender_cast/v1'||!job.input.settings.cast.every((a:Actor)=>p.roles?.some((r:any)=>r.role===a.role&&r.model===a.model&&/^[a-f0-9]{64}$/.test(r.model_sha256))))
+            throw Error('인물 연기 결과가 원래 배역과 다릅니다.')
+        if(job.input.recording&&(!reviewSha||reviewSha!==job.result.review_sha256||!p.phonetic||p.audio_id!==c.audio.id||p.audio_sha256!==c.audio.metadata.sha256||p.speech_id!==blenderSpeechIdentity(c.project,c.audio,job.scene_number)))
+            throw Error('현재 대사와 음성이 들어간 검수 영상을 확인해 주세요.')
+    }
     if(job.input.settings.template==='script_3d'){
         const index=c.scenes.findIndex((s:any)=>s.id===job.scene_id)
         const story=job.input.settings.story

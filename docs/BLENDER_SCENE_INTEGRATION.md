@@ -23,10 +23,39 @@ One regeneration is allowed for an invalid plan. The trusted Blender program
 builds original stylized meshes, animates joints, wheels and wings, and keys a
 perspective camera for every frame. Blender saves an editable `scene.blend`
 and the detailed plan locally. The web receives shot summaries and the MP4.
-This is a limited procedural 3D vocabulary. Exact actor likeness, complex
-physical interactions, continuous character identity across independently
-directed scenes and dialogue lip sync are outside this mode. Keep existing
-final production checks and review every shot.
+The default scene uses procedural figures. For recurring actors, turn on
+**인물 연기 · 배역 고정과 립싱크**.
+
+## Cast, performance and speech
+
+- Choose one to three clothed adult avatars from eight pre-rigged models.
+  Use the exact subtitle speaker names. The same cast appears in every selected
+  scene. Submit separate ranges when the cast changes. Saved project role names
+  reuse their model and costume. The worker checks each GLB against a pinned hash.
+- Astra directs up to 12 beats per actor with timing, position, orientation,
+  expression and camera cuts. Imported gestures and movement are combined with
+  skeletal run, jump, crouch, dodge, punch and kick poses. This produces textured
+  3D animation. It cannot guarantee live-action likeness, physical contact,
+  obstacle avoidance or arbitrary fight choreography. Check framing and feet.
+- Dialogue uses the verified master recording and subtitle timing. Assign
+  speakers for multiple actors. Thoughts stay silent. To animate narration,
+  enable **내레이션도 첫 번째 배역이 말하도록 설정**. Rhubarb runs locally in
+  phonetic mode. Its sound classes drive the jaw and lips, with pauses gated
+  by audio energy. This is approximate, especially for simultaneous voices.
+- Review the separate, hash-verified MP4 with sound. The selected editing asset
+  remains silent and the final mix uses the original recording. Changes to the
+  master, speaker or timing require regeneration. Existing checks for separate
+  per-scene recordings still apply.
+
+Install once on the Windows worker with Python 3.11+ using
+`python tools/install_blender_actors.py`. For offline installation pass
+`--source <directory>` containing the pinned files listed in the installer.
+The default library is `D:/AIRTools/Blender/AIRActors-v1`. Set
+`AIR_BLENDER_ACTORS` on the installer and worker for a different location.
+Retain the bundled licenses and notices for [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox),
+[Avatar Studio](https://github.com/memoriesrohit/avatar-studio)
+and [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync).
+Keep the library operator-managed. No model-generated paths or code are accepted.
 
 ## Execution
 

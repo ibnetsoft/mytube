@@ -59,11 +59,12 @@ def direct(spec,directory,check=lambda:None):
     if spec['settings']['template']=='script_3d':
         frames=spec['clock']['frames']
         prompt=blender_story.prompt(spec)
-        schema=blender_story.schema(frames)
+        cast=spec['settings'].get('cast')
+        schema=blender_story.schema(frames,cast)
         for attempt in range(2):
             check()
             plan=ask_astra(prompt,schema,Path(directory)/str(attempt),check)
-            try:return blender_story.validate_plan(plan,frames)
+            try:return blender_story.validate_plan(plan,frames,cast)
             except blender_story.PlanError as exc:
                 if attempt:raise
                 prompt+='\nCorrect the following failed validation when regenerating: '+str(exc)
@@ -142,12 +143,25 @@ def process_one(ae,base,headers):
                 save_health(False)
                 raise RuntimeError('아스트라 6.3 연출에 실패했습니다. 연결 복구 후 재시도해 주세요.') from exc
             save_health(True)
-        output,result=render(spec,directory,image,selected,check)
+        recording=None
+        if spec.get('recording'):
+            ref=spec['recording'];recording=directory/'recording'
+            ae._download_gcs_file(ae.GcsRef(ref['bucket'],ref['path']),recording)
+            check()
+        output,result=render(spec,directory,image,selected,check,recording=recording)
         check()
         bucket,key,_=ae._upload_gcs_file(output,f"std-projects/{job['project_id']}/blender/{job['id']}/{result['sha256']}.mp4",'video/mp4')
         verified=directory/'storage-roundtrip.mp4';ae._download_gcs_file(ae.GcsRef(bucket,key),verified)
         if digest(verified)!=result['sha256']:raise ValueError('블렌더 영상 저장소 검증에 실패했습니다.')
         result.update(gcs_bucket=bucket,gcs_path=key,storage_provider='gcs',storage_roundtrip_verified=True)
+        if result.get('review_sha256'):
+            check()
+            preview_key=f"std-projects/{job['project_id']}/blender/{job['id']}/review-{result['review_sha256']}.mp4"
+            pb,pk,_=ae._upload_gcs_file(directory/'review.mp4',preview_key,'video/mp4')
+            if pb!=bucket or pk!=preview_key:raise ValueError('검수 영상 경로가 다릅니다.')
+            preview=directory/'review-roundtrip.mp4'
+            ae._download_gcs_file(ae.GcsRef(pb,pk),preview)
+            if digest(preview)!=result['review_sha256']:raise ValueError('검수 영상 저장소 검증에 실패했습니다.')
         check()
         ae._request('POST',base+'/rest/v1/rpc/complete_std_blender_scene_job',headers,json={'p_job_id':job['id'],'p_token':token,'p_result':result})
         (directory/'delivery-receipt.json').write_text(json.dumps(result,indent=2),encoding='utf-8')

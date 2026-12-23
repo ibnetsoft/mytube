@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { requireStdUser } from '@/lib/stdWeb'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
-import { BLENDER_COLUMNS, queueBlenderScene, applyBlenderScene } from '@/lib/stdBlenderSceneJobs'
+import { BLENDER_COLUMNS, queueBlenderScene, applyBlenderScene, savedCast } from '@/lib/stdBlenderSceneJobs'
+import { createGcsSignedReadUrl } from '@/lib/gcsStorage'
 import { publicBlenderJob, blenderEditable } from '@/lib/stdBlenderScenePolicy'
 
 export const dynamic='force-dynamic'
@@ -17,12 +18,24 @@ export async function GET(req:Request,{params}:{params:{projectId:string}}) {
     try {
         const p=await owned(params.projectId,auth.requester.email)
         if(!p)return NextResponse.json({error:'프로젝트를 찾을 수 없습니다.'},{status:404})
-        const [jobs,workers]=await Promise.all([
+        const preview=new URL(req.url).searchParams.get('preview')
+        if(preview){
+            const q=await db.from('std_blender_scene_jobs').select('id,status,result').eq('project_id',p.id)
+                .eq('id',preview).eq('owner_email',auth.requester.email).in('status',['needs_review','completed']).maybeSingle()
+            const r=q.data?.result
+            if(!r?.gcs_bucket||!/^[a-f0-9]{64}$/.test(r.review_sha256))return new NextResponse(null,{status:404})
+            const url=await createGcsSignedReadUrl({bucket:r.gcs_bucket,objectPath:`std-projects/${p.id}/blender/${q.data!.id}/review-${r.review_sha256}.mp4`,expiresInMinutes:3})
+            const file=await fetch(url,{cache:'no-store',signal:req.signal})
+            if(!file.ok||!file.body)return new NextResponse(null,{status:502})
+            return new NextResponse(file.body,{headers:{'Content-Type':'video/mp4','Cache-Control':'private, no-store'}})
+        }
+        const [jobs,workers,cast]=await Promise.all([
             db.from('std_blender_scene_jobs').select(BLENDER_COLUMNS).eq('project_id',p.id).eq('owner_email',auth.requester.email).order('created_at',{ascending:false}).limit(100),
             db.from('std_blender_workers').select('director_ready').gte('last_seen_at',new Date(Date.now()-90000).toISOString()).eq('ready',true).limit(10),
+            savedCast(p.id,auth.requester.email),
         ])
         if(jobs.error||workers.error)throw jobs.error||workers.error
-        return NextResponse.json({editable:blenderEditable(p),worker_online:Boolean(workers.data?.length),director_ready:workers.data?.some(w=>w.director_ready===true),jobs:(jobs.data||[]).map(publicBlenderJob)},{headers:{'Cache-Control':'private, no-store'}})
+        return NextResponse.json({cast,editable:blenderEditable(p),worker_online:Boolean(workers.data?.length),director_ready:workers.data?.some(w=>w.director_ready===true),jobs:(jobs.data||[]).map(publicBlenderJob)},{headers:{'Cache-Control':'private, no-store'}})
     }catch(e){return failure(e)}
 }
 export async function POST(req:Request,{params}:{params:{projectId:string}}) {
@@ -43,7 +56,7 @@ export async function POST(req:Request,{params}:{params:{projectId:string}}) {
         if(r.error)throw r.error
         const job=r.data
         if(!job)return NextResponse.json({error:'작업을 찾을 수 없습니다.'},{status:404})
-        if(body.action==='apply')return NextResponse.json({job:publicBlenderJob(await applyBlenderScene(job,owner,body.sha256,body.actual_playback_reviewed))})
+        if(body.action==='apply')return NextResponse.json({job:publicBlenderJob(await applyBlenderScene(job,owner,body.sha256,body.actual_playback_reviewed,body.review_sha256))})
         if(body.action==='cancel') {
             const result=await db.from('std_blender_scene_jobs').update({status:'cancelled',lease_token:null,lease_until:null,updated_at:new Date().toISOString()}).eq('id',job.id).eq('updated_at',job.updated_at).in('status',['queued','processing','failed','needs_review']).select(BLENDER_COLUMNS).maybeSingle()
             if(result.error)throw result.error
