@@ -62,6 +62,10 @@ def light_camera(scene,plan,cam):
         light.rotation_euler=(at-light.location).to_track_quat('-Z','Y').to_euler()
     # Focus follows the interpolated shot target, keeping the original framing.
     dof=cam.data.dof
+    if scene.render.engine=='CYCLES':
+        # Balance indirect light on skin and keep lens blur off hard cuts.
+        scene.view_settings.exposure=-.25
+        if len(plan['shots'])>1:scene.render.use_motion_blur=False
     dof.use_dof=True
     for i,shot in enumerate(plan['shots']):
         start=shot['start']

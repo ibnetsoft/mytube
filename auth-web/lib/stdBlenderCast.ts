@@ -10,7 +10,8 @@ export const modelNames=Object.keys(modelLabels) as Actor['model'][]
 export function performanceMode(value:any,cast:Actor[],frames:number){
     const duel=value.duel===true
     if(duel&&(cast.length!==2||frames<24))throw Error('2인 격투는 배역 2명과 1초 이상의 장면이 필요합니다.')
-    return {cinema:duel||value.cinema===true,duel}
+    const cinema=duel||value.cinema===true
+    return {cinema,duel,...(cinema&&value.physical===true?{physical:true}:{})}
 }
 
 export function speakerFor(row:any){

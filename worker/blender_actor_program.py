@@ -173,6 +173,7 @@ def perform(scene,spec):
     scene.eevee.taa_render_samples=18
     cinema=spec['settings'].get('cinema')
     rigs=[]
+    costumes=[]
     for i,actor in enumerate(spec['direction']['actors']):
         data=spec['performers'][actor['role']]
         before=set(bpy.data.objects)
@@ -201,12 +202,16 @@ def perform(scene,spec):
                     node.inputs['Subsurface Scale'].default_value=.008
         rig.name=actor['role']+' · '+data['model']
         rigs.append(rig)
+        costumes.append(parts)
         rig_motion(rig,actions,actor,scene,spec['settings'].get('duel'))
         face_keys(head,data['mouth'],actor['beats'],scene.frame_end,29*i)
         for a in actions.values():a.use_fake_user=False
     if spec['settings'].get('duel'):
         from blender_duel_program import stage_duel
         stage_duel(scene,spec,rigs)
+    if spec['settings'].get('physical'):
+        from blender_physical_program import setup
+        setup(scene,spec,rigs,costumes)
     if cinema:return
     # Soft key and rim for the performers.
     for x,y,z,power,size in [(-2.1,-3.2,3.7,130,3.2),(1.3,1.2,3.1,85,2.3)]:

@@ -5,6 +5,8 @@ test('Paired stunt requires two actors and enough frames, legacy requests retain
  const {performanceMode}=load('lib/stdBlenderCast.ts')
  assert.deepEqual(performanceMode({},cast,100),{cinema:false,duel:false})
  assert.deepEqual(performanceMode({duel:true},cast,24),{cinema:true,duel:true})
+ assert.deepEqual(performanceMode({duel:true,physical:true},cast,24),{cinema:true,duel:true,physical:true})
+ assert.deepEqual(performanceMode({physical:true},cast,24),{cinema:false,duel:false})
  assert.throws(()=>performanceMode({duel:true},cast,23))
  assert.throws(()=>performanceMode({duel:true},cast.slice(0,1),48))
 })

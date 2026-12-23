@@ -111,6 +111,10 @@ export async function applyBlenderScene(job:any,owner:string,sha:string,reviewed
     if(job.input.settings.cast){
         validateCast(job.input.settings.cast,await savedCast(job.project_id,owner))
         const p=job.result.performance
+        if(job.input.settings.physical&&(p?.physics?.contract!=='actor_physics/v1'||
+            p.physics.frames!==job.input.clock.frames||p.physics.actors?.length!==job.input.settings.cast.length||
+            (job.input.settings.duel&&p.physics.checked!==p.exchanges?.length)))
+            throw Error('머리카락·의상 움직임 또는 접촉 검수 기록이 없습니다. 다시 제작해 주세요.')
         if(job.input.settings.cinema&&(!p?.cinema||!p.roles?.every((a:any)=>/^[a-f0-9]{64}$/.test(a.detail_sha256))))
             throw Error('인물 세부 묘사 결과를 확인할 수 없습니다.')
         if(job.input.settings.duel&&!p?.exchanges?.length)throw Error('격투 동작 검증 결과가 없습니다.')
