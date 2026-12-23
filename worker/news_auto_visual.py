@@ -55,14 +55,17 @@ def repair(job,plan,voice,total,feedback,directory,runner,attempt):
         'Interleave 25-60% authored graphics with real subjects; ceremony-source at most 10%. Each chart belongs only to chart_scene, relation=data_explanation. Actual comparison/sister/baseline ships must retain true labels. Naval stories need real underway footage. Graphs start 0. No new footage, facts, fake review approvals or narration changes.')
     candidate={**plan,'visual_edit':proposal.get('scenes',[])}
     if len(candidate['visual_edit'])!=len(plan['scenes']):raise SourceError('자동 재편집의 모든 장면이 필요합니다.')
-    schedule(candidate,voice,total);return candidate
+    from worker.news_edit_timing import fit
+    return fit(candidate,voice['timeline'],total)
 
 def select_reviewed(job,plan,voice,total,directory,runner,run,feedback=None):
+    from worker.news_edit_timing import fit
     current=plan;last=feedback
     for attempt in range(4):
         job.check()
         try:
             if last:current=repair(job,current,voice,total,last,directory,runner,attempt)
+            else:current=fit(current,voice['timeline'],total)
             checked=review(job,current,voice,total,Path(directory)/'qa'/'selected',runner,run,attempt=attempt)
             if checked['usable']:
                 version=job.bridge(directory,'visual_edit',edit=current['visual_edit'],review=checked)

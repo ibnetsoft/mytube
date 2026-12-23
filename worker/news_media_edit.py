@@ -137,6 +137,9 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 from worker.news_media_render import shot_schedule
                 total_chars=sum(len(s['text']) for s in plan['scenes']);clock=0;estimated=[]
                 for s in plan['scenes']:estimated.append({'start':clock});clock+=job.row['settings']['target_seconds']*len(s['text'])/total_chars
+                if job.row['settings'].get('automation')=='news_auto_v1':
+                    from worker.news_edit_timing import fit
+                    scenes=fit({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'])['visual_edit']
                 shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'],subject_mode=subject,explainer_mode=job.row['settings'].get('edit_profile')=='explainer_news_v1')
             break
         except SourceError as exc:

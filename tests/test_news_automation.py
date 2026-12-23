@@ -8,6 +8,28 @@ from worker.news_auto_sound import mix
 from worker.news_auto_visual import select_reviewed
 
 class NewsAutomationTests(unittest.TestCase):
+ def timing_fixture(self):
+  text='함정과 실제 자료를 비교합니다.'
+  def asset(key,kind='video',**kw):return {'id':key,'kind':kind,'sha256':key,'source_id':'s','credit':'fixture','license':'fixture','duration':20,'sampled_windows':[{'start':0,'end':20}],**kw}
+  catalog=[asset('ceremony',coverage='ceremony'),asset('chart',authorship='source_bound_infographic/v1',chart_scene=1,chart_spec={'kind':'dimensions'},sampled_windows=[{'start':0,'end':10.3}]),asset('sea',coverage='underway',sampled_windows=[{'start':0,'end':4}]),asset('photo',kind='image')]
+  def shot(key,weight,relation='comparison_subject'):return {'asset_id':key,'start':0,'weight':weight,'relation':relation,'narration_anchor':'실제 자료를 비교합니다','visible_subject':'실제 함정','composition':key,'reason':'검토한 구도'}
+  return {'scenes':[{'text':text},{'text':text}],'media_catalog':catalog,'visual_edit':[{'scene':1,'shots':[shot('ceremony',2,'same_subject_archive'),shot('chart',1,'data_explanation')]},{'scene':2,'shots':[shot('sea',2),shot('photo',1)]}]}
+ def test_integer_timing_fits_selected_windows_and_global_ratios_without_selecting_new_content(self):
+  from worker.news_edit_timing import fit
+  from worker.news_media_render import shot_schedule
+  plan=self.timing_fixture();original=copy.deepcopy(plan)
+  for total in (20,22):
+   timeline=[{'start':0},{'start':total/2}];fixed=fit(plan,timeline,total);items,_=shot_schedule(fixed,timeline,total,subject_mode=True,explainer_mode=True)
+   self.assertEqual(sum(s['frames'] for _,_,s,_,_ in items),round(total*30));self.assertLessEqual(items[0][2]['duration'],total*.1);self.assertLessEqual(items[2][2]['duration'],3.7)
+   self.assertEqual(fixed['scenes'],original['scenes']);self.assertEqual(fixed['media_catalog'],original['media_catalog'])
+   for before,after in zip([s for e in original['visual_edit'] for s in e['shots']],[s for e in fixed['visual_edit'] for s in e['shots']]):self.assertEqual({k:v for k,v in before.items() if k!='weight'},{k:v for k,v in after.items() if k!='weight'})
+  self.assertEqual(plan,original)
+ def test_timing_solver_does_not_bypass_duplicate_sources_or_impossible_coverage(self):
+  from worker.news_edit_timing import fit
+  plan=self.timing_fixture();plan['visual_edit'][1]['shots'][1]['asset_id']='sea'
+  with self.assertRaisesRegex(SourceError,'중복'):fit(plan,[{'start':0},{'start':10}],20)
+  plan=self.timing_fixture();plan['media_catalog'][1]['sampled_windows'][0]['end']=2.5
+  with self.assertRaises(SourceError):fit(plan,[{'start':0},{'start':10}],20)
  def test_unregistered_visual_gap_invalidates_a_previously_valid_cached_script(self):
   from worker.news_longform_plan import prepare_plan
   from worker.political_news_plan import fingerprint
@@ -94,8 +116,8 @@ class NewsAutomationTests(unittest.TestCase):
    def check(self):pass
    def bridge(self,path,action,**kwargs):
     self.saved=kwargs;return {'revision':2,'edit_hash':'x'}
-  voice={'audio_sha256':'a'*64};initial={'visual_edit':['bad']};fixed={'visual_edit':['good']};job=Job()
-  with tempfile.TemporaryDirectory() as temp,patch('worker.news_auto_visual.review',side_effect=[{'usable':False,'bad_shots':[{'scene':1,'shot':1,'reason':'empty shore'}]},{'usable':True}]) as inspect,patch('worker.news_auto_visual.repair',return_value=fixed) as repair:
+  voice={'audio_sha256':'a'*64,'timeline':[]};initial={'visual_edit':['bad']};fixed={'visual_edit':['good']};job=Job()
+  with tempfile.TemporaryDirectory() as temp,patch('worker.news_edit_timing.fit',side_effect=lambda p,*args:p),patch('worker.news_auto_visual.review',side_effect=[{'usable':False,'bad_shots':[{'scene':1,'shot':1,'reason':'empty shore'}]},{'usable':True}]) as inspect,patch('worker.news_auto_visual.repair',return_value=fixed) as repair:
    (Path(temp)/'qa').mkdir();result,version=select_reviewed(job,initial,voice,120,Path(temp),None,None)
    self.assertEqual(result,fixed);self.assertEqual(inspect.call_count,2);self.assertEqual(repair.call_args.args[2],voice);self.assertEqual(job.saved['edit'],['good']);self.assertEqual(version['revision'],2)
  def test_real_mix_preserves_video_uses_source_hashes_and_decodes_the_uploaded_candidate(self):

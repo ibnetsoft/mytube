@@ -25,7 +25,7 @@ def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False,ex
                 if explainer_mode and ((a.get('authorship')=='source_bound_infographic/v1') != (shot.get('relation')=='data_explanation') or a.get('chart_scene',i+1)!=i+1):raise SourceError('해당 설명에 연결된 원본 그래프를 사용하세요.')
                 if a['kind']=='video' and not a.get('sampled_windows'):raise SourceError('실제 표본으로 검토한 촬영 구간이 필요합니다.')
             intervals=used.setdefault(a['sha256'],[])
-            if a.get('sampled_windows') and not any(w['start']==start and end<=w['end']+.02 for w in a['sampled_windows']):raise SourceError('실제 표본을 검토한 연속 촬영 구간의 길이를 넘었습니다.')
+            if a.get('sampled_windows') and not any(w['start']==start and end<=w['end']+.02 for w in a['sampled_windows']):raise SourceError(f'장면 {i+1} 컷 {n+1} ({a["id"]}): 시작 {start:.3f}초 + 배정 {duration:.3f}초 + 전환 {handle:.1f}초가 실제 검토 구간 길이를 넘습니다.')
             if (not subject_mode and a['id']==last) or not 2<=duration<=16 or start<0 or (a['kind']=='image' and (intervals or start!=0)) or (a['kind']=='video' and (end>a['duration']+.02 or any(start<e and end>s for s,e in intervals))):raise SourceError('같은 화면·원본 구간의 반복 또는 전환 여유 구간 부족을 확인하세요.')
             if len(intervals)>=max(2,math.ceil(total/(3 if subject_mode else 12))):raise SourceError('특정 원본 영상의 과도한 반복을 줄이세요.')
             intervals.append((start,end));last=a['id']

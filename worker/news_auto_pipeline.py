@@ -12,6 +12,7 @@ def execute(job,directory,runner):
     home=Path(directory);home.mkdir(parents=True,exist_ok=True);qa=home/'qa';qa.mkdir(exist_ok=True);runner.stage_output_dir=home/'review_requests';settings=job.row['settings'];run=lambda args,**kw:job.process([ffmpeg_path(),'-hide_banner',*args],**kw)
     root=Path(__file__).resolve().parents[1]
     production_files=['worker/news_auto_pipeline.py','worker/news_auto_research.py','worker/news_auto_visual.py','worker/news_auto_sound.py','worker/news_longform_worker.py','worker/news_article_sources.py','worker/news_longform_plan.py','worker/news_media_sources.py','worker/news_media_edit.py','worker/news_media_render.py','worker/news_infographics.py','worker/news_dvids.py','worker/news_public_archive.py','worker/news_subject_brief.py','worker/news_caption_numbers.py','worker/political_news_plan.py','worker/political_shorts_worker.py','worker/codex_content_runner.py','worker/flow_model_catalog.py','auth-web/lib/newsLongform.ts','auth-web/lib/newsCaptionText.ts','auth-web/lib/stdNewsLongformMedia.ts','auth-web/lib/newsGeneratedMusic.ts','docs/NEWS_NARRATION_STYLE.md']
+    production_files+=['worker/news_edit_timing.py','requirements-news-longform.txt']
     runtime_code={p:digest(root/p) for p in production_files}
     if (qa/'runtime-code.json').exists():
         prior=json.loads((qa/'runtime-code.json').read_text(encoding='utf-8'))
@@ -29,6 +30,8 @@ def execute(job,directory,runner):
         save(runtime,{'model':model,'selection':'explicit configuration or supported account default','validated_by':'official model/list'})
     if settings.get('contract')!='news_longform/v1' or settings.get('publish')!='save_only' or settings.get('visual_mode')!='media_first':raise SourceError('뉴스 자동 제작 계약을 확인하세요.')
     if not job.row.get('project_id'):
+        saved_gaps=sorted(qa.glob('preproduction-gap-*.json'),key=lambda p:p.stat().st_mtime)
+        if saved_gaps:job.media_planning_gap=json.loads(saved_gaps[-1].read_text(encoding='utf-8'))
         job.stage('research','URL 원문·비교 자료를 조사하고 부족한 근거를 추가 취재 중')
         packet=job.reuse_evidence(home) if settings.get('reuse_job_id') else job.source_collector(settings,home,runner,job.check)
         sources=packet['sources'];job.row['sources']=sources
