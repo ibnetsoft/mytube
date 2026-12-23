@@ -88,7 +88,10 @@ def _scan_queues(session,scene_only,roles,errors):
                 retries-=1
                 time.sleep(.4)
     def exists(table,params):
-        return bool(read(table,params={'select':'id','limit':'1',**params}))
+        # asset_query adds a full-row projection. Discovery only needs one ID,
+        # retaining the inner project join and its submission/ownership filters.
+        select='id,workflow_project:std_projects!inner(id)' if 'workflow_project.submitted_at' in params else 'id'
+        return bool(read(table,params={**params,'select':select,'limit':'1'}))
     from worker.workflow_roles import PREPARATION, POSTPRODUCTION, asset_query
     from ae_scene_preparation import claimable_filter as simple_filter
     from story_supervision_worker import worker_identity
@@ -228,12 +231,22 @@ class Supervisor:
         self.retry_after[role]=time.monotonic()+min(300,30*self.failures[role]) if code else 0
         self.state['roles'][role]={'exit_code':code,'failures':self.failures[role],'status':'retry_wait' if code else 'idle','finished_at':now()}
         self.state.update(active=None,status='idle');self.last_role=role;write_state(self.state)
+    def resources_blocked(self):
+        if self.state.get('status')!='resources_busy':return False
+        busy=busy_processes()
+        if not busy:
+            self.state.pop('busy_processes',None)
+            return False
+        self.state.update(status='resources_busy',busy_processes=busy,updated_at=now())
+        write_state(self.state)
+        return True
+
     def run(self,once=False):
         with singleton():
             _,revision=ae_worker_source()
             # This is part of the integrated worker, not the script/loopback UI.
             chat_service=None
-            if self.queue is pending_roles and not once:
+            if self.queue is pending_roles and not once and os.getenv('AIR_UNIFIED_NO_CHAT')!='1':
                 from worker.codex_cloud_chat import start
                 chat_service=start(ROOT)
             if revision:self.state['ae_worker_revision']=revision
@@ -243,6 +256,10 @@ class Supervisor:
             try:
                 while not self.stop.is_set() and not (HOME/'stop').exists():
                     try:
+                        if self.resources_blocked():
+                            if once:break
+                            self.stop.wait(min(10,self.poll))
+                            continue
                         scene_probe = self.queue is pending_roles and time.monotonic() < next_full_scan
                         issues=[]
                         roles = self.queue(scene_only=scene_probe,issues=issues) if self.queue is pending_roles else self.queue()
