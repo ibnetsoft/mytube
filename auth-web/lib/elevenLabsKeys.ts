@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { PROVIDER_CREDENTIAL_BLOCKS_SETTING, usableProviderCredentials } from './providerCredentialBlocks'
 
 export function isUsableElevenLabsKey(value: string): boolean {
     const normalized = String(value || '').trim()
@@ -20,10 +21,11 @@ export function normalizeElevenLabsKeyPool(...values: string[]): string[] {
 }
 
 export async function getConfiguredElevenLabsKeys(): Promise<string[]> {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
         .from('global_settings')
         .select('key,value')
-        .in('key', ['sys_api_elevenlabs', 'sys_api_elevenlabs_keys'])
+        .in('key', ['sys_api_elevenlabs', 'sys_api_elevenlabs_keys', PROVIDER_CREDENTIAL_BLOCKS_SETTING])
+    if (error) throw new Error('ElevenLabs credential settings could not be loaded')
 
     const settings = Object.fromEntries((data || []).map(row => [row.key, String(row.value || '')]))
     const adminKeys = normalizeElevenLabsKeyPool(
@@ -32,10 +34,10 @@ export async function getConfiguredElevenLabsKeys(): Promise<string[]> {
     )
 
     // Once an administrator has configured keys, stale deployment variables must not join the pool.
-    if (adminKeys.length > 0) return adminKeys
+    if (adminKeys.length > 0) return usableProviderCredentials('elevenlabs', adminKeys, settings[PROVIDER_CREDENTIAL_BLOCKS_SETTING])
 
-    return normalizeElevenLabsKeyPool(
+    return usableProviderCredentials('elevenlabs', normalizeElevenLabsKeyPool(
         process.env.ELEVENLABS_API_KEY || '',
         process.env.ELEVENLABS_API_KEYS || '',
-    )
+    ), settings[PROVIDER_CREDENTIAL_BLOCKS_SETTING])
 }

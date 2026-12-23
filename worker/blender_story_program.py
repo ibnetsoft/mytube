@@ -235,6 +235,9 @@ def stage(scene,spec):
         # Piecewise linear trajectories preserve exact positions at impacts and holds.
         for curve in root.animation_data.action.fcurves:
             for point in curve.keyframe_points:point.interpolation='LINEAR'
+    if spec.get('performers'):
+        from blender_actor_program import perform
+        perform(scene,spec)
     bpy.ops.object.camera_add()
     cam=bpy.context.object;scene.camera=cam
     cam.data.lens=44;cam.data.clip_start=.025;cam.data.clip_end=600

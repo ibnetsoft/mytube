@@ -12140,7 +12140,7 @@ export default function StdPortalPage() {
 
                             </div>
 
-                            <StdBlenderSceneGeneration key={`blender-${selectedProject.project.id}`} projectId={selectedProject.project.id} scenes={selectedProject.scenes} headers={authedJsonHeaders} onSceneReady={job=>{void refreshSceneMedia(job.scene_number)}}/>
+                            <StdBlenderSceneGeneration key={`blender-${selectedProject.project.id}`} projectId={selectedProject.project.id} scenes={selectedProject.scenes} subtitles={selectedProject.project.project_payload?.subtitles||[]} headers={authedJsonHeaders} onSceneReady={job=>{void refreshSceneMedia(job.scene_number)}}/>
                             {comicProject && <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-100">
                                 {ui('영상 프롬프트 복사 → 필요한 씬만 수동 영상 제작 → 아래에서 클립 업로드 → 자막 페이지에서 대사·말풍선·컷 최종 수정 → 기존 렌더링 제출.')}
                                 {ui('무빙툰 모드에서는 업로드한 클립이 해당 컷의 영상으로 선택됩니다. 클립이 없는 씬은 이미지로 구성합니다.')}

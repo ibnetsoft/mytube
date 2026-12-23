@@ -93,7 +93,7 @@ export function resolveSceneMedia(project: any, scene: any, assets: any[], overr
     const video = originals.find(a => String(a.asset_type).toLowerCase() === 'video')
     const blender = originals.find(a => a.id === scene.metadata?.video_asset_id && a.asset_type === 'video'
         && a.metadata?.kind === 'blender_scene_video' && a.metadata?.visual_review === 'owner_reviewed')
-    if (blender && !override) {
+    if (blender && (!override||override.id===blender.id)) {
         if (blender.metadata?.source_image_sha256 && image?.metadata?.sha256 && blender.metadata.source_image_sha256 !== image.metadata.sha256)
             throw new Error(`${number}번 블렌더 영상의 제품 원본이 변경되었습니다. 다시 제작해 주세요.`)
         return blender

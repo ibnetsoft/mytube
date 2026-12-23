@@ -1,3 +1,4 @@
+import { verifiedActorSpeech } from './stdBlenderSpeech'
 import {ugcRenderDisclosure} from './shoppingUgc'
 import { freezeGeneratedSfx } from './stdGeneratedSfx'
 import { correctedWuxiaPackage, isWuxiaMovingtoon, usesStandardSubtitles } from './stdWuxiaPresentation'
@@ -691,6 +692,8 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
     for (const scene of scenes) {
         const sceneNumber = Number(scene.scene_number)
         const asset = resolveSceneMedia(project, scene, sceneAssets, lipAssets.get(sceneNumber))
+        if(asset?.metadata?.performance?.phonetic&&!verifiedActorSpeech(project,scene,audioAsset,asset))
+            throw Error(`${sceneNumber}번 장면의 녹음이나 화자가 변경되었습니다. 인물 립싱크를 다시 제작해 주세요.`)
         const assetStorage = storageSourceForAsset(asset)
         if (!assetStorage) {
             throw new Error(`Scene ${sceneNumber} media is missing from render storage`)

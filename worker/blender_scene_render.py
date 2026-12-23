@@ -83,7 +83,7 @@ def run_owned(command,directory,check=lambda:None,timeout=1800):
                 else:process.kill()
                 process.wait(timeout=15)
 
-def render(spec,directory,image=None,director=None,check=lambda:None):
+def render(spec,directory,image=None,director=None,check=lambda:None,recording=None):
     from PIL import Image,ImageOps
     validate(spec);directory=Path(directory).resolve();directory.mkdir(parents=True,exist_ok=True)
     frames=directory/'frames';frames.mkdir(exist_ok=True)
@@ -100,8 +100,11 @@ def render(spec,directory,image=None,director=None,check=lambda:None):
     font=next((str(p) for p in [Path(os.getenv('AIR_BLENDER_FONT','C:/Windows/Fonts/malgun.ttf')),Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')] if p.is_file()),None)
     story=spec['settings']['template']=='script_3d'
     if not story and not font:raise ValueError('A readable scene font is required')
-    selected=validate_plan(director,spec['clock']['frames']) if story else direction(spec,director)
+    selected=validate_plan(director,spec['clock']['frames'],spec['settings'].get('cast')) if story else direction(spec,director)
     data={**spec,'direction':selected,'fact_lines':[] if story else fact_lines(spec),'directory':str(directory),'font':font,'image':str(directory/'product.png')}
+    if story and spec['settings'].get('cast'):
+        from worker import blender_actor
+        data['performers']=blender_actor.prepare(spec,recording,directory,check)
     plan=directory/'scene-spec.json';plan.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
     run_owned([blender_binary(),'--background','--factory-startup','--disable-autoexec','--threads','4','--python-exit-code','1','--python',str(Path(__file__).with_name('blender_scene_program.py')),'--',str(plan)],directory,check,timeout=5400 if story else 1800)
     expected=spec['clock']['frames'];files=sorted(frames.glob('frame-*.png'))
@@ -122,5 +125,13 @@ def render(spec,directory,image=None,director=None,check=lambda:None):
         'director_model':DIRECTOR_MODEL if spec['settings'].get('director') else None,'visual_review':'not_reviewed'}
     if story:
         receipt['storyboard']={'intent':selected['intent'],'shots':[{'start':s['start'],'action':s['action']} for s in selected['shots']]}
+        if 'performers' in data:
+            receipt['performance']=blender_actor.receipt(spec,data['performers'],selected)
+            if receipt['performance']['phonetic']:
+                review=directory/'review.mp4'
+                run_owned([ffmpeg_binary(),'-v','error','-nostdin','-i',str(output),'-i',str(directory/'speech.wav'),
+                           '-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','96k',
+                           '-movflags','+faststart',str(review)],directory,check)
+                receipt['review_sha256']=digest(review)
     (directory/'render-receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
     return output,receipt

@@ -60,6 +60,34 @@ def test_cancelled_claim_never_runs_cli(tmp_path,monkeypatch):
     assert store.publications[-1]['p_state']=='cancelled'
 
 
+def test_question_pins_supported_model_for_fresh_and_resumed_attempts(tmp_path,monkeypatch):
+    monkeypatch.delenv('AIR_CHAT_CODEX_MODEL',raising=False)
+    for thread in (None,'22222222-2222-4222-a222-222222222222'):
+        row=record();row['cli_thread_id']=thread
+        executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row))
+        def stream(command,prompt):
+            assert command[command.index('--model')+1]=='gpt-6-astra'
+            assert command.count('--model')==1
+            assert command[command.index('--sandbox')+1]=='workspace-write'
+            assert command[command.index('--ask-for-approval')+1]=='never'
+            if thread:
+                assert command[command.index('resume')+1]==thread
+                assert command.index('--model')>command.index('resume')
+            else:assert 'resume' not in command
+            yield {'type':'item.completed','item':{'type':'agent_message','text':'연결 확인'}}
+        monkeypatch.setattr(executor,'stream',stream)
+        executor.execute()
+        assert executor.store.publications[-1]['p_state']=='completed'
+
+
+def test_question_model_override_is_scoped_and_empty_override_uses_default(monkeypatch):
+    from worker.chat_codex_model import question_model_arguments
+    monkeypatch.setenv('AIR_CHAT_CODEX_MODEL','  gpt-6.1-terra  ')
+    assert question_model_arguments('own-thread')==['resume','own-thread','--model','gpt-6.1-terra']
+    monkeypatch.setenv('AIR_CHAT_CODEX_MODEL','  ')
+    assert question_model_arguments()==['--model','gpt-6-astra']
+
+
 def test_web_receives_final_answer_without_interim_lookup_promise(tmp_path,monkeypatch):
     row=record();executor=CloudExecutor(row,tmp_path,'integrated-fixture',Store(row))
     def stream(*args,**kwargs):

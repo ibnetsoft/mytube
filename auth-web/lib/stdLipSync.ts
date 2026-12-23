@@ -7,6 +7,7 @@ import { lipSyncSceneStarts, recordedSceneClockEnd } from './stdRecordedSceneClo
 export { lipSyncSceneStarts, recordedSceneClockEnd } from './stdRecordedSceneClock'
 import { selectNarrationAsset, assertNarrationIdentity } from './stdContentIdentity'
 import { createHash } from 'crypto'
+import { verifiedActorSpeech } from './stdBlenderSpeech'
 
 export type SceneLipSyncContext = { recording: SceneRecording; scope: ReadonlySet<number> }
 
@@ -79,6 +80,14 @@ export function reviewedLipSyncAssets(project: any, scenes: any[], assets: any[]
     const result = new Map<number, any>()
     for (const item of plan) {
         if (sceneScope && !sceneScope.has(item.scene_number)) continue
+        if(!recording){
+            const scene=scenes.find(s=>Number(s.scene_number)===item.scene_number)
+            const selected=assets.find(a=>a.id===scene?.metadata?.video_asset_id)
+            if(verifiedActorSpeech(project,scene,item.audio,selected)){
+                result.set(item.scene_number,selected)
+                continue
+            }
+        }
         if (recording && sceneScope) {
             const scene = scenes.find(scene => Number(scene.scene_number) === item.scene_number)
             const directions = scene?.metadata?.scene_effect_directions || []

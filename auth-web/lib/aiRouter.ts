@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { KnownInvalidProviderCredentialError, PROVIDER_CREDENTIAL_BLOCKS_SETTING, usableProviderCredentials } from './providerCredentialBlocks'
 
 export function detectProvider(model: string): 'claude' | 'deepseek' | 'openai' | 'gemini' {
     const selected = String(model || '').trim().toLowerCase()
@@ -13,16 +14,16 @@ const FALLBACK_GEMINI_MODEL = 'gemini-2.5-flash'
 const FALLBACK_DEEPSEEK_MODEL = 'deepseek-chat'
 
 async function callClaude(supabaseAdmin: SupabaseClient, prompt: string, model: string, temperature?: number): Promise<string> {
-    let claudeApiKey = process.env.CLAUDE_API_KEY
-    if (!claudeApiKey) {
-        const { data } = await supabaseAdmin
-            .from('global_settings')
-            .select('value')
-            .eq('key', 'sys_api_claude')
-            .maybeSingle()
-        claudeApiKey = data?.value
-    }
-    if (!claudeApiKey) throw new Error('Claude API key is not configured')
+    const { data, error } = await supabaseAdmin.from('global_settings').select('key,value')
+        .in('key', ['sys_api_claude', PROVIDER_CREDENTIAL_BLOCKS_SETTING])
+    if (error) throw new Error('Claude credential settings could not be loaded')
+    const settings = Object.fromEntries((data || []).map(row => [row.key, row.value]))
+    const candidates = [...new Set([process.env.CLAUDE_API_KEY, settings.sys_api_claude]
+        .map(value => String(value || '').trim()).filter(Boolean))]
+    if (!candidates.length) throw new Error('Claude API key is not configured')
+    const [claudeApiKey] = usableProviderCredentials('claude', candidates, settings[PROVIDER_CREDENTIAL_BLOCKS_SETTING])
+    if (!claudeApiKey) throw new KnownInvalidProviderCredentialError('claude')
+    console.log(`[AI Router] Using Claude (model=${model})`)
 
     const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -160,11 +161,14 @@ export async function generateJsonWithModelSetting(
 
     if (provider === 'claude') {
         try {
-            console.log(`[AI Router] Using Claude for ${modelSettingKey} (model=${selectedModel})`)
             return await callClaude(supabaseAdmin, prompt, selectedModel, temperature)
         } catch (err) {
             if (options?.disableFallback) throw err
-            console.warn(`[AI Router] Claude failed for ${modelSettingKey}, falling back to Gemini:`, err)
+            // A previously verified invalid key is skipped before any provider
+            // request. Keep the configured fallback without repeating error logs.
+            if (!(err instanceof KnownInvalidProviderCredentialError)) {
+                console.warn(`[AI Router] Claude failed for ${modelSettingKey}, falling back to Gemini:`, err)
+            }
             return await callGemini(geminiApiKey, prompt, FALLBACK_GEMINI_MODEL, temperature)
         }
     }
