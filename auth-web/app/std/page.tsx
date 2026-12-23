@@ -2033,7 +2033,7 @@ export default function StdPortalPage() {
             lastRefresh = Date.now()
             refreshProjectList()
         }
-        const timer = window.setInterval(refreshVisibleList, 15000)
+        const timer = window.setInterval(refreshVisibleList, 60000)
         window.addEventListener('focus', refreshVisibleList)
         document.addEventListener('visibilitychange', refreshVisibleList)
         return () => {
@@ -2419,13 +2419,13 @@ export default function StdPortalPage() {
     }, [])
 
     useEffect(() => {
-        if (typeof document === 'undefined') return
+        if (typeof document === 'undefined' || authChecking || isImpersonating) return
         if (token) {
             document.cookie = `std_session_token=${encodeURIComponent(token)}; Path=/; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`
         } else {
             document.cookie = 'std_session_token=; Path=/; Max-Age=0; SameSite=Lax'
         }
-    }, [token])
+    }, [token, authChecking, isImpersonating])
 
     // 스크립트 컨텍스트에서 AI 생성 메타 지시문(First-minute micro beat 1/12... 등)을 제거하고 순수 대본만 정제하는 함수
     const cleanScriptContextText = (text: string | null | undefined): string => {
@@ -4847,20 +4847,12 @@ export default function StdPortalPage() {
             if (impUserId) setImpersonateUserId(impUserId)
             setEmail(cleanEmail)
 
-            const impToken = `std_impersonate_${Date.now()}`
-            const impUser = {
-                id: impUserId || ('worker-' + Date.now()),
-                email: cleanEmail,
-                full_name: cleanEmail.split('@')[0] || 'STD 유저',
-                membership: 'std',
-                signup_status: 'approved',
-            }
-            setToken(impToken)
-            setUser(impUser)
-
             // Direct fetch for impersonated user without reading local cache
             const fetchImpersonated = async () => {
                 try {
+                    const session=(await supabase.auth.getSession()).data.session
+                    const impToken=session?.access_token||localStorage.getItem('std_session_token')||''
+                    if(!impToken||impToken.startsWith('std_impersonate_'))throw Error('관리자 로그인을 확인해 주세요.')
                     const headers = {
                         Authorization: `Bearer ${impToken}`,
                         'x-impersonate-email': cleanEmail,
@@ -4871,6 +4863,7 @@ export default function StdPortalPage() {
                     const meResponse = await pendingMe
                     const meData = await meResponse.json().catch(() => ({}))
                     if (!meResponse.ok || !meData?.user) throw new Error('사용자 인증을 확인하지 못했습니다.')
+                    setToken(impToken)
 
                     if (meData?.user) {
                         setUser(meData.user)
@@ -4931,6 +4924,7 @@ export default function StdPortalPage() {
                     }
                 } catch (err) {
                     console.error('Failed to load impersonated user data:', err)
+                    setMessage('관리자 로그인을 확인한 뒤 사용자 화면을 다시 열어 주세요.')
                     setUser(null)
                     setToken('')
                 } finally {
@@ -4966,6 +4960,15 @@ export default function StdPortalPage() {
             setAuthChecking(false)
         }
     }, [])
+
+    useEffect(()=>{
+        if(!isImpersonating)return
+        const {data}=supabase.auth.onAuthStateChange((_event,session)=>{
+            if(session?.access_token)setToken(session.access_token)
+            else if(_event==='SIGNED_OUT'){setToken('');setMessage('관리자 세션이 종료됐습니다. 다시 로그인해 주세요.')}
+        })
+        return()=>data.subscription.unsubscribe()
+    },[isImpersonating])
 
     useEffect(() => {
         if (selectedProject?.project?.project_payload?.script) {

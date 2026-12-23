@@ -21,7 +21,7 @@ function harness(hidden = false) {
         name => { assert(name in deps, name); return deps[name] },
         async (url, options) => { requests.push({ url, ...options }); const job = await read(); return { ok: true, json: async () => ({ success: true, job }) } },
         { localStorage: {} })
-    component.default({ projectId: 'p', projectTitle: 'Title', headers: {}, locale: 'ko', refreshKey: 0,
+    component.default({ projectId: 'p', projectTitle: 'Title', headers: {Authorization:'Bearer valid'}, locale: 'ko', refreshKey: 0,
         onBusy: x => busy.push(x), onNotice: x => notices.push(x), onComplete: () => complete++ })
     cleanup = effect()
     return { requests, busy, notices, timers, listeners, complete: () => complete,
@@ -35,7 +35,7 @@ test('TTS hidden tabs pause, active jobs stay responsive, completed jobs slow do
     h.visibility(false); await flush(); assert.deepEqual(h.busy, [true])
     h.read(async () => ({ id: 'job', status: 'completed', ready: 2, total: 2, reused: 1, generated: 1 }))
     h.tick(10000); await flush(); assert.equal(h.complete(), 1); assert.equal(h.notices.at(-1).phase, 'success')
-    h.tick(60000); await flush(); assert.equal(h.complete(), 1)
+    h.tick(300000); await flush(); assert.equal(h.complete(), 1)
     h.visibility(true); assert.equal(h.timers.size, 0)
     h.visibility(false); await flush(); assert.equal(h.requests.length, 4)
     h.stop(); assert.equal(h.listeners.size, 0)

@@ -4,7 +4,7 @@ import { TtsNotice, ttsNoticeCopy } from './StdTtsNotice'
 import { ttsNoticeAcknowledged } from '@/lib/stdTtsNoticeAcknowledgement'
 import { formatTtsErrorMessage } from '@/lib/stdTtsErrorMessage'
 import { localizeStdActionError } from '@/lib/stdActionFeedback'
-import { startVisiblePolling, PollingAuthenticationError } from '@/lib/stdVisiblePolling'
+import { startVisiblePolling, pollingSessionAllowed, denyPollingSession } from '@/lib/stdVisiblePolling'
 
 export default function StdBackgroundTts({ projectId, projectTitle, headers, locale, refreshKey, onBusy, onNotice, onComplete }: {
     projectId: string; projectTitle: string; headers: Record<string, string>; locale: string; refreshKey: number
@@ -15,14 +15,17 @@ export default function StdBackgroundTts({ projectId, projectTitle, headers, loc
     const completion = useRef(onComplete)
     completion.current = onComplete
     const authScope = JSON.stringify([headers.Authorization || '', headers['x-impersonate-email'] || ''])
-    const deniedScope = useRef<string | null>(null)
+    const current=useRef({headers,projectTitle,locale,onBusy,onNotice});current.current={headers,projectTitle,locale,onBusy,onNotice}
     useEffect(() => {
         if (!projectId) { onBusy(false); return }
-        if (deniedScope.current === authScope) return
+        const headers=current.current.headers
+        if (!pollingSessionAllowed(headers)) { onBusy(false);return }
         let stopped = false
         const stop = startVisiblePolling(async signal => {
+            const {locale,projectTitle,onBusy,onNotice}=current.current
+            if(!pollingSessionAllowed(headers))throw denyPollingSession(headers)
             const res = await fetch(`/api/std/projects/${projectId}/tts/jobs`, { headers, cache: 'no-store', signal })
-            if (res.status === 401) { deniedScope.current = authScope; throw new PollingAuthenticationError('Session expired') }
+            if ([401,403].includes(res.status)) { if(!stopped&&!signal.aborted)onBusy(false);throw denyPollingSession(headers) }
             if (!res.ok) throw new Error('Status unavailable')
             const result = await res.json()
             if (result.success !== true || !Object.prototype.hasOwnProperty.call(result, 'job')) throw new Error('Invalid TTS status')
@@ -41,10 +44,10 @@ export default function StdBackgroundTts({ projectId, projectTitle, headers, loc
                     if (job.status === 'completed') completion.current?.()
                 }
             }
-            return active ? 10000 : 60000
+            return active ? 10000 : 300000
         }, 10000)
         // Pausing observation never cancels the durable server job.
         return () => { stopped = true; stop(); onBusy(false) }
-    }, [projectId, projectTitle, headers, authScope, locale, refreshKey, onBusy, onNotice])
+    }, [projectId, authScope, refreshKey])
     return null
 }

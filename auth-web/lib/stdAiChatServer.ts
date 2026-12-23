@@ -13,7 +13,6 @@ import {chatRowCache} from './stdAiChatRowCache'
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const terminal = ['completed','failed','interrupted','result_failed','cancelled']
 const columns = 'id,mode,state,attempt,context,receipt,progress,created_at,updated_at,parent_request_id,reply_locale'
-const headColumns = 'id,poll_revision'
 export class ChatError extends Error { constructor(message: string, public status=409) { super(message) } }
 const failure: Record<string,string> = { busy:'현재 요청이 끝난 뒤 보내 주세요.',identity:'같은 요청 ID의 내용이 변경되었습니다.',stale:'작업 회차가 바뀌었습니다.',missing:'요청을 찾지 못했습니다.',state:'현재 상태에서는 이 동작을 실행할 수 없습니다.',parent:'완료된 씬 수정 요청을 찾지 못했습니다.' }
 async function rpc(name:string,args:any) {
@@ -43,24 +42,10 @@ function task(row:any) {
         detail:labels[row.state]||row.progress?.detail||'통합워커 작업 중'}
 }
 export async function chatState(owner:string,before?:string|null,includeIds:string[]=[],cursor:ChatCursor|null=null) {
-    try{await pairExecutionServer(db,owner)}catch{throw new ChatError('작업 서버 연결 상태를 확인하지 못했습니다.',503)}
-    let query=db.from('std_ai_chat_messages').select('seq,role,text,request_id,attempt,created_at').eq('owner_email',owner).order('seq',{ascending:Boolean(cursor)}).limit(60)
-    if(before&&/^\d+$/.test(before)) query=query.lt('seq',before)
-    if(cursor) query=query.gt('seq',cursor.after)
-    const {data:messages,error}=await query
+    const {data:head,error}=await db.rpc('std_ai_chat_read_head',{p_owner:owner,p_before:before&&/^\d+$/.test(before)?before:null,p_after:cursor?.after||null,p_include:includeIds.filter(id=>uuid.test(id)).slice(0,100)})
     if(error) throw new ChatError('채팅 기록을 읽지 못했습니다.',503)
-    const ids=[...new Set([...(messages||[]).map(m=>m.request_id),...includeIds.filter(id=>uuid.test(id)).slice(0,100)])]
-    const pairing=await db.from('std_ai_chat_worker_owners').select('worker_id').eq('owner_email',owner).eq('enabled',true).limit(50)
-    if(pairing.error)throw new ChatError('통합워커 연결 정보를 읽지 못했습니다.',503)
-    const workerIds=(pairing.data||[]).map(r=>r.worker_id)
-    const [history,active,workers]=await Promise.all([
-        ids.length?db.from('std_ai_chat_requests').select(headColumns).eq('owner_email',owner).in('id',ids):Promise.resolve({data:[],error:null}),
-        db.from('std_ai_chat_requests').select(headColumns).eq('owner_email',owner).not('state','in','('+terminal.join(',')+')').limit(1),
-        workerIds.length?db.from('std_ai_chat_workers').select('id,label,heartbeat_at,status').in('id',workerIds).gte('heartbeat_at',new Date(Date.now()-90000).toISOString()).neq('status','stopped').limit(50):Promise.resolve({data:[],error:null}),
-    ])
-    if(history.error||active.error||workers.error) throw new ChatError('작업 상태를 읽지 못했습니다.',503)
-    const actions=ids.length?await db.from('std_ai_chat_requests').select(headColumns).eq('owner_email',owner).eq('mode','version').in('parent_request_id',ids).order('created_at',{ascending:false}).limit(60):{data:[],error:null}
-    if(actions.error) throw new ChatError('버전 선택 상태를 읽지 못했습니다.',503)
+    const messages:any[]=head.messages,ids:string[]=head.ids,workerIds:string[]=head.pairing.map((r:any)=>r.worker_id)
+    const history={data:head.history},active={data:head.active},workers={data:head.workers},actions={data:head.actions}
     const heads=[...new Map([...(history.data||[]),...(active.data||[]),...(actions.data||[])].map((r:any)=>[r.id,r])).values()]
     const hydrated=await chatRowCache.read(owner,heads,async changedIds=>{
         const r=await db.from('std_ai_chat_requests').select(columns+',poll_revision').eq('owner_email',owner).in('id',changedIds)
@@ -71,11 +56,9 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     const rows=new Map<string,any>([...(history.data||[]),...(active.data||[])].flatMap((r:any)=>allRows.has(r.id)?[[r.id,allRows.get(r.id)] as [string,any]]:[]))
     const actionRows:any[]=(actions.data||[]).flatMap((r:any)=>allRows.has(r.id)?[allRows.get(r.id)]:[])
     const sourceIds=[...new Set([...rows.values()].flatMap((r:any)=>r.mode==='script_generate'?[r.id]:r.receipt?.source_script_request_id?[r.receipt.source_script_request_id]:[]))]
-    const [deliveryLinks,imageLinks]=await Promise.all([
-        sourceIds.length?db.from('std_ai_chat_project_links').select('source_request_id,project_id').eq('owner_email',owner).in('source_request_id',sourceIds):Promise.resolve({data:[],error:null}),
-        ids.length?db.from('std_ai_chat_image_links').select('request_id,attempt,project_id,scene_number').eq('owner_email',owner).in('request_id',ids):Promise.resolve({data:[],error:null}),
-    ])
-    if(deliveryLinks.error||imageLinks.error)throw new ChatError('프로젝트 등록 연결을 읽지 못했습니다.',503)
+    const links=await db.rpc('std_ai_chat_read_links',{p_owner:owner,p_sources:sourceIds,p_requests:ids})
+    if(links.error)throw new ChatError('프로젝트 등록 연결을 읽지 못했습니다.',503)
+    const deliveryLinks={data:links.data.projects},imageLinks={data:links.data.images}
     const delivery=(r:any)=>{const link=(deliveryLinks.data||[]).find((l:any)=>l.source_request_id===(r.mode==='script_generate'?r.id:r.receipt?.source_script_request_id)),image=(imageLinks.data||[]).find((l:any)=>l.request_id===r.id&&l.attempt===r.attempt);return {project_id:image?.project_id||link?.project_id||(r.mode==='image_generate'?r.context?.project_id:null),registered:r.mode==='script_generate'?Boolean(link):Boolean(image),scene_number:image?.scene_number||r.receipt?.source_scene_number||r.context?.scene_number||1}}
     const response=chatSnapshotResponse({messages:(cursor?[...(messages||[])]:[...(messages||[])].reverse()).map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
         tasks:Object.fromEntries([...rows.values()].filter(r=>r.mode!=='version').map(r=>[r.id,{...task(r),delivery:delivery(r)}])),

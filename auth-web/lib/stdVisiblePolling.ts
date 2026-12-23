@@ -1,5 +1,16 @@
 /** Serial polling: hidden tabs pause; slow requests cannot overlap; errors back off. */
 export class PollingAuthenticationError extends Error {}
+const deniedSessions=new Set<string>()
+const sessionKey=(headers:Record<string,string>)=>JSON.stringify([headers.Authorization||'',headers['x-impersonate-email']||''])
+export function pollingSessionAllowed(headers:Record<string,string>){
+    const token=(headers.Authorization||'').replace(/^Bearer\s*/i,'').trim()
+    return Boolean(token)&&!token.startsWith('std_impersonate_')&&!deniedSessions.has(sessionKey(headers))
+}
+export function denyPollingSession(headers:Record<string,string>){
+    deniedSessions.add(sessionKey(headers))
+    if(deniedSessions.size>32)deniedSessions.delete(deniedSessions.values().next().value!)
+    return new PollingAuthenticationError('Session expired')
+}
 export function startVisiblePolling(task: (signal: AbortSignal) => Promise<number | void>, intervalMs: number, options: { timeoutMs?: number } = {}) {
     let stopped = false, running = false, failures = 0, authenticationExpired = false
     let timer: ReturnType<typeof setTimeout> | undefined

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { createClient, type User } from '@supabase/supabase-js'
 import { isPreparedUserTopic } from './preparedTopic'
 import { supabaseAdmin } from './supabaseAdmin'
+import { rejectedStdSessions } from './stdRejectedSessionCache'
 import {
     DEFAULT_15_MINUTE_SCENE_COUNT,
     buildSceneDurationSchedule,
@@ -78,6 +79,9 @@ export async function requireStdUser(req: Request): Promise<StdAuthResult> {
     const token = bearerToken || cookieToken
 
     if (!token) return { ok: false, response: jsonError('Authentication required', 401) }
+    // Legacy browser placeholders were never credentials. Reject locally rather
+    // than contacting GoTrue again on every old tab's background observation.
+    if(token.startsWith('std_impersonate_'))return {ok:false,response:jsonError('Session expired. Please sign in again.',401)}
 
     // 1. Try Desktop Session Token first (for existing AIR Studio users)
     const { getEmailFromDesktopToken } = await import('./desktopSession')
@@ -103,7 +107,9 @@ export async function requireStdUser(req: Request): Promise<StdAuthResult> {
 
     // 2. Fallback to Supabase GoTrue Auth Token
     if (!profile) {
+        if(rejectedStdSessions.has(token))return {ok:false,response:jsonError('Session expired. Please sign in again.',401)}
         const { data, error } = await getAuthClient().auth.getUser(token)
+        if(error&&[400,401,403].includes(error.status||0))rejectedStdSessions.remember(token)
         const user = data?.user
         if (!error && user?.email) {
             userEmail = user.email

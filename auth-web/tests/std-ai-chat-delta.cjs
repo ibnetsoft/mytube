@@ -38,6 +38,20 @@ function fixture(count = 60) {
             }).then(resolve, reject),
         }; return query
     } }
+    const rpcs=[]
+    db.rpc=async(name,p)=>{
+        rpcs.push(name)
+        if(name==='std_ai_chat_read_links')return {data:{projects:tables.std_ai_chat_project_links.filter(r=>r.owner_email===p.p_owner&&p.p_sources.includes(r.source_request_id)),images:tables.std_ai_chat_image_links.filter(r=>r.owner_email===p.p_owner&&p.p_requests.includes(r.request_id))},error:null}
+        assert.equal(name,'std_ai_chat_read_head')
+        let query=db.from('std_ai_chat_messages').select('seq,role,text,request_id,attempt,created_at').eq('owner_email',p.p_owner).order('seq',{ascending:p.p_after!==null}).limit(60)
+        if(p.p_before!==null)query=query.lt('seq',p.p_before)
+        if(p.p_after!==null)query=query.gt('seq',p.p_after)
+        const messages=(await query).data,ids=[...new Set([...messages.map(m=>m.request_id),...p.p_include])]
+        const history=(await db.from('std_ai_chat_requests').select('id,poll_revision').eq('owner_email',p.p_owner).in('id',ids)).data
+        const active=(await db.from('std_ai_chat_requests').select('id,poll_revision').eq('owner_email',p.p_owner).not('state','in','(completed,failed,interrupted,result_failed,cancelled)').limit(1)).data
+        const actions=(await db.from('std_ai_chat_requests').select('id,poll_revision').eq('owner_email',p.p_owner).eq('mode','version').in('parent_request_id',ids).order('created_at',{ascending:false}).limit(60)).data
+        return {data:{messages,ids,history,active,actions,pairing:[],workers:[]},error:null}
+    }
     class DeliveryError extends Error {}
     const server = load('lib/stdAiChatServer.ts', Object.fromEntries([
         ['./supabaseAdmin', { supabaseAdmin: db }], ['./stdWeb', { requireStdUser: async () => ({ ok: true, requester: { email: 'owner@test' } }) }],
@@ -48,12 +62,13 @@ function fixture(count = 60) {
         ['./stdAiChatDelivery', { ChatDeliveryError: DeliveryError }], ['./stdAiChatProductionPlans', { ProductionPlanError: DeliveryError }],
     ]))
     const get = (cursor, before) => server.chatState('owner@test', before, [requestId], cursor)
-    return { server, tables, row, queries, get }
+    return { server, tables, row, queries, get, rpcs }
 }
 test('unchanged snapshots omit heavy history and results; changed delivery still sends the complete task', async () => {
     const f = fixture(), full = await f.get(), ids = [requestId]
     const state = snapshot.mergeChatSnapshot(blank(), full), cursor = snapshot.readChatCursor(snapshot.chatCursorHeader(state, ids), ids)
     const idle = await f.get(cursor)
+    assert.deepEqual(f.rpcs.slice(-2),['std_ai_chat_read_head','std_ai_chat_read_links'])
     assert.equal(f.queries.filter(q=>q.table==='std_ai_chat_requests'&&q.columns.includes('context')).length,1,'Warm polling only reads revision heads')
     assert(f.queries.filter(q=>q.table==='std_ai_chat_requests'&&q.columns==='id,poll_revision').every(q=>q.bytes<1000))
     assert.deepEqual(idle.messages, []); assert.deepEqual(idle.tasks, {}); assert.deepEqual(idle.actions, [])
