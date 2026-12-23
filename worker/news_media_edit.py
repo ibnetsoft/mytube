@@ -8,8 +8,8 @@ from worker.political_news_plan import fingerprint
 
 def prepare_edit(job,plan,assets,directory,runner,run):
     home=Path(directory)/'media';cached=home/'edit.json'
-    subject=job.row['settings'].get('edit_profile')=='subject_news_v1'
-    smooth=job.row['settings'].get('edit_profile') in ('smooth_news_v1','subject_news_v1')
+    subject=job.row['settings'].get('edit_profile') in ('subject_news_v1','explainer_news_v1')
+    smooth=job.row['settings'].get('edit_profile') in ('smooth_news_v1','subject_news_v1','explainer_news_v1')
     binding=fingerprint({'plan':plan,'assets':assets,**({'edit_profile':job.row['settings']['edit_profile']} if smooth else {})})
     if cached.exists():
         r=json.loads(cached.read_text(encoding='utf-8'))
@@ -27,6 +27,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
             if smooth:
                 _,err=run(['-i',a['file'],'-vf',"select='gt(scene,0.3)',showinfo",'-an','-f','null','-'],timeout=300)
                 cuts=sorted(set([0]+[float(t) for t in re.findall(rb'pts_time:([0-9.]+)',err)]+[a['duration']]))
+                if a.get('authorship')=='source_bound_infographic/v1':cuts=[-.4,a['duration']+.4]
                 windows=[]
                 for start,end in zip(cuts,cuts[1:]):
                     start=round(start+.4,3);end=round(end-.4,3)
@@ -79,6 +80,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
         context['actual_media_subject_brief']=getattr(job,'media_subject_brief',None)
         task=('Inspect the attached ACTUAL window START/MIDDLE/END frames and supplied source identities. Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,relation:"direct_subject"|"same_subject_archive",narration_anchor:string,visible_subject:string,composition:string,reason:string}]}],quality_notes:[string]}. '
             'Every shot must show the EXACT narrated subject or the historical development event explicitly being discussed. narration_anchor is an exact contiguous passage of at least 4 characters from that scene text. visible_subject describes the actual visible object/person/action. '
+            'The actual subject must remain visibly framed throughout START/MIDDLE/END. Reject a pan where the vessel exits and only trees, shore or empty water remain, even when the filename is relevant. '
             'composition is a unique concrete camera-view description; do not recycle the same composition under another timecode. A different filename or time interval does not make generic footage relevant. No generic city, building or unrelated ship/equipment/meeting filler. '
             'Same source file in adjacent shots IS allowed when different actual continuous camera windows show distinct relevant views. Each window and photo at most ONCE globally. No arbitrary source-file quota: relevance and actual different camera takes matter. '
             'Use roughly 2-4 shots per ~20-second scene, with weight .5-2 controlling relative time. VIDEO start MUST equal supplied sampled_windows.start, and the estimated shot duration plus .3s transition must fit that window; reserve about 10% headroom. Estimate scene clocks from narration character proportions. '
@@ -87,6 +89,12 @@ def prepare_edit(job,plan,assets,directory,runner,run):
             'Current handover and archival launch are DIFFERENT events: a 2025 launch ceremony cannot illustrate a claim that the visible people are signing a 2026 handover. Ceremony/related people belong in the passage explicitly describing that earlier launch milestone, and the true date/event must stay visible. '
             'A real official speaking at the relevant historical event is documentary source footage, not a synthetic presenter; original audio is muted and never presented as the new narration speaker. '
             'No weapon design/operation tutorial, fictitious firing, invented current trial footage, presenter segment, logo plate or bullet-slide substitution. Preserve narration. This is sampled image review, not full motion/audio approval.')
+    if job.row['settings'].get('edit_profile')=='explainer_news_v1':
+        task=task.replace('"direct_subject"|"same_subject_archive"','"direct_subject"|"same_subject_archive"|"comparison_subject"|"data_explanation"')
+        task+=(' EXPLAINER EDIT: Interleave actual footage and original source-bound animated infographic clips; 25-60% infographic screen time. Use at least one quantitative chart. Use each chart only in its chart_scene. For authored graphics use relation=data_explanation and a real narration anchor; these are labeled data graphics, not documentary footage. '
+            'For real sister-ship or baseline comparison footage use relation=comparison_subject when it matches the narrated class/comparison; label the true vessel and date. Include actual underway footage, equipment details and purposeful wide views, not a ceremony reel. Ceremony imagery at most 10% of total duration. '
+            'Open with an actual subject/class underway view, then the central data puzzle. Prefer roughly 3-8 seconds per real clip and 6-10 seconds per readable graphic. Reserve timing headroom: aim below 7% ceremony in the estimated clock. No slate/contact-info frames. Original chart clips start at 0 so their data animation is visible. '
+            'Keep comparison footage and current news distinct; DDG-995 is the sister ship, NOT DDG-996. Do not treat 2016 Sejong footage as a current event. Do not use panels as a claimed image of sonar or hidden equipment. ')
     if not smooth:
         review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection',context,
             'Review the attached ACTUAL sampled frames and photos. Select appropriate media for each supplied narration scene. '
@@ -124,7 +132,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 from worker.news_media_render import shot_schedule
                 total_chars=sum(len(s['text']) for s in plan['scenes']);clock=0;estimated=[]
                 for s in plan['scenes']:estimated.append({'start':clock});clock+=job.row['settings']['target_seconds']*len(s['text'])/total_chars
-                shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'],subject_mode=subject)
+                shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'],subject_mode=subject,explainer_mode=job.row['settings'].get('edit_profile')=='explainer_news_v1')
             break
         except SourceError as exc:
             if not smooth or attempt==2:raise

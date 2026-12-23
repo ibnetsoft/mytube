@@ -37,7 +37,7 @@ def archive_candidates(html,url,source_id):
     return [{'url':media,'page_url':url,'source_id':source_id,'kind':'video','description':text[-18000:],
         'credit':'KTV 나누리 · 공공누리 1유형','license':'KOGL-1','policy_url':KOGL,
         'page_sha256':hashlib.sha256(html.encode()).hexdigest(),'depiction':'archive_video','date':date.group(1) if date else '',
-        'acquisition':'public_preview_no_login','source_offset':0,**({'event_label':'진수식 자료'} if heading and '진수식' in heading.get_text() else {})}]
+        'acquisition':'public_preview_no_login','source_offset':0,**({'event_label':'진수식 자료','coverage':'ceremony'} if heading and '진수식' in heading.get_text() else {})}]
 
 def commons_candidates(url,source_id):
     p=urlsplit(url)

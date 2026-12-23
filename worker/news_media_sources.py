@@ -57,11 +57,12 @@ def collect_media(sources,settings,directory,check=lambda:None):
         for a in soup.select('article a[href]'):
             u=urljoin(s['url'],a['href'])
             if nasa_page(u) and '/mission/' in u:pages.append((u,s['id']))
-    pages=[(u,sources[0]['id']) for u in settings.get('media_source_urls',[])]+pages[:2]
-    if settings.get('edit_profile')=='subject_news_v1' and not settings.get('media_source_urls'):
+    discovered=[u for s in sources for u in s.get('research_media_urls',[])]
+    pages=[(u,sources[0]['id']) for u in list(dict.fromkeys(settings.get('media_source_urls',[])+discovered))[:5]]+pages[:2]
+    if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1') and not settings.get('media_source_urls'):
         try:pages=[(u,sources[0]['id']) for u in discover_subject_pages(sources[0]['title'])]+pages
         except ProductSourceError:notes.append('보도 대상의 공식 촬영 자료 검색을 확인하지 못했습니다. 직접 참고 URL을 입력할 수 있습니다.')
-    if settings.get('edit_profile')!='subject_news_v1' and not settings.get('media_source_urls') and any('국회' in s.get('title','')+' '+s.get('text','') for s in sources):
+    if settings.get('edit_profile') not in ('subject_news_v1','explainer_news_v1') and not settings.get('media_source_urls') and any('국회' in s.get('title','')+' '+s.get('text','') for s in sources):
         # A small, item-licensed contextual library, not footage of today's vote.
         pages=[(u,sources[0]['id']) for u in [
             'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=2056335',
@@ -87,6 +88,9 @@ def collect_media(sources,settings,directory,check=lambda:None):
         check()
         if urlsplit(url).hostname=='commons.wikimedia.org':
             candidates+=commons_candidates(url,source_id);continue
+        if urlsplit(url).hostname=='www.dvidshub.net':
+            from worker.news_dvids import candidates as dvids_candidates
+            r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=dvids_candidates(r['html'],r['source']['final_url'],source_id);continue
         if urlsplit(url).hostname=='nanuri.ktv.go.kr':
             r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=archive_candidates(r['html'],r['source']['final_url'],source_id);continue
         if not nasa_page(url):notes.append('현재 자동 권리 확인 공급자가 지원하지 않는 참고 페이지: '+url);continue
@@ -126,6 +130,9 @@ def collect_media(sources,settings,directory,check=lambda:None):
                 from worker.foreign_shorts_worker import ffmpeg_path
                 temporary=home/(hashlib.sha256(str(identity).encode()).hexdigest()[:16]+'.mp4')
                 r=download_preview(c,temporary,ffmpeg_path(),check);r['raw']=temporary.read_bytes()
+            elif c.get('acquisition')=='public_dvids_player':
+                from worker.news_dvids import download
+                r=download(c)
             else:r=fetch_product_video(c['url'],max_bytes=128*1024**2) if c['kind']=='video' else fetch_product_image(c['url'])
             key=r['source']['sha256'][:16]
             if any(a['id']==key for a in assets):continue
@@ -133,5 +140,5 @@ def collect_media(sources,settings,directory,check=lambda:None):
             assets.append({**c,'id':key,'sha256':r['source']['sha256'],'file':str(path.resolve()),'policy_sha256':policies[c['policy_url']],'acquired_at':r['source']['fetched_at']})
         except ProductSourceError:notes.append('용량·접근·실제 미디어 형식 확인 실패: '+c['url'])
     cache.write_text(json.dumps({'binding':binding,'assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
-    if len(assets)<(1 if settings.get('edit_profile')=='subject_news_v1' else 4):raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')
+    if len(assets)<(1 if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1') else 4):raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')
     return assets

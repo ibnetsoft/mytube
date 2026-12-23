@@ -1,5 +1,9 @@
 # Project guidance
 
+## News explanation and visual defaults — user direction 2026-12-23
+
+- For new news videos, follow `docs/NEWS_EXPLAINER_CONTRACT.md`: research beyond the submitted article, verify meaningful baseline/external comparisons, interleave actual subject/underway/test/equipment footage with sourced data graphics, and limit ceremonies. Separate numeric screen dates from Korean voice pronunciation. Apply this as the default without making the user repeat the feedback. Preserve previous completed versions.
+
 ## AIR Studio web chat knowledge (2026-12-11)
 
 - Share AIR Studio context only. Before web-chat answers, supply owner-scoped web history and current named-project facts through `worker.codex_chat_knowledge`; do not require editor selection for questions. Prefer verified current sources over old assistant claims.

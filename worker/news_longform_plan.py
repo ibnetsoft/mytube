@@ -16,6 +16,9 @@ def validate_plan(plan, sources, settings):
     chapters=[s.get('chapter') for s in scenes]
     if any(type(c) is not int or not 0<=c<=5 for c in chapters) or chapters!=sorted(chapters) or set(chapters)!=set(range(6)):
         raise SourceError('도입·본문 4장·결론 순서와 장별 구성이 필요합니다.')
+    if settings.get('edit_profile')=='explainer_news_v1':
+        from worker.news_infographics import validate_analysis
+        validate_analysis(plan,sources)
     return plan
 
 
@@ -50,19 +53,32 @@ def prepare_plan(job,sources,directory,runner):
         'Every narrated or displayed factual assertion must be supported by 1-3 citations per scene: exact contiguous 12-600 character excerpts present in supplied bodies. '
         'Avoid copying article narration; quotes in citations are evidence metadata and are not read aloud. Respect settings.as_of; unknown publication dates stay unknown. '
         'Do not claim actual listening, generated footage, final output review or cross-source verification that did not occur.')
-    if settings.get('edit_profile')=='subject_news_v1':
+    if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1'):
         context['actual_media_subject_brief']=getattr(job,'media_subject_brief',None)
         task+=(' The actual_media_subject_brief describes available real footage: write narration that can be meaningfully illustrated by those exact subjects and events. '
             'Article text remains the factual authority; visible pictures do not prove hidden equipment or reported capabilities. Explain public development milestones, not weapon engineering or operation. '
             'For a historical ceremony, narrate its true year and development milestone during that passage. Never describe archival people/ceremony footage as a current handover. '
             'Use specific ship/equipment/person/action references supported by sources. Exclude generic filler, repeated summaries, claims whose only proposed image is a skyline or an unrelated meeting. '
             'Distinguish delivered hardware from future capability plans. Keep figures to a few useful facts and write numerals in natural Korean where pronunciation is ambiguous.')
+    if settings.get('edit_profile')=='explainer_news_v1':
+        task+=(' This is an ORIGINAL ANALYTICAL EXPLAINER, not an announcement summary. Start with a specific evidence-backed puzzle and resolve it through baseline and relevant external comparisons. '
+            'Add analysis:{question:string,payoff:string,comparisons:[{basis:string,source_ids:[string]}]} with at least two substantive comparisons. Historical, baseline, international or alternative explanations are selected for relevance, not a compulsory country quota. '
+            'Use at least two (preferably 4-6) different scene infographic specifications, mixed with real footage. Each optional scene.infographic is {kind:"bars"|"lengths"|"process",title:string,unit:string,rows:[{label:string,value:number|string,source_id:string,quote:string}],note:string}. '
+            'Use 2-3 rows, labels <=12 Korean characters, process values <=24 Korean characters, note <=45 Korean characters. Bars/lengths values MUST be exact numeric values present in each row exact source quote; no invented percentages, scores or unlabeled mixed units. Process values are short SOURCE-SUPPORTED comparisons, not equipment operation instructions. '
+            'Use clear zero-based length/count comparisons and an informative change diagram rather than bullet slides. State when a value is an estimate or a class-level media report. Light and full-load displacement are different definitions. '
+            'For this defense story, public development/specification comparisons are permitted; no engineering, operating or targeting instructions. Never rank combat superiority from cell counts or length alone, and never imply every fitted launcher is loaded or every planned missile is operational. '
+            'Do not spend narration on ceremony schedules. Footage of an older or sister ship must be identified accurately and illustrates that comparison/class, not the new ship current trial. '
+            'Write date/numeral pronunciation naturally in Korean in narration text (e.g. 이천이십육년 십이월 이십이일); the renderer separately converts screen dates to digits. Do not let date pronunciation replace analysis. End with a useful specific conclusion, not a repeated generic national-achievement slogan. ')
     for attempt in range(3):
         job.check(); plan=runner._stage('news-longform-'+job.row['id'],'video_toon_foreign_news_longform_plan_'+str(attempt),context,task)
+        if settings.get('edit_profile')=='explainer_news_v1' and isinstance(plan,dict):
+            from worker.news_caption_numbers import reading_text
+            for scene in plan.get('scenes',[]):
+                if isinstance(scene,dict) and isinstance(scene.get('text'),str):scene['text']=reading_text(scene['text'])
         try:
             validate_plan(plan,sources,settings)
             review=runner._stage('news-longform-'+job.row['id'],'video_toon_foreign_news_longform_review_'+str(attempt),{**context,'proposed_plan':plan},
-                'This is a text-only preproduction evidence audit. Audit every proposed narration, headline and graphic point against supplied article bodies and exact citations. Check chronology, attribution, uncertainty, translation and chapter repetition. '
+                'This is a text-only preproduction evidence audit. Audit every proposed narration, headline, graphic point, analysis comparison and infographic row/value/unit/note against supplied article bodies and exact citations. Check chronology, attribution, uncertainty, translation and chapter repetition. Reject mixed displacement definitions or rankings inferred from a single specification. '
                 'Artwork, audio, rendered subtitles and an immutable clock are not produced yet and are not inputs or approval requirements here. Do not reject because those later-stage artifacts are absent. '
                 'Return {supported:boolean,issues:[string],quality_notes:[string]}. Reject unsupported claims and misleading context. Do not claim independent verification or audio/output review.')
             if review.get('supported') is not True or not isinstance(review.get('issues'),list) or not isinstance(review.get('quality_notes'),list) or any(not isinstance(n,str) for n in review.get('issues',[])+review.get('quality_notes',[])):

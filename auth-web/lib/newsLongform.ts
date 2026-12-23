@@ -3,7 +3,7 @@ export type NewsLongformSettings = {
     contract: typeof NEWS_LONGFORM_CONTRACT; source_urls: string[]; topic: string;
     language: 'ko' | 'ja'; target_seconds: number; as_of: string;
     visual_mode: 'graphics' | 'media_first'; media_source_urls?: string[]; reuse_job_id?: string; style: 'briefing' | 'timeline' | 'compare';
-    voice_id?: string; font_scale?: number; edit_profile?: 'smooth_news_v1' | 'subject_news_v1';
+    voice_id?: string; font_scale?: number; edit_profile?: 'smooth_news_v1' | 'subject_news_v1' | 'explainer_news_v1';
     music: 'none'; publish: 'save_only'; output_format: {version: 1; mode: 'longform'; aspect_ratio: '16:9'};
 }
 
@@ -30,8 +30,8 @@ export function newsLongformSettings(value: any): NewsLongformSettings {
     const references=[...new Set<string>(media_source_urls.map(newsArticleUrl))]
     if(value.voice_id!==undefined&&!['FGY2WhTYpPnrIDTdsKH5','aiUUgjHa4mpHf6UenZuf'].includes(value.voice_id))throw Error('지원하는 ElevenLabs 성우를 선택하세요.')
     if(value.font_scale!==undefined&&value.font_scale!==1.5)throw Error('뉴스 글자 확대 설정을 확인하세요.')
-    if(value.edit_profile!==undefined&&!['smooth_news_v1','subject_news_v1'].includes(value.edit_profile))throw Error('뉴스 편집 프로필을 확인하세요.')
-    if(value.edit_profile==='subject_news_v1'&&(value.visual_mode!=='media_first'||value.font_scale!==1.5))throw Error('보도 대상 중심 편집은 자료화면 우선·글자 150% 설정을 사용합니다.')
+    if(value.edit_profile!==undefined&&!['smooth_news_v1','subject_news_v1','explainer_news_v1'].includes(value.edit_profile))throw Error('뉴스 편집 프로필을 확인하세요.')
+    if(['subject_news_v1','explainer_news_v1'].includes(value.edit_profile)&&(value.visual_mode!=='media_first'||value.font_scale!==1.5))throw Error('보도 대상 중심 편집은 자료화면 우선·글자 150% 설정을 사용합니다.')
     if(value.reuse_job_id!==undefined&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value.reuse_job_id))throw Error('재편집 원본 작업을 확인하세요.')
     if (!/^\d{4}-\d\d-\d\d$/.test(value.as_of || '') || !Number.isFinite(Date.parse(value.as_of + 'T00:00:00Z')) || new Date(value.as_of + 'T00:00:00Z').toISOString().slice(0,10) !== value.as_of || value.as_of > new Date(Date.now()+9*3600000).toISOString().slice(0,10)) throw Error('뉴스 기준일을 확인하세요.')
     if (value.output_format?.version !== 1 || value.output_format.mode !== 'longform' || value.output_format.aspect_ratio !== '16:9') throw Error('뉴스 롱폼은 가로 16:9로 제작합니다.')

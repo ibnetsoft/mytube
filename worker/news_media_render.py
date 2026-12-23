@@ -7,7 +7,7 @@ from worker.political_news_render import wrap
 from worker.foreign_shorts_render import write_subtitles,ass_time,ass_text
 from worker.foreign_shorts_source import SourceError,digest
 
-def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False):
+def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False,explainer_mode=False):
     assets={a['id']:a for a in plan['media_catalog']};result=[];visuals=[];previous=0;used={};last=None
     for i,(scene,edit) in enumerate(zip(plan['scenes'],plan['visual_edit'])):
         if edit['scene']!=i+1 or not 1<=len(edit['shots'])<=5:raise SourceError('자료화면 장면 연결을 확인하세요.')
@@ -20,7 +20,9 @@ def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False):
             handle=transition if i<len(plan['scenes'])-1 or n<len(weights)-1 else 0
             start=shot['start'];end=start+duration+handle
             if subject_mode:
-                if shot.get('relation') not in ('direct_subject','same_subject_archive') or not isinstance(shot.get('narration_anchor'),str) or len(shot['narration_anchor'])<4 or shot['narration_anchor'] not in scene['text'] or not shot.get('visible_subject') or not shot.get('composition'):raise SourceError('각 자료 컷이 실제 내레이션의 대상·행동과 직접 연결되어야 합니다.')
+                relations=('direct_subject','same_subject_archive','data_explanation','comparison_subject') if explainer_mode else ('direct_subject','same_subject_archive')
+                if shot.get('relation') not in relations or not isinstance(shot.get('narration_anchor'),str) or len(shot['narration_anchor'])<4 or shot['narration_anchor'] not in scene['text'] or not shot.get('visible_subject') or not shot.get('composition'):raise SourceError('각 자료 컷이 실제 내레이션의 대상·행동과 직접 연결되어야 합니다.')
+                if explainer_mode and ((a.get('authorship')=='source_bound_infographic/v1') != (shot.get('relation')=='data_explanation') or a.get('chart_scene',i+1)!=i+1):raise SourceError('해당 설명에 연결된 원본 그래프를 사용하세요.')
                 if a['kind']=='video' and not a.get('sampled_windows'):raise SourceError('실제 표본으로 검토한 촬영 구간이 필요합니다.')
             intervals=used.setdefault(a['sha256'],[])
             if a.get('sampled_windows') and not any(w['start']==start and end<=w['end']+.02 for w in a['sampled_windows']):raise SourceError('실제 표본을 검토한 연속 촬영 구간의 길이를 넘었습니다.')
@@ -31,6 +33,11 @@ def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False):
             if subject_mode:s.update({k:shot[k] for k in ['relation','narration_anchor','visible_subject','composition']})
             shots.append(s);result.append((scene,a,s,i,n))
         visuals.append({'scene':i+1,'kind':'licensed_media','frames':frames,'duration':frames/fps,'shots':shots})
+    if explainer_mode:
+        graphic=sum(s['duration'] for _,a,s,_,_ in result if a.get('authorship')=='source_bound_infographic/v1')
+        ceremony=sum(s['duration'] for _,a,s,_,_ in result if a.get('coverage')=='ceremony')
+        if not .25<=graphic/total<=.60 or ceremony/total>.1001 or not any(a.get('coverage')=='underway' for _,a,_,_,_ in result):raise SourceError('항해 자료와 정보 그래픽을 교차하고 그래프 25~60%·의식 10% 이하로 구성하세요.')
+        if not any(a.get('chart_spec',{}).get('kind') in ('bars','lengths') for _,a,_,_,_ in result):raise SourceError('원문 수치로 만든 정량 비교 그래프가 필요합니다.')
     return result,visuals
 
 def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
@@ -41,15 +48,19 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
     pcm=directory/'voice-check.pcm';run(['-y','-v','error','-i',str(audio),'-vn','-ac','1','-ar','16000','-f','s16le',str(pcm)])
     total=math.ceil(pcm.stat().st_size/32000*fps)/fps
     if not settings['target_seconds']*.9<=total<=settings['target_seconds']*1.1:raise SourceError('실제 내레이션 목표 분량을 확인하세요.')
-    subject=settings.get('edit_profile')=='subject_news_v1'
-    schedule,visuals=shot_schedule(plan,timeline,total,subject_mode=subject);parts=[]
+    subject=settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1')
+    schedule,visuals=shot_schedule(plan,timeline,total,subject_mode=subject,explainer_mode=settings.get('edit_profile')=='explainer_news_v1');parts=[]
     for scene,a,s,i,n in schedule:
         check();part=directory/f'smooth-{i+1:02d}-{n+1:02d}.mp4';png=part.with_suffix('.png');overlay(png,scene,a,settings,i,title=i==0 if subject else i==0 and n==0)
         f=s['frames']+round(s['transition_handle']*fps)
         args=['-y','-threads','1']+(['-loop','1'] if a['kind']=='image' else ['-ss',str(s['start'])])+['-i',a['file'],'-i',str(png)]
         graph=f'[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x05070c,setsar=1,fps={fps}[base];[base][1:v]overlay=0:0[out]'
         run(args+['-filter_complex_threads','1','-filter_complex',graph,'-map','[out]','-an','-frames:v',str(f),'-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',str(part)],cwd=directory);parts.append(part)
-    captions(directory/'subtitles.ass',timeline,settings['language'],settings.get('font_scale',1))
+    display_timeline=timeline
+    if settings.get('edit_profile')=='explainer_news_v1':
+        from worker.news_caption_numbers import screen_text
+        display_timeline=[{**t,'text':screen_text(t['text'])} for t in timeline]
+    captions(directory/'subtitles.ass',display_timeline,settings['language'],settings.get('font_scale',1))
     inputs=[];graph=[]
     for i,p in enumerate(parts):inputs+=['-threads','1','-i',str(p)];graph.append(f'[{i}:v]settb=AVTB,setpts=PTS-STARTPTS[v{i}]')
     current='v0';offset=0
@@ -87,25 +98,30 @@ def captions(path,timeline,language,scale=1):
 
 def overlay(path,scene,asset,settings,index,title=False):
     im=Image.new('RGBA',(1920,1080));d=ImageDraw.Draw(im)
-    scale=settings.get('font_scale',1);smooth=settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1')
+    scale=settings.get('font_scale',1);smooth=settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1','explainer_news_v1')
     top=340 if scale>1 else 200
     for y in range(top):d.line((0,y,1920,y),fill=(0,0,0,round(170*(1-y/top))))
     for y in range(750,1080):d.line((0,y,1920,y),fill=(0,0,0,round(175*(y-750)/330)))
     f=lambda size:font(round(size*scale),settings['language'])
+    if asset.get('authorship')=='source_bound_infographic/v1' and re.search(r'운용\s*절차.*나타내지',asset.get('chart_spec',{}).get('note','')):
+        d.rectangle((64,774,1860,816),fill='#07131f')
     d.rounded_rectangle((64,32,670 if smooth else 300,94),radius=8,fill=(0,0,0,170))
     brand='AIR NEWS' if smooth else 'AIR SCIENCE'
     d.text((80,40),f'{brand}  /  {index+1:02d}',font=f(22),fill='#7de5ee')
-    if smooth:d.text((1000,44),settings.get('as_of','')+(' 보도 기준' if settings.get('edit_profile')=='subject_news_v1' else ' 오전 기준'),font=f(22),fill='white')
+    if smooth:d.text((1000,44),settings.get('as_of','')+(' 보도 기준' if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1') else ' 오전 기준'),font=f(22),fill='white')
     size=58 if title else 34;step=round((size+14)*scale)
-    for n,line in enumerate(wrap(d,scene['headline'],f(size),1720)[:2]):d.text((64,118+n*step),line,font=f(size),fill='white',stroke_width=1,stroke_fill='black')
+    if asset.get('authorship')!='source_bound_infographic/v1':
+        for n,line in enumerate(wrap(d,scene['headline'],f(size),1720)[:2]):d.text((64,118+n*step),line,font=f(size),fill='white',stroke_width=1,stroke_fill='black')
     label=('자료영상 ' if asset.get('depiction')=='archive_video' else '자료사진 ') +asset.get('date','') if asset.get('depiction') in ('archive_photo','archive_video') else '과학 시각화'
+    if asset.get('depiction')=='data_graphic':label='자체 인포그래픽'
     if asset.get('event_label'):label+=' '+asset['event_label']
     credit=label+'  ·  '+asset['credit']
     for n,line in enumerate(wrap(d,credit,f(22),1780)[:2]):d.text((64,1000+n*40) if scale>1 else (64,1038),line,font=f(22),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
+    if asset.get('license')=='US-GOV-PD':d.text((64,1054),'The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.',font=font(20,settings['language']),fill='#d4dce4',stroke_width=1,stroke_fill='black')
     im.save(path)
 
 def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:None):
-    if settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1'):
+    if settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1','explainer_news_v1'):
         return render_smooth(plan,sources,settings,voice,audio,media,directory,run,check)
     directory=Path(directory);directory.mkdir(exist_ok=True);scenes=plan['scenes'];timeline=voice['timeline']
     if len(scenes)!=len(timeline) or any(s['text']!=t['text'] for s,t in zip(scenes,timeline)) or digest(audio)!=voice['audio_sha256']:raise SourceError('자료화면판의 확정 대본·녹음 연결이 다릅니다.')
