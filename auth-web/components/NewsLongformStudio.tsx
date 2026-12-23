@@ -30,11 +30,11 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
     return <section aria-label="뉴스 URL 롱폼 자동 제작" className="space-y-6">
         <div className="rounded-2xl border border-cyan-400/25 bg-cyan-500/5 p-6">
             <p className="text-xs text-cyan-200">AIR STUDIO · NEWS LONGFORM</p><h2 className="mt-2 text-2xl font-bold">뉴스 기사에서 가로형 해설 영상까지</h2>
-            <p className="mt-3 text-sm leading-6 text-gray-300">뉴스 URL을 넣으면 비교 자료 조사, 보도 문체 대본 보정, 자료영상 선정·재검수, ElevenLabs 내레이션·배경음악과 음량 조절을 거쳐 완성 영상을 저장합니다.</p>
+            <p className="mt-3 text-sm leading-6 text-gray-300">뉴스 URL을 넣으면 비교 자료 조사, 보도 문체 대본 보정, 자료영상 선정·재검수와 긴 정지 구간 자동 재편집, ElevenLabs 내레이션·배경음악과 음량 조절을 거쳐 완성 영상을 저장합니다.</p>
             <fieldset disabled={busy} className="mt-6 space-y-5">
                 <label className="block text-sm">뉴스 기사 URL<textarea aria-label="뉴스 기사 URL" className={input} rows={4} value={urls} onChange={e=>setUrls(e.target.value)} placeholder="로그인 없이 읽을 수 있는 뉴스 기사 주소 · 한 줄에 하나씩 최대 5개"/></label>
                 <details><summary className="cursor-pointer text-sm text-cyan-200">세부 설정 · 기본 한국어 2분 가로형</summary><div className="mt-4 space-y-5">
-                <label className="block text-sm">화면 제작<select aria-label="뉴스 자료화면 모드" className={input} value={visualMode} onChange={e=>setVisualMode(e.target.value)}><option value="media_first">실사 영상·비교 인포그래픽 교차</option><option value="graphics">설명 카드 전용</option></select></label>
+                <label className="block text-sm">화면 제작<select aria-label="뉴스 자료화면 모드" className={input} value={visualMode} onChange={e=>setVisualMode(e.target.value)}><option value="media_first">실사 영상 위 반투명 정보·비교 그래픽</option><option value="graphics">설명 카드 전용</option></select></label>
                 <label className="block text-sm">자료화면 참고 URL · 선택<textarea aria-label="뉴스 자료화면 참고 URL" className={input} rows={3} value={mediaUrls} onChange={e=>setMediaUrls(e.target.value)} placeholder="공식 사진·영상 배포 페이지 · 최대 5개"/></label>
                 <label className="block text-sm">다루고 싶은 질문 · 선택<input aria-label="뉴스 추가 설명" className={input} maxLength={200} value={topic} onChange={e=>setTopic(e.target.value)} placeholder="예: 무엇이 바뀌었고 일상에는 어떤 영향을 주나?"/></label>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -48,7 +48,7 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
                 <div aria-label="뉴스 롱폼 최종 설정" className="rounded-xl bg-black/20 p-4 text-sm leading-7 text-gray-300">
                     <p>{language==='ja'?'일본어 · 시니어 해설':'한국어'} · {minutes}분 목표 · 기준일 {date}</p>
                     <p>가로 16:9 · 1920×1080 · {visualMode==='media_first'?'30fps · 글자 150% · 짧은 디졸브':'24fps'} · 도입·본문 4장·결론</p>
-                    <p>ElevenLabs {language==='ko'?'Mina':'Laura'} · 진행자 없이 내레이션 · {visualMode==='media_first'?'비교·배경 취재와 실사·인포그래픽·숫자 날짜 자막':'자체 정보 그래픽·자막'} · {visualMode==='media_first'&&music==='elevenlabs'?'배경음악 자동 생성·믹싱':'음악 없음'}</p>
+                    <p>ElevenLabs {language==='ko'?'Mina':'Laura'} · 진행자 없이 내레이션 · {visualMode==='media_first'?'비교·배경 취재와 움직이는 자료영상·반투명 정보·숫자 날짜 자막':'자체 정보 그래픽·자막'} · {visualMode==='media_first'&&music==='elevenlabs'?'배경음악 자동 생성·믹싱':'음악 없음'}</p>
                     <p>기사 {settings?.source_urls.length||0}개 · 원문의 실제 국가·사건 유지 · 출처·작성일 표시</p>
                     <p>이용 근거와 실제 화면을 확인한 자료를 사용하고 출처를 표시합니다. 자료가 부족하면 추가 자료가 필요한 이유를 알려 줍니다. 게시·YouTube 업로드는 별도입니다.</p>
                 </div>
