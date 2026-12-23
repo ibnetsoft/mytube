@@ -3,6 +3,7 @@
 ## News explanation and visual defaults — user direction 2026-12-23
 
 - For new news videos, follow `docs/NEWS_EXPLAINER_CONTRACT.md`: research beyond the submitted article, verify meaningful baseline/external comparisons, interleave actual subject/underway/test/equipment footage with sourced data graphics, and limit ceremonies. Separate numeric screen dates from Korean voice pronunciation. Apply this as the default without making the user repeat the feedback. Preserve previous completed versions.
+- Korean news narration follows `docs/NEWS_NARRATION_STYLE.md`: report facts with a real subject or natural source attribution; do not narrate evidence-audit phrasing such as “the handover announcement confirms the installation.” Check spoken style as well as factual support before TTS.
 
 ## AIR Studio web chat knowledge (2026-12-11)
 
