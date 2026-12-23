@@ -82,4 +82,8 @@ class MotionTests(unittest.TestCase):
   from worker.news_media_edit import motion_windows
   ranges=[(i*8+.4,i*8+7.8) for i in range(32)];windows=motion_windows(ranges,263)
   self.assertIn(ranges[-1],windows);self.assertTrue(any(start>240 for start,end in windows));self.assertLessEqual(len(windows),40)
+ def test_unavailable_full_hull_uses_labeled_proportional_data_over_video(self):
+  p,v=self.fixture();p['analysis']={'visual_subject_kind':'naval'};spec=p['media_catalog'][1]['chart_spec'];spec.update(kind='dimensions',title='공표 선체 제원',unit='m',rows=[{'label':'길이','value':170},{'label':'폭','value':21}]);v[0]['shots'][0]['overlay']['rows']=[0,1]
+  metrics=validate(p,v,10);self.assertEqual(metrics['dimension_shots'],1);self.assertEqual(metrics['measurement_shots'],0)
+  image=layer(spec,v[0]['shots'][0]['overlay'],1.5);self.assertGreater(image.getpixel((110,493))[3],0);self.assertEqual(image.getpixel((1800,500))[3],0)
 if __name__=='__main__':unittest.main()
