@@ -116,4 +116,34 @@ class MotionTests(unittest.TestCase):
   a={'license':'US-GOV-PD','credit':'U.S. Navy / DVIDS','description':'Video by Petty Officer 2nd Class Example Person USS Example Ship Subscribe 12'}
   self.assertEqual(display_credit(a),'U.S. Navy / Petty Officer 2nd Class Example Person')
   a['license']='private';self.assertEqual(display_credit(a),'U.S. Navy / DVIDS')
+ def test_timing_failure_keeps_the_automatically_corrected_cut_for_the_next_repair(self):
+  from unittest.mock import patch
+  from worker.news_auto_visual import select_reviewed
+  import tempfile
+  from pathlib import Path
+  class Job:
+   row={'id':'fixture','sources':[]}
+   def check(self):pass
+   def bridge(self,*args,**kw):return {'revision':1,'edit_hash':'saved'}
+  plan={'scenes':[{'text':'원래 대본'}],'media_catalog':[],'visual_edit':[{'scene':1,'shots':[{'marker':'original'}]}]};voice={'audio_sha256':'voice','timeline':[{'start':0}]}
+  class Runner:
+   calls=[]
+   def _stage(self,job,name,context,task):
+    self.calls.append(context['plan']['visual_edit'][0]['shots'][0]['marker'])
+    return {'scenes':[{'scene':1,'shots':[{'marker':'first' if len(self.calls)==1 else 'second'}]}]}
+  runner=Runner()
+  def fitting(p,*args):
+   if p['visual_edit'][0]['shots'][0]['marker']=='first':raise SourceError('정보 노출 시간이 부족합니다.')
+   return p
+  with tempfile.TemporaryDirectory() as temp,patch('worker.news_edit_timing.fit',side_effect=fitting),patch('worker.news_auto_visual.review',side_effect=[{'usable':False,'bad_shots':[{'scene':1,'shot':1,'reason':'bad source'}]},{'usable':True}]):
+   (Path(temp)/'qa').mkdir();result,_=select_reviewed(Job(),plan,voice,10,temp,runner,None);self.assertEqual(runner.calls,['original','first']);self.assertEqual(result['visual_edit'][0]['shots'][0]['marker'],'second')
+ def test_recovered_draft_is_unapproved_and_bound_to_exact_voice_and_sources(self):
+  from worker.news_auto_visual import recover_draft
+  import tempfile,json
+  from pathlib import Path
+  class Job:row={'id':'fixture','sources':[{'id':'source','text':'원문'}]}
+  p={'scenes':[{'text':'확정 대본'}],'media_catalog':[],'visual_edit':[]};v={'audio_sha256':'voice','timeline':[{'start':0}]}
+  with tempfile.TemporaryDirectory() as temp:
+   home=Path(temp);requests=home/'review_requests';requests.mkdir();base='news-auto-visual-fixture.video_toon_foreign_news_clock_repair_1.hash';context={'sources':Job.row['sources'],'audio_sha256':v['audio_sha256'],'actual_timeline':v['timeline'],'actual_duration':10,'plan':p};(requests/(base+'.input.json')).write_text(json.dumps(context),encoding='utf-8');(requests/(base+'.attempt-1.response.json')).write_text(json.dumps({'scenes':[{'scene':1,'shots':[]}]}),encoding='utf-8')
+   result=recover_draft(Job(),p,v,10,home);self.assertEqual(len(result['visual_edit']),1);self.assertFalse(json.loads((home/'qa/repair-draft.json').read_text())['approved']);self.assertEqual(recover_draft(Job(),p,{**v,'audio_sha256':'changed'},10,home),p)
 if __name__=='__main__':unittest.main()

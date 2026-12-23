@@ -72,7 +72,7 @@ def review(job,plan,voice,total,directory,runner,run,output=None,attempt=0):
 
 def repair(job,plan,voice,total,feedback,directory,runner,attempt):
     candidate_images=sorted((Path(directory)/'attachments').glob('windows-*.jpg'))
-    context={'sources':job.row['sources'],'plan':plan,'actual_timeline':voice['timeline'],'actual_duration':total,'repair_feedback':feedback,'_local_image_paths':[str(p.resolve()) for p in candidate_images]}
+    context={'sources':job.row['sources'],'plan':plan,'audio_sha256':voice['audio_sha256'],'actual_timeline':voice['timeline'],'actual_duration':total,'repair_feedback':feedback,'_local_image_paths':[str(p.resolve()) for p in candidate_images]}
     proposal=runner._stage('news-auto-visual-'+job.row['id'],'video_toon_foreign_news_clock_repair_'+str(attempt),context,
         'Repair the cut edit on the ACTUAL recorded clock. Return {scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,relation:string,narration_anchor:string,visible_subject:string,composition:string,reason:string,overlay?:object}]}]}. '
         'Preserve all narration, source catalog, infographics, chronology and footage rights. Change bad shots and invalid durations only as needed; retain other proven compositions. Use ONLY existing media_catalog IDs and exact sampled_windows.start values. Each actual duration plus .3s transition must fit the given window. '
@@ -80,17 +80,43 @@ def repair(job,plan,voice,total,feedback,directory,runner,attempt):
         'For legacy standalone charts retain 25-60% chart footage. For motion_overlay_v1 NEVER use a chart as a base shot: preserve the overlay schema in the supplied edit (asset_id of the scene chart, start .3-2, duration 2-6, layout left/right/top, rows 1-2 indexes, optional measurement subject/keyframes). Count info exposure 25-60%; keep motion behind it. Prefer a published-length annotation on a verified whole-side view of the exact ship. If suitable endpoints are unavailable, retain the dimensions overlay WITHOUT measurement: the renderer draws an explicitly labeled published-spec proportional diagram, never a false hull measurement. Ceremony at most 10%. Keep true archive/ship/equipment labels. No new footage, facts, fake approvals or narration changes.')
     candidate={**plan,'visual_edit':proposal.get('scenes',[])}
     if len(candidate['visual_edit'])!=len(plan['scenes']):raise SourceError('자동 재편집의 모든 장면이 필요합니다.')
-    from worker.news_edit_timing import fit
-    return fit(candidate,voice['timeline'],total)
+    return candidate
+
+def draft_binding(job,plan,voice,total):
+    return fingerprint({'sources':job.row.get('sources',[]),'scenes':plan.get('scenes',[]),'catalog':plan.get('media_catalog'),'audio':voice['audio_sha256'],'timeline':voice['timeline'],'duration':total})
+
+def recover_draft(job,plan,voice,total,directory):
+    """Resume only this recording's unapproved, automatically proposed cut edit."""
+    home=Path(directory);binding=draft_binding(job,plan,voice,total);cache=home/'qa'/'repair-draft.json'
+    if cache.exists():
+        saved=json.loads(cache.read_text(encoding='utf-8'))
+        if saved.get('binding')==binding:return {**plan,'visual_edit':saved['edit']}
+    requests=home/'review_requests'
+    for request in sorted(requests.glob('news-auto-visual-'+job.row['id']+'.video_toon_foreign_news_clock_repair_*.input.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+        context=json.loads(request.read_text(encoding='utf-8'))
+        context_audio=context.get('audio_sha256') or context.get('repair_feedback',{}).get('audio_sha256')
+        if context_audio!=voice['audio_sha256']:continue
+        if context.get('actual_timeline')!=voice['timeline'] or context.get('actual_duration')!=total or context.get('sources')!=job.row.get('sources',[]):continue
+        prior=context.get('plan',{})
+        if prior.get('scenes')!=plan['scenes'] or prior.get('media_catalog')!=plan.get('media_catalog'):continue
+        responses=sorted(request.parent.glob(request.name.replace('.input.json','.attempt-*.response.json')),key=lambda p:p.stat().st_mtime,reverse=True)
+        for response in responses:
+            proposal=json.loads(response.read_text(encoding='utf-8'));edit=proposal.get('scenes')
+            if isinstance(edit,list) and len(edit)==len(plan['scenes']):
+                cache.parent.mkdir(parents=True,exist_ok=True);cache.write_text(json.dumps({'binding':binding,'edit':edit,'recovered_from':response.name,'approved':False},ensure_ascii=False,indent=2),encoding='utf-8')
+                return {**plan,'visual_edit':edit}
+    return plan
 
 def select_reviewed(job,plan,voice,total,directory,runner,run,feedback=None):
     from worker.news_edit_timing import fit
-    current=plan;last=feedback
-    for attempt in range(4):
+    current=recover_draft(job,plan,voice,total,directory) if not feedback else plan;last=feedback
+    for attempt in range(6):
         job.check()
         try:
-            if last:current=repair(job,current,voice,total,last,directory,runner,attempt)
-            else:current=fit(current,voice['timeline'],total)
+            if last:
+                current=repair(job,current,voice,total,last,directory,runner,attempt)
+                cache=Path(directory)/'qa'/'repair-draft.json';cache.parent.mkdir(parents=True,exist_ok=True);cache.write_text(json.dumps({'binding':draft_binding(job,current,voice,total),'edit':current['visual_edit'],'approved':False},ensure_ascii=False,indent=2),encoding='utf-8')
+            current=fit(current,voice['timeline'],total)
             if current.get('presentation')=='motion_overlay_v1':
                 from worker.news_motion_anchors import calibrate
                 current=calibrate(job,current,voice,total,directory,runner,run)
