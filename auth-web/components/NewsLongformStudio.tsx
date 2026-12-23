@@ -9,8 +9,9 @@ const states:Record<string,string>={queued:'제작 대기',running:'제작 중',
 export default function NewsLongformStudio({headers}:{headers:Record<string,string>}) {
     const [urls,setUrls]=useState(''),[topic,setTopic]=useState(''),[language,setLanguage]=useState('ko'),[minutes,setMinutes]=useState(2),[style,setStyle]=useState('briefing')
     const [visualMode,setVisualMode]=useState('media_first'),[mediaUrls,setMediaUrls]=useState('')
+    const [music,setMusic]=useState('elevenlabs')
     const [date,setDate]=useState(()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10)),[jobs,setJobs]=useState<any[]>([])
-    const [confirmed,setConfirmed]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
     const lock=useRef(false),request=useRef({id:'',settings:''})
     const refresh=useCallback(async()=>{
         try {const r=await fetch('/api/std/news-longform',{headers,cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error);setJobs(d.items||[])}
@@ -18,7 +19,7 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
     },[headers])
     useEffect(()=>{void refresh();const t=setInterval(()=>{if(!document.hidden)void refresh()},15000);return()=>clearInterval(t)},[refresh])
     let settings:any,validation=''
-    try {settings=newsLongformSettings({voice_id:language==='ko'?'aiUUgjHa4mpHf6UenZuf':'FGY2WhTYpPnrIDTdsKH5',...(visualMode==='media_first'?{font_scale:1.5,edit_profile:'explainer_news_v1'}:{}),source_urls:urls.split('\n').map(s=>s.trim()).filter(Boolean),topic,language,target_seconds:minutes*60,as_of:date,style,visual_mode:visualMode,media_source_urls:mediaUrls.split('\n').map(s=>s.trim()).filter(Boolean),music:'none',publish:'save_only',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}})}
+    try {settings=newsLongformSettings({...(visualMode==='media_first'?{automation:'news_auto_v1',font_scale:1.5,edit_profile:'explainer_news_v1'}:{}),voice_id:language==='ko'?'aiUUgjHa4mpHf6UenZuf':'FGY2WhTYpPnrIDTdsKH5',source_urls:urls.split('\n').map(s=>s.trim()).filter(Boolean),topic,language,target_seconds:minutes*60,as_of:date,style,visual_mode:visualMode,media_source_urls:mediaUrls.split('\n').map(s=>s.trim()).filter(Boolean),music:visualMode==='media_first'?music:'none',publish:'save_only',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}})}
     catch(e){validation=(e as Error).message}
     const fingerprint=settings?JSON.stringify(settings):''
     async function act(body:any) {
@@ -29,9 +30,10 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
     return <section aria-label="뉴스 URL 롱폼 자동 제작" className="space-y-6">
         <div className="rounded-2xl border border-cyan-400/25 bg-cyan-500/5 p-6">
             <p className="text-xs text-cyan-200">AIR STUDIO · NEWS LONGFORM</p><h2 className="mt-2 text-2xl font-bold">뉴스 기사에서 가로형 해설 영상까지</h2>
-            <p className="mt-3 text-sm leading-6 text-gray-300">기사에 근거한 내레이션에 관련 사진·짧은 자료 클립을 맞춰 편집하고 자막을 입혀 완성 영상을 저장합니다.</p>
+            <p className="mt-3 text-sm leading-6 text-gray-300">뉴스 URL을 넣으면 비교 자료 조사, 보도 문체 대본 보정, 자료영상 선정·재검수, ElevenLabs 내레이션·배경음악과 음량 조절을 거쳐 완성 영상을 저장합니다.</p>
             <fieldset disabled={busy} className="mt-6 space-y-5">
                 <label className="block text-sm">뉴스 기사 URL<textarea aria-label="뉴스 기사 URL" className={input} rows={4} value={urls} onChange={e=>setUrls(e.target.value)} placeholder="로그인 없이 읽을 수 있는 뉴스 기사 주소 · 한 줄에 하나씩 최대 5개"/></label>
+                <details><summary className="cursor-pointer text-sm text-cyan-200">세부 설정 · 기본 한국어 2분 가로형</summary><div className="mt-4 space-y-5">
                 <label className="block text-sm">화면 제작<select aria-label="뉴스 자료화면 모드" className={input} value={visualMode} onChange={e=>setVisualMode(e.target.value)}><option value="media_first">실사 영상·비교 인포그래픽 교차</option><option value="graphics">설명 카드 전용</option></select></label>
                 <label className="block text-sm">자료화면 참고 URL · 선택<textarea aria-label="뉴스 자료화면 참고 URL" className={input} rows={3} value={mediaUrls} onChange={e=>setMediaUrls(e.target.value)} placeholder="공식 사진·영상 배포 페이지 · 최대 5개"/></label>
                 <label className="block text-sm">다루고 싶은 질문 · 선택<input aria-label="뉴스 추가 설명" className={input} maxLength={200} value={topic} onChange={e=>setTopic(e.target.value)} placeholder="예: 무엇이 바뀌었고 일상에는 어떤 영향을 주나?"/></label>
@@ -41,16 +43,17 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
                     <label className="text-sm">목표 분량 · 2~60분<input aria-label="뉴스 롱폼 분량" type="number" min={2} max={60} step={1} className={input} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
                     <label className="text-sm">구성<select aria-label="뉴스 롱폼 구성" className={input} value={style} onChange={e=>setStyle(e.target.value)}><option value="briefing">핵심 해설</option><option value="timeline">진행 경과·타임라인</option><option value="compare">변경 전후·쟁점 비교</option></select></label>
                 </div>
+                <label className="block text-sm">배경음악<select aria-label="뉴스 배경음악" className={input} value={music} onChange={e=>setMusic(e.target.value)}><option value="elevenlabs">ElevenLabs 자동 생성 · 나레이션에 맞춰 음량 조절</option><option value="none">음악 없이 제작</option></select></label>
+                </div></details>
                 <div aria-label="뉴스 롱폼 최종 설정" className="rounded-xl bg-black/20 p-4 text-sm leading-7 text-gray-300">
                     <p>{language==='ja'?'일본어 · 시니어 해설':'한국어'} · {minutes}분 목표 · 기준일 {date}</p>
                     <p>가로 16:9 · 1920×1080 · {visualMode==='media_first'?'30fps · 글자 150% · 짧은 디졸브':'24fps'} · 도입·본문 4장·결론</p>
-                    <p>ElevenLabs {language==='ko'?'Mina':'Laura'} · 진행자 없이 내레이션 · {visualMode==='media_first'?'비교·배경 취재와 실사·인포그래픽·숫자 날짜 자막':'자체 정보 그래픽·자막'} · 음악 없음</p>
+                    <p>ElevenLabs {language==='ko'?'Mina':'Laura'} · 진행자 없이 내레이션 · {visualMode==='media_first'?'비교·배경 취재와 실사·인포그래픽·숫자 날짜 자막':'자체 정보 그래픽·자막'} · {visualMode==='media_first'&&music==='elevenlabs'?'배경음악 자동 생성·믹싱':'음악 없음'}</p>
                     <p>기사 {settings?.source_urls.length||0}개 · 원문의 실제 국가·사건 유지 · 출처·작성일 표시</p>
                     <p>이용 근거와 실제 화면을 확인한 자료를 사용하고 출처를 표시합니다. 자료가 부족하면 추가 자료가 필요한 이유를 알려 줍니다. 게시·YouTube 업로드는 별도입니다.</p>
                 </div>
-                <label className="flex gap-3 text-sm"><input aria-label="뉴스 롱폼 설정 확인" type="checkbox" disabled={!settings} checked={!!fingerprint&&confirmed===fingerprint} onChange={e=>setConfirmed(e.target.checked?fingerprint:'')}/>위 기사·언어·분량·화면 설정을 확인했습니다.</label>
                 {urls&&validation&&<p className="text-sm text-amber-200">{validation}</p>}
-                <button type="button" disabled={busy||!fingerprint||confirmed!==fingerprint} className="w-full rounded-xl bg-cyan-600 p-4 font-semibold disabled:opacity-40" onClick={()=>{if(request.current.settings!==fingerprint)request.current={id:crypto.randomUUID(),settings:fingerprint};void act({action:'start',id:request.current.id,settings,confirmed:true})}}>이 설정으로 뉴스 롱폼 자동 제작 시작</button>
+                <button type="button" disabled={busy||!fingerprint} className="w-full rounded-xl bg-cyan-600 p-4 font-semibold disabled:opacity-40" onClick={()=>{if(request.current.settings!==fingerprint)request.current={id:crypto.randomUUID(),settings:fingerprint};void act({action:'start',id:request.current.id,settings,confirmed:true})}}>위 설정으로 뉴스 URL 자동 제작 시작</button>
             </fieldset>
         </div>
         {error&&<p role="alert" className="rounded-xl bg-red-500/10 p-4 text-red-300">{error}</p>}{notice&&<p role="status" className="rounded-xl bg-emerald-500/10 p-4 text-emerald-200">{notice}</p>}

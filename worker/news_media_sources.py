@@ -42,15 +42,19 @@ def nasa_candidates(html,url,source_id):
 
 def collect_media(sources,settings,directory,check=lambda:None):
     directory=Path(directory);home=directory/'media';home.mkdir(exist_ok=True)
-    cache=home/'catalog-v2.json';binding=fingerprint({'sources':sources,'references':settings.get('media_source_urls',[])})
+    cache=home/'catalog-v2.json';base=fingerprint({'sources':sources,'references':settings.get('media_source_urls',[])})
+    extra_file=home/'media-extra.json';extra=json.loads(extra_file.read_text(encoding='utf-8')).get('references',[]) if settings.get('automation')=='news_auto_v1' and extra_file.exists() else []
+    binding=fingerprint({'base':base,'extra':extra}) if extra else base
+    old=None
     if cache.exists():
         old=json.loads(cache.read_text(encoding='utf-8'))
-        if old['binding']!=binding or any(digest(a['file'])!=a['sha256'] for a in old['assets']):raise SourceError('자료화면 원본·출처 연결이 변경됐습니다.')
-        return old['assets']
+        changed=old['binding']!=binding
+        if changed and not (settings.get('automation')=='news_auto_v1' and old.get('base_binding',old['binding'])==base) or any(digest(a['file'])!=a['sha256'] for a in old['assets']):raise SourceError('자료화면 원본·출처 연결이 변경됐습니다.')
+        if not changed and (settings.get('automation')!='news_auto_v1' or old.get('reader_version')=='news-auto-media/v2'):return old['assets']
     candidates=[];notes=[];pages=[]
     for i,s in enumerate(sources):
         if not nasa_page(s['url']):continue
-        raw=directory/f'source-{i+1}.html'
+        raw=directory/(f"source-{s['id']}.html" if settings.get('automation')=='news_auto_v1' else f'source-{i+1}.html')
         html=raw.read_text(encoding='utf-8') if raw.exists() else fetch_product_page(s['url'])['html']
         candidates+=nasa_candidates(html,s['url'],s['id'])
         soup=BeautifulSoup(html,'html.parser')
@@ -58,7 +62,7 @@ def collect_media(sources,settings,directory,check=lambda:None):
             u=urljoin(s['url'],a['href'])
             if nasa_page(u) and '/mission/' in u:pages.append((u,s['id']))
     discovered=[u for s in sources for u in s.get('research_media_urls',[])]
-    pages=[(u,sources[0]['id']) for u in list(dict.fromkeys(settings.get('media_source_urls',[])+discovered))[:5]]+pages[:2]
+    pages=[(u,sources[0]['id']) for u in list(dict.fromkeys(extra+settings.get('media_source_urls',[])+discovered))[:10]]+pages[:2]
     if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1') and not settings.get('media_source_urls'):
         try:pages=[(u,sources[0]['id']) for u in discover_subject_pages(sources[0]['title'])]+pages
         except ProductSourceError:notes.append('보도 대상의 공식 촬영 자료 검색을 확인하지 못했습니다. 직접 참고 URL을 입력할 수 있습니다.')
@@ -84,15 +88,19 @@ def collect_media(sources,settings,directory,check=lambda:None):
                 hits=sorted([h for h in hits if nasa_page(h.get('url','')) and '/svs/' in h['url'] and '/galleries/' not in h['url']],key=lambda h:-len(words&set(re.findall(r'[a-z]{3,}',h.get('title','').lower()))))
                 pages=[(h['url'],s['id']) for h in hits[:4]]+pages
             except (ProductSourceError,ValueError,TypeError):notes.append('공식 자료화면 검색을 확인하지 못했습니다. 참고 URL을 추가할 수 있습니다.')
-    for i,(url,source_id) in enumerate(list(dict.fromkeys(pages))[:7]):
+    for i,(url,source_id) in enumerate(list(dict.fromkeys(pages))[:(24 if settings.get('automation')=='news_auto_v1' else 7)]):
         check()
         if urlsplit(url).hostname=='commons.wikimedia.org':
             candidates+=commons_candidates(url,source_id);continue
         if urlsplit(url).hostname=='www.dvidshub.net':
             from worker.news_dvids import candidates as dvids_candidates
-            r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=dvids_candidates(r['html'],r['source']['final_url'],source_id);continue
+            try:r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=dvids_candidates(r['html'],r['source']['final_url'],source_id)
+            except ProductSourceError:notes.append('공개 DVIDS 후보 페이지 응답을 확인하지 못해 제외했습니다.')
+            continue
         if urlsplit(url).hostname=='nanuri.ktv.go.kr':
-            r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=archive_candidates(r['html'],r['source']['final_url'],source_id);continue
+            try:r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=archive_candidates(r['html'],r['source']['final_url'],source_id)
+            except ProductSourceError:notes.append('공개 KTV 후보 페이지 응답을 확인하지 못해 제외했습니다.')
+            continue
         if not nasa_page(url):notes.append('현재 자동 권리 확인 공급자가 지원하지 않는 참고 페이지: '+url);continue
         try:
             r=fetch_product_page(url);(home/f'page-{i+1}.html').write_bytes(r['raw']);candidates+=nasa_candidates(r['html'],r['source']['final_url'],source_id)
@@ -118,18 +126,22 @@ def collect_media(sources,settings,directory,check=lambda:None):
     for c in candidates:
         if c['policy_url'] not in policies:
             r=fetch_product_page(c['policy_url']);(home/('policy-'+str(len(policies))+'.html')).write_bytes(r['raw']);policies[c['policy_url']]=r['source']['sha256']
-    assets=[];seen=set()
+    assets=list(old['assets']) if old and settings.get('automation')=='news_auto_v1' else [];seen={a['url'] for a in assets}
     for c in candidates:
         check()
         identity=c['url']
         if identity in seen:continue
         seen.add(identity)
         if len(assets)>=20:break
+        prior=next((a for a in (old or {}).get('assets',[]) if a['url']==identity and a['license']==c['license'] and a['page_url']==c['page_url']),None)
+        if prior:assets.append(prior);continue
         try:
             if c.get('acquisition')=='public_preview_no_login':
+                if settings.get('automation')=='news_auto_v1':c['max_preview_seconds']=90
                 from worker.foreign_shorts_worker import ffmpeg_path
                 temporary=home/(hashlib.sha256(str(identity).encode()).hexdigest()[:16]+'.mp4')
                 r=download_preview(c,temporary,ffmpeg_path(),check);r['raw']=temporary.read_bytes()
+            elif c.get('acquisition')=='public_dvids_photo':r=fetch_product_image(c['url'])
             elif c.get('acquisition')=='public_dvids_player':
                 from worker.news_dvids import download
                 r=download(c)
@@ -139,6 +151,50 @@ def collect_media(sources,settings,directory,check=lambda:None):
             path=home/(key+('.mp4' if c['kind']=='video' else '.jpg'));path.write_bytes(r['raw'])
             assets.append({**c,'id':key,'sha256':r['source']['sha256'],'file':str(path.resolve()),'policy_sha256':policies[c['policy_url']],'acquired_at':r['source']['fetched_at']})
         except ProductSourceError:notes.append('용량·접근·실제 미디어 형식 확인 실패: '+c['url'])
-    cache.write_text(json.dumps({'binding':binding,'assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
+    if old:(home/('catalog-history-'+fingerprint(old)[:16]+'.json')).write_text(json.dumps(old,ensure_ascii=False,indent=2),encoding='utf-8')
+    cache.write_text(json.dumps({'binding':binding,'base_binding':base,'reader_version':'news-auto-media/v2','assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
     if len(assets)<(1 if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1') else 4):raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')
     return assets
+
+def collect_automatic_media(job,sources,directory,runner,run,feedback=None):
+    """Resolve footage gaps before spending time on a script that cannot be illustrated."""
+    home=Path(directory)/'media';home.mkdir(exist_ok=True);extra_file=home/'media-extra.json';history=[]
+    # Explicitly cover both the named subject and its baseline; do not over-filter search terms.
+    old=json.loads(extra_file.read_text(encoding='utf-8')) if extra_file.exists() else {'references':[]}
+    if not old.get('search_queries'):
+        queries=runner._stage('news-media-queries-'+job.row['id'],'video_toon_foreign_news_media_queries',{'article_titles':[s['title'] for s in sources],'primary_body':sources[0]['text'][:3000],'context_leads':[s['text'][:1500] for s in sources[1:]]},
+            'Return {queries:[string]}: 2-4 concise English named-subject/class search terms for finding relevant public documentary videos. Extract actual vessel/person/equipment names and their English transliterations from these sources, not generic city/military terms. Prioritize the current subject/class and then the baseline counterpart. No URLs or invented facts. Do not include strict quoted credit/licence phrases in the query; the reader validates them separately.')
+        if not isinstance(queries.get('queries'),list):raise SourceError('실제 대상 자료 검색어를 확인하세요.')
+        old.update(search_queries=[q for q in queries['queries'][:4] if isinstance(q,str) and 2<=len(q)<=100])
+        extra_file.write_text(json.dumps(old,ensure_ascii=False,indent=2),encoding='utf-8')
+    for attempt in range(3):
+        try:assets=collect_media(sources,job.row['settings'],directory,job.check)
+        except SourceError as exc:
+            if '관련 사진·영상' not in str(exc):raise
+            assets=[]
+        available=0
+        for a in assets:
+            if a['kind']!='video' or a.get('coverage')=='ceremony':continue
+            _,err=run(['-v','info','-i',a['file'],'-map','0:v:0','-frames:v','1','-f','null','-'])
+            m=re.search(rb'Duration:\s*(\d+):(\d+):([\d.]+)',err)
+            if m:available+=int(m[1])*3600+int(m[2])*60+float(m[3])
+        if available>=job.row['settings']['target_seconds']*.75 and not (feedback and attempt==0):return assets
+        if attempt==2:break
+        old=json.loads(extra_file.read_text(encoding='utf-8')) if extra_file.exists() else {'references':[]}
+        found=runner._stage('news-media-gap-'+job.row['id'],'00_news_explainer_research',{'media_only':True,'search_attempt':attempt,'visual_selection_gap':feedback,'mandatory_queries':old.get('search_queries',[]),'sources':[{'title':s['title'],'url':s['url'],'text':s['text'][:2000]} for s in sources],'already_tried':old['references']+[u for s in sources for u in s.get('research_media_urls',[])],'available_media':[{k:(a[k][:1200] if k=='description' else a[k]) for k in ['id','page_url','description','kind','coverage'] if k in a} for a in assets],'missing_nonceremony_seconds':max(0,job.row['settings']['target_seconds']*.75-available)},
+            'Find FIVE NEW supported item-level media URLs using live web search and opening the pages. Return {media_urls:[string]}. This is a media gap repair, not article research. '
+            'Need actual subject/class underway, development/test or equipment details, plus useful baseline/external comparison footage. Avoid all already_tried URLs and ceremony-only reels. '
+            'When visual_selection_gap is supplied, raw duration was NOT enough: resolve the exact missing named subjects/events and scene coverage from the failed edit. Search current/sister class, the named historical baseline, and the named foreign comparison directly, not a generic substitute destroyer. Photographs of the exact ship/equipment can fill a specific explanatory gap. '
+            'Run broad searches for EACH mandatory_query, including the historical baseline vessel as well as the new class. Do not add restrictive credit/licence phrases or current-year filters to the queries: these often hide relevant older footage. already_tried excludes individual URLs, NOT every video of that vessel. '
+            'Return candidate public item pages; the worker separately checks PUBLIC DOMAIN plus employee U.S. Navy video-by credit and the actual player. A Courtesy heading is not itself disqualifying when the item caption explicitly identifies the Navy employee author and PUBLIC DOMAIN. Unknown authorship is excluded by the reader. KTV item KOGL1, NASA own credited media and Commons explicit CC BY 2.0 also supported. '
+            'Find correctly labeled sister or baseline vessels when exact new-vessel underway footage is unavailable; never pretend they are the current vessel. Need enough raw footage to reject bad pans and avoid timecode loops. No YouTube downloads, logos, broadcaster copying, sign-ins, shell, files, messages or weapons instructions.')
+        if not isinstance(found.get('media_urls'),list):raise SourceError('추가 영상 취재 URL을 확인하세요.')
+        from worker.news_article_sources import article_url
+        references=list(old['references'])
+        for value in found['media_urls'][:5]:
+            try:
+                u=article_url(value)
+                if u not in references:references.append(u)
+            except (SourceError,ValueError,TypeError):continue
+        history.append(found);extra_file.write_text(json.dumps({**old,'references':references[:20],'discovery':old.get('discovery',[])+history[-1:]},ensure_ascii=False,indent=2),encoding='utf-8')
+    raise SourceError('의식 장면을 반복하지 않고 설명할 실제 항해·장비 자료를 추가 취재에서도 충분히 확보하지 못했습니다.')

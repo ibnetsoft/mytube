@@ -13,8 +13,9 @@ def prepare_edit(job,plan,assets,directory,runner,run):
     binding=fingerprint({'plan':plan,'assets':assets,**({'edit_profile':job.row['settings']['edit_profile']} if smooth else {})})
     if cached.exists():
         r=json.loads(cached.read_text(encoding='utf-8'))
-        if r['binding']!=binding:raise SourceError('자료화면 편집 검토의 대본·원본 연결이 변경됐습니다.')
-        return {**plan,'media_catalog':r['catalog'],'visual_edit':r['scenes'],'quality_notes':list(dict.fromkeys(plan.get('quality_notes',[])+r.get('review',{}).get('quality_notes',[])))}
+        if r['binding']==binding:return {**plan,'media_catalog':r['catalog'],'visual_edit':r['scenes'],'quality_notes':list(dict.fromkeys(plan.get('quality_notes',[])+r.get('review',{}).get('quality_notes',[])))}
+        if job.row['settings'].get('automation')!='news_auto_v1' or job.row.get('project_id'):raise SourceError('자료화면 편집 검토의 대본·원본 연결이 변경됐습니다.')
+        (home/('edit-history-'+r['binding'][:16]+'.json')).write_text(json.dumps(r,ensure_ascii=False,indent=2),encoding='utf-8')
     rows=[];catalog=[];window_rows=[]
     for a in assets:
         job.check();a=dict(a)
@@ -28,10 +29,12 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 _,err=run(['-i',a['file'],'-vf',"select='gt(scene,0.3)',showinfo",'-an','-f','null','-'],timeout=300)
                 cuts=sorted(set([0]+[float(t) for t in re.findall(rb'pts_time:([0-9.]+)',err)]+[a['duration']]))
                 if a.get('authorship')=='source_bound_infographic/v1':cuts=[-.4,a['duration']+.4]
+                ranges=[(round(start+.4,3),round(end-.4,3)) for start,end in zip(cuts,cuts[1:]) if end-start>=4.8]
+                if job.row['settings'].get('automation')=='news_auto_v1' and a.get('authorship')!='source_bound_infographic/v1':
+                    # Alternatives inside long takes let the selected-clock review remove a bad pan.
+                    ranges=ranges[:8]+[(round(.4+k*8,3),min(a['duration']-.2,.4+k*8+8.5)) for k in range(min(10,math.ceil(a['duration']/8))) if a['duration']-(.4+k*8)>4.3]
                 windows=[]
-                for start,end in zip(cuts,cuts[1:]):
-                    start=round(start+.4,3);end=round(end-.4,3)
-                    if end-start<4:continue
+                for start,end in sorted(set(ranges)):
                     # One candidate per continuous camera shot avoids recycling a view.
                     end=min(end,start+15);samples=[]
                     for j,at in enumerate([start,(start+end)/2,end-.1]):
@@ -68,6 +71,8 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                     with Image.open(p) as frame:im.paste(frame.convert('RGB'),(col*640,i*410+45))
             p=attach/f'windows-{page+1}.jpg';im.save(p,quality=90);sheets.append(str(p.resolve()))
     context={'article_sources':job.row['sources'],'narration_plan':plan,'assets':[{k:v for k,v in a.items() if k!='file'} for a in catalog],'_local_image_paths':sheets,'target_seconds':job.row['settings']['target_seconds'],'edit_profile':job.row['settings'].get('edit_profile')}
+    total_chars=sum(len(s['text']) for s in plan['scenes'])
+    context['estimated_scene_clock']=[{'scene':i+1,'seconds':round(job.row['settings']['target_seconds']*len(s['text'])/total_chars,3),'minimum_shots':math.ceil(job.row['settings']['target_seconds']*len(s['text'])/total_chars/14)} for i,s in enumerate(plan['scenes'])]
     task=('Inspect attached ACTUAL source frames, candidate-window sheets and photos. Each window shows its actual START/MIDDLE/END frames. Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,reason:string}]}],quality_notes:[string]}. '
         'Do not rewrite narration. Each roughly 20-second narration scene needs 2 or 3 shots, preferably 3 if a chosen window is short; weight .5-2 controls relative duration within the scene. '
         'For VIDEO start MUST equal an exact supplied sampled_windows.start. Its resulting duration (scene duration times weight / sum weights) plus .3 seconds MUST fit sampled_windows.end-start. Budget using narration character proportions, not always equal 20-second scenes. '
@@ -93,7 +98,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
         task=task.replace('"direct_subject"|"same_subject_archive"','"direct_subject"|"same_subject_archive"|"comparison_subject"|"data_explanation"')
         task+=(' EXPLAINER EDIT: Interleave actual footage and original source-bound animated infographic clips; 25-60% infographic screen time. Use at least one quantitative chart. Use each chart only in its chart_scene. For authored graphics use relation=data_explanation and a real narration anchor; these are labeled data graphics, not documentary footage. '
             'For real sister-ship or baseline comparison footage use relation=comparison_subject when it matches the narrated class/comparison; label the true vessel and date. Include actual underway footage, equipment details and purposeful wide views, not a ceremony reel. Ceremony imagery at most 10% of total duration. '
-            'Open with an actual subject/class underway view, then the central data puzzle. Prefer roughly 3-8 seconds per real clip and 6-10 seconds per readable graphic. Reserve timing headroom: aim below 7% ceremony in the estimated clock. No slate/contact-info frames. Original chart clips start at 0 so their data animation is visible. '
+            'Open with an actual subject/class or explicitly labeled narrated baseline underway view, then the central data puzzle. Prefer roughly 3-8 seconds per real clip and 6-10 seconds per readable graphic. Use estimated_scene_clock.seconds and minimum_shots to calculate actual relative weights; one shot cannot fill a scene longer than its window. Return every scene with 1-5 shots and no empty placeholder. Reserve timing headroom: aim below 7% ceremony in the estimated clock. No slate/contact-info frames. Original chart clips start at 0 so their data animation is visible. '
             'Keep comparison footage and current news distinct; DDG-995 is the sister ship, NOT DDG-996. Do not treat 2016 Sejong footage as a current event. Do not use panels as a claimed image of sonar or hidden equipment. ')
     if not smooth:
         review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection',context,
@@ -135,9 +140,10 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'],subject_mode=subject,explainer_mode=job.row['settings'].get('edit_profile')=='explainer_news_v1')
             break
         except SourceError as exc:
+            job.media_edit_gap=review.get('quality_notes',[])
             if not smooth or attempt==2:raise
             context['repair_feedback']=str(exc)+' Use shorter fitting windows or adjust shot weights; preserve all narration and avoid rejected views. Reserve at least 12% source duration headroom beyond estimated shot length.'
             context['proposed_edit_for_repair']=review
-    selected=[{**a,'sampled_review':observed[a['id']]} for a in catalog if a['id'] in used]
+    selected=[{**a,'sampled_review':observed[a['id']]} for a in catalog if a['id'] in (approved if job.row['settings'].get('automation')=='news_auto_v1' else used)]
     cached.write_text(json.dumps({'binding':binding,'catalog':selected,'scenes':scenes,'review':review},ensure_ascii=False,indent=2),encoding='utf-8')
     return {**plan,'media_catalog':selected,'visual_edit':scenes,'quality_notes':list(dict.fromkeys(plan.get('quality_notes',[])+review.get('quality_notes',[])))}

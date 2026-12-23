@@ -36,8 +36,9 @@ def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False,ex
     if explainer_mode:
         graphic=sum(s['duration'] for _,a,s,_,_ in result if a.get('authorship')=='source_bound_infographic/v1')
         ceremony=sum(s['duration'] for _,a,s,_,_ in result if a.get('coverage')=='ceremony')
-        if not .25<=graphic/total<=.60 or ceremony/total>.1001 or not any(a.get('coverage')=='underway' for _,a,_,_,_ in result):raise SourceError('항해 자료와 정보 그래픽을 교차하고 그래프 25~60%·의식 10% 이하로 구성하세요.')
-        if not any(a.get('chart_spec',{}).get('kind') in ('bars','lengths') for _,a,_,_,_ in result):raise SourceError('원문 수치로 만든 정량 비교 그래프가 필요합니다.')
+        naval=plan.get('analysis',{}).get('visual_subject_kind','naval')=='naval'
+        if not .25<=graphic/total<=.60 or ceremony/total>.1001 or not any(a.get('coverage')=='underway' if naval else a.get('authorship')!='source_bound_infographic/v1' for _,a,_,_,_ in result):raise SourceError('실제 대상 자료와 정보 그래픽을 교차하고 그래프 25~60%·의식 10% 이하로 구성하세요.')
+        if not any(a.get('chart_spec',{}).get('kind') in ('bars','lengths','dimensions') for _,a,_,_,_ in result):raise SourceError('원문 수치로 만든 정량 비교 그래프가 필요합니다.')
     return result,visuals
 
 def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
@@ -116,7 +117,8 @@ def overlay(path,scene,asset,settings,index,title=False):
     if asset.get('depiction')=='data_graphic':label='자체 인포그래픽'
     if asset.get('event_label'):label+=' '+asset['event_label']
     credit=label+'  ·  '+asset['credit']
-    for n,line in enumerate(wrap(d,credit,f(22),1780)[:2]):d.text((64,1000+n*40) if scale>1 else (64,1038),line,font=f(22),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
+    credit_lines=wrap(d,credit,f(22),1780)[:2]
+    for n,line in enumerate(credit_lines):d.text((64,(970 if len(credit_lines)>1 else 1000)+n*40) if scale>1 else (64,1038),line,font=f(22),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
     if asset.get('license')=='US-GOV-PD':d.text((64,1054),'The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.',font=font(20,settings['language']),fill='#d4dce4',stroke_width=1,stroke_fill='black')
     im.save(path)
 

@@ -83,6 +83,9 @@ def extract_article(html, url, retrieved_at=None):
 
 
 def collect_articles(settings, directory, runner=None, check=lambda:None):
+    if settings.get('automation')=='news_auto_v1':
+        from worker.news_auto_research import collect
+        return collect(settings,directory,runner,check)
     directory = Path(directory); path = directory/'sources.json'; settings_hash = fingerprint(settings)
     if path.exists():
         record = json.loads(path.read_text(encoding='utf-8'))

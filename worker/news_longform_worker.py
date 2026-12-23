@@ -25,7 +25,11 @@ def prepare_subject_plan(job,sources,directory,runner):
         from worker.news_subject_brief import prepare_brief
         from worker.foreign_shorts_worker import ffmpeg_path
         job.stage('visuals','기사의 실제 보도 대상·행동·자료 날짜를 대본 작성 전에 확인 중')
-        assets=collect_media(sources,job.row['settings'],directory,job.check)
+        run=lambda args,**kw:job.process([ffmpeg_path(),'-hide_banner',*args],**kw)
+        if job.row['settings'].get('automation')=='news_auto_v1':
+            from worker.news_media_sources import collect_automatic_media
+            assets=collect_automatic_media(job,sources,directory,runner,run)
+        else:assets=collect_media(sources,job.row['settings'],directory,job.check)
         job.media_subject_brief=prepare_brief(job,sources,assets,directory,runner,lambda args,**kw:job.process([ffmpeg_path(),'-hide_banner',*args],**kw))
         job.stage('plan','확보한 실제 보도 대상 화면과 원문에 맞춰 대본 구성 중')
     return prepare_plan(job,sources,directory,runner)
@@ -53,6 +57,9 @@ class NewsLongformJob(PoliticalJob):
         self.stage('visuals','관련 사진·짧은 클립의 이용 근거와 실제 화면 검토 중')
         self.row['sources']=sources
         assets=collect_media(sources,self.row['settings'],directory,self.check)
+        if self.row['settings'].get('automation')=='news_auto_v1':
+            labels={r['id']:r for r in (getattr(self,'media_subject_brief',{}).get('asset_labels',[]) or []) if isinstance(r,dict) and isinstance(r.get('id'),str) and isinstance(r.get('label'),str) and 1<=len(r['label'])<=32}
+            assets=[{**a,**({'event_label':labels[a['id']]['label']} if a['id'] in labels else {}),**({'coverage':'underway'} if a.get('kind')=='video' and a.get('coverage')!='ceremony' and labels.get(a['id'],{}).get('coverage')=='underway' else {})} for a in assets]
         if self.row['settings'].get('edit_profile')=='explainer_news_v1':
             from worker.news_infographics import author_assets
             assets=assets+author_assets(plan,sources,directory,run,self.check)
