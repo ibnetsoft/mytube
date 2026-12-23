@@ -9,6 +9,18 @@ from worker.news_longform_render import render
 from worker.foreign_shorts_source import SourceError
 from worker.political_news_plan import fingerprint
 
+def prepare_subject_plan(job,sources,directory,runner):
+    runner.stage_output_dir=Path(directory)/'review_requests'
+    if job.row['settings'].get('edit_profile')=='subject_news_v1':
+        from worker.news_media_sources import collect_media
+        from worker.news_subject_brief import prepare_brief
+        from worker.foreign_shorts_worker import ffmpeg_path
+        job.stage('visuals','기사의 실제 보도 대상·행동·자료 날짜를 대본 작성 전에 확인 중')
+        assets=collect_media(sources,job.row['settings'],directory,job.check)
+        job.media_subject_brief=prepare_brief(job,sources,assets,directory,runner,lambda args,**kw:job.process([ffmpeg_path(),'-hide_banner',*args],**kw))
+        job.stage('plan','확보한 실제 보도 대상 화면과 원문에 맞춰 대본 구성 중')
+    return prepare_plan(job,sources,directory,runner)
+
 
 class NewsLongformJob(PoliticalJob):
     output_family='news-longform'
@@ -17,7 +29,7 @@ class NewsLongformJob(PoliticalJob):
     rpc_prefix='std_news_longform_'
     media_script='news_longform_media.cjs'
     source_collector=staticmethod(collect_articles)
-    planner=staticmethod(prepare_plan)
+    planner=staticmethod(prepare_subject_plan)
     renderer=staticmethod(render)
     def reuse_evidence(self,directory):
         old=self.store.request('GET',self.queue,params={'id':'eq.'+self.row['settings']['reuse_job_id'],'owner_email':'eq.'+self.row['owner_email'],'select':'state,settings,sources,plan'})[0]
@@ -47,7 +59,7 @@ class NewsLongformJob(PoliticalJob):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--once',action='store_true');parser.add_argument('--id');parser.add_argument('--home');args=parser.parse_args()
     if args.id:uuid.UUID(args.id)
-    home=Path(args.home or ROOT/'output/news-longform')
+    home=Path(args.home or ('G:/WorkData/TestOutputs/AIRStudioNews' if os.name=='nt' else ROOT/'output/news-longform'))
     while True:
         try:
             worked=once(args.id,home,job_class=NewsLongformJob)

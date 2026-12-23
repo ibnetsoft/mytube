@@ -40,15 +40,24 @@ def extract_article(html, url, retrieved_at=None):
         node = soup.select_one(selector)
         return str(node.get('content') or node.get('datetime') or '').strip() if node else ''
     title = meta('meta[property="og:title"]') or next((s.get('headline') for s in structured if isinstance(s.get('headline'), str)), '') or (soup.h1.get_text(' ',strip=True) if soup.h1 else '') or (soup.title.get_text(' ',strip=True) if soup.title else '')
+    if 'dapa.go.kr/' in url and soup.select_one('#board-view .view-subject'):title=soup.select_one('#board-view .view-subject').get_text(' ',strip=True)
     published = meta('meta[property="article:published_time"],meta[name="pubdate"],meta[name="date"],meta[property="og:article:published_time"],time[datetime]') or next((s.get('datePublished') for s in structured if isinstance(s.get('datePublished'), str)), '')
+    if not published and 'dapa.go.kr/' in url:
+        for node in soup.select('#board-view .view-info .info-item'):
+            if '게시일' in node.get_text():published=node.select_one('.text').get_text(strip=True)
     date = re.match(r'(\d{4})[-./](\d{1,2})[-./](\d{1,2})', published)
     try: published = dt.date(*map(int,date.groups())).isoformat() if date else None
     except ValueError: published = None
     body = next((s.get('articleBody') for s in structured if isinstance(s.get('articleBody'),str) and len(s['articleBody'])>=200), '')
+    if 'nanuri.ktv.go.kr/' in url and soup.select_one('#vwDescBox .view-raw'):
+        title=soup.select_one('.view-tit').get_text(' ',strip=True)
+        body=soup.select_one('#vwDescBox .view-raw').get_text('\n',strip=True)
+        filming=re.search(r'촬영일자\s*(\d{4}-\d\d-\d\d)',soup.get_text(' ',strip=True))
+        if filming:body='촬영일자 '+filming.group(1)+'\n'+body
     if not body:
         # Prefer publisher-specific article nodes over a page-wide main/body fallback.
         article = None
-        for selector in ('.news_txt_cont','#CmAdContent','#dic_area','#newsct_article','#harmonyContainer','#articleBodyContents','#articleBody','.article_body','.article-body','.article_content','.article_view','[itemprop="articleBody"]','article','main'):
+        for selector in ('#article-view-content-div','#board-view .view-cont','.news_txt_cont','#CmAdContent','#dic_area','#newsct_article','#harmonyContainer','#articleBodyContents','#articleBody','.article_body','.article-body','.article_content','.article_view','[itemprop="articleBody"]','article','main'):
             article = soup.select_one(selector)
             if article: break
         if not article: raise SourceError('기사 본문 영역을 확인하지 못했습니다. 공개 원문 URL을 사용하세요.')

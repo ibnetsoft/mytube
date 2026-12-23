@@ -71,18 +71,30 @@ export async function newsLongformMedia(input:any){
   if(!['graphic','public_video','licensed_media'].includes(v.kind))throw Error('뉴스 화면 유형을 확인하세요.')
   if(j.settings.visual_mode==='media_first'&&v.kind!=='licensed_media')throw Error('자료화면 우선 제작을 설명 카드로 대체할 수 없습니다.')
   if(v.kind==='licensed_media'){
-   if(j.settings.visual_mode!=='media_first'||!Array.isArray(v.shots)||v.shots.length<(j.settings.edit_profile==='smooth_news_v1'?1:3)||v.shots.length>5||Math.abs(v.shots.reduce((n:number,s:any)=>n+s.duration,0)-v.duration)>.05)throw Error('실제 자료화면의 편집 구간을 확인하세요.')
-   for(const s of v.shots){const a=j.plan.media_catalog?.find((x:any)=>x.id===s.asset_id);if(!a||a.sampled_review?.usable!==true||a.full_decode_passed!==true||a.sha256!==s.source_sha256||a.credit!==s.credit||a.license!==s.license||a.kind!==s.kind||a.source_id!==s.source_id||!licensed(a)||!/^[a-f0-9]{64}$/.test(a.policy_sha256)||!/^[a-f0-9]{64}$/.test(a.page_sha256)||s.start<0||s.duration<=0||s.duration>(j.settings.edit_profile==='smooth_news_v1'?16:12)||s.kind==='video'&&s.start+s.duration+(s.transition_handle||0)>a.duration+.05||s.kind==='image'&&s.start!==0||Array.isArray(a.sampled_windows)&&!a.sampled_windows.some((w:any)=>w.start===s.start&&s.start+s.duration+(s.transition_handle||0)<=w.end+.02))throw Error('자료화면의 실제 원본·검토·이용 근거가 다릅니다.')}
+   if(j.settings.visual_mode!=='media_first'||!Array.isArray(v.shots)||v.shots.length<(['smooth_news_v1','subject_news_v1'].includes(j.settings.edit_profile)?1:3)||v.shots.length>5||Math.abs(v.shots.reduce((n:number,s:any)=>n+s.duration,0)-v.duration)>.05)throw Error('실제 자료화면의 편집 구간을 확인하세요.')
+   for(const s of v.shots){const a=j.plan.media_catalog?.find((x:any)=>x.id===s.asset_id);if(!a||a.sampled_review?.usable!==true||a.full_decode_passed!==true||a.sha256!==s.source_sha256||a.credit!==s.credit||a.license!==s.license||a.kind!==s.kind||a.source_id!==s.source_id||!licensed(a)||!/^[a-f0-9]{64}$/.test(a.policy_sha256)||!/^[a-f0-9]{64}$/.test(a.page_sha256)||s.start<0||s.duration<=0||s.duration>(['smooth_news_v1','subject_news_v1'].includes(j.settings.edit_profile)?16:12)||s.kind==='video'&&s.start+s.duration+(s.transition_handle||0)>a.duration+.05||s.kind==='image'&&s.start!==0||Array.isArray(a.sampled_windows)&&!a.sampled_windows.some((w:any)=>w.start===s.start&&s.start+s.duration+(s.transition_handle||0)<=w.end+.02))throw Error('자료화면의 실제 원본·검토·이용 근거가 다릅니다.')}
   }
   if(v.kind==='public_video'){const source=j.sources.find((s:any)=>s.id===v.source_id);if(j.settings.visual_mode==='graphics'||!source||!['KOGL-0','KOGL-1'].includes(source.license)||source.license!==v.license||!source.license_evidence||!/^[a-f0-9]{64}$/.test(v.source_sha256))throw Error('공공영상의 실제 이용 근거를 확인하세요.')}
  }
- if(j.settings.edit_profile==='smooth_news_v1'){
+ if(['smooth_news_v1','subject_news_v1'].includes(j.settings.edit_profile)){
   if(r.fps!==30||r.font_scale!==j.settings.font_scale||r.edit_profile!==j.settings.edit_profile||r.transition_seconds!==.3)throw Error('뉴스 편집·글자·프레임 설정이 다릅니다.')
   const seen=new Map<string,any[]>();let previous=''
   for(const s of r.visuals.flatMap((v:any)=>v.shots||[])){
-   const prior=seen.get(s.source_sha256)||[]
-   if(s.asset_id===previous||s.kind==='image'&&prior.length||s.kind==='video'&&prior.some(p=>s.start<p.start+p.duration+(p.transition_handle||0)&&s.start+s.duration+(s.transition_handle||0)>p.start))throw Error('동일 자료화면 구간이 반복됩니다.')
-   prior.push(s);seen.set(s.source_sha256,prior);previous=s.asset_id
+   const key=s.source_sha256,start=s.start
+   const prior=seen.get(key)||[]
+   if(j.settings.edit_profile!=='subject_news_v1'&&s.asset_id===previous||s.kind==='image'&&prior.length||s.kind==='video'&&prior.some(p=>start<p.start+p.duration+(p.transition_handle||0)&&start+s.duration+(s.transition_handle||0)>p.start))throw Error('동일 자료화면 구간이 반복됩니다.')
+   prior.push({...s,start});seen.set(key,prior);previous=s.asset_id
+  }
+ }
+ if(j.settings.edit_profile==='subject_news_v1'){
+  for(let i=0;i<r.visuals.length;i++){
+   const shots=r.visuals[i].shots,selected=j.plan.visual_edit?.[i]?.shots
+   if(!Array.isArray(selected)||shots.length!==selected.length)throw Error('확정한 기사·자료화면 연결이 다릅니다.')
+   const text=doc.structure.scenes[i].scene_text
+   for(let n=0;n<shots.length;n++){
+    const s=shots[n],chosen=selected[n]
+    if(!['direct_subject','same_subject_archive'].includes(s.relation)||typeof s.narration_anchor!=='string'||s.narration_anchor.length<4||!text.includes(s.narration_anchor)||!s.visible_subject||!s.composition||['asset_id','start','relation','narration_anchor','visible_subject','composition'].some(k=>s[k]!==chosen[k]))throw Error('각 자료 컷은 실제 보도 대상·행동을 보여주어야 합니다.')
+   }
   }
  }
  const stored=await uploadGcsBuffer({objectPath:`std-projects/${project.id}/news-longform/${r.sha256}.mp4`,data:bytes,contentType:'video/mp4'})

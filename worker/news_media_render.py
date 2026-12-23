@@ -7,7 +7,7 @@ from worker.political_news_render import wrap
 from worker.foreign_shorts_render import write_subtitles,ass_time,ass_text
 from worker.foreign_shorts_source import SourceError,digest
 
-def shot_schedule(plan,timeline,total,fps=30,transition=.3):
+def shot_schedule(plan,timeline,total,fps=30,transition=.3,subject_mode=False):
     assets={a['id']:a for a in plan['media_catalog']};result=[];visuals=[];previous=0;used={};last=None
     for i,(scene,edit) in enumerate(zip(plan['scenes'],plan['visual_edit'])):
         if edit['scene']!=i+1 or not 1<=len(edit['shots'])<=5:raise SourceError('자료화면 장면 연결을 확인하세요.')
@@ -19,12 +19,16 @@ def shot_schedule(plan,timeline,total,fps=30,transition=.3):
             a=assets[shot['asset_id']];f=remaining if n==len(weights)-1 else round(frames*weights[n]/sum(weights));remaining-=f;duration=f/fps
             handle=transition if i<len(plan['scenes'])-1 or n<len(weights)-1 else 0
             start=shot['start'];end=start+duration+handle
+            if subject_mode:
+                if shot.get('relation') not in ('direct_subject','same_subject_archive') or not isinstance(shot.get('narration_anchor'),str) or len(shot['narration_anchor'])<4 or shot['narration_anchor'] not in scene['text'] or not shot.get('visible_subject') or not shot.get('composition'):raise SourceError('각 자료 컷이 실제 내레이션의 대상·행동과 직접 연결되어야 합니다.')
+                if a['kind']=='video' and not a.get('sampled_windows'):raise SourceError('실제 표본으로 검토한 촬영 구간이 필요합니다.')
             intervals=used.setdefault(a['sha256'],[])
             if a.get('sampled_windows') and not any(w['start']==start and end<=w['end']+.02 for w in a['sampled_windows']):raise SourceError('실제 표본을 검토한 연속 촬영 구간의 길이를 넘었습니다.')
-            if a['id']==last or not 2<=duration<=16 or start<0 or (a['kind']=='image' and (intervals or start!=0)) or (a['kind']=='video' and (end>a['duration']+.02 or any(start<e and end>s for s,e in intervals))):raise SourceError('같은 화면·원본 구간의 반복 또는 전환 여유 구간 부족을 확인하세요.')
-            if len(intervals)>=max(2,math.ceil(total/12)):raise SourceError('특정 원본 영상의 과도한 반복을 줄이세요.')
+            if (not subject_mode and a['id']==last) or not 2<=duration<=16 or start<0 or (a['kind']=='image' and (intervals or start!=0)) or (a['kind']=='video' and (end>a['duration']+.02 or any(start<e and end>s for s,e in intervals))):raise SourceError('같은 화면·원본 구간의 반복 또는 전환 여유 구간 부족을 확인하세요.')
+            if len(intervals)>=max(2,math.ceil(total/(3 if subject_mode else 12))):raise SourceError('특정 원본 영상의 과도한 반복을 줄이세요.')
             intervals.append((start,end));last=a['id']
             s={'asset_id':a['id'],'kind':a['kind'],'source_sha256':a['sha256'],'source_id':a['source_id'],'start':start,'duration':duration,'frames':f,'transition_handle':handle,'license':a['license'],'credit':a['credit']}
+            if subject_mode:s.update({k:shot[k] for k in ['relation','narration_anchor','visible_subject','composition']})
             shots.append(s);result.append((scene,a,s,i,n))
         visuals.append({'scene':i+1,'kind':'licensed_media','frames':frames,'duration':frames/fps,'shots':shots})
     return result,visuals
@@ -37,9 +41,10 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
     pcm=directory/'voice-check.pcm';run(['-y','-v','error','-i',str(audio),'-vn','-ac','1','-ar','16000','-f','s16le',str(pcm)])
     total=math.ceil(pcm.stat().st_size/32000*fps)/fps
     if not settings['target_seconds']*.9<=total<=settings['target_seconds']*1.1:raise SourceError('실제 내레이션 목표 분량을 확인하세요.')
-    schedule,visuals=shot_schedule(plan,timeline,total);parts=[]
+    subject=settings.get('edit_profile')=='subject_news_v1'
+    schedule,visuals=shot_schedule(plan,timeline,total,subject_mode=subject);parts=[]
     for scene,a,s,i,n in schedule:
-        check();part=directory/f'smooth-{i+1:02d}-{n+1:02d}.mp4';png=part.with_suffix('.png');overlay(png,scene,a,settings,i,title=i==0 and n==0)
+        check();part=directory/f'smooth-{i+1:02d}-{n+1:02d}.mp4';png=part.with_suffix('.png');overlay(png,scene,a,settings,i,title=i==0 if subject else i==0 and n==0)
         f=s['frames']+round(s['transition_handle']*fps)
         args=['-y','-threads','1']+(['-loop','1'] if a['kind']=='image' else ['-ss',str(s['start'])])+['-i',a['file'],'-i',str(png)]
         graph=f'[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x05070c,setsar=1,fps={fps}[base];[base][1:v]overlay=0:0[out]'
@@ -59,7 +64,7 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
     import numpy as np
     a=np.memmap(pcm,dtype='<i2',mode='r');b=np.memmap(decoded,dtype='<i2',mode='r');length=min(len(a),len(b));stride=max(1,length//1000000);corr=float(np.corrcoef(np.asarray(a[:length:stride],dtype=float),np.asarray(b[:length:stride],dtype=float))[0,1])
     if not math.isfinite(corr) or corr<.97 or abs(len(a)-len(b))/16000>.15:raise SourceError('확정 내레이션 보존 검증에 실패했습니다.')
-    receipt={'file':str(out.resolve()),'sha256':digest(out),'audio_sha256':voice['audio_sha256'],'evidence_sha256':voice['evidence_sha256'],'settings_hash':voice['settings_hash'],'duration':total,'fps':fps,'font_scale':settings.get('font_scale',1),'edit_profile':'smooth_news_v1','transition_seconds':transition,'full_decode_passed':True,'audio_preserved':True,'audio_correlation':corr,'visuals':visuals,'quality_notes':list(plan.get('quality_notes',[]))+['자료사진·자료영상은 원출처와 촬영 날짜를 표시하며 오늘 현장 영상으로 주장하지 않습니다.','원본 소리·음악 없이 ElevenLabs 확정 녹음, 30fps 정상 속도와 0.3초 디졸브를 사용했습니다.','동일 원본 시간 구간 재사용과 연속 동일 자료 사용을 검사했습니다. 표본 화면 검토는 전체 동작·청취 평가와 다릅니다.']}
+    receipt={'file':str(out.resolve()),'sha256':digest(out),'audio_sha256':voice['audio_sha256'],'evidence_sha256':voice['evidence_sha256'],'settings_hash':voice['settings_hash'],'duration':total,'fps':fps,'font_scale':settings.get('font_scale',1),'edit_profile':settings['edit_profile'],'transition_seconds':transition,'full_decode_passed':True,'audio_preserved':True,'audio_correlation':corr,'visuals':visuals,'quality_notes':list(plan.get('quality_notes',[]))+['자료사진·자료영상은 원출처와 촬영 날짜를 표시하며 오늘 현장 영상으로 주장하지 않습니다.','원본 소리·음악 없이 ElevenLabs 확정 녹음, 30fps 정상 속도와 0.3초 디졸브를 사용했습니다.',('동일 원본 시간 구간의 재사용을 검사하고 각 컷의 실제 보도 대상·행동과 내레이션 연결을 검토했습니다.' if subject else '동일 원본 시간 구간 재사용과 연속 동일 자료 사용을 검사했습니다.')+' 표본 화면 검토는 전체 동작·청취 평가와 다릅니다.']}
     (directory/'render-receipt.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2),encoding='utf-8');return receipt
 
 def captions(path,timeline,language,scale=1):
@@ -82,7 +87,7 @@ def captions(path,timeline,language,scale=1):
 
 def overlay(path,scene,asset,settings,index,title=False):
     im=Image.new('RGBA',(1920,1080));d=ImageDraw.Draw(im)
-    scale=settings.get('font_scale',1);smooth=settings.get('edit_profile')=='smooth_news_v1'
+    scale=settings.get('font_scale',1);smooth=settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1')
     top=340 if scale>1 else 200
     for y in range(top):d.line((0,y,1920,y),fill=(0,0,0,round(170*(1-y/top))))
     for y in range(750,1080):d.line((0,y,1920,y),fill=(0,0,0,round(175*(y-750)/330)))
@@ -90,16 +95,17 @@ def overlay(path,scene,asset,settings,index,title=False):
     d.rounded_rectangle((64,32,670 if smooth else 300,94),radius=8,fill=(0,0,0,170))
     brand='AIR NEWS' if smooth else 'AIR SCIENCE'
     d.text((80,40),f'{brand}  /  {index+1:02d}',font=f(22),fill='#7de5ee')
-    if smooth:d.text((1000,44),settings.get('as_of','')+' 오전 기준',font=f(22),fill='white')
+    if smooth:d.text((1000,44),settings.get('as_of','')+(' 보도 기준' if settings.get('edit_profile')=='subject_news_v1' else ' 오전 기준'),font=f(22),fill='white')
     size=58 if title else 34;step=round((size+14)*scale)
     for n,line in enumerate(wrap(d,scene['headline'],f(size),1720)[:2]):d.text((64,118+n*step),line,font=f(size),fill='white',stroke_width=1,stroke_fill='black')
     label=('자료영상 ' if asset.get('depiction')=='archive_video' else '자료사진 ') +asset.get('date','') if asset.get('depiction') in ('archive_photo','archive_video') else '과학 시각화'
+    if asset.get('event_label'):label+=' '+asset['event_label']
     credit=label+'  ·  '+asset['credit']
     for n,line in enumerate(wrap(d,credit,f(22),1780)[:2]):d.text((64,1000+n*40) if scale>1 else (64,1038),line,font=f(22),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
     im.save(path)
 
 def render(plan,sources,settings,voice,audio,media,directory,run,check=lambda:None):
-    if settings.get('edit_profile')=='smooth_news_v1':
+    if settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1'):
         return render_smooth(plan,sources,settings,voice,audio,media,directory,run,check)
     directory=Path(directory);directory.mkdir(exist_ok=True);scenes=plan['scenes'];timeline=voice['timeline']
     if len(scenes)!=len(timeline) or any(s['text']!=t['text'] for s,t in zip(scenes,timeline)) or digest(audio)!=voice['audio_sha256']:raise SourceError('자료화면판의 확정 대본·녹음 연결이 다릅니다.')

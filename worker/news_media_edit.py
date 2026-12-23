@@ -8,8 +8,9 @@ from worker.political_news_plan import fingerprint
 
 def prepare_edit(job,plan,assets,directory,runner,run):
     home=Path(directory)/'media';cached=home/'edit.json'
-    smooth=job.row['settings'].get('edit_profile')=='smooth_news_v1'
-    binding=fingerprint({'plan':plan,'assets':assets,**({'edit_profile':'smooth_news_v1'} if smooth else {})})
+    subject=job.row['settings'].get('edit_profile')=='subject_news_v1'
+    smooth=job.row['settings'].get('edit_profile') in ('smooth_news_v1','subject_news_v1')
+    binding=fingerprint({'plan':plan,'assets':assets,**({'edit_profile':job.row['settings']['edit_profile']} if smooth else {})})
     if cached.exists():
         r=json.loads(cached.read_text(encoding='utf-8'))
         if r['binding']!=binding:raise SourceError('자료화면 편집 검토의 대본·원본 연결이 변경됐습니다.')
@@ -37,6 +38,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                         run(['-y','-v','error','-ss',str(at),'-i',a['file'],'-frames:v','1','-vf','scale=640:360',str(p)]);samples.append(p)
                     windows.append({'start':start,'end':end});window_rows.append((a['id'],start,end,samples))
                 a['sampled_windows']=windows
+            samples=[]
             moments=[a['duration']*v for v in ([.03,.16,.3,.52,.68,.94] if smooth else [.1,.5,.85])]
             for i,at in enumerate(moments):
                 p=home/(a['id']+f'-sample-{i}.jpg');run(['-y','-v','error','-ss',str(at),'-i',a['file'],'-frames:v','1','-vf','scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2',str(p)]);samples.append(p)
@@ -54,7 +56,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
             for col,p in enumerate(samples):
                 with Image.open(p) as frame:
                     frame=frame.convert('RGB');frame.thumbnail((640,360));im.paste(frame,((col%3)*640+(640-frame.width)//2,y+45+(col//3)*365+(360-frame.height)//2))
-        attach=Path(__file__).resolve().parents[1]/'output/codex-local-console/news-media'/job.row['id'];attach.mkdir(parents=True,exist_ok=True)
+        attach=Path('G:/WorkData/TestOutputs/AIRStudioNews')/job.row['id']/'attachments';attach.mkdir(parents=True,exist_ok=True)
         p=attach/f'contact-{page+1}.jpg';im.save(p,quality=90);sheets.append(str(p.resolve()))
     if smooth:
         for page in range(math.ceil(len(window_rows)/5)):
@@ -73,6 +75,17 @@ def prepare_edit(job,plan,assets,directory,runner,run):
         'No adjacent same asset ID, INCLUDING across scene boundaries. Every photo at most ONCE. Every sampled video window at most ONCE. Never repeat a composition from a different window. '
         'At most 10 uses of one source video in this 2-minute film. Use at least 4 distinct supplied assets. Metadata timecodes may be inaccurate: actual candidate-window PIXELS and exact supplied start/end take precedence. '
         'Choose shots grounded in the actual frames and metadata, and explain each selection. Photo start 0. No presenter, logo plate, bullet slideshow or false event/date. This is sampled pixel review, not full motion/audio approval.')
+    if subject:
+        context['actual_media_subject_brief']=getattr(job,'media_subject_brief',None)
+        task=('Inspect the attached ACTUAL window START/MIDDLE/END frames and supplied source identities. Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,relation:"direct_subject"|"same_subject_archive",narration_anchor:string,visible_subject:string,composition:string,reason:string}]}],quality_notes:[string]}. '
+            'Every shot must show the EXACT narrated subject or the historical development event explicitly being discussed. narration_anchor is an exact contiguous passage of at least 4 characters from that scene text. visible_subject describes the actual visible object/person/action. '
+            'composition is a unique concrete camera-view description; do not recycle the same composition under another timecode. A different filename or time interval does not make generic footage relevant. No generic city, building or unrelated ship/equipment/meeting filler. '
+            'Same source file in adjacent shots IS allowed when different actual continuous camera windows show distinct relevant views. Each window and photo at most ONCE globally. No arbitrary source-file quota: relevance and actual different camera takes matter. '
+            'Use roughly 2-4 shots per ~20-second scene, with weight .5-2 controlling relative time. VIDEO start MUST equal supplied sampled_windows.start, and the estimated shot duration plus .3s transition must fit that window; reserve about 10% headroom. Estimate scene clocks from narration character proportions. '
+            'Prefer actual whole-subject views, name/hull-number detail, equipment closeups, historically grounded ceremony actions and participants, followed by a different useful view. Do not identify a sensor/device beyond source evidence. '
+            'Current handover and archival launch are DIFFERENT events: a 2025 launch ceremony cannot illustrate a claim that the visible people are signing a 2026 handover. Ceremony/related people belong in the passage explicitly describing that earlier launch milestone, and the true date/event must stay visible. '
+            'A real official speaking at the relevant historical event is documentary source footage, not a synthetic presenter; original audio is muted and never presented as the new narration speaker. '
+            'No weapon design/operation tutorial, fictitious firing, invented current trial footage, presenter segment, logo plate or bullet-slide substitution. Preserve narration. This is sampled image review, not full motion/audio approval.')
     if not smooth:
         review=runner._stage('news-media-'+job.row['id'],'video_toon_foreign_news_media_selection',context,
             'Review the attached ACTUAL sampled frames and photos. Select appropriate media for each supplied narration scene. '
@@ -102,15 +115,15 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 previous=None
                 for shot in shots:
                     a=approved.get(shot.get('asset_id'));start=shot.get('start')
-                    if not a or type(start) not in (int,float) or not math.isfinite(start) or start<0 or not shot.get('reason') or a['id']==previous:raise SourceError('자료화면 선택·검토·전환 구성이 유효하지 않습니다.')
+                    if not a or type(start) not in (int,float) or not math.isfinite(start) or start<0 or not shot.get('reason') or not subject and a['id']==previous:raise SourceError('자료화면 선택·검토·전환 구성이 유효하지 않습니다.')
                     if a['kind']=='video' and (start+(0 if smooth else 10)>a['duration'] or smooth and not any(w['start']==start for w in a['sampled_windows'])) or a['kind']=='image' and start!=0:raise SourceError('실제 검토한 자료화면 구간을 선택하세요.')
                     previous=a['id'];used.add(a['id'])
-            if len(used)<4:raise SourceError('서로 다른 관련 자료화면이 부족합니다. 설명 카드로 대체하지 않습니다.')
+            if len(used)<(1 if subject else 4):raise SourceError('서로 다른 관련 자료화면이 부족합니다. 설명 카드로 대체하지 않습니다.')
             if smooth:
                 from worker.news_media_render import shot_schedule
                 total_chars=sum(len(s['text']) for s in plan['scenes']);clock=0;estimated=[]
                 for s in plan['scenes']:estimated.append({'start':clock});clock+=job.row['settings']['target_seconds']*len(s['text'])/total_chars
-                shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'])
+                shot_schedule({**plan,'media_catalog':list(approved.values()),'visual_edit':scenes},estimated,job.row['settings']['target_seconds'],subject_mode=subject)
             break
         except SourceError as exc:
             if not smooth or attempt==2:raise

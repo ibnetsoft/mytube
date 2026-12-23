@@ -7,6 +7,16 @@ from worker.news_media_render import render,captions,shot_schedule
 from worker.news_public_archive import archive_candidates
 
 class NewsMediaTests(unittest.TestCase):
+ def test_subject_edit_accepts_distinct_views_from_one_source_and_rejects_context(self):
+  asset={'id':'ship','sha256':'same-source','kind':'video','duration':30,'source_id':'news','license':'fixture','credit':'fixture','sampled_windows':[{'start':0,'end':7},{'start':10,'end':17}]}
+  def shot(start,composition):return {'asset_id':'ship','start':start,'relation':'same_subject_archive','narration_anchor':'다산정약용함','visible_subject':'함번과 실제 선체','composition':composition}
+  plan={'scenes':[{'text':'다산정약용함의 진수식 자료를 확인합니다.'}],'media_catalog':[asset],'visual_edit':[{'scene':1,'shots':[shot(0,'선수 전경'),shot(10,'함번 근접')]}]}
+  shots,_=shot_schedule(plan,[{'start':0}],12,subject_mode=True)
+  self.assertEqual(len(shots),2);self.assertTrue(all(s[2]['relation']=='same_subject_archive' for s in shots))
+  plan['visual_edit'][0]['shots'][1]['relation']='generic_context'
+  with self.assertRaises(SourceError):shot_schedule(plan,[{'start':0}],12,subject_mode=True)
+  plan['visual_edit'][0]['shots'][1]['relation']='same_subject_archive';plan['visual_edit'][0]['shots'][1]['narration_anchor']='서울 도시 전경'
+  with self.assertRaises(SourceError):shot_schedule(plan,[{'start':0}],12,subject_mode=True)
  def test_korean_archive_requires_item_level_type_one_and_public_preview(self):
   html='<h3>국회 외관</h3><dd class="view-spec-kogl"><a href="https://www.kogl.or.kr/info/licenseType1.do">공공누리 1</a></dd><script>vodUrl_m: encodeURI("https://cdnplay.g.ktv.go.kr/Lowres/a/playlist.m3u8")</script>촬영일자 2026-07-13'
   item=archive_candidates(html,'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=1','article')[0]

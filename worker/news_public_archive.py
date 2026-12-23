@@ -7,6 +7,22 @@ from worker.public_product_source import _address,_connection,public_url,Product
 
 KOGL='https://www.kogl.or.kr/info/licenseType1.do'
 
+def discover_subject_pages(title):
+    """One exact named-subject search; each result still needs rights/pixel review."""
+    terms=re.findall(r'[‘“\'\"]([^’”\'\"]{2,35})[’”\'\"]',title)
+    term=next((t for t in terms if re.search('[가-힣]',t)),None)
+    if not term:return []
+    url='https://nanuri.ktv.go.kr/search/searchResultMain.do?'+urlencode({'baseKeyword':term})
+    soup=BeautifulSoup(fetch_product_page(url)['html'],'html.parser');result=[]
+    for a in soup.select('a[onclick]'):
+        if term not in a.get_text(' ',strip=True):continue
+        match=re.fullmatch(r"fn_detail\('(/shot/detail\?cntntsId=\d+)'\);?",a.get('onclick','').strip())
+        if match:
+            found='https://nanuri.ktv.go.kr'+match.group(1)
+            if found not in result:result.append(found)
+        if len(result)>=3:break
+    return result
+
 def archive_candidates(html,url,source_id):
     if urlsplit(url).hostname!='nanuri.ktv.go.kr':return []
     soup=BeautifulSoup(html,'html.parser');license_node=soup.select_one('.view-spec-kogl')
@@ -17,11 +33,11 @@ def archive_candidates(html,url,source_id):
     if urlsplit(media).hostname!='cdnplay.g.ktv.go.kr' or not media.startswith('https://'):return []
     text=soup.get_text(' ',strip=True);date=re.search(r'촬영일자\s*(\d{4}-\d\d-\d\d)',text)
     if '국회방송' in text or '본회의장' in text:return [] # Legislative-recording restrictions need separate clearance.
-    heading=soup.select_one('h3')
+    heading=soup.select_one('.view-tit')
     return [{'url':media,'page_url':url,'source_id':source_id,'kind':'video','description':text[-18000:],
         'credit':'KTV 나누리 · 공공누리 1유형','license':'KOGL-1','policy_url':KOGL,
         'page_sha256':hashlib.sha256(html.encode()).hexdigest(),'depiction':'archive_video','date':date.group(1) if date else '',
-        'acquisition':'public_preview_no_login','source_offset':0}]
+        'acquisition':'public_preview_no_login','source_offset':0,**({'event_label':'진수식 자료'} if heading and '진수식' in heading.get_text() else {})}]
 
 def commons_candidates(url,source_id):
     p=urlsplit(url)

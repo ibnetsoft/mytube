@@ -2620,7 +2620,7 @@ class CodexStagedContentRunner:
         if name in {'02_scene_video_prompt','02_scene_video_output_review','02_shopping_motion_plan','02_shopping_motion_mask_review', '02_shopping_media_review'} and context.get('execution_contract')=='flow_chrome_python/v1':
             from worker.flow_model_catalog import resolve
             model,reasoning=resolve(self.config)
-        work_dir = OUTPUT_DIR / "codex_stage_requests"
+        work_dir = Path(getattr(self, 'stage_output_dir', OUTPUT_DIR / "codex_stage_requests"))
         work_dir.mkdir(parents=True, exist_ok=True)
         from worker.shorts_production import manual_stage_context
         shorts_context = manual_stage_context(job_id, context) if os.name == 'nt' else None
@@ -2749,7 +2749,8 @@ class CodexStagedContentRunner:
             for image_path in context.get('_local_image_paths', []):
                 resolved = Path(image_path).resolve()
                 allowed = (PROJECT_ROOT / 'output' / 'codex-local-console').resolve()
-                if not resolved.is_relative_to(allowed) or not resolved.is_file():
+                news_allowed = name.startswith('video_toon_foreign_news_') and resolved.is_relative_to(Path('G:/WorkData/TestOutputs/AIRStudioNews').resolve())
+                if not (resolved.is_relative_to(allowed) or news_allowed) or not resolved.is_file():
                     raise CodexContentError('Invalid local character reference path')
                 command.extend(['--image', str(resolved)])
             if inline_motion_review:

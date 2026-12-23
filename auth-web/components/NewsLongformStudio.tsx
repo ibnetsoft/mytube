@@ -18,7 +18,7 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
     },[headers])
     useEffect(()=>{void refresh();const t=setInterval(()=>{if(!document.hidden)void refresh()},15000);return()=>clearInterval(t)},[refresh])
     let settings:any,validation=''
-    try {settings=newsLongformSettings({voice_id:language==='ko'?'aiUUgjHa4mpHf6UenZuf':'FGY2WhTYpPnrIDTdsKH5',...(visualMode==='media_first'?{font_scale:1.5,edit_profile:'smooth_news_v1'}:{}),source_urls:urls.split('\n').map(s=>s.trim()).filter(Boolean),topic,language,target_seconds:minutes*60,as_of:date,style,visual_mode:visualMode,media_source_urls:mediaUrls.split('\n').map(s=>s.trim()).filter(Boolean),music:'none',publish:'save_only',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}})}
+    try {settings=newsLongformSettings({voice_id:language==='ko'?'aiUUgjHa4mpHf6UenZuf':'FGY2WhTYpPnrIDTdsKH5',...(visualMode==='media_first'?{font_scale:1.5,edit_profile:'subject_news_v1'}:{}),source_urls:urls.split('\n').map(s=>s.trim()).filter(Boolean),topic,language,target_seconds:minutes*60,as_of:date,style,visual_mode:visualMode,media_source_urls:mediaUrls.split('\n').map(s=>s.trim()).filter(Boolean),music:'none',publish:'save_only',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'}})}
     catch(e){validation=(e as Error).message}
     const fingerprint=settings?JSON.stringify(settings):''
     async function act(body:any) {
@@ -44,7 +44,7 @@ export default function NewsLongformStudio({headers}:{headers:Record<string,stri
                 <div aria-label="뉴스 롱폼 최종 설정" className="rounded-xl bg-black/20 p-4 text-sm leading-7 text-gray-300">
                     <p>{language==='ja'?'일본어 · 시니어 해설':'한국어'} · {minutes}분 목표 · 기준일 {date}</p>
                     <p>가로 16:9 · 1920×1080 · {visualMode==='media_first'?'30fps · 글자 150% · 짧은 디졸브':'24fps'} · 도입·본문 4장·결론</p>
-                    <p>ElevenLabs {language==='ko'?'Mina':'Laura'} · 진행자 없이 내레이션 · {visualMode==='media_first'?'관련 사진·짧은 자료 클립·자막':'자체 정보 그래픽·자막'} · 음악 없음</p>
+                    <p>ElevenLabs {language==='ko'?'Mina':'Laura'} · 진행자 없이 내레이션 · {visualMode==='media_first'?'보도 대상·행동과 직접 연결한 사진·클립·자막':'자체 정보 그래픽·자막'} · 음악 없음</p>
                     <p>기사 {settings?.source_urls.length||0}개 · 원문의 실제 국가·사건 유지 · 출처·작성일 표시</p>
                     <p>이용 근거와 실제 화면을 확인한 자료를 사용하고 출처를 표시합니다. 자료가 부족하면 추가 자료가 필요한 이유를 알려 줍니다. 게시·YouTube 업로드는 별도입니다.</p>
                 </div>

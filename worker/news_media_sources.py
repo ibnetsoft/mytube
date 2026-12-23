@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 from worker.public_product_source import fetch_product_page,fetch_product_video,fetch_product_image,fetch_product_json,ProductSourceError
 from worker.foreign_shorts_source import SourceError,digest
 from worker.political_news_plan import fingerprint
-from worker.news_public_archive import archive_candidates,commons_candidates,download_preview
+from worker.news_public_archive import archive_candidates,commons_candidates,download_preview,discover_subject_pages
 
 POLICY='https://www.nasa.gov/nasa-brand-center/images-and-media/'
 ASSET_HOSTS={'assets.science.nasa.gov','images-assets.nasa.gov','science.nasa.gov','www.nasa.gov'}
@@ -58,7 +58,10 @@ def collect_media(sources,settings,directory,check=lambda:None):
             u=urljoin(s['url'],a['href'])
             if nasa_page(u) and '/mission/' in u:pages.append((u,s['id']))
     pages=[(u,sources[0]['id']) for u in settings.get('media_source_urls',[])]+pages[:2]
-    if not settings.get('media_source_urls') and any('국회' in s.get('title','')+' '+s.get('text','') for s in sources):
+    if settings.get('edit_profile')=='subject_news_v1' and not settings.get('media_source_urls'):
+        try:pages=[(u,sources[0]['id']) for u in discover_subject_pages(sources[0]['title'])]+pages
+        except ProductSourceError:notes.append('보도 대상의 공식 촬영 자료 검색을 확인하지 못했습니다. 직접 참고 URL을 입력할 수 있습니다.')
+    if settings.get('edit_profile')!='subject_news_v1' and not settings.get('media_source_urls') and any('국회' in s.get('title','')+' '+s.get('text','') for s in sources):
         # A small, item-licensed contextual library, not footage of today's vote.
         pages=[(u,sources[0]['id']) for u in [
             'https://nanuri.ktv.go.kr/content/detail.do?cntntsId=2056335',
@@ -114,13 +117,14 @@ def collect_media(sources,settings,directory,check=lambda:None):
     assets=[];seen=set()
     for c in candidates:
         check()
-        if c['url'] in seen:continue
-        seen.add(c['url'])
+        identity=c['url']
+        if identity in seen:continue
+        seen.add(identity)
         if len(assets)>=20:break
         try:
             if c.get('acquisition')=='public_preview_no_login':
                 from worker.foreign_shorts_worker import ffmpeg_path
-                temporary=home/(hashlib.sha256(c['url'].encode()).hexdigest()[:16]+'.mp4')
+                temporary=home/(hashlib.sha256(str(identity).encode()).hexdigest()[:16]+'.mp4')
                 r=download_preview(c,temporary,ffmpeg_path(),check);r['raw']=temporary.read_bytes()
             else:r=fetch_product_video(c['url'],max_bytes=128*1024**2) if c['kind']=='video' else fetch_product_image(c['url'])
             key=r['source']['sha256'][:16]
@@ -129,5 +133,5 @@ def collect_media(sources,settings,directory,check=lambda:None):
             assets.append({**c,'id':key,'sha256':r['source']['sha256'],'file':str(path.resolve()),'policy_sha256':policies[c['policy_url']],'acquired_at':r['source']['fetched_at']})
         except ProductSourceError:notes.append('용량·접근·실제 미디어 형식 확인 실패: '+c['url'])
     cache.write_text(json.dumps({'binding':binding,'assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
-    if len(assets)<4:raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')
+    if len(assets)<(1 if settings.get('edit_profile')=='subject_news_v1' else 4):raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')
     return assets

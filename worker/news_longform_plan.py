@@ -50,6 +50,13 @@ def prepare_plan(job,sources,directory,runner):
         'Every narrated or displayed factual assertion must be supported by 1-3 citations per scene: exact contiguous 12-600 character excerpts present in supplied bodies. '
         'Avoid copying article narration; quotes in citations are evidence metadata and are not read aloud. Respect settings.as_of; unknown publication dates stay unknown. '
         'Do not claim actual listening, generated footage, final output review or cross-source verification that did not occur.')
+    if settings.get('edit_profile')=='subject_news_v1':
+        context['actual_media_subject_brief']=getattr(job,'media_subject_brief',None)
+        task+=(' The actual_media_subject_brief describes available real footage: write narration that can be meaningfully illustrated by those exact subjects and events. '
+            'Article text remains the factual authority; visible pictures do not prove hidden equipment or reported capabilities. Explain public development milestones, not weapon engineering or operation. '
+            'For a historical ceremony, narrate its true year and development milestone during that passage. Never describe archival people/ceremony footage as a current handover. '
+            'Use specific ship/equipment/person/action references supported by sources. Exclude generic filler, repeated summaries, claims whose only proposed image is a skyline or an unrelated meeting. '
+            'Distinguish delivered hardware from future capability plans. Keep figures to a few useful facts and write numerals in natural Korean where pronunciation is ambiguous.')
     for attempt in range(3):
         job.check(); plan=runner._stage('news-longform-'+job.row['id'],'video_toon_foreign_news_longform_plan_'+str(attempt),context,task)
         try:

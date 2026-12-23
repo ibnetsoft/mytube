@@ -74,7 +74,7 @@ class NewsSourcesTests(unittest.TestCase):
 class LandscapeRenderTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.home=Path(__file__).resolve().parents[1]/'output/news-longform-tests';cls.home.mkdir(parents=True,exist_ok=True);cls.ffmpeg=ffmpeg_path()
+        cls.home=Path(tempfile.mkdtemp(prefix='news-longform-'));cls.ffmpeg=ffmpeg_path()
     def run_ffmpeg(self,args,**kw):
         result=subprocess.run([self.ffmpeg,'-hide_banner',*args],capture_output=True,timeout=300,**kw)
         if result.returncode:raise AssertionError(result.stderr.decode('utf-8',errors='replace')[-2200:])
