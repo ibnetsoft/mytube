@@ -32,8 +32,9 @@ const deploymentCommit = String(
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     experimental: {
-        serverComponentsExternalPackages: ['ffmpeg-static'],
+        serverComponentsExternalPackages: ['ffmpeg-static','playwright-core','@sparticuz/chromium'],
         outputFileTracingIncludes: {
+            '/api/cron/costco': ['./node_modules/@sparticuz/chromium/bin/*','./node_modules/playwright-core/lib/**/*'],
             '/api/cron/daily-fortune': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/daily-fortune/*': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/cron/*': ['./public/fonts/NotoSansKR-Bold.ttf'],

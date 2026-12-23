@@ -11,6 +11,7 @@ export type Scan={
     sameCategory:string[]; source:string
 }
 export type Book={
+    alerts?:import('./costcoTelegram').AlertHistory
     items:Record<string,Listing>; scan?:Scan; last?:number; started?:number; pages?:number; missing?:number
     errors?:string[]; source?:string; feedTime?:number; failed?:boolean
 }

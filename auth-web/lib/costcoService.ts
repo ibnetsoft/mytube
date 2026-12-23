@@ -8,9 +8,10 @@ import {CatalogError} from './costcoCatalog'
 import {collect,compare,lookup,type Access,type Schedule} from './costcoScan'
 import {clearance,estimate,priceQueue,type Book} from './costcoSourcing'
 
+import {noAlerts,notify,telegramConfig,type Alerts} from './costcoTelegram'
 import {costcoControlKey as key} from './costcoSchedule'
 const objectPath='commerce/costco/v1/book.json.gz'
-type Control=Schedule & {revision:number; enabled:boolean; mode:'web'|'feed'; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
+type Control=Schedule & {revision:number; enabled:boolean; mode:'web'|'feed'|'playwright'; alerts?:Alerts; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
 const defaults:Control={revision:0,enabled:false,mode:'feed',interval:24,next:0,retry:0,message:'',source:'',
     sealed:'',lease:0,wake:0,stored:false,approvedAt:0}
 const config=(row:DomesticStored|null):Control=>row?JSON.parse(row.value):{...defaults}
@@ -32,17 +33,23 @@ export async function configure(input:any,store=new DomesticRecordStore()){
     const row=await store.get(key),c=config(row), now=Date.now()
     if(now<c.lease)throw new CatalogError('작업 중입니다. 잠시 후 저장하세요.')
     if(input.revision!==c.revision)throw new CatalogError('설정이 변경되었습니다. 새로고침하세요.')
-    if(input.action==='stop'){
+    if(input.action==='telegram'){
+        const access=credentials(c)
+        const telegram=telegramConfig(input,access.telegram)
+        access.telegram=telegram.access
+        c.alerts=telegram.alerts
+        c.sealed=protectYoutubeCredentials(access,secret())
+    }else if(input.action==='stop'){
         c.enabled=false
     }else if(input.action==='run'){
         if(!c.enabled||!c.approvedAt)throw new CatalogError('먼저 자료 이용 권한과 정기 확인을 설정하세요.')
         if(c.message&&c.wake>now)throw new CatalogError('재시도 대기 중입니다.')
         c.next=0;c.wake=0
     }else if(input.action==='save'){
-        if(!['web','feed'].includes(input.mode)||![6,12,24].includes(input.interval)||typeof input.enabled!=='boolean')
+        if(!['web','feed','playwright'].includes(input.mode)||![6,12,24].includes(input.interval)||typeof input.enabled!=='boolean')
             throw new CatalogError('자료 출처와 주기를 확인하세요.')
         const access=credentials(c)
-        if(input.mode==='web')delete access.feed
+        if(input.mode!=='feed')delete access.feed
         else if(input.feed){
             try{
                 const url=publicProductUrl(input.feed)
@@ -72,7 +79,7 @@ export async function configure(input:any,store=new DomesticRecordStore()){
 export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticStored){
     const row=scheduled??await store.get(key),c=config(row),now=Date.now()
     if(!row||!c.enabled||!c.approvedAt||now<c.wake||now<c.lease)return {active:false}
-    const lock=await store.cas(row,{...c,lease:now+330000})
+    let lock=await store.cas(row,{...c,lease:now+330000})
     if(!lock)return {active:false}
     try{
         const book=await load(c),access=credentials(c)
@@ -80,7 +87,12 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
         if(c.retry<=now)c.message=''
         let changed=false
         try{
-            changed=await collect(book,c,access,now+145000)
+            if(c.mode==='playwright'&&(book.scan||now>=c.next)){
+                const {withCatalogBrowser}=await import('./costcoPlaywright')
+                changed=await withCatalogBrowser(read=>collect(book,c,access,now+145000,read))
+            }else if(c.mode!=='playwright'){
+                changed=await collect(book,c,access,now+145000)
+            }
         }catch(e){
             book.failed=true
             changed=true
@@ -88,21 +100,34 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
             c.wake=now+6*3600000
         }
         const compared=await compare(book,c,access,now+218000)
-        if(changed||compared){
+        const persist=async()=>{
             if(Date.now()>now+255000)throw Error('lease window')
             const json=Buffer.from(JSON.stringify(book))
             if(json.length>64*1024*1024)throw Error('snapshot limit')
             const {uploadGcsBuffer}=await import('./gcsStorage')
             await uploadGcsBuffer({objectPath,data:gzipSync(json),contentType:'application/gzip'})
-            c.stored=true
+            if(!c.stored){
+                const updated=await store.cas(lock!,{...c,stored:true,lease:now+330000})
+                if(!updated)throw Error('storage state changed')
+                lock=updated
+                c.stored=true
+            }
+        }
+        const retry=!!c.alerts?.retry&&c.alerts.retry<=Date.now()
+        if(changed||compared||retry){
+            if(c.alerts?.enabled&&access.telegram&&book.source===c.source&&!book.scan&&!book.failed&&Date.now()<now+231000){
+                const policy=access.id?(await loadAutopilotPolicy(store)).markets.naver:null
+                await notify(book,c.alerts,access.telegram,policy,persist)
+            }
+            await persist()
         }
         if(!book.failed){
             const due=access.id&&book.last?Math.max(c.retry,priceQueue(book,Date.now()).length?0:now+3600000):Infinity
-            c.wake=book.scan?0:Math.min(c.next,due)
+            c.wake=book.scan?0:Math.min(c.next,due,c.alerts?.enabled&&c.alerts.retry?c.alerts.retry:Infinity)
         }
     }catch{
         // Don't persist a moved cursor after a failed save.
-        Object.assign(c,config(row),{message:'수집 저장소 연결 실패 · 30분 후 재시도',wake:now+1800000})
+        Object.assign(c,config(row),{stored:c.stored,message:'수집 저장소 연결 실패 · 30분 후 재시도',wake:now+1800000})
     }
     c.lease=0
     if(!await store.cas(lock,c))throw Error('lock changed')
@@ -130,6 +155,7 @@ export async function overview(params:URLSearchParams,store=new DomesticRecordSt
             b.signals.length-a.signals.length||Number(b.ending)-Number(a.ending)||a.name.localeCompare(b.name,'ko'))
     const page=Math.min(Math.max(1,Number.parseInt(params.get('page')||'1')||1),Math.max(1,Math.ceil(selected.length/40)))
     return {config:{revision:c.revision,enabled:c.enabled,mode:c.mode,interval:c.interval,hasFeed:!!access.feed,
+        hasTelegram:!!access.telegram,alerts:c.alerts||noAlerts,
         hasKey:!!access.id,approved:!!c.approvedAt,busy:c.lease>now,next:c.enabled?Math.max(c.wake,c.next):null,message:c.message},
         policy:policy.markets.naver.confirmed?policy.markets.naver:null,
         scan:scan?{done:scan.done,left:scan.queue.length,count:Object.keys(scan.pending).length,errors:scan.errors.length}:null,

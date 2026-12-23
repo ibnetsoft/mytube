@@ -13,6 +13,7 @@
   "dependencies": {
     "@google-cloud/storage": "^8.2.0",
     "@google/genai": "^2.8.0",
+    "@sparticuz/chromium": "158.0.1",
     "@supabase/auth-ui-react": "^0.4.7",
     "@supabase/auth-ui-shared": "^0.1.8",
     "@supabase/supabase-js": "^2.93.3",
@@ -34,12 +35,14 @@
     "nodemailer": "^9.0.5",
     "opentype.js": "2.0.0",
     "pg": "^8.21.0",
+    "playwright-core": "1.66.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "sharp": "^0.35.5",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@playwright/test": "^1.61.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
@@ -51,7 +54,6 @@
     "eslint": "8.56.0",
     "eslint-config-next": "^14.2.35",
     "tailwindcss": "^4",
-    "typescript": "^5",
-    "@electric-sql/pglite": "0.6.3"
+    "typescript": "^5"
   }
 }

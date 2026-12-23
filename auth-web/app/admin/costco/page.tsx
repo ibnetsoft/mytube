@@ -84,13 +84,14 @@ export default function Costco(){
                         <fieldset disabled={busy||c.busy} className="space-y-4">
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <label>자료 출처<select className={field} value={mode} onChange={e=>setMode(e.target.value)}>
-                                    <option value="feed">이용 허가된 전체 상품 JSON 피드</option><option value="web">서면 승인된 온라인몰 목록</option>
+                                    <option value="feed">이용 허가된 전체 상품 JSON 피드</option><option value="web">온라인몰 목록 · HTML</option>
+                                    <option value="playwright">온라인몰 동적 목록 · Playwright</option>
                                 </select></label>
                                 <label>전체 확인 주기<select name="interval" className={field} defaultValue={c.interval}>{[6,12,24].map(n=><option value={n} key={n}>{n}시간</option>)}</select></label>
                             </div>
                             {mode==='feed'?<div><label>전체 상품 피드 주소<input className={field} name="feed" type="url" placeholder={c.hasFeed?'저장됨 · 변경 시에만 입력':'https://…'}/></label>
                                 <p className="mt-1 text-xs text-slate-400">최근 24시간 내 전체 목록 · HTTPS JSON · 최대 4MB · <a className="underline" href="/costco-feed-example.json" download>예시 파일</a></p></div>
-                                :<p className="text-amber-200">코스트코의 상업적 상품 목록 이용 및 자동 수집에 대한 서면 승인 범위에서 사용하세요. <a className="underline" href="https://www.costco.co.kr/termsAndConditions" target="_blank" rel="noreferrer">이용약관 제17조</a></p>}
+                                :<p className="text-amber-200">{mode==='playwright'&&'Playwright로 동적 상품 목록을 읽고 이미지·미디어·폰트를 차단합니다. '}코스트코의 상업적 상품 목록 이용 및 자동 수집에 대한 서면 승인 범위에서 사용하세요. <a className="underline" href="https://www.costco.co.kr/termsAndConditions" target="_blank" rel="noreferrer">이용약관 제17조</a></p>}
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <label>네이버 검색 Client ID<input className={field} name="id" placeholder={c.hasKey?'저장됨':'검색 API용'}/></label>
                                 <label>네이버 검색 Client Secret<input className={field} name="secret" autoComplete="new-password" type="password" placeholder={c.hasKey?'변경 시 두 값 모두 입력':'서버에서 암호화하여 저장'}/></label>
@@ -103,6 +104,36 @@ export default function Costco(){
                         </fieldset>
                     </form>
                 </details>
+                <details key={'telegram'+c.revision} className="border-t border-slate-800 pt-3">
+                    <summary className="cursor-pointer py-2 font-semibold">텔레그램 알림 설정
+                        <span className="ml-3 text-xs font-normal text-slate-300">{!c.hasTelegram?'미연결':!c.alerts.enabled?'알림 꺼짐':!c.enabled?'수집 중지로 대기':'알림 켜짐'}</span>
+                    </summary>
+                    <form className="mt-3" autoComplete="off" onSubmit={e=>{
+                        e.preventDefault()
+                        const v=new FormData(e.currentTarget)
+                        void send('telegram',{bot:v.get('bot'),chat:v.get('chat'),clearTelegram:v.has('clearTelegram'),
+                            alertsEnabled:v.has('alertsEnabled'),changes:v.has('changes'),profit:v.has('profit'),onlyProfit:v.has('onlyProfit')})
+                    }}>
+                        <fieldset disabled={busy||c.busy} className="space-y-4">
+                            <p className="text-xs leading-6 text-slate-400">BotFather에서 만든 봇과 대화를 시작한 후 수신할 채팅 ID를 입력하세요. 두 값은 암호화해 저장하며 설정 저장 시 메시지를 보내지 않습니다.</p>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <label>봇 토큰<input className={field} type="password" name="bot" maxLength={120} autoComplete="new-password" placeholder={c.hasTelegram?'저장됨 · 변경 시 두 값 모두 입력':'BotFather에서 받은 토큰'}/></label>
+                                <label>채팅 ID<input className={field} type="text" name="chat" maxLength={20} placeholder={c.hasTelegram?'저장됨':'개인 또는 그룹의 숫자 ID'}/></label>
+                            </div>
+                            <div className="space-y-3">
+                                <label className="block"><input type="checkbox" name="changes" defaultChecked={c.alerts.changes}/> 가격 하락 · 재입고 · 신규 70원/700원 끝자리</label>
+                                <label className="block"><input type="checkbox" name="profit" defaultChecked={c.alerts.profit}/> 목표 마진을 새로 충족한 상품</label>
+                                <label className="block"><input type="checkbox" name="onlyProfit" defaultChecked={c.alerts.onlyProfit}/> 모든 알림을 목표 마진 충족 상품으로 제한</label>
+                            </div>
+                            <p className="text-xs leading-6 text-slate-400">수익 조건에는 네이버 검색 연결과 확정한 마진 정책이 필요합니다. 한 번에 최대 8개 상품을 요약하며 나머지는 소싱센터에서 확인할 수 있습니다.</p>
+                            {c.hasTelegram&&<label className="block"><input type="checkbox" name="clearTelegram"/> 봇과 채팅 연결 삭제</label>}
+                            <label className="block"><input type="checkbox" name="alertsEnabled" defaultChecked={c.alerts.enabled}/> 정기 수집 중 텔레그램 알림 켜기</label>
+                            <button className="rounded-lg bg-emerald-300 px-5 py-2 font-bold text-slate-950">알림 설정 저장</button>
+                            {c.alerts.sent>0&&<p>최근 전송 {time(c.alerts.sent)}</p>}
+                        </fieldset>
+                    </form>
+                </details>
+                {c.alerts.message&&<p className="text-amber-300">{c.alerts.message}</p>}
             </section>
             <nav className="grid grid-cols-2 gap-2 sm:grid-cols-5">{filters.map(([key,label])=><button key={key} aria-pressed={filter===key}
                 onClick={()=>{setFilter(key);setPage(1)}} className={'rounded-xl border p-4 text-left last:col-span-2 sm:last:col-span-1 '+(filter===key?'border-emerald-400 bg-emerald-400/10':'border-slate-800 bg-slate-900')}>

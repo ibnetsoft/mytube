@@ -3,7 +3,7 @@ import {finish,itemKey,mergePage,priceQueue,type Book,type Scan} from './costcoS
 import {fetchPublicProduct,ProductReadError} from './shoppingProductSource'
 import {setTimeout as wait} from 'node:timers/promises'
 
-export type Access={feed?:string;id?:string;secret?:string}
+export type Access={telegram?:import('./costcoTelegram').TelegramAccess;feed?:string;id?:string;secret?:string}
 export type Schedule={source:string;interval:number;next:number;retry:number;message:string}
 const hour=3600000
 const origin='https://www.costco.co.kr'
@@ -46,7 +46,13 @@ export async function collect(book:Book,plan:Schedule,access:Access,deadline:num
         book.feedTime=at
     }else{
         if(!book.scan){
-            const queue=categories(await reader(origin+'/'))
+            let home:string
+            try{home=await reader(origin+'/')}catch(e){
+                if(e instanceof ProductReadError&&['http_401','http_403','http_429'].includes(e.code))
+                    throw new CatalogError('코스트코 접근 제한 · '+e.code+' · 6시간 후 재확인')
+                throw e
+            }
+            const queue=categories(home)
             book.scan={...newScan(plan.source,now),queue}
         }
         const scan=book.scan
