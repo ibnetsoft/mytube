@@ -60,4 +60,22 @@ class MotionTests(unittest.TestCase):
   p,_=self.fixture();p['presentation']='motion_overlay_v1';voice={'audio_sha256':'voice','timeline':[]}
   with tempfile.TemporaryDirectory() as temp,patch('worker.news_auto_visual.frames',return_value=([],[{'scene':1,'shot':1,'source_motion_delta':0.01}],[])):
    result=review(Job(),p,voice,10,temp,Runner(),None);self.assertFalse(result['usable']);self.assertEqual(result['bad_shots'][0]['shot'],1)
+ def test_motion_recut_expands_owned_short_preview_and_keeps_original_file(self):
+  import tempfile,hashlib
+  from unittest.mock import patch
+  from worker.news_media_sources import collect_media
+  from worker.foreign_shorts_source import digest
+  from pathlib import Path
+  page='https://nanuri.ktv.go.kr/shot/detail?cntntsId=1';url='https://cdnplay.g.ktv.go.kr/Lowres/a/playlist.m3u8'
+  sources=[{'id':'s','url':'https://news.example.org/a','title':'함정 소식','research_media_urls':[page]}]
+  settings={'automation':'news_auto_v1','presentation':'motion_overlay_v1','edit_profile':'explainer_news_v1'}
+  candidate={'url':url,'page_url':page,'source_id':'s','kind':'video','acquisition':'public_preview_no_login','license':'KOGL-1','policy_url':'https://www.kogl.or.kr/info/licenseType1.do'}
+  with tempfile.TemporaryDirectory() as temp:
+   home=Path(temp);original=home/'owned-original.mp4';original.write_bytes(b'original-short-preview');seed={**candidate,'id':'old','file':str(original),'sha256':digest(original),'max_preview_seconds':90}
+   def download(c,path,*args):
+    self.assertEqual(c['max_preview_seconds'],270);path.write_bytes(b'long-public-preview');c['source_window_seconds']=265;return {'source':{'sha256':hashlib.sha256(b'long-public-preview').hexdigest(),'fetched_at':'now'}}
+   fetched={'html':'item','raw':b'item','source':{'sha256':'policy','final_url':page}}
+   with patch('worker.news_media_sources.fetch_product_page',return_value=fetched),patch('worker.news_media_sources.discover_subject_pages',return_value=[]),patch('worker.news_media_sources.archive_candidates',return_value=[candidate]),patch('worker.news_media_sources.download_preview',side_effect=download) as read:
+    assets=collect_media(sources,settings,home,seed_assets=[seed]);self.assertEqual(len(assets),1);self.assertEqual(assets[0]['max_preview_seconds'],270);self.assertEqual(original.read_bytes(),b'original-short-preview')
+    self.assertEqual(collect_media(sources,settings,home),assets);self.assertEqual(read.call_count,1)
 if __name__=='__main__':unittest.main()

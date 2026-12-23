@@ -44,7 +44,7 @@ def execute(job,directory,runner):
                 plan=job.prepare_visual_edit(plan,sources,home,runner,run);break
             except SourceError as exc:
                 job.try_existing_narration=False
-                if preproduction_attempt==2 or packet.get('reused_plan'):raise
+                if preproduction_attempt==2:raise
                 gap={'attempt':preproduction_attempt,'error':str(exc),'narration':plan['scenes'],'quality_notes':getattr(job,'media_edit_gap',[])}
                 save(qa/f'preproduction-gap-{preproduction_attempt}.json',gap)
                 job.media_planning_gap=gap

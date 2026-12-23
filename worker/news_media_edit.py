@@ -72,7 +72,7 @@ def prepare_edit(job,plan,assets,directory,runner,run):
                 for col,p in enumerate(samples):
                     with Image.open(p) as frame:im.paste(frame.convert('RGB'),(col*640,i*410+45))
             p=attach/f'windows-{page+1}.jpg';im.save(p,quality=90);sheets.append(str(p.resolve()))
-    context={'article_sources':job.row['sources'],'narration_plan':plan,'assets':[{k:v for k,v in a.items() if k!='file'} for a in catalog],'_local_image_paths':sheets,'target_seconds':job.row['settings']['target_seconds'],'edit_profile':job.row['settings'].get('edit_profile')}
+    context={'article_sources':job.row['sources'],'narration_plan':{k:v for k,v in plan.items() if k not in ('media_catalog','visual_edit')},'assets':[{k:v for k,v in a.items() if k!='file'} for a in catalog],'_local_image_paths':sheets,'target_seconds':job.row['settings']['target_seconds'],'edit_profile':job.row['settings'].get('edit_profile')}
     total_chars=sum(len(s['text']) for s in plan['scenes'])
     context['estimated_scene_clock']=[{'scene':i+1,'seconds':round(job.row['settings']['target_seconds']*len(s['text'])/total_chars,3),'minimum_shots':math.ceil(job.row['settings']['target_seconds']*len(s['text'])/total_chars/16),'preferred_shots':math.ceil(job.row['settings']['target_seconds']*len(s['text'])/total_chars/7)} for i,s in enumerate(plan['scenes'])]
     task=('Inspect attached ACTUAL source frames, candidate-window sheets and photos. Each window shows its actual START/MIDDLE/END frames. Return {assets:[{id:string,usable:boolean,observation:string}],scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,reason:string}]}],quality_notes:[string]}. '

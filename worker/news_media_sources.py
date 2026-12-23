@@ -45,12 +45,12 @@ def collect_media(sources,settings,directory,check=lambda:None,seed_assets=None)
     cache=home/'catalog-v2.json';base=fingerprint({'sources':sources,'references':settings.get('media_source_urls',[])})
     extra_file=home/'media-extra.json';extra=json.loads(extra_file.read_text(encoding='utf-8')).get('references',[]) if settings.get('automation')=='news_auto_v1' and extra_file.exists() else []
     binding=fingerprint({'base':base,'extra':extra}) if extra else base
-    old=None
+    old=None;version='news-auto-media/v3-motion' if settings.get('presentation')=='motion_overlay_v1' else 'news-auto-media/v2'
     if cache.exists():
         old=json.loads(cache.read_text(encoding='utf-8'))
         changed=old['binding']!=binding
         if changed and not (settings.get('automation')=='news_auto_v1' and old.get('base_binding',old['binding'])==base) or any(digest(a['file'])!=a['sha256'] for a in old['assets']):raise SourceError('자료화면 원본·출처 연결이 변경됐습니다.')
-        if not changed and (settings.get('automation')!='news_auto_v1' or old.get('reader_version')=='news-auto-media/v2'):return old['assets']
+        if not changed and (settings.get('automation')!='news_auto_v1' or old.get('reader_version')==version):return old['assets']
     candidates=[];notes=[];pages=[]
     for i,s in enumerate(sources):
         if not nasa_page(s['url']):continue
@@ -131,14 +131,16 @@ def collect_media(sources,settings,directory,check=lambda:None,seed_assets=None)
     for c in candidates:
         check()
         identity=c['url']
-        if identity in seen:continue
+        existing=next((a for a in assets if a['url']==identity),None)
+        upgrade=bool(settings.get('presentation')=='motion_overlay_v1' and c.get('acquisition')=='public_preview_no_login' and existing and existing.get('max_preview_seconds',90)<270)
+        if identity in seen and not upgrade:continue
         seen.add(identity)
         if len(assets)>=20:break
         prior=next((a for a in (old or {}).get('assets',[]) if a['url']==identity and a['license']==c['license'] and a['page_url']==c['page_url']),None)
-        if prior:assets.append(prior);continue
+        if prior and not upgrade:assets.append(prior);continue
         try:
             if c.get('acquisition')=='public_preview_no_login':
-                if settings.get('automation')=='news_auto_v1':c['max_preview_seconds']=90
+                if settings.get('automation')=='news_auto_v1':c['max_preview_seconds']=270 if settings.get('presentation')=='motion_overlay_v1' else 90
                 from worker.foreign_shorts_worker import ffmpeg_path
                 temporary=home/(hashlib.sha256(str(identity).encode()).hexdigest()[:16]+'.mp4')
                 r=download_preview(c,temporary,ffmpeg_path(),check);r['raw']=temporary.read_bytes()
@@ -148,12 +150,13 @@ def collect_media(sources,settings,directory,check=lambda:None,seed_assets=None)
                 r=download(c)
             else:r=fetch_product_video(c['url'],max_bytes=128*1024**2) if c['kind']=='video' else fetch_product_image(c['url'])
             key=r['source']['sha256'][:16]
+            if upgrade:assets=[a for a in assets if a['url']!=identity]
             if any(a['id']==key for a in assets):continue
             path=home/(key+('.mp4' if c['kind']=='video' else '.jpg'));path.write_bytes(r['raw'])
             assets.append({**c,'id':key,'sha256':r['source']['sha256'],'file':str(path.resolve()),'policy_sha256':policies[c['policy_url']],'acquired_at':r['source']['fetched_at']})
         except ProductSourceError:notes.append('용량·접근·실제 미디어 형식 확인 실패: '+c['url'])
     if old:(home/('catalog-history-'+fingerprint(old)[:16]+'.json')).write_text(json.dumps(old,ensure_ascii=False,indent=2),encoding='utf-8')
-    cache.write_text(json.dumps({'binding':binding,'base_binding':base,'reader_version':'news-auto-media/v2','assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
+    cache.write_text(json.dumps({'binding':binding,'base_binding':base,'reader_version':version,'assets':assets,'notes':notes},ensure_ascii=False,indent=2),encoding='utf-8')
     if len(assets)<(1 if settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1') else 4):raise SourceError('관련 사진·영상의 이용 근거가 충분하지 않습니다. 공식 자료화면 참고 URL을 추가하세요. 설명 카드만으로 대체하지 않습니다.')
     return assets
 
@@ -182,7 +185,7 @@ def collect_automatic_media(job,sources,directory,runner,run,feedback=None):
         if available>=job.row['settings']['target_seconds']*.75 and not (feedback and attempt==0):return assets
         if attempt==2:break
         old=json.loads(extra_file.read_text(encoding='utf-8')) if extra_file.exists() else {'references':[]}
-        found=runner._stage('news-media-gap-'+job.row['id'],'00_news_explainer_research',{'media_only':True,'search_attempt':attempt,'visual_selection_gap':feedback,'mandatory_queries':old.get('search_queries',[]),'sources':[{'title':s['title'],'url':s['url'],'text':s['text'][:2000]} for s in sources],'already_tried':old['references']+[u for s in sources for u in s.get('research_media_urls',[])],'available_media':[{k:(a[k][:1200] if k=='description' else a[k]) for k in ['id','page_url','description','kind','coverage'] if k in a} for a in assets],'missing_nonceremony_seconds':max(0,job.row['settings']['target_seconds']*.75-available)},
+        found=runner._stage('news-media-gap-'+job.row['id'],'00_news_explainer_research',{'media_only':True,'search_attempt':attempt,'visual_selection_gap':feedback,'mandatory_queries':old.get('search_queries',[]),'sources':[{'title':s['title'],'url':s['url'],'text':s['text'][:2000]} for s in sources],'already_tried':list(dict.fromkeys(old['references']+[u for s in sources for u in s.get('research_media_urls',[])]+[a['page_url'] for a in assets if a.get('page_url')])),'available_media':[{k:(a[k][:1200] if k=='description' else a[k]) for k in ['id','page_url','description','kind','coverage'] if k in a} for a in assets],'missing_nonceremony_seconds':max(0,job.row['settings']['target_seconds']*.75-available)},
             'Find FIVE NEW supported item-level media URLs using live web search and opening the pages. Return {media_urls:[string]}. This is a media gap repair, not article research. '
             'Need actual subject/class underway, development/test or equipment details, plus useful baseline/external comparison footage. Avoid all already_tried URLs and ceremony-only reels. '
             'For motion_overlay_v1, prioritize VIDEO of each named current/sister class, the exact foreign comparison ship, and the actual equipment. A still photo cannot fill the required moving-background duration. Include whole-side ship shots for a truthful published-length annotation. Official ship virtual tours may supply useful equipment B-roll: the independent reader accepts a ranked US Navy creator and an explicit Navy institutional byline with an item PUBLIC DOMAIN badge, not just a repeated credit phrase in the caption. '
