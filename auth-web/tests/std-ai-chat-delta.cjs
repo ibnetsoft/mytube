@@ -56,7 +56,7 @@ function fixture(count = 60) {
     const server = load('lib/stdAiChatServer.ts', Object.fromEntries([
         ['./supabaseAdmin', { supabaseAdmin: db }], ['./stdWeb', { requireStdUser: async () => ({ ok: true, requester: { email: 'owner@test' } }) }],
         ['./stdAiChatSnapshot', snapshot], ['./stdAiChatDeltaServer', delta],
-        ['./stdAiChatRowCache', {chatRowCache:load('lib/stdAiChatRowCache.ts').createChatRowCache()}],
+        ['./stdAiChatRowCache', {...load('lib/stdAiChatRowCache.ts'),chatRowCache:load('lib/stdAiChatRowCache.ts').createChatRowCache()}],
         ['./stdExecutionServer', { pairExecutionServer: async () => {}, executionConnection: () => ({ worker_online: true }) }],
         ...['./stdAiChatProduction', './stdAiChatProductionRuns', './stdAiChatVoiceFinish'].map(name => [name, {}]),
         ['./stdAiChatDelivery', { ChatDeliveryError: DeliveryError }], ['./stdAiChatProductionPlans', { ProductionPlanError: DeliveryError }],

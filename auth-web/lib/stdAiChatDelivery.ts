@@ -1,7 +1,6 @@
 import {chatProjectDocument} from './stdAiChatDocument'
 import {createHash} from 'node:crypto'
 import {supabaseAdmin as db} from './supabaseAdmin'
-import {downloadGcsObject} from './gcsStorage'
 
 export class ChatDeliveryError extends Error {constructor(message:string,public status=409){super(message)}}
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -61,6 +60,7 @@ export async function registerChatImage(owner:string,id:string,attempt:number,re
  if(target.registered)return target
  const a=await read(db.from('std_ai_chat_artifacts').select('*').eq('request_id',id).eq('attempt',attempt).eq('owner_email',owner).maybeSingle())
  if(!a||a.id!==r.progress?.result?.artifact_id||a.sha256!==r.progress?.result?.sha256)throw new ChatDeliveryError('실제 이미지 파일의 요청 연결이 다릅니다.')
+ const {downloadGcsObject}=await import('./gcsStorage')
  const bytes=await downloadGcsObject({bucket:a.bucket,objectPath:a.object_path})
  if(bytes.length!==a.file_size||createHash('sha256').update(bytes).digest('hex')!==a.sha256)throw new ChatDeliveryError('저장소 이미지 재조회 SHA가 다릅니다.',502)
  if(!target.project_id){

@@ -91,6 +91,10 @@ class AuthError(Exception):
     """401/403 - never retried automatically."""
 
 
+class ClaimConfigurationError(Exception):
+    """A structured claim rejection cannot succeed with the same configuration."""
+
+
 class CentralServerUnavailable(Exception):
     """Retries exhausted against a network-level failure - may still
     succeed on a LATER attempt (e.g. the outbox flush), since nothing about
@@ -153,6 +157,15 @@ def _request(method: str, path: str, json_body: dict | None = None, idempotency_
             raise CentralRouteNotFound(f"{method} {request_path} -> 404: {resp.text[:200]}")
         if resp.status_code == 409:
             raise LeaseConflict(f"{method} {request_path} -> 409: {resp.text[:200]}")
+        if resp.status_code == 400 and method == "POST" and request_path.endswith("/jobs/claim"):
+            try:
+                rejected = resp.json()
+            except (ValueError, JSONDecodeError):
+                rejected = {}
+            if isinstance(rejected, dict) and rejected.get("error") == "invalid_request" and rejected.get("detail") in (
+                "worker_instance_id is required", "no overlapping job_type between token and request",
+            ):
+                raise ClaimConfigurationError(rejected["detail"])
         if resp.status_code >= 500:
             last_exc = Exception(f"{resp.status_code}: {resp.text[:200]}")
             delay = min(BACKOFF_CAP_SECONDS, BACKOFF_BASE_SECONDS * (2 ** attempt))

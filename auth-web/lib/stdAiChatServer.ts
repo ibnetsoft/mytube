@@ -5,10 +5,8 @@ import { validatedScriptSettings } from './stdAiChatProduction'
 import { supabaseAdmin as db } from './supabaseAdmin'
 import { requireStdUser } from './stdWeb'
 import {ProductionPlanError,productionPlans,productionChannels,saveProductionPlan} from './stdAiChatProductionPlans'
-import {productionRuns,startProductionRun,controlProductionRun,processProductionRunBatch} from './stdAiChatProductionRuns'
-import {finishVoiceState,finishVoiceAction,finishMedia} from './stdAiChatVoiceFinish'
 import {pairExecutionServer,executionConnection} from './stdExecutionServer'
-import {chatRowCache} from './stdAiChatRowCache'
+import {chatRowCache,serializeChatSnapshot} from './stdAiChatRowCache'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const terminal = ['completed','failed','interrupted','result_failed','cancelled']
@@ -60,11 +58,17 @@ export async function chatState(owner:string,before?:string|null,includeIds:stri
     if(links.error)throw new ChatError('프로젝트 등록 연결을 읽지 못했습니다.',503)
     const deliveryLinks={data:links.data.projects},imageLinks={data:links.data.images}
     const delivery=(r:any)=>{const link=(deliveryLinks.data||[]).find((l:any)=>l.source_request_id===(r.mode==='script_generate'?r.id:r.receipt?.source_script_request_id)),image=(imageLinks.data||[]).find((l:any)=>l.request_id===r.id&&l.attempt===r.attempt);return {project_id:image?.project_id||link?.project_id||(r.mode==='image_generate'?r.context?.project_id:null),registered:r.mode==='script_generate'?Boolean(link):Boolean(image),scene_number:image?.scene_number||r.receipt?.source_scene_number||r.context?.scene_number||1}}
+    const tasks:Record<string,any>={},taskVersions:Record<string,string>={},actionVersions:Record<string,string>={}
+    for(const row of rows.values())if(row.mode!=='version'){
+        const link=delivery(row),record=chatRowCache.project(owner,row,link,()=>({...task(row),delivery:link}))
+        tasks[row.id]=record.value;taskVersions[row.id]=record.version
+    }
+    const projectedActions=actionRows.map(row=>{const record=chatRowCache.project(owner,row,{parent_request_id:row.parent_request_id},()=>({...task(row),parent_request_id:row.parent_request_id}));actionVersions[row.id]=record.version;return record.value})
     const response=chatSnapshotResponse({messages:(cursor?[...(messages||[])]:[...(messages||[])].reverse()).map(m=>({...m,at:Date.parse(m.created_at)/1000,context:rows.get(m.request_id)?.context,mode:rows.get(m.request_id)?.mode})),
-        tasks:Object.fromEntries([...rows.values()].filter(r=>r.mode!=='version').map(r=>[r.id,{...task(r),delivery:delivery(r)}])),
-        actions:actionRows.map(r=>({...task(r),parent_request_id:r.parent_request_id})),
+        tasks,
+        actions:projectedActions,
         state:active.data?.length?'running':'idle',error:'',...executionConnection(workerIds,workers.data||[]),worker_paired:workerIds.length>0,worker_connections:workers.data||[],
-        ...(cursor?{has_more:messages?.length===60}:{older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null})},cursor)
+        ...(cursor?{has_more:messages?.length===60}:{older_cursor:messages?.length===60?String(messages[messages.length-1].seq):null})},cursor,{tasks:taskVersions,actions:actionVersions})
     if(cursor){
         const changedIds=[...Object.keys(response.tasks),...response.actions.map((a:any)=>a.id)]
         if(changedIds.length){
@@ -160,11 +164,13 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
         const auth=await requireStdUser(req);if(!auth.ok)return auth.response
         const owner=auth.requester.email.toLowerCase()
         if(parts[0]==='production-runs'){
+            const {productionRuns,startProductionRun,controlProductionRun,processProductionRunBatch,waitingProductionChild}=await import('./stdAiChatProductionRuns')
             if(parts.length===3&&parts[2]==='voice'){
+                const {finishVoiceState,finishVoiceAction}=await import('./stdAiChatVoiceFinish')
                 if(req.method==='GET')return Response.json(await finishVoiceState(owner,parts[1]),{headers})
                 if(req.method==='POST'){await finishVoiceAction(owner,parts[1],await req.json());return Response.json(await productionRuns(owner),{headers})}
             }
-            if(parts.length===3&&parts[2]==='media'&&req.method==='GET')return Response.json(await finishMedia(owner,parts[1],new URL(req.url).searchParams.get('asset')||''),{headers})
+            if(parts.length===3&&parts[2]==='media'&&req.method==='GET'){const {finishMedia}=await import('./stdAiChatVoiceFinish');return Response.json(await finishMedia(owner,parts[1],new URL(req.url).searchParams.get('asset')||''),{headers})}
             if(parts.length===1&&req.method==='GET')return Response.json(await productionRuns(owner),{headers})
             if(parts.length===1&&req.method==='POST'){
                 const run=await startProductionRun(owner,await req.json())
@@ -178,7 +184,9 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
             }
             if(parts.length===3&&parts[2]==='advance'&&req.method==='POST'){
                 const owned=await productionRuns(owner)
-                if(!owned.runs.some((run:any)=>run.id===parts[1]))throw new ProductionPlanError('전체 제작 작업을 찾지 못했습니다.',404)
+                const run=owned.runs.find((run:any)=>run.id===parts[1])
+                if(!run)throw new ProductionPlanError('전체 제작 작업을 찾지 못했습니다.',404)
+                if(waitingProductionChild(run))return Response.json(owned,{headers})
                 await processProductionRunBatch(parts[1],true)
                 return Response.json(await productionRuns(owner),{headers})
             }
@@ -195,7 +203,7 @@ export async function chatApi(req:Request,parts:string[]=[]):Promise<Response> {
                 const url=new URL(req.url),ids=(url.searchParams.get('requests')||'').split(',')
                 const before=url.searchParams.get('before')
                 const cursor=before?null:readChatCursor(req.headers.get('x-std-chat-cursor'),ids)
-                return Response.json(await chatState(owner,before,ids,cursor),{headers})
+                return new Response(serializeChatSnapshot(await chatState(owner,before,ids,cursor)),{headers:{...headers,'Content-Type':'application/json'}})
             }
             if(req.method==='POST'){
                 const body=await req.json();let motionGrant:string|undefined

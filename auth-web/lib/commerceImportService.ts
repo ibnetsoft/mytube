@@ -128,8 +128,5 @@ export class CommerceImportService{
     }
 }
 export async function processCommerceImports(){
-    const r=await supabaseAdmin.from('global_settings').select('key,value').like('key','commerce_import_queue_v1:%').order('updated_at').limit(1).abortSignal(AbortSignal.timeout(10000));if(r.error)fail('엑셀 대기열 조회 실패',503)
-    const service=new CommerceImportService(),results=[]
-    for(const entry of r.data||[]){try{const p=decode(entry as DomesticStored),result=await service.process({owner:p.owner,external:false},p.id);results.push({id:p.id,state:result.state});if(!['queued','running','market_queueing'].includes(result.state))await supabaseAdmin.from('global_settings').delete().eq('key',entry.key).eq('value',entry.value);else await supabaseAdmin.from('global_settings').update({updated_at:new Date().toISOString()}).eq('key',entry.key).eq('value',entry.value)}catch{results.push({state:'retry_later'});await supabaseAdmin.from('global_settings').update({updated_at:new Date().toISOString()}).eq('key',entry.key).eq('value',entry.value)}}
-    return{processed:results}
+    return(await import('./commerceImportQueue')).processCommerceImports()
 }

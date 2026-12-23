@@ -8,6 +8,7 @@ export function StdAiChatProductionRuns({api,refresh,plans}:{api:(path:string,bo
     const {ui}=useChatUi()
     const [runs,setRuns]=useState<any[]>([]),[error,setError]=useState(''),[pending,setPending]=useState('')
     const epoch=useRef(0),flight=useRef(false)
+    const advanceClock=useRef({id:'',next:0})
     useEffect(()=>{
         let stopped=false,busy=false,dirty=false,timer:ReturnType<typeof setTimeout>
         const poll=async()=>{
@@ -20,7 +21,13 @@ export function StdAiChatProductionRuns({api,refresh,plans}:{api:(path:string,bo
                 let data=await api('/production-runs')
                 if(stopped||version!==epoch.current)return
                 const active=(data.runs||[]).find((run:any)=>['queued','running','cancelling'].includes(run.state))
-                if(active&&!flight.current&&document.visibilityState==='visible')data=await api('/production-runs/'+active.id+'/advance',{})
+                if(active&&!flight.current&&document.visibilityState==='visible'&&(advanceClock.current.id!==active.id||Date.now()>=advanceClock.current.next)){
+                    // A checkpoint can emit another realtime hint. Preserve the
+                    // normal 10s advance cadence instead of feeding that hint
+                    // straight back into another checkpoint across renders.
+                    advanceClock.current={id:active.id,next:Date.now()+10000}
+                    data=await api('/production-runs/'+active.id+'/advance',{})
+                }
                 continuing=(data.runs||[]).some((run:any)=>['queued','running','cancelling'].includes(run.state))
                 if(!stopped&&version===epoch.current){setRuns(data.runs||[]);setError('')}
             }catch(e:any){denied=e?.status===401||e?.status===403;continuing=!denied;if(!stopped&&version===epoch.current)setError(e instanceof Error?e.message:'전체 제작 상태를 불러오지 못했습니다.')}

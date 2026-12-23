@@ -7,7 +7,7 @@ import {supervision,adoptArtwork,verifyAdoptedArtwork} from './stdStorySupervisi
 import {isShoppingAutomation} from './stdShoppingSettings'
 import {advanceShoppingFinish,prepareShoppingProject,cancelShoppingRender} from './stdShoppingFinish'
 
-const columns='id,plan_id,state,stage,revision,project_id,script_request_id,current_request_id,scene_cursor,scene_count,detail,started_at,updated_at,voice_phase,voice_job_id,voice_asset_id,voice_sha256,render_job_id,final_asset_id,final_sha256,execution_limit'
+const columns='id,plan_id,state,stage,revision,project_id,script_request_id,current_request_id,scene_cursor,scene_count,detail,started_at,updated_at,voice_phase,voice_job_id,voice_asset_id,voice_sha256,render_job_id,final_asset_id,final_sha256,execution_limit,cancel_requested'
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const errors:Record<string,string>={missing:'전체 제작 작업을 찾지 못했습니다.',stale:'작업 상태가 바뀌었습니다. 새로 확인해 주세요.',busy:'진행 중인 전체 제작 작업을 먼저 확인해 주세요.',worker:'대본·이미지 워커 연결 설정이 필요합니다.',state:'현재 상태에서는 이 동작을 실행할 수 없습니다.',invalid:'전체 제작 요청을 확인해 주세요.'}
 async function read(query:any){const result=await query;if(result.error)throw new ProductionPlanError('전체 제작 저장소에 연결하지 못했습니다.',503);return result.data}
@@ -23,6 +23,15 @@ export async function productionRuns(owner:string) {
         renderIds.length?read(db.from('std_project_assets').select('id,state:metadata->>state,phase:metadata->>phase,current_scene:metadata->>current_scene,total_scenes:metadata->>total_scenes,cancel_unconfirmed:metadata->>cancel_unconfirmed').in('id',renderIds).in('project_id',runs.map((r:any)=>r.project_id).filter(Boolean))):[],
     ])
     return {runs:runs.map((run:any)=>{const child=children.find((child:any)=>child.id===run.current_request_id);return {...run,voice_job:voices.find((v:any)=>v.id===run.voice_job_id)||null,render_job:renders.find((v:any)=>v.id===run.render_job_id)||null,child:child?{id:child.id,state:child.state,attempt:child.attempt,detail:Number(child.progress_attempt)===child.attempt?child.detail:null}:null}}),execution_enabled:true,automatic_stages:['script','registration','images','voice','postproduction','render'],execution_limit:'render'}
+}
+/** A fresh owner-scoped child read already provides everything a waiting UI
+ * needs. Avoid claiming/checkpointing it solely to write another waiting label.
+ * Cancellation, terminal children and missing bindings always use the runner.
+ */
+export function waitingProductionChild(run:any){
+    return run.cancel_requested===false&&['queued','running'].includes(run.state)&&['script','images'].includes(run.stage)
+        &&Boolean(run.current_request_id)&&run.child?.id===run.current_request_id
+        &&['queued','checking','working','reviewing','awaiting_result'].includes(run.child.state)
 }
 export async function startProductionRun(owner:string,body:any) {
     if(body?.confirmed!==true||!uuid.test(body.plan_id)||!/^[a-f0-9]{64}$/.test(body.expected_hash))throw new ProductionPlanError('저장된 설정을 확인하고 제작 시작을 눌러 주세요.')
@@ -108,7 +117,9 @@ export async function processProductionRuns(id?:string,interactive=false) {
     if(id&&interactive){const row=await read(db.from('std_ai_chat_production_runs').select('stage,cancel_requested').eq('id',id).maybeSingle());if(row&&!row.cancel_requested&&['voice','postproduction','render'].includes(row.stage))return {idle:true}}
     const run=await read(db.rpc('std_ai_chat_production_claim',{p_id:id||null}))
     if(!run)return {idle:true}
+    let progressed=false
     const checkpoint=async(patch:any)=>{
+        if(Object.entries(patch).some(([key,value])=>key!=='detail'&&JSON.stringify(value)!==JSON.stringify(run[key])))progressed=true
         const saved=await rpc('std_ai_chat_production_checkpoint',{p_id:run.id,p_lease:run.lease_token,p_patch:patch})
         if(patch.state==='completed'&&patch.final_asset_id&&run.project_id){
             try{const {recordFinalPublication}=await import('./socialPublishingEvents');await recordFinalPublication(run.owner_email,run.project_id,patch.final_asset_id,new Date().toISOString())}catch{console.error('social_final_wakeup_deferred')}
@@ -158,7 +169,7 @@ export async function processProductionRuns(id?:string,interactive=false) {
     }catch(error){
         await checkpoint({state:(error instanceof ChatDeliveryError||error instanceof ProductionPlanError)&&error.status===409?'waiting_input':'failed',detail:error instanceof Error?error.message:'전체 제작 단계 처리에 실패했습니다.'})
     }
-    return {processed:run.id}
+    return {processed:run.id,progressed}
 }
 
 export async function processProductionRunBatch(id?:string,interactive=false) {
@@ -167,6 +178,9 @@ export async function processProductionRunBatch(id?:string,interactive=false) {
         const result=await processProductionRuns(id,interactive)
         if(result.idle)break
         if(result.processed)processed.push(result.processed)
+        // Targeted browser wakeups must not claim/checkpoint the same waiting
+        // child eight times. Global cron keeps its multi-owner batch budget.
+        if(id&&result.progressed===false)break
     }
     return {processed}
 }

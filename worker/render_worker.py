@@ -67,6 +67,7 @@ from isolated_package import remote_claim_allowed
 REMOTE_ENABLED = bool(os.environ.get("AIRWORKER_CENTRAL_SERVER_URL")) and remote_claim_allowed()
 REMOTE_CLAIM_RETRY_SECONDS = 60.0
 _next_remote_claim_at = 0.0
+_remote_claim_disabled_reason = None
 
 
 def _handle_signal(signum, frame):
@@ -122,6 +123,7 @@ def write_state(status: str, current_job: dict | None, progress: int, job_id: st
                 "current_job_id": job_id,
                 "progress": progress,
                 "worker_instance_id": WORKER_INSTANCE_ID,
+                "central_claim_disabled_reason": _remote_claim_disabled_reason,
                 "heartbeat_at": time.time(),
                 # [AIR-0227E-P3 item 11] mirrors hermes_worker.py's state
                 # shape so Local API /status can show both workers'
@@ -359,12 +361,18 @@ def process_one_job(job: dict, adapter: "upload_adapter.UploadAdapter") -> None:
 
 
 def _try_remote_claim() -> dict | None:
-    global _next_remote_claim_at
+    global _next_remote_claim_at, _remote_claim_disabled_reason
+    if _remote_claim_disabled_reason:
+        return None
     now = time.time()
     if now < _next_remote_claim_at:
         return None
     try:
         claimed = central_client.claim_job(WORKER_ID, WORKER_INSTANCE_ID, SUPPORTED_JOB_TYPES)
+    except central_client.ClaimConfigurationError as e:
+        _remote_claim_disabled_reason = str(e)
+        logger.error("Central claim configuration rejected; remote claims paused until configuration is corrected and this worker restarts: %s", e)
+        return None
     except central_client.AuthError as e:
         logger.error(f"Central server rejected our worker token (not retrying this tick): {e}")
         _next_remote_claim_at = now + REMOTE_CLAIM_RETRY_SECONDS
