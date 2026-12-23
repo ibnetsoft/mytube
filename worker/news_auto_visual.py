@@ -16,7 +16,7 @@ def frames(plan,voice,total,directory,run,output=None):
         brand=None
         if not output:
             from worker.news_media_render import overlay as brand_layer
-            brand_path=home/f'brand-{i+1}-{n+1}.png';brand_layer(brand_path,scene,a,plan.get('_review_settings',{}),i,title=i==0)
+            brand_path=home/f'brand-{i+1}-{n+1}.png';brand_layer(brand_path,scene,a,plan.get('_review_settings',{}),i,title=i==0,shot=s)
             with Image.open(brand_path) as im:brand=im.convert('RGBA').copy()
         at_values=[.02,.1667,.3333,.5,.6667,.8333,.985] if a.get('authorship')!='source_bound_infographic/v1' else [.02,.12,.5,.985]
         sheet=Image.new('RGB',(1920,3*400),'#101720');draw=ImageDraw.Draw(sheet);previous_raw=None;deltas=[]
@@ -76,6 +76,7 @@ def repair(job,plan,voice,total,feedback,directory,runner,attempt):
     proposal=runner._stage('news-auto-visual-'+job.row['id'],'video_toon_foreign_news_clock_repair_'+str(attempt),context,
         'Repair the cut edit on the ACTUAL recorded clock. Return {scenes:[{scene:integer,shots:[{asset_id:string,start:number,weight:number,relation:string,narration_anchor:string,visible_subject:string,composition:string,reason:string,overlay?:object}]}]}. '
         'Preserve all narration, source catalog, infographics, chronology and footage rights. Change bad shots and invalid durations only as needed; retain other proven compositions. Use ONLY existing media_catalog IDs and exact sampled_windows.start values. Each actual duration plus .3s transition must fit the given window. '
+        'The visible_subject field is rendered as the large archive identity: keep it <=32 Korean characters, starting with the actual source-proven vessel/person name. reason and composition are audit text only; editing them cannot fix a bad pan, internal camera cut or repeated view. Change the actual asset/start/timing for those defects. top and left both use a compact left panel; choose right to move information away from a left-side subject. '
         'Weights .5-2; 1-12 shots per scene; motion_overlay_v1 uses 2-7s video and <=4s photos, >=85% actual moving video and <=15% photos. No source time interval reuse including transition handles. Distinct camera windows in one source file are allowed. Choose visibly framed subjects throughout, not empty pans. '
         'For legacy standalone charts retain 25-60% chart footage. For motion_overlay_v1 NEVER use a chart as a base shot: preserve the overlay schema in the supplied edit (asset_id of the scene chart, start .3-2, duration 2-6, layout left/right/top, rows 1-2 indexes, optional measurement subject/keyframes). Count info exposure 25-60%; keep motion behind it. Prefer a published-length annotation on a verified whole-side view of the exact ship. If suitable endpoints are unavailable, retain the dimensions overlay WITHOUT measurement: the renderer draws an explicitly labeled published-spec proportional diagram, never a false hull measurement. Ceremony at most 10%. Keep true archive/ship/equipment labels. No new footage, facts, fake approvals or narration changes.')
     candidate={**plan,'visual_edit':proposal.get('scenes',[])}

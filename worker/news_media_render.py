@@ -57,7 +57,7 @@ def render_smooth(plan,sources,settings,voice,audio,media,directory,run,check):
     subject=settings.get('edit_profile') in ('subject_news_v1','explainer_news_v1')
     schedule,visuals=shot_schedule(plan,timeline,total,subject_mode=subject,explainer_mode=settings.get('edit_profile')=='explainer_news_v1');parts=[]
     for scene,a,s,i,n in schedule:
-        check();part=directory/f'smooth-{i+1:02d}-{n+1:02d}.mp4';png=part.with_suffix('.png');overlay(png,scene,a,settings,i,title=i==0 if subject else i==0 and n==0)
+        check();part=directory/f'smooth-{i+1:02d}-{n+1:02d}.mp4';png=part.with_suffix('.png');overlay(png,scene,a,settings,i,title=i==0 if subject else i==0 and n==0,shot=s)
         f=s['frames']+round(s['transition_handle']*fps)
         args=['-y','-threads','1']+(['-loop','1'] if a['kind']=='image' else ['-ss',str(s['start'])])+['-i',a['file'],'-i',str(png)]
         graph=f'[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x05070c,setsar=1,fps={fps}[base];[base][1:v]overlay=0:0[out]'
@@ -112,7 +112,10 @@ def captions(path,timeline,language,scale=1):
             rows.append(f'Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,'+r'\N'.join(ass_text(v.strip()) for v in g));start=end
     Path(path).write_text(header+'\n'.join(rows)+'\n',encoding='utf-8')
 
-def overlay(path,scene,asset,settings,index,title=False):
+def source_identity(asset,shot=None):
+    return (shot or {}).get('visible_subject') or asset.get('event_label','')
+
+def overlay(path,scene,asset,settings,index,title=False,shot=None):
     im=Image.new('RGBA',(1920,1080));d=ImageDraw.Draw(im)
     scale=settings.get('font_scale',1);smooth=settings.get('edit_profile') in ('smooth_news_v1','subject_news_v1','explainer_news_v1')
     top=340 if scale>1 else 200
@@ -134,10 +137,14 @@ def overlay(path,scene,asset,settings,index,title=False):
     if settings.get('presentation')=='motion_overlay_v1':
         from worker.news_dvids import display_credit
         date=asset.get('date','');date=date[:7] if asset.get('license')=='US-GOV-PD' else date
-        identity=('자료영상 ' if asset.get('kind')=='video' else '자료사진 ')+date+' · '+asset.get('event_label','')
+        identity=('자료영상 ' if asset.get('kind')=='video' else '자료사진 ')+date+' · '+source_identity(asset,shot)
+        face=f(28)
+        while d.textlength(identity,font=face)>1760 and face.size>30:face=font(face.size-1,settings['language'])
         d.rounded_rectangle((58,946,1862,1003),radius=8,fill=(0,0,0,190))
-        d.text((72,950),identity,font=f(28),fill='white',stroke_width=1,stroke_fill='black')
-        d.text((64,1008),display_credit(asset),font=f(20),fill='#e2e7ec',stroke_width=1,stroke_fill='black')
+        d.text((72,950),identity,font=face,fill='white',stroke_width=1,stroke_fill='black')
+        credit=asset.get('event_label','')+' · '+display_credit(asset);face=f(20)
+        while d.textlength(credit,font=face)>1780 and face.size>23:face=font(face.size-1,settings['language'])
+        d.text((64,1008),credit,font=face,fill='#e2e7ec',stroke_width=1,stroke_fill='black')
         if asset.get('license')=='US-GOV-PD':d.text((64,1054),'The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.',font=font(20,settings['language']),fill='#d4dce4',stroke_width=1,stroke_fill='black')
         im.save(path);return
     credit=label+'  ·  '+asset['credit']

@@ -146,4 +146,8 @@ class MotionTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as temp:
    home=Path(temp);requests=home/'review_requests';requests.mkdir();base='news-auto-visual-fixture.video_toon_foreign_news_clock_repair_1.hash';context={'sources':Job.row['sources'],'audio_sha256':v['audio_sha256'],'actual_timeline':v['timeline'],'actual_duration':10,'plan':p};(requests/(base+'.input.json')).write_text(json.dumps(context),encoding='utf-8');(requests/(base+'.attempt-1.response.json')).write_text(json.dumps({'scenes':[{'scene':1,'shots':[]}]}),encoding='utf-8')
    result=recover_draft(Job(),p,v,10,home);self.assertEqual(len(result['visual_edit']),1);self.assertFalse(json.loads((home/'qa/repair-draft.json').read_text())['approved']);self.assertEqual(recover_draft(Job(),p,{**v,'audio_sha256':'changed'},10,home),p)
+ def test_each_cut_identity_uses_the_reviewed_subject_without_rewriting_the_catalog(self):
+  from worker.news_media_render import source_identity
+  asset={'event_label':'다국적 함정 귀항 자료'};shot={'visible_subject':'정조대왕함 DDG-995 선수'}
+  self.assertEqual(source_identity(asset,shot),'정조대왕함 DDG-995 선수');self.assertEqual(asset['event_label'],'다국적 함정 귀항 자료');self.assertEqual(source_identity(asset),asset['event_label'])
 if __name__=='__main__':unittest.main()
