@@ -312,6 +312,10 @@ def generate_download(page,job_file,directory,timeout=600,retry_confirmed_failur
         expect(page.get_by_role('button',name='설정 트리거',exact=True)).to_contain_text('x1')
         page.screenshot(path=str(directory/'configured-before-submit.png'))
         if source_job(job_file)[2]!=fingerprint:raise ValueError('Input changed before paid submission')
+        if page.get_by_text(re.compile(r'크레딧(?:이|이 더)?\s*부족|크레딧 부족 경고|insufficient credits|not enough credits',re.I)).first.is_visible():
+            state.update(status='credit_exhausted')
+            write_json(state_file,state)
+            raise ValueError('Insufficient Flow credits; generation was not submitted')
         if retry_saved_failure:
             state.update(status='retry_intent',retry_intent_at=time.time(),retry_submission_type='confirmed_refunded_failure_after_reload')
             retry_confirmed_failure=False

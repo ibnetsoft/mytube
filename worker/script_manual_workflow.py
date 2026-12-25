@@ -185,7 +185,9 @@ def generate(index, request, workflow, identity, notify, runner=None):
             from worker.shopping_automatic import prepare_media
             prepare_media(workflow['shopping_product_analysis'],request,runner,identity)
             from worker.shopping_hooks import prepare as prepare_hook
-            prepare_hook(workflow['shopping_product_analysis'],request,workflow,index,runner,identity)
+            from worker.travel_vlog import active as travel_vlog
+            if not travel_vlog(request['web_brief'].get('shopping_automation')):
+                prepare_hook(workflow['shopping_product_analysis'],request,workflow,index,runner,identity)
             apply(request, workflow['shopping_product_analysis'])
             if request.get('_shopping_reviewed_product_views'):
                 from worker.shopping_asset_library import bind_product_views
@@ -232,7 +234,7 @@ def generate(index, request, workflow, identity, notify, runner=None):
             validate_manual_tags(value['scenes'], required=True)
             if shorts_plan: validate_script(value, request)
     shopping_task = ''
-    if shopping(request):
+    if shopping(request) and (workflow['shopping_product_analysis'].get('shopping_product_visual_plan') or {}).get('editorial_profile')!='travel_vlog/v1':
         from worker.shopping_shorts_plan import stage_task as shopping_stage_task
         shopping_task = '\n' + DIRECTIVE + shopping_stage_task(workflow['shopping_product_analysis'])
     from worker.story_animation_guidance import applies as story_animation, TASK as STORY_TASK

@@ -153,7 +153,7 @@ export async function submitPromptRequest(req: Request, { params }: { params: { 
             ...(productVideo?{shopping_product_motion:{...productVideo,source:undefined,source_image_sha256:sha256}}:{}),
             ...(generate ? { provider:productVideo?.engine||'flow',references,
                 ...([shoppingGenerationMime,sourceVideoGenerationMime].includes(mime)?{execution_scope:productVideo?'shopping_product/v1':'shopping_apparel/v1'}:{}),
-                ...(prepared?.productionRun&&isFlowAllScenes(prepared.productionRun.plan?.settings)?{execution_contract:'flow_chrome_python/v1'}:{}),
+                ...(prepared?.productionRun&&(isFlowAllScenes(prepared.productionRun.plan?.settings)||productVideo?.travel_profile==='travel_vlog/v1')?{execution_contract:'flow_chrome_python/v1'}:{}),
                 quality_policy:'anatomy_identity_required_quality_notes_allowed/v1',content_identity: assetContentIdentity(project.data, {type:'video',scene:ctx.scene}),
                 state_asset_id: state?.asset_id || null, scene_duration: Number.isFinite(body.scene_seconds)&&body.scene_seconds>0&&body.scene_seconds<3600
                     ? body.scene_seconds*(state?Number(state.end??1)-Number(state.start||0):1) : state?.preview_duration_seconds || null } : {}) }

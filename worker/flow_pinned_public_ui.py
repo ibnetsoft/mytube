@@ -35,6 +35,8 @@ def flow_video(job,spec,directory,root,python,runtime,current,save):
     except FlowRetryLater:
         state=work/'flow-generation-state.json'
         data=_read(state) if state.exists() else {}
+        if data.get('status')=='credit_exhausted':
+            raise VideoNeedsAttention('Flow 크레딧이 부족해 생성을 접수하지 않았습니다. 잔액을 확인한 뒤 다시 시작하세요.')
         if data.get('status') in ('provider_failed','provider_activity_rejected'):
             raise VideoNeedsAttention('Flow 공개 화면에서 실제 생성 실패가 확인됐습니다. 기존 접수를 보존했으며 다시 제출하지 않습니다.')
         raise

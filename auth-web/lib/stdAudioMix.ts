@@ -2,6 +2,7 @@ import { resolveSceneAudioAnchor } from './stdSceneAudioAnchor'
 export function audioAssetRole(asset: any): string {
     const type = String(asset?.asset_type || '')
     const role = String(asset?.metadata?.audio_role || '')
+    if (type === 'original' && asset?.metadata?.kind === 'travel_vlog_bgm' && role === 'bgm') return role
     return type === 'other' && ['bgm', 'sfx'].includes(role) ? role : type
 }
 

@@ -10,7 +10,7 @@ export function shoppingProductionPlan(body:any) {
     return {id:body.id,contract:FULL_PRODUCTION_CONTRACT,confirmed:body.confirmed,locale:body.locale||'ko',
         message:shopping.travel?shopping.selling_points:shopping.product_source?`확정 상품 자료를 근거로 ${shopping.target_seconds}초 세로형 쇼핑쇼츠를 제작합니다. ${shopping.product_source.product.name} · SKU ${shopping.product_source.product.variants.find(v=>v.id===shopping.product_source!.variant_id)!.sku}`:`상품 페이지를 근거로 ${shopping.target_seconds}초 세로형 쇼핑쇼츠를 제작합니다. ${shopping.product_url}`,
         settings:{script:{...scriptDefaults(),title,category:shopping.travel?'여행 쇼츠':'쇼핑 쇼츠',duration_minutes:Math.ceil(shopping.target_seconds/60),image_style:'realistic',shopping},
-            voice:{strategy:'shopping_automatic',notes:'한국어 설명 내레이션. 유료 음성 검수는 수행하지 않으며 청취 합격을 주장하지 않습니다.'},
+            voice:{strategy:'shopping_automatic',notes:shopping.travel?.profile==='travel_vlog/v1'?'유니 · 한국인 여성 여행 유튜버의 생생한 대화체':'한국어 설명 내레이션. 유료 음성 검수는 수행하지 않으며 청취 합격을 주장하지 않습니다.'},
             delivery:{target:'render',channel_id:null,visibility:'private'},allowed_stages:['script','images','voice','postproduction','render']}}
 }
 export async function startShoppingProduction(owner:string,body:any) {

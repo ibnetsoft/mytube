@@ -34,7 +34,7 @@ export function sourcePhotoExecutionPrompt(shot:any){return `Use ONLY the review
 /** Editor-owned labels stay separate from the immutable source/AI clip. */
 export function productScreenLabels(project:any,scenes:any[],starts:number[],end:number) {
     const plan=productVisualPlan(project)
-    if(!plan)return []
+    if(!plan||plan.editorial_profile==='travel_vlog/v1')return []
     const authored=project.project_payload?.structure?.scenes||[]
     return scenes.flatMap((s:any,i:number)=>{
         const lines=authored.find((v:any)=>v.scene_number===s.scene_number||s.scene_id&&v.scene_id===s.scene_id)?.screen_text??authored[i]?.screen_text

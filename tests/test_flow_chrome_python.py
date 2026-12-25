@@ -203,3 +203,20 @@ def test_portrait_is_allowed_only_for_explicit_source_bound_shopping(fixture,mon
     job=json.loads((d/'flow-native-job.json').read_text(encoding='utf-8'))
     assert job['aspect']=='9:16' and job['shopping_portrait'] is True
     assert len(calls)==2
+
+
+def test_travel_uses_pinned_portrait_flow_and_stops_before_submission_on_credit_warning(fixture,monkeypatch):
+    directory,source,spec,saved,save=fixture
+    spec.update(aspect='9:16',execution_scope='shopping_product/v1',
+                shopping_product_motion={'travel_profile':'travel_vlog/v1','ai_video':True,'engine':'flow'})
+    from worker import flow_download_ui
+    monkeypatch.setattr(flow_download_ui,'desktop_available',lambda:True)
+    def no_credit(command,*args,**kwargs):
+        work=Path(command[command.index('--output')+1])
+        request=json.loads((work/'job.json').read_text())
+        assert request['shopping_portrait'] and request['aspect']=='9:16'
+        (work/'flow-generation-state.json').write_text(json.dumps({'status':'credit_exhausted'}))
+        raise flow.FlowRetryLater('insufficient credits')
+    monkeypatch.setattr(flow,'_run',no_credit)
+    with pytest.raises(VideoNeedsAttention,match='크레딧'):
+        automatic.flow_video(JOB,spec,'Walk through the room',source,directory,lambda:True,save)

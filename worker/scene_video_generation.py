@@ -116,6 +116,10 @@ def prepare_video(raw,directory,spec):
     finally:reader.close()
     duration=float(info['duration'])
     target_duration=float(spec['scene_duration']) if spec.get('provider') in ('source_photo_motion','source_product_video') else min(float(spec['duration']),float(spec.get('scene_duration') or spec['duration']))
+    if (spec.get('shopping_product_motion') or {}).get('travel_profile')=='travel_vlog/v1':
+        # Preserve a real extra frame for fractional cuts on the final 24 fps clock.
+        from math import ceil
+        target_duration=min(float(spec['duration']), (ceil(target_duration*24)+1)/24)
     if duration+.1<target_duration:raise VideoNeedsAttention('생성 영상이 요청 길이보다 짧습니다. 반복이나 늘리기로 대체하지 않았습니다.')
     a,b=map(int,spec['aspect'].split(':'))
     if spec.get('state_asset_id') and (a,b)!=(16,9):raise VideoNeedsAttention('이 상태 컷 영상은 16:9 형식이 필요합니다.')
@@ -348,6 +352,9 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
     if spec.get('provider')=='flow':
         from worker.flow_scene_video import directing_context
         guidance=directing_context(bool(spec.get('state_asset_id')))
+    travel=(spec.get('shopping_product_motion') or {}).get('travel_profile')=='travel_vlog/v1'
+    if travel:
+        guidance='Travel walkthrough. Require actual depth and camera movement. Reject a simple photo zoom, fabricated amenities, altered architecture, visible identifying signage, names, logos or text. With no people mark anatomy and face geometry passed if none were invented.'
     ugc=(spec.get('shopping_motion_policy') or {}).get('review_profile')=='ugc_design_identity/v1'
     ugc_sheets,ugc_evidence=ugc_review_details(source,video,directory) if ugc else ([],None)
     face_sheets,face_evidence=ugc_face_review_details(source,video,directory) if ugc else ([],None)
@@ -399,7 +406,7 @@ def review_video(runner,job_id,spec,prompt,source,video,directory,video_sha):
             'source_face_found':face_evidence['source_face_found'],'sample_count':len(face_evidence.get('frames',[])),
             'missing_frames':face_evidence.get('missing_frames',[]),'production_pixels_changed':False}}
     safe=required_visual_identity_passed(spec,review)
-    ordinary_notes=spec.get('provider')=='flow' and spec.get('quality_policy')=='anatomy_identity_required_quality_notes_allowed/v1' and safe and isinstance(review.get('notes'),list) and bool(review['notes']) and all(isinstance(n,str) and n.strip() for n in review['notes'])
+    ordinary_notes=not travel and spec.get('provider')=='flow' and spec.get('quality_policy')=='anatomy_identity_required_quality_notes_allowed/v1' and safe and isinstance(review.get('notes'),list) and bool(review['notes']) and all(isinstance(n,str) and n.strip() for n in review['notes'])
     if not safe or (any(review.get(key) is not True for key in ('passed','action_passed')) and not ordinary_notes):
         review={**review,'source_sha256':spec['source']['sha256'],'output_sha256':video_sha,'disposition':'rejected'}
         (directory/'output-review.json').write_text(json.dumps(review,ensure_ascii=False,indent=2),encoding='utf-8')

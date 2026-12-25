@@ -9,7 +9,7 @@ type Draft={url:string;platform:string;kind:string;name:string;description:strin
 type Channel={name:string;privacy:string;delay:number;target:TravelChannel}
 type Run={id:string;title:string;state:string;stage:string;revision:number;detail:string;video_url?:string;upload:boolean;changed:boolean;platform:string;quality_notes:string[];youtube?:{state:string;detail:string;link?:string}}
 const endpoint='/api/std/travel-shorts'
-const label:Record<string,string>={script:'여행 대본',images:'사진 편집',voice:'내레이션·자막',postproduction:'커버·편집',render:'MP4 제작',completed:'제작 완료',cancelled:'취소됨',cancelling:'취소 중',failed:'오류',waiting_input:'확인 필요',queued:'제작 대기',running:'제작 중',private:'비공개',unlisted:'일부 공개',public:'전체 공개'}
+const label:Record<string,string>={script:'여행 대본',images:'사진 편집·Flow 영상',voice:'내레이션·자막',postproduction:'커버·편집',render:'MP4 제작',completed:'제작 완료',cancelled:'취소됨',cancelling:'취소 중',failed:'오류',waiting_input:'확인 필요',queued:'제작 대기',running:'제작 중',private:'비공개',unlisted:'일부 공개',public:'전체 공개'}
 const input='block w-full rounded-xl border border-white/15 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-teal-300'
 const button='rounded-xl bg-teal-300 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-teal-200 disabled:opacity-50'
 const card='min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#191e27] p-5 sm:p-6'
@@ -50,10 +50,11 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
     const count=selected.length+files.length
     const channelKey=channel?JSON.stringify(channel.target):''
     const uploading=!!upload&&upload===channelKey
-    async function start(){
-        if(!draft||!rights||!count||count>8||upload&&!uploading)throw Error('사진과 최종 설정을 다시 확인하세요.')
-        const photos:any[]=draft.photos.filter(p=>selected.includes(p.sha256)).map(({thumb,...p})=>p)
-        if(files.length){
+    async function start(quick?:Draft){
+        const source=quick||draft
+        if(!source||(!quick&&(!rights||!count||count>8||upload&&!uploading)))throw Error('사진과 최종 설정을 다시 확인하세요.')
+        const photos:any[]=source.photos.filter(p=>quick||selected.includes(p.sha256)).map(({thumb,...p})=>p)
+        if(!quick&&files.length){
             const {connection_id}=await post({action:'files',rights})
             for(const file of files){
                 const form=new FormData();form.set('connection_id',connection_id);form.set('file',file)
@@ -62,7 +63,7 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
                 photos.push({uploaded:true,sha256:photo.sha256,mime_type:photo.mime_type})
             }
         }
-        const body={action:'start',url:draft.url,name:draft.name,description:draft.description,photos,seconds,rights,confirmed:true,youtube:uploading?channel!.target:null}
+        const body={action:'start',url:source.url,name:source.name,description:source.description,photos,seconds:quick?30:seconds,rights:!!quick||rights,confirmed:true,youtube:!quick&&uploading?channel!.target:null}
         const key=JSON.stringify(body)
         if(request.current.key!==key)request.current={key,id:crypto.randomUUID()}
         await post({...body,id:request.current.id})
@@ -75,17 +76,29 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
             <Plane className="shrink-0 text-teal-300" size={30}/>
             <div><h1 className="text-2xl font-bold">여행쇼츠</h1><p className="mt-1 text-sm text-gray-400">마이리얼트립 · 여기어때 상품을 9:16 세로 영상으로 만드세요.</p></div>
         </header>
-        <form className={card} onSubmit={e=>{e.preventDefault();void run('상품과 사진 확인 중',async()=>{
+        <form className={card} onSubmit={e=>{e.preventDefault();const quick=(e.nativeEvent as SubmitEvent).submitter?.id==='travel-quick';void run('상품과 사진 확인 중',async()=>{
             reset()
             const d:Draft=await post({action:'preview',url})
             setDraft(d);setSelected(d.photos.map(p=>p.sha256))
+            if(quick){
+                setSeconds(30)
+                if(!d.name.trim()||!d.description.trim()||!d.photos.length||d.warning)throw Error('자동으로 확인하지 못한 상품 정보가 있습니다. 아래에서 보완해 주세요.')
+                setBusy('사진 저장 및 30초 여행쇼츠 제작 요청 중')
+                await start(d)
+            }
         })}}>
             <label htmlFor="travel-url" className="font-semibold">상품 상세 URL</label>
             <div className="flex flex-col gap-3 sm:flex-row">
                 <input id="travel-url" required type="url" className={input+' min-w-0'} value={url} maxLength={2048} disabled={!!busy} placeholder="숙소 또는 투어 상세 페이지 주소를 붙여넣으세요" onChange={e=>{reset();setUrl(e.target.value)}}/>
-                <button disabled={!!busy} className={button+' shrink-0'}>상품 분석</button>
+                <button disabled={!!busy} className={button+' shrink-0'}>사진 선택 · 업로드 설정</button>
             </div>
             <p className="text-xs text-gray-400">단축 링크는 상세 페이지를 연 뒤 주소를 복사하세요. 날짜와 추적 매개변수는 제외됩니다.</p>
+            <div className="rounded-xl bg-teal-300/5 p-4 text-sm leading-6">
+                <strong className="text-teal-200">30초 여행 브이로그 · 9:16 세로 MP4</strong>
+                <p>이름을 숨긴 호기심 대본 → 원본 사진 기반 Flow 영상 5컷 → 유니의 한국어 여성 내레이션 · 자막 · 배경음악</p>
+                <p className="mt-2 text-xs text-gray-300">상품 사진 사용 권한이 있는 경우에만 시작하세요. Flow와 음성 생성 크레딧을 사용합니다. 자동 제작은 MP4만 저장하며 유튜브에 게시하지 않습니다.</p>
+                <button type="submit" id="travel-quick" disabled={!!busy||!url.trim()} className={button+' mt-3 w-full'}>사진 사용 권한 확인 및 30초 자동 제작</button>
+            </div>
         </form>
         {draft&&<form onSubmit={e=>{e.preventDefault();void run('원본 저장 및 제작 요청 중',start)}}>
             <fieldset className={card} disabled={!!busy}>
@@ -111,7 +124,7 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
                 <div className="flex flex-wrap items-center gap-2 text-sm">목표 길이
                     {[15,30,45].map(n=><button key={n} type="button" aria-pressed={seconds===n} className={'rounded-lg border px-4 py-2 '+(seconds===n?'border-teal-300 text-teal-200':'border-white/15')} onClick={()=>setSeconds(n)}>{n}초</button>)}
                 </div>
-                <p className="text-sm leading-6 text-gray-300">한국어 여행 소개 · 한국 시청자 · 현대 · 단편 1편 · 1080×1920<br/>선택한 사진에 화면 이동과 확대 적용 · AI 영상, 레이어 분리, 인물 변화, 배경음악 없음<br/>대본과 내레이션, 자막, 커버를 만들고 MP4로 저장합니다. 가격과 예약 가능 여부는 안내하지 않습니다.</p>
+                <p className="text-sm leading-6 text-gray-300">한국어 여행 소개 · 한국 시청자 · 현대 · 단편 1편 · 1080×1920<br/>원본 사진 기반 Flow 영상 {Math.ceil(seconds/6)}컷 · 유니 여성 음성 · 자막 · 오리지널 배경음악 (생성 크레딧 사용)<br/>대본과 내레이션, 자막, 커버를 만들고 MP4로 저장합니다. 가격과 예약 가능 여부는 안내하지 않습니다.</p>
                 <div className="space-y-3 rounded-xl bg-black/20 p-4 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2"><Youtube className="text-red-400" size={20}/>유튜브</span><a className="text-teal-200 underline" href="/std?tab=settings&settings_tab=publishing" target="_blank" rel="noreferrer">채널 설정 ↗</a></div>
                     {channel?<label className="block"><input type="checkbox" checked={uploading} onChange={e=>setUpload(e.target.checked?channelKey:'')}/> 완성 후 {channel.name}에 업로드 · {label[channel.privacy]} · {channel.delay?channel.delay+'분 뒤':'즉시'}</label>:

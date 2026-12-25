@@ -69,7 +69,78 @@ test('approved asset and Korean script settings reach actual shopping contract, 
     assert.equal(plan.script.category,'여행 쇼츠');assert.equal(plan.delivery.target,'render')
     assert.equal(s.publication_scope,undefined);assert.deepEqual(s.travel.youtube,t.target)
     assert.equal(s.product_source.product.assets[0].id,'upload-'+'a'.repeat(64))
-    assert.equal(s.product_url,hotel);assert.equal(s.video_scene_count,0)
+    assert.equal(s.product_url,hotel);assert.equal(s.video_scene_count,5)
+    assert.equal(s.image_count,5);assert.equal(s.travel.profile,'travel_vlog/v1')
+    assert.equal(s.music,'travel_original')
     assert.equal(t.runs(),2)
     if(process.env.TRAVEL_TEST_PLAN)fs.writeFileSync(process.env.TRAVEL_TEST_PLAN,JSON.stringify(plan))
+})
+
+
+test('travel duration drives only reviewed Flow cuts, without changing old shopping defaults',async()=>{
+    const t=setup(),{validatedShoppingSettings}=load('lib/stdShoppingSettings.ts')
+    for(const [seconds,count] of [[15,3],[30,5],[45,8]]){
+        await t.start({seconds,url:trip})
+        const s=t.plan().script.shopping
+        assert.equal(s.travel.platform,'마이리얼트립')
+        assert.equal(s.image_count,count);assert.equal(s.video_scene_count,count)
+        assert.throws(()=>validatedShoppingSettings({...s,video_scene_count:0}))
+        assert.throws(()=>validatedShoppingSettings({...s,travel:undefined}))
+        const old=validatedShoppingSettings({...s,travel:{platform:s.travel.platform,youtube:null},music:'none',video_scene_count:0})
+        assert.equal(old.music,'none')
+    }
+})
+
+test('travel project binds the approved instrumental and expressive Korean v3 cues to this run only',async()=>{
+    const t=setup();await t.start({})
+    const run={id:uid,plan:{settings:t.plan()},stage:'voice'}
+    const project={id:uid,status:'in_progress',project_payload:{subtitles:[{text:'이게 뭘까요?'},{text:'창가를 봐요.'}]}}
+    let bytes,asset,body
+    const db={from(){return this},select(){return this},eq(){return this},async single(){return {data:project}},
+        async rpc(name,args){
+            if(name==='std_ai_chat_enqueue_voice')body=args.p_body
+            else {assert.equal(name,'std_shopping_production_boundary');Object.assign(project.project_payload,args.p_payload);asset=args.p_assets[0]}
+            return {data:true}
+        }}
+    const deps={'./supabaseAdmin':{supabaseAdmin:db},'./stdAiChatProductionPlans':{},'./stdProjectAssets':{loadStdProjectAssets:async()=>({data:[]})},
+        './stdContentIdentity':{},'./stdAiChatVoicePlan':{},'./stdTtsJobs':{ttsJobFingerprint:()=>'',ttsSourceHash:()=>''},
+        './gcsStorage':{gcsBucketName:()=> 'test',uploadGcsBuffer:async b=>{bytes=b.buffer},downloadGcsObject:async()=>bytes},
+        './stdFlowProduction':{},'./stdScenePanelSource':{},'./stdSceneMedia':{},'./stdRenderQueue':{}}
+    const m=mod('stdShoppingFinish',deps)
+    await m.prepareShoppingProject(run,uid)
+    assert.equal(asset.metadata.production_run_id,uid)
+    assert.equal(load('lib/stdAudioMix.ts').audioAssetRole(asset),'bgm')
+    assert.equal(project.project_payload.render_settings.bgm_asset_id,asset.id)
+    assert.ok(bytes.length>100000)
+    await m.advanceShoppingFinish(run,()=>{})
+    assert.equal(body.voice_id,'n2fbxG88jqAoaVPUy3IG')
+    assert.equal(body.model_id,'eleven_v3');assert.equal(body.stability,.5);assert.equal(body.similarity_boost,.8)
+    const segment=body.voice_segments[0]
+    assert.equal(segment.text,'이게 뭘까요?')
+    const {performanceTextForChunk}=load('lib/stdVoicePerformance.ts')
+    assert.equal(performanceTextForChunk(segment.text,segment.text,0,segment.performance),'[curious] 이게 뭘까요?')
+})
+
+test('travel runs validate the full recorded clock before submitting any portrait generation',async()=>{
+    const t=setup();await t.start({})
+    const scenes=Array.from({length:5},(_,i)=>({scene_number:i+1}))
+    let end=33,body
+    const db={from(table){this.table=table;return this},select(){return this},eq(){return this},order(){return this},in(){return this},
+        async limit(){return {data:this.table==='std_project_scenes'?scenes:[]}}}
+    const m=mod('stdFlowProduction',{'./supabaseAdmin':{supabaseAdmin:db},
+        './stdScenePanelSource':{scenePanelSource:()=>({url:'fixture'})},
+        './stdSceneVideoRequests':{generationMimeFor:()=>'',submitPromptRequest:async req=>{body=await req.json();return Response.json({job:{batch_id:uid}})}},
+        './stdRecordedSceneClock':{lipSyncSceneStarts:()=>[0,4.7,11,17,24],recordedSceneClockEnd:()=>end},
+        './stdContentIdentity':{},'./stdFlowAllScenes':{}})
+    const run={id:uid,plan:{settings:t.plan()},scene_count:5}
+    const shots=scenes.map(s=>({...s,source_sha256:'b'.repeat(64),camera:{kind:'push_in'},source_evidence:'fixture',
+        travel_profile:'travel_vlog/v1',ai_video:true,video_prompt:'approach the entrance'}))
+    const project={id:uid,project_payload:{render_settings:{output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'}},
+        structure:{shopping_product_visual_plan:{contract:'shopping_product_visual_plan/v1',shots}}}}
+    await assert.rejects(m.advanceFlowClips(run,project,{}),/8초/)
+    assert.equal(body,undefined)
+    end=30
+    await m.advanceFlowClips(run,project,{})
+    assert.equal(body.duration,5);assert.equal(body.camera,'follow');assert.equal(body.aspect,'9:16')
+    assert.equal(body.existing_prompt,'approach the entrance')
 })

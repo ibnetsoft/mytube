@@ -12,9 +12,12 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
     from worker.scene_video_generation import VideoNeedsAttention
     from scripts.flow_video_playwright import job_lock
     root=Path(PROJECT_ROOT);source=Path(source);directory=Path(directory)
-    portrait=spec['aspect']=='9:16' and (spec.get('shopping_motion_policy') or {}).get('prepare_from_current_source') is True
+    motion=spec.get('shopping_product_motion') or {}
+    travel=(spec.get('execution_scope')=='shopping_product/v1' and motion.get('travel_profile')=='travel_vlog/v1'
+            and motion.get('engine')=='flow' and motion.get('ai_video') is True)
+    portrait=spec['aspect']=='9:16' and (travel or (spec.get('shopping_motion_policy') or {}).get('prepare_from_current_source') is True)
     if spec['aspect']!='16:9' and not portrait or spec['duration'] not in (5,8) or reference_paths:
-        raise VideoNeedsAttention('Flow 자동 실행은 검토된 첫 프레임 한 장·기존 가로형 또는 의류 쇼핑 세로형·5초 또는8초 입력이 필요합니다.')
+        raise VideoNeedsAttention('Flow 자동 실행은 검토된 첫 프레임 한 장·기존 가로형 또는 쇼핑·여행 세로형·5초 또는8초 입력이 필요합니다.')
     if not current():raise VideoNeedsAttention('작업 임대 또는 씬 버전이 변경되어 실행하지 않았습니다.')
     source_sha=hashlib.sha256(source.read_bytes()).hexdigest()
     if source_sha!=spec['source']['sha256']:raise VideoNeedsAttention('현재 원화 파일이 확정 입력과 다릅니다.')
@@ -52,7 +55,7 @@ def flow_video(job_id,spec,prompt,source,directory,current,save,reference_paths=
             error=directory/'flow-native-error.json';reason=str(_read(error).get('reason','')) if error.exists() else ''
             accessibility_missing=any(message in reason for message in (
                 'Flow accessibility document is not uniquely visible','Assigned Flow control has no public accessibility action'))
-            if route.exists() or (accessibility_missing and not native.get('submission_intent_at')):
+            if route.exists() or ((travel or accessibility_missing) and not native.get('submission_intent_at')):
                 if native.get('submission_intent_at'):raise VideoNeedsAttention('기존 유료 접수는 다른 실행기로 다시 제출하지 않습니다.')
                 from worker.flow_download_ui import desktop_available
                 if not desktop_available():raise FlowRetryLater('Windows 대화형 화면이 돌아오면 기존 Flow 작업을 이어갑니다.')

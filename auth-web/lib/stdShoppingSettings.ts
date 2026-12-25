@@ -6,10 +6,10 @@ import {validatedCommerceBrief,type CommerceBrief} from './commerceCatalog'
 export const SHOPPING_AUTOMATION_CONTRACT='shopping_video_settings/v1'
 export const SHOPPING_LOOKS=looks
 export type TravelChannel={account_id:string;account_revision:number;settings_revision:number}
-export type TravelSettings={platform:'여기어때'|'마이리얼트립';youtube:TravelChannel|null}
+export type TravelSettings={profile?:'travel_vlog/v1';platform:'여기어때'|'마이리얼트립';youtube:TravelChannel|null}
 export type ShoppingVideoSettings={travel?:TravelSettings;contract:typeof SHOPPING_AUTOMATION_CONTRACT;product_url:string;audience:string;selling_points:string;product_details:string;
     format:string;visual_style:string;look:keyof typeof looks;length_mode:'auto'|'fixed';target_seconds:number;assets:ReturnType<typeof defaultAssetSelection>;
-    paid_voice_review:false;music:'none';source_video_policy?:'auto'|'images_only';source_strategy?:'product_originals'|'ai_tryon'|'ugc_auto';publication_scope?:'save_only';product_source?:CommerceBrief;image_count?:number;video_scene_count?:number}
+    paid_voice_review:false;music:'none'|'travel_original';source_video_policy?:'auto'|'images_only';source_strategy?:'product_originals'|'ai_tryon'|'ugc_auto';publication_scope?:'save_only';product_source?:CommerceBrief;image_count?:number;video_scene_count?:number}
 export function isShoppingAutomation(value:any):boolean {
     return value?.shopping?.contract===SHOPPING_AUTOMATION_CONTRACT||value?.script?.shopping?.contract===SHOPPING_AUTOMATION_CONTRACT
 }
@@ -31,7 +31,11 @@ export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
     if(!Object.hasOwn(looks,value.look)||!['auto','fixed'].includes(value.length_mode))throw Error('영상 스타일과 길이를 확인하세요.')
     const target_seconds=value.length_mode==='auto'?automaticShoppingDuration(selling_points):value.target_seconds
     if(!Number.isInteger(target_seconds)||target_seconds<10||target_seconds>180)throw Error('쇼핑쇼츠 길이는 10~180초입니다.')
-    if(value.paid_voice_review!==false||value.music!=='none')throw Error('이번 자동 제작은 유료 음성 검수·배경음악 없이 진행합니다.')
+    const vlog=value.travel?.profile==='travel_vlog/v1'
+    if(value.paid_voice_review!==false||value.music!==(vlog?'travel_original':'none'))throw Error('음성 검수 및 배경음악 설정을 확인하세요.')
+    if(value.travel?.profile!==undefined&&(!vlog||value.length_mode!=='fixed'||![15,30,45].includes(target_seconds)||
+        value.image_count!==Math.ceil(target_seconds/6)||value.video_scene_count!==value.image_count||value.source_video_policy!=='images_only'))
+        throw Error('여행쇼츠 길이와 Flow 컷 수를 확인하세요.')
     if(value.source_video_policy!==undefined&&!['auto','images_only'].includes(value.source_video_policy))throw Error('원본 영상 활용 설정을 확인하세요.')
     if(value.publication_scope!==undefined&&value.publication_scope!=='save_only')throw Error('쇼핑쇼츠 저장 범위를 확인하세요.')
     const source_strategy=selection.format==='ugc_review'?'ugc_auto':value.source_strategy||'product_originals'
@@ -50,11 +54,11 @@ export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
             throw Error('여행쇼츠 상품 자료와 게시 설정을 확인하세요.')
     }
     return {...(travel?{travel}:{}),contract:SHOPPING_AUTOMATION_CONTRACT,product_url,audience,selling_points,product_details,format:selection.format,visual_style:selection.visual_style,
-        look:value.look,length_mode:value.length_mode,target_seconds,source_video_policy:value.source_video_policy||'auto',source_strategy,...(selection.format==='ugc_review'||value.publication_scope==='save_only'?{publication_scope:'save_only' as const}:{}),assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:'none',...(product_source?{product_source}: {}),...(value.image_count===undefined?(selection.format==='ugc_review'?{image_count:5}:{}):{image_count:value.image_count}),...(value.video_scene_count===undefined?{}:{video_scene_count:value.video_scene_count})}
+        look:value.look,length_mode:value.length_mode,target_seconds,source_video_policy:value.source_video_policy||'auto',source_strategy,...(selection.format==='ugc_review'||value.publication_scope==='save_only'?{publication_scope:'save_only' as const}:{}),assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:value.music,...(product_source?{product_source}: {}),...(value.image_count===undefined?(selection.format==='ugc_review'?{image_count:5}:{}):{image_count:value.image_count}),...(value.video_scene_count===undefined?{}:{video_scene_count:value.video_scene_count})}
 }
 export function shoppingSettingsSummary(settings:ShoppingVideoSettings) {
     return {url:settings.product_url,audience:settings.audience||'상품에 맞춰 구성',selling_points:settings.selling_points||'판매페이지의 확인된 정보에서 선택',
         format:settings.format==='auto'?'상품에 맞춰 자동 선택':(SHOPPING_CATALOG.formats as any)[settings.format].label,style:looks[settings.look].label,
         duration:settings.target_seconds,image_count:settings.image_count,video_scene_count:settings.video_scene_count,source_strategy:settings.format==='ugc_review'?'상품 근거·AI 소개 장면 자동 구성':settings.source_strategy==='ai_tryon'?'AI 모델 착장 활용':'상품 원본 사진 중심',language:'한국어',country:'한국',era:'현대',aspect:'9:16 · 1080×1920',camera:'상품 구도·디테일 이동 · 필요한 동작 영상',layers:'패럴럭스·PSD 분리 없음',
-        production:'대본·이미지·선택 영상·음성·자막·커버·최종 MP4',sound:'배경음악 없음 · 유료 음성 검수 제외',publication:'저장만 진행 · 외부 공개·업로드 없음'}
+        production:'대본·이미지·선택 영상·음성·자막·커버·최종 MP4',sound:settings.travel?.profile==='travel_vlog/v1'?'유니 · 한국어 여행 브이로그 · 오리지널 배경음악':'배경음악 없음 · 유료 음성 검수 제외',publication:'저장만 진행 · 외부 공개·업로드 없음'}
 }

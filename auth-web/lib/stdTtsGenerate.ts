@@ -296,7 +296,8 @@ async function generateSingleElevenLabsChunk(input: {
     let definiteRejection = true
     let paymentIssue = false
     const quotaErrors: Array<{ remaining: number; required: number }> = []
-    const modelCandidates = buildElevenLabsModelCandidates(input.modelId)
+    // Tagged v3 narration must never fall through to a model that reads the tags aloud.
+    const modelCandidates = input.modelId === 'eleven_v3' && input.chunk.includes('[') ? [input.modelId] : buildElevenLabsModelCandidates(input.modelId)
     for (let keyIndex = 0; keyIndex < input.apiKeys.length; keyIndex += 1) {
         const keyCandidate = input.apiKeys[keyIndex]
         const apiKey = typeof keyCandidate === 'string' ? keyCandidate : keyCandidate.apiKey
@@ -392,7 +393,7 @@ async function generateElevenLabsMp3(input: {
     const speechChunks = (source: string, performance?: VoicePerformance) => {
         let from = 0
         return splitText(source).map(chunk => {
-            const spoken = input.modelId === 'eleven_v4' ? performanceTextForChunk(source, chunk, from, performance) : chunk
+            const spoken = ['eleven_v4','eleven_v3'].includes(input.modelId) ? performanceTextForChunk(source, chunk, from, performance) : chunk
             from = source.indexOf(chunk, from) + chunk.length
             return spoken
         })
@@ -754,7 +755,9 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
         ).trim()
         const modelId = String(body?.model_id || DEFAULT_ELEVENLABS_MODEL_ID).trim()
         const cacheModelForVoice = (id: string) => isVoiceStudioVoice(id) || id.startsWith('google_') ? 'eleven_multilingual_v2' : modelId
-        const performance = provider === 'elevenlabs' && modelId === 'eleven_v4' ? normalizeVoicePerformance(body?.performance, text) : undefined
+        const expressive = modelId === 'eleven_v4' || (modelId === 'eleven_v3' &&
+            project.project_payload?.shopping_automation?.settings?.travel?.profile === 'travel_vlog/v1')
+        const performance = provider === 'elevenlabs' && expressive ? normalizeVoicePerformance(body?.performance, text) : undefined
         const projectTtsSpeed = Math.max(0.7, Math.min(1.2, Number(
             body?.speed
             ?? project.project_payload?.tts_speed
@@ -880,7 +883,7 @@ export async function runTts(body: any, auth: any, project: any, finalizeSubtitl
                     text: String(segment?.text || '').trim(),
                     voiceId: String(segment?.voice_id || segment?.voiceId || voiceId).trim(),
                     direction: String(segment?.direction || ''),
-                    performance: modelId === 'eleven_v4' && !isVoiceStudioVoice(String(segment?.voice_id || segment?.voiceId || voiceId))
+                    performance: expressive && !isVoiceStudioVoice(String(segment?.voice_id || segment?.voiceId || voiceId))
                         ? normalizeVoicePerformance(segment?.performance, cleanTtsText(String(segment?.text || ''))) : undefined,
                 }))
                 .filter((segment: { text: string; voiceId: string }) => segment.text && segment.voiceId)

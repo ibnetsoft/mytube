@@ -746,6 +746,10 @@ async function buildGcsRenderConfig(project: any, scenes: any[], assets: any[], 
     const assetById = new Map(audioEffectAssets.map((asset: any) => [String(asset.id), asset]))
     const bgmAssetId = String(projectRenderSettings.bgm_asset_id || project.project_payload?.bgm_asset_id || '').trim()
     const bgmAsset = bgmAssetId ? assetById.get(bgmAssetId) : null
+    const automation = project.project_payload?.shopping_automation
+    if (automation?.settings?.travel?.profile === 'travel_vlog/v1' && (!bgmAsset ||
+        bgmAsset.metadata?.kind !== 'travel_vlog_bgm' || bgmAsset.metadata?.production_run_id !== automation.run_id ||
+        !(Number(projectRenderSettings.bgm_volume) > 0))) throw Error('이번 여행쇼츠의 배경음악을 확인하세요.')
     let bgmPath = ''
     if (Number(projectRenderSettings.bgm_volume ?? 0.08) > 0 && bgmAsset) {
         bgmPath = audioManifestPath(bgmAsset, 'bgm')

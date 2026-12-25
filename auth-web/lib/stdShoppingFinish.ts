@@ -1,5 +1,5 @@
 import {join} from 'path'
-import {existsSync} from 'fs'
+import {existsSync,readFileSync} from 'fs'
 import sharp, {type Metadata} from 'sharp'
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {ProductionPlanError} from './stdAiChatProductionPlans'
@@ -26,17 +26,41 @@ export async function shoppingBoundary(run:any,project:any,patch:any={},progress
         p_payload:patch,p_progress:progress,p_run_patch:runPatch,p_assets:assets})
     if(!ok)throw new ProductionPlanError('쇼핑쇼츠 또는 웹 프로젝트가 변경되었습니다. 현재 상태를 확인하세요.',409)
 }
+// The original instrumental created for the approved Jeju edit. Keep the exact cue with the run.
+async function travelMusicAsset(run:any,project:any){
+    const bytes=readFileSync(join(process.cwd(),'lib','travel-original.mp3'))
+    const sha=shoppingHash(bytes),path=`std-projects/${project.id}/shopping/${run.id}/travel-${sha}.mp3`
+    await uploadGcsBuffer({objectPath:path,buffer:bytes,contentType:'audio/mpeg'})
+    if(shoppingHash(await downloadGcsObject({bucket:gcsBucketName(),objectPath:path}))!==sha)throw Error('여행 배경음악 저장 검증에 실패했습니다.')
+    return {id:shoppingId(run.id,'travel-bgm'),asset_type:'original',file_name:'travel-original.mp3',mime_type:'audio/mpeg',file_size:bytes.length,
+        metadata:{kind:'travel_vlog_bgm',audio_role:'bgm',production_run_id:run.id,sha256:sha,gcs_bucket:gcsBucketName(),gcs_path:path,storage_provider:'gcs'}}
+}
 export async function prepareShoppingProject(run:any,projectId:string){
     if(!isShoppingAutomation(run.plan.settings))return
     const p=await read(db.from('std_projects').select('*').eq('id',projectId).eq('employee_email',run.owner_email).single())
     if(p.project_payload?.shopping_automation?.run_id===run.id)return
     const settings=run.plan.settings.script.shopping,rows=p.project_payload?.subtitles||[]
-    // One narrator preset; no claim of an audition or listening approval.
-    const voice='TX3LPaxmHKxFdv7VOQHJ'
-    await shoppingBoundary({...run,project_id:projectId},p,{shopping_automation:{contract:settings.contract,run_id:run.id,settings},voice_id:voice,tts_provider:'elevenlabs',tts_model_id:'eleven_multilingual_v2',tts_speed:1,
-        subtitles:rows.map((r:any)=>({...r,voice_id:voice})),render_settings:{...p.project_payload?.render_settings,...p.project_payload?.structure?.render_settings,
+    const travel=settings.travel?.profile==='travel_vlog/v1'
+    const voice=travel?'n2fbxG88jqAoaVPUy3IG':'TX3LPaxmHKxFdv7VOQHJ'
+    const music=travel?await travelMusicAsset(run,p):null
+    const subtitles=rows.map((r:any,i:number)=>{
+        const text=String(r.text||'').trim().replace(/[ \t]+/g,' ')
+        if(!travel||!text)return {...r,voice_id:voice}
+        // Keep the writer's scene-specific delivery when it fits conversational travel narration.
+        const planned=r.voice_performance?.text===text?r.voice_performance.cues?.[0]?.tag:null
+        const tag=i===0||i===rows.length-1?'curious':['happy','excited','curious','soft voice','calm voice'].includes(planned)?planned:
+            /[?？]$/.test(text)?'curious':/[!！]$/.test(text)?'excited':'happy'
+        return {...r,voice_id:voice,voice_performance:{version:1,text,cues:[{offset:0,tag}]}}
+    })
+    await shoppingBoundary({...run,project_id:projectId},p,{shopping_automation:{contract:settings.contract,run_id:run.id,settings},
+        voice_id:voice,tts_provider:'elevenlabs',tts_model_id:travel?'eleven_v3':'eleven_multilingual_v2',tts_speed:1,
+        subtitles,render_settings:{...p.project_payload?.render_settings,...p.project_payload?.structure?.render_settings,
             ...outputSubtitleDefaults('9:16'),subtitle_font_family:'Noto Sans KR',subtitle_font_size:'8',
-            output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'},shorts_production:{version:1,target_seconds:settings.target_seconds,structure:p.project_payload?.structure?.shorts_production?.structure||'explain'}}})
+            ...(music?{bgm_asset_id:music.id,bgm_volume:.18,bgm_loop:true,bgm_fade_in:.25,bgm_fade_out:.65,
+                subtitles_enabled:true,subtitle_text_color:'#ffffff',subtitle_stroke_color:'#111111',subtitle_stroke_width:5,
+                subtitle_max_chars:'16',subtitle_bg_enabled:false}:{}),
+            output_format:{version:1,mode:'shorts',aspect_ratio:'9:16'},shorts_production:{version:1,target_seconds:settings.target_seconds,structure:p.project_payload?.structure?.shorts_production?.structure||'explain'}}},
+        {},{},music?[music]:[])
 }
 async function assetsFor(id:string){const r=await loadStdProjectAssets(db,id,'*');if(r.error)throw r.error;return r.data||[]}
 function recording(project:any,assets:any[]){
@@ -61,7 +85,8 @@ export async function shoppingCoverFrames(project:any,original:Buffer){
     const rawBackground=await sharp(original,{limitInputPixels:30_000_000}).resize(1080,1920,{fit:'contain',background:'#111827'}).png().toBuffer()
     const screenText=(project.project_payload?.structure?.scenes||[])[0]?.screen_text
     const ugc=ugcRenderDisclosure(project,1).shopping_ugc_disclosure
-    const rawTitle=String(ugc?project.title:(Array.isArray(screenText)?screenText[0]:screenText)||project.title).trim()
+    const fallback=project.project_payload?.shopping_automation?.settings?.travel?.profile==='travel_vlog/v1'?'여기, 어디일까요?':project.title
+    const rawTitle=String(ugc?project.title:(Array.isArray(screenText)?screenText[0]:screenText)||fallback).trim()
     const title=shoppingCoverTitle(Array.from(rawTitle).length>120?Array.from(rawTitle).slice(0,119).join('')+'…':rawTitle)
     const escaped=title.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!))
     const fontfile=[join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(process.cwd(),'auth-web/public/fonts/NotoSansKR-Bold.ttf')].find(existsSync)
@@ -105,7 +130,8 @@ export async function advanceShoppingFinish(run:any,checkpoint:(p:any)=>Promise<
         if(!run.voice_job_id&&!project.progress_payload?.subtitle_tts_completed){
             const rows=project.project_payload?.subtitles||[],segments=rows.filter((r:any)=>String(r.text||'').trim()).map((r:any)=>({text:r.text,voice_id:r.voice_id,direction:r.voice_direction||'',...(r.voice_performance?{performance:r.voice_performance}:{})}))
             if(!segments.length||segments.some((s:any)=>!s.voice_id))throw Error('내레이션 발화·목소리를 확인하세요.')
-            const body={provider:'elevenlabs',model_id:'eleven_multilingual_v2',voice_id:project.project_payload.voice_id,multi_voice:false,voice_segments:segments,speed:1,preserve_existing_audio:true,spoken_gap_seconds:.17}
+            const travel=run.plan.settings.script.shopping.travel?.profile==='travel_vlog/v1'
+            const body={provider:'elevenlabs',model_id:travel?'eleven_v3':'eleven_multilingual_v2',...(travel?{stability:.5,similarity_boost:.8}:{}),voice_id:project.project_payload.voice_id,multi_voice:false,voice_segments:segments,speed:1,preserve_existing_audio:true,spoken_gap_seconds:.17}
             await call('std_ai_chat_enqueue_voice',{p_run:run.id,p_lease:run.lease_token,p_project_revision:project.updated_at,p_user:String(project.user_id),p_fingerprint:ttsJobFingerprint(body),p_source_hash:ttsSourceHash(project),p_body:body})
             return checkpoint({voice_phase:'synthesize',detail:'한국어 내레이션·실제 발화 시간축 생성 중'})
         }
@@ -158,7 +184,7 @@ export async function advanceShoppingFinish(run:any,checkpoint:(p:any)=>Promise<
     if(Math.abs(info.duration_seconds-expected)>1)throw Error('완료 영상과 실제 자막·음성 길이가 다릅니다.')
     const sourceNotes=assets.flatMap((a:any)=>{const notes=a.metadata?.quality_notes||a.metadata?.output_review?.notes;return (Array.isArray(notes)?notes:[]).filter((n:any)=>typeof n==='string').map((detail:string)=>`${a.metadata?.output_review?.disposition==='rejected'?'제외 후보(최종 미사용) · ':''}${a.scene_number||'자료'}: ${detail}`)}).slice(0,30)
     const visualPlan=productVisualPlan(project),aiCuts=visualPlan?.shots.filter((s:any)=>s.ai_video).length||0
-    const visualNote=visualPlan?`판매페이지 원본 사진 연출 ${visualPlan.shots.length-aiCuts}컷 · AI 생성 영상 ${aiCuts}컷. 원본 사진 연출은 상품의 실제 동작·착용 시험을 뜻하지 않습니다.`:'상품 착장·연출은 AI 시각화이며 실제 착용·성능 보증이 아닙니다.'
+    const visualNote=visualPlan?.editorial_profile==='travel_vlog/v1'?`상품 사진을 바탕으로 만든 Flow 영상 ${aiCuts}컷 · AI 내레이션 · 오리지널 배경음악`:visualPlan?`판매페이지 원본 사진 연출 ${visualPlan.shots.length-aiCuts}컷 · AI 생성 영상 ${aiCuts}컷. 원본 사진 연출은 상품의 실제 동작·착용 시험을 뜻하지 않습니다.`:'상품 착장·연출은 AI 시각화이며 실제 착용·성능 보증이 아닙니다.'
     const finalId=shoppingId(run.id,'final-mp4'),review={method:'stored_mp4_container_and_source_identity_checks',final_voice_sha256:run.voice_sha256,perceptual_voice_review:'not_performed',paid_voice_review:false,quality_notes:[...sourceNotes,visualNote,'유료 음성 검수 제외. 발음·억양은 청취 승인하지 않았습니다.']}
     const accepted=await call('std_shopping_adopt_final',{p_run:run.id,p_lease:run.lease_token,p_project_revision:project.updated_at,p_final:{id:finalId,asset_type:'video',file_name:'shopping-shorts.mp4',mime_type:'video/mp4',file_size:bytes.length,
         metadata:{kind:'motion_final',job_id:job.id,production_run_id:run.id,remote_render_queue_id:queue.id,sha256:sha,gcs_bucket:bucket,gcs_path:path,storage_provider:'gcs',content_identity:projectContentIdentity(project),...info,review}}})
