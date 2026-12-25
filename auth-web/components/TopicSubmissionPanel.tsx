@@ -6,6 +6,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
 import ShoppingShortsPlanner from './ShoppingShortsPlanner'
+import TravelShortsStudio from './TravelShortsStudio'
 import ShoppingShortsStudio from './ShoppingShortsStudio'
 import ForeignShortsStudio from './ForeignShortsStudio'
 import PoliticalShortsStudio from './PoliticalShortsStudio'
@@ -38,8 +39,8 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const [images, setImages] = useState<{ name: string; data: string }[]>([])
     const [nonverbal, setNonverbal] = useState(false)
     const [documentary, setDocumentary] = useState(false)
-    const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'shopping_shorts' | 'foreign_shorts' | 'political_shorts' | 'news_longform'>('longform')
-    useEffect(()=>{const query=new URLSearchParams(window.location.search);if(query.get('video_mode')==='news_longform')setVideoMode('news_longform');else if(query.get('video_mode')==='political_shorts')setVideoMode('political_shorts');else if(query.has('autopilot_job'))setVideoMode('shopping_shorts')},[])
+    const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'travel_shorts' | 'shopping_shorts' | 'foreign_shorts' | 'political_shorts' | 'news_longform'>('longform')
+    useEffect(()=>{const query=new URLSearchParams(window.location.search);if(query.get('video_mode')==='travel_shorts')setVideoMode('travel_shorts');else if(query.get('video_mode')==='news_longform')setVideoMode('news_longform');else if(query.get('video_mode')==='political_shorts')setVideoMode('political_shorts');else if(query.has('autopilot_job'))setVideoMode('shopping_shorts')},[])
     const shorts = !['longform','news_longform'].includes(videoMode)
     const shopping = videoMode === 'shopping_shorts'
     const foreign = videoMode === 'foreign_shorts'
@@ -102,8 +103,8 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             <div><h2 className="font-semibold">2D 밈 애니메이션</h2><p className="mt-1 text-sm text-gray-400">캐릭터 연기·표정·자막을 음악 박자에 맞춰 편집하고 영상 파일로 출력합니다.</p></div>
             <Link href="/std/meme-animation" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-slate-950">밈 애니메이션 만들기 ↗</Link>
         </div>
-        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="news_longform">뉴스 URL 롱폼 자동 제작 · 16:9</option><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option><option value="foreign_shorts">해외 영상 쇼츠 재편집 · 한국어/일본어</option><option value="political_shorts">정치 뉴스 쇼츠 · 공공영상/자체 그래픽</option></select></label>
-        {news?<NewsLongformStudio headers={headers}/>:political?<PoliticalShortsStudio headers={headers}/>:foreign?<ForeignShortsStudio headers={headers}/>:shopping?<ShoppingShortsStudio headers={headers} locale={locale}/>:<><TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
+        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="news_longform">뉴스 URL 롱폼 자동 제작 · 16:9</option><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option><option value="travel_shorts">여행쇼츠 · 9:16</option><option value="foreign_shorts">해외 영상 쇼츠 재편집 · 한국어/일본어</option><option value="political_shorts">정치 뉴스 쇼츠 · 공공영상/자체 그래픽</option></select></label>
+        {videoMode==='travel_shorts'?<TravelShortsStudio headers={headers}/>:news?<NewsLongformStudio headers={headers}/>:political?<PoliticalShortsStudio headers={headers}/>:foreign?<ForeignShortsStudio headers={headers}/>:shopping?<ShoppingShortsStudio headers={headers} locale={locale}/>:<><TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
             const form = topicForm.current
             const url = form?.elements.namedItem('youtube_url') as HTMLInputElement | null
             const title = form?.elements.namedItem('title') as HTMLInputElement | null

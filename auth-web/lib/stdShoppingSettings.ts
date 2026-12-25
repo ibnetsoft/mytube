@@ -5,7 +5,9 @@ import {validatedCommerceBrief,type CommerceBrief} from './commerceCatalog'
 
 export const SHOPPING_AUTOMATION_CONTRACT='shopping_video_settings/v1'
 export const SHOPPING_LOOKS=looks
-export type ShoppingVideoSettings={contract:typeof SHOPPING_AUTOMATION_CONTRACT;product_url:string;audience:string;selling_points:string;product_details:string;
+export type TravelChannel={account_id:string;account_revision:number;settings_revision:number}
+export type TravelSettings={platform:'여기어때'|'마이리얼트립';youtube:TravelChannel|null}
+export type ShoppingVideoSettings={travel?:TravelSettings;contract:typeof SHOPPING_AUTOMATION_CONTRACT;product_url:string;audience:string;selling_points:string;product_details:string;
     format:string;visual_style:string;look:keyof typeof looks;length_mode:'auto'|'fixed';target_seconds:number;assets:ReturnType<typeof defaultAssetSelection>;
     paid_voice_review:false;music:'none';source_video_policy?:'auto'|'images_only';source_strategy?:'product_originals'|'ai_tryon'|'ugc_auto';publication_scope?:'save_only';product_source?:CommerceBrief;image_count?:number;video_scene_count?:number}
 export function isShoppingAutomation(value:any):boolean {
@@ -39,7 +41,15 @@ export function validatedShoppingSettings(value:any):ShoppingVideoSettings {
     if(value.video_scene_count!==undefined&&(!Number.isSafeInteger(value.video_scene_count)||value.video_scene_count<0||value.video_scene_count>24))throw Error('AI 생성 영상 수는 0~24컷이며, 비워두면 상품 자료에 맞춰 정합니다.')
     if(value.image_count!==undefined&&value.video_scene_count>value.image_count)throw Error('AI 생성 영상 수는 전체 상품 컷 수 이하여야 합니다.')
     if(selection.format==='ugc_review'&&value.image_count===undefined&&value.video_scene_count>5)throw Error('UGC 기본 5컷보다 많은 동작 영상은 전체 컷 수도 함께 설정하세요.')
-    return {contract:SHOPPING_AUTOMATION_CONTRACT,product_url,audience,selling_points,product_details,format:selection.format,visual_style:selection.visual_style,
+    const travel:TravelSettings|undefined=value.travel
+    if(travel!==undefined){
+        const channel=travel?.youtube
+        if(!product_source||!product_url||!['여기어때','마이리얼트립'].includes(travel?.platform)||!original||
+            (channel===null?value.publication_scope!=='save_only':(!channel?.account_id||typeof channel.account_id!=='string'||
+            !Number.isSafeInteger(channel.account_revision)||!Number.isSafeInteger(channel.settings_revision))))
+            throw Error('여행쇼츠 상품 자료와 게시 설정을 확인하세요.')
+    }
+    return {...(travel?{travel}:{}),contract:SHOPPING_AUTOMATION_CONTRACT,product_url,audience,selling_points,product_details,format:selection.format,visual_style:selection.visual_style,
         look:value.look,length_mode:value.length_mode,target_seconds,source_video_policy:value.source_video_policy||'auto',source_strategy,...(selection.format==='ugc_review'||value.publication_scope==='save_only'?{publication_scope:'save_only' as const}:{}),assets:normalizeShoppingAssets(value.assets??defaultAssetSelection())!,paid_voice_review:false,music:'none',...(product_source?{product_source}: {}),...(value.image_count===undefined?(selection.format==='ugc_review'?{image_count:5}:{}):{image_count:value.image_count}),...(value.video_scene_count===undefined?{}:{video_scene_count:value.video_scene_count})}
 }
 export function shoppingSettingsSummary(settings:ShoppingVideoSettings) {

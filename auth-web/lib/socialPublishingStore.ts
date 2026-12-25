@@ -12,6 +12,14 @@ export class SocialStore {
     pack(key:string,data:any){return JSON.stringify({v:1,private:protectYoutubeCredentials({key,data},secret())})}
     unpack(row:SocialRow){const configured=secret();let v:any;try{v=readYoutubeCredentials(JSON.parse(row.value).private,configured)}catch{throw new SocialCredentialReadError()}if(v?.key!==row.key)throw new SocialError('채널 자료의 소유 범위를 확인하세요.',409);return v.data}
     async get(key:string):Promise<SocialRow|null>{const r=await this.db.from('global_settings').select('key,value,updated_at').eq('key',key).maybeSingle().abortSignal(AbortSignal.timeout(10000));if(r.error)throw new SocialError('채널 설정 조회에 실패했습니다.',503);return r.data}
+    async jobsById(owner:string,ids:string[]):Promise<SocialRow[]>{
+        if(!ids.length)return []
+        if(ids.length>30||ids.some(id=>!/^[a-f0-9]{64}$/.test(id)))throw new SocialError('게시 작업 목록을 확인하세요.')
+        const r=await this.db.from('global_settings').select('key,value,updated_at')
+            .in('key',ids.map(id=>socialKey(owner,'jobs',id))).abortSignal(AbortSignal.timeout(10000))
+        if(r.error)throw new SocialError('게시 상태 조회에 실패했습니다.',503)
+        return r.data||[]
+    }
     async list(prefix:string,limit=30,descending=false):Promise<SocialRow[]>{if(!/^air_(?:social_(?:v1:[a-f0-9]{64}:\w+:|(?:queue|watch|event)_v1:)|fortune_(?:schedule|queue)_v1:)$/.test(prefix))throw new SocialError('채널 조회 범위를 확인하세요.');const r=await this.db.from('global_settings').select('key,value,updated_at').like('key',prefix+'%').order('updated_at',{ascending:!descending}).limit(Math.min(50,limit)).abortSignal(AbortSignal.timeout(10000));if(r.error)throw new SocialError('채널 작업 조회에 실패했습니다.',503);return r.data||[]}
     async dueFortuneSchedules(now:number,limit=3):Promise<SocialRow[]>{const prefix='air_fortune_schedule_v1:',bucket=String(Math.floor(now/60000)).padStart(12,'0');const r=await this.db.from('global_settings').select('key,value,updated_at').like('key',prefix+'%').lte('key',prefix+bucket+':~').order('key').limit(Math.min(10,limit)).abortSignal(AbortSignal.timeout(10000));if(r.error)throw new SocialError('운세 예약을 조회하지 못했습니다.',503);return r.data||[]}
     async insert(key:string,data:any):Promise<SocialRow|null>{const r=await this.db.from('global_settings').insert({key,value:this.pack(key,data),updated_at:new Date().toISOString()}).select('key,value,updated_at').single().abortSignal(AbortSignal.timeout(10000));if(r.error?.code==='23505')return null;if(r.error)throw new SocialError('채널 설정 저장에 실패했습니다.',503);return r.data}

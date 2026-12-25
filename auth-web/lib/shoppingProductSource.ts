@@ -26,7 +26,7 @@ export function publicProductUrl(value: unknown): URL {
     url.hash = ''
     return url
 }
-export async function fetchPublicProduct(value: string, kind:'page'|'image'|'video'|'json'='page') {
+export async function fetchPublicProduct(value: string, kind:'page'|'image'|'video'|'json'='page', travelPage=false) {
     const max=kind==='video'?64*1024*1024:MAX
     const requested = publicProductUrl(value), deadline = Date.now() + 25000
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000)
@@ -34,6 +34,7 @@ export async function fetchPublicProduct(value: string, kind:'page'|'image'|'vid
     let url = requested
     try {
         for (let redirects = 0; redirects <= 4; redirects++) {
+            if (travelPage && (url.origin!==requested.origin || url.pathname.replace(/\/$/,'')!==requested.pathname.replace(/\/$/,''))) throw new ProductReadError('다른 상품으로 이동했습니다. 최종 주소를 입력하세요.')
             if (seen.has(url.href) || Date.now() >= deadline) throw new ProductReadError('상품 페이지 이동이 반복되거나 응답 시간이 초과됐습니다.')
             seen.add(url.href)
             const host = url.hostname.replace(/^\[|\]$/g, '')
@@ -47,7 +48,7 @@ export async function fetchPublicProduct(value: string, kind:'page'|'image'|'vid
                 const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
                     agent: false, signal: controller.signal, family: pinned.family,
                     lookup: ((_name: string, options: { all?: boolean }, callback: (...args: any[]) => void) => options.all ? callback(null, [pinned]) : callback(null, pinned.address, pinned.family)) as any,
-                    headers: { 'User-Agent': 'AIRStudioProductReader/1.0', Accept: kind==='json'?'application/json,text/javascript':kind==='video'?'video/mp4':kind==='image'?'image/jpeg,image/png,image/webp':'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
+                    headers: { 'User-Agent': 'AIRStudioProductReader/1.0', Accept: travelPage?'*/*':kind==='json'?'application/json,text/javascript':kind==='video'?'video/mp4':kind==='image'?'image/jpeg,image/png,image/webp':'text/html,application/xhtml+xml', ...(travelPage?{'Accept-Language':'ko-KR,ko;q=0.9','Accept-Encoding':'gzip, deflate'}:{'Accept-Encoding':'identity'}) },
                 }, res => {
                     const status = res.statusCode || 0, type = String(res.headers['content-type'] || '')
                     if ([301,302,303,307,308].includes(status)) { res.destroy(); resolve({ status, location: res.headers.location, raw: Buffer.alloc(0), type }); return }

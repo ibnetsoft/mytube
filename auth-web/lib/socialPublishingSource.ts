@@ -32,7 +32,12 @@ export class SocialSourceReader {
         const product=shopping.product_source?.product||{},images=await read(this.db.from('std_project_assets').select('id').eq('project_id',p.id).eq('asset_type','image').in('status',['uploaded','assigned']).order('created_at',{ascending:false}).limit(8))
         let product_url='';try{const u=new URL(shopping.product_url||'');if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password)product_url=u.toString()}catch{}
         const managed=run?.plan_id?await this.store.get(socialKey(owner,'commerceplans',run.plan_id)):null,publication=managed?this.store.unpack(managed):null
-        return{project_id:p.id,asset_id:a.id,sha256:m.sha256,title:String(p.title||'쇼핑쇼츠').slice(0,100),product_name:String(product.name||p.title||'').slice(0,200),product_url,width:m.width,height:m.height,duration:m.duration_seconds,size:storage.size,bucket:m.gcs_bucket,path:m.gcs_path,generation:storage.generation,...(shopping.publication_scope==='save_only'?{auto_publish_disabled:true}:{}),images:(images||[]).map((i:any)=>({id:i.id,url:`/api/std/projects/${p.id}/assets/file?assetId=${i.id}`})),...(publication?.owner===owner?{publication_workflow_id:publication.workflow_id}:{})}
+        // A travel confirmation belongs to this adopted final, never a later replacement.
+        const target=shopping.travel?.youtube
+        const disabled=shopping.publication_scope==='save_only'||
+            (shopping.travel&&(!target||run?.final_asset_id!==a.id||run?.final_sha256!==m.sha256))
+        return{project_id:p.id,asset_id:a.id,sha256:m.sha256,title:String(p.title||'쇼핑쇼츠').slice(0,100),product_name:String(product.name||p.title||'').slice(0,200),product_url,width:m.width,height:m.height,duration:m.duration_seconds,size:storage.size,bucket:m.gcs_bucket,path:m.gcs_path,generation:storage.generation,
+            ...(target?{travel_channel:target}:{}),...(disabled?{auto_publish_disabled:true}:{}),images:(images||[]).map((i:any)=>({id:i.id,url:`/api/std/projects/${p.id}/assets/file?assetId=${i.id}`})),...(publication?.owner===owner?{publication_workflow_id:publication.workflow_id}:{})}
     }
     async verify(owner:string,source:SocialSource){const current=await this.resolve(owner,source.project_id);if(current.asset_id!==source.asset_id||current.sha256!==source.sha256||current.generation!==source.generation||current.path!==source.path||current.bucket!==source.bucket)socialFail('최종 영상 버전이 변경됐습니다. 새 영상을 확인하고 요청하세요.',409)}
     async transmissionAllowed(owner:string,projectId:string){

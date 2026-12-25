@@ -170,3 +170,37 @@ test('actual source reader preserves save-only on non-UGC original-video finals 
  delete s.plans[0].shopping.publication_scope;
  assert.equal((await s.reader.resolve(owner,project)).auto_publish_disabled,undefined);
 });
+test('travel uploads bind both completion paths to the confirmed YouTube account and settings',async()=>{
+    for(const scenario of ['ok','save_only','settings','reconnect','different_channel','other_provider']){
+        const s=fixture(scenario==='other_provider'?'instagram':'youtube')
+        const config=await configure(s,{auto_after_render:true})
+        const completed=new Date(Date.parse(config.enabled_since)+2000).toISOString()
+        const target={account_id:s.account.id,account_revision:s.account.revision,settings_revision:config.revision}
+        if(scenario!=='other_provider')assert.deepEqual((await s.service.travelChannel(principal)).target,target)
+        if(scenario==='settings')target.settings_revision++
+        if(scenario==='reconnect')target.account_revision++
+        if(scenario==='different_channel')target.account_id='another'
+        s.reader.resolve=async()=>({...source(),travel_channel:target,auto_publish_disabled:scenario==='save_only'})
+        s.reader.completed=async()=>[{id:project,project_id:project,updated_at:completed}]
+        const result=await s.service.finalCompleted(owner,project,asset,completed)
+        assert.equal(!!result.job,scenario==='ok')
+        await s.service.discover(owner,config.enabled_since)
+        const {jobs}=await s.service.state(principal)
+        assert.equal(jobs.length,scenario==='ok'?1:0,scenario)
+        assert.equal(s.sends(),0)
+    }
+})
+test('travel channel is attached to the adopted asset only and cannot follow a replacement file',async()=>{
+    const s=sourceFixture(),planId='33333333-3333-4333-8333-333333333333'
+    const target={account_id:'UC1',account_revision:1,settings_revision:3}
+    s.runs.push({id:'44444444-4444-4444-8444-444444444444',owner_email:owner,project_id:project,state:'completed',plan_id:planId,final_asset_id:asset,final_sha256:hash(s.bytes),updated_at:new Date().toISOString()})
+    s.plans.push({id:planId,owner_email:owner,shopping:{product_url:'https://www.yeogi.com/domestic-accommodations/46558',travel:{youtube:target}}})
+    const resolved=await s.reader.resolve(owner,project)
+    assert.deepEqual(resolved.travel_channel,target)
+    assert.equal(resolved.auto_publish_disabled,undefined)
+    s.runs[0].final_sha256=hash('different')
+    assert.equal((await s.reader.resolve(owner,project)).auto_publish_disabled,true)
+    s.runs[0].final_sha256=hash(s.bytes)
+    s.plans[0].shopping.travel.youtube=null
+    assert.equal((await s.reader.resolve(owner,project)).auto_publish_disabled,true)
+})

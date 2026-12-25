@@ -14,6 +14,14 @@ export class SocialPublishingService {
     constructor(public readonly store=new SocialStore(),public readonly oauth=new SocialOAuth(store),public readonly source=new SocialSourceReader(undefined,store),public readonly transport=new SocialTransport()){}
     private owner(p:Principal){if(p.external||!p.owner)socialFail('채널 설정은 AIR 로그인으로 이용하세요.',403);return p.owner.toLowerCase()}
     private async settings(owner:string,channel:SocialChannel){const row=await this.store.get(socialKey(owner,'settings',channel));return row?this.store.unpack(row):{revision:0,settings:socialDefaults(channel),enabled_since:null}}
+    async travelChannel(p:Principal){
+        const owner=this.owner(p)
+        const [config,summary]=await Promise.all([this.settings(owner,'youtube'),this.oauth.summary(owner,'youtube')])
+        const {account}=summary, settings=config.settings
+        if(!account?.app_current||!settings.enabled||!settings.auto_after_render||!config.enabled_since||!settings.rights_confirmed||settings.promotion==='paid')return null
+        return {name:account.name,privacy:settings.privacy,delay:settings.delay_minutes,
+            target:{account_id:account.id,account_revision:account.revision,settings_revision:config.revision}}
+    }
     async state(p:Principal){
         const owner=this.owner(p),channels=await Promise.all(SOCIAL_CHANNELS.map(async c=>{
             try{const settings=await this.settings(owner,c.id);return{...c,...settings,...(c.mode!=='manual'?await this.oauth.summary(owner,c.id):{})}}
@@ -55,8 +63,11 @@ export class SocialPublishingService {
         if(source.publication_workflow_id)return{skipped:true,workflow_id:source.publication_workflow_id}
         if(source.auto_publish_disabled)return{skipped:true,reason:'save_only'}
         if(source.asset_id!==assetId)return{skipped:true}
+        const target=source.travel_channel
+        if(target&&target.settings_revision!==v.revision)return{skipped:true,reason:'settings_changed'}
         await this.source.bytes(source)
         const account=await this.oauth.access(owner,'youtube'),identity=await this.oauth.identity('youtube',account.access_token)
+        if(target&&(account.id!==target.account_id||account.revision!==target.account_revision))return{skipped:true,reason:'channel_changed'}
         if(identity.id!==account.id)socialFail('게시 계정이 바뀌었습니다.',409)
         const job=await this.enqueue(owner,{channel:'youtube',source,content:socialContent(v.settings,source),settings:v.settings,settings_revision:v.revision,account:{id:account.id,revision:account.revision,name:account.name}},'queued')
         return{job:this.publicJob(job)}
@@ -167,6 +178,9 @@ export class SocialPublishingService {
             for(const v of enabled){if(run.updated_at<=v.enabled_since)continue;const mode=SOCIAL_CHANNELS.find(c=>c.id===v.settings.channel)!.mode
                 const summary=mode==='manual'?null:await this.oauth.summary(owner,v.settings.channel),account=summary?.account
                 if(mode!=='manual'&&(!account||!account.app_current))continue
+                const target=source.travel_channel
+                if(target&&(v.settings.channel!=='youtube'||v.revision!==target.settings_revision||
+                    account?.id!==target.account_id||account?.revision!==target.account_revision))continue
                 let content;try{content=socialContent(v.settings,source)}catch(e:any){await this.enqueue(owner,{channel:v.settings.channel,source,settings:v.settings,settings_revision:v.revision,account:account?{id:account.id,revision:account.revision,name:account.name}:null,content:{title:source.title,body:'',caption:''},auto_error:e.message},'failed');continue}
                 await this.enqueue(owner,{channel:v.settings.channel,source,content,settings:v.settings,settings_revision:v.revision,account:account?{id:account.id,revision:account.revision,name:account.name}:null},mode==='manual'?'manual_ready':mode==='confirmation'?'awaiting_confirmation':'queued')
             }next={at:run.updated_at,id:run.id}
