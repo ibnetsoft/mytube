@@ -1087,9 +1087,9 @@ export default function StdPortalPage() {
     // 3. 네비게이션: 유저앱 사이드바 및 스텝퍼와 100% 동일
     type StdNavKey = 'script_worker' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
     const STD_NAV_KEYS: StdNavKey[] = ['script_worker', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
+    const showManualDirection = false
     const normalizeStdNav = (value: string | null | undefined): StdNavKey | null => {
-        if (value === 'subtitle_gen') return 'subtitle_vrew'
-        if (value === 'tts') return 'subtitle_vrew'
+        if (value === 'subtitle_gen' || value === 'subtitle_vrew' || value === 'tts') return showManualDirection ? 'subtitle_vrew' : 'topics'
         return STD_NAV_KEYS.includes(value as StdNavKey) ? value as StdNavKey : null
     }
     const [subtitleNavigationBusy, setSubtitleNavigationBusy] = useState(false)
@@ -1320,7 +1320,7 @@ export default function StdPortalPage() {
         setVrewNarrationVoice(savedStudioNarrator?.voice_id || 'gemini:Charon')
         setVoiceStudioDirection(savedStudioNarrator?.voice_direction || '')
     }, [selectedProject?.project?.id, savedStudioNarrator?.voice_id, savedStudioNarrator?.voice_direction])
-    const setCurrentNav = (next: StdNavKey) => { void guardedNavigation(() => setCurrentNavRaw(next)) }
+    const setCurrentNav = (next: StdNavKey) => { void guardedNavigation(() => setCurrentNavRaw(normalizeStdNav(next) || 'topics')) }
     useEffect(() => {
         const followLink = (event: MouseEvent) => {
             if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
@@ -9125,11 +9125,11 @@ export default function StdPortalPage() {
         { id: 'topics', label: ui("기획"), isDone: status.isPlanningDone },
         { id: 'script_gen', label: ui("대본"), isDone: status.isScriptDone },
         { id: 'image_gen', label: t('nav_image'), isDone: status.isVideoStepDone ?? status.isImageDone, notRequired: status.videoNotRequired },
-        { id: 'subtitle_vrew', label: subtitleNavLabel, isDone: status.isSubtitlesDone },
+        ...(showManualDirection ? [{ id: 'subtitle_vrew', label: subtitleNavLabel, isDone: status.isSubtitlesDone }] : []),
         { id: 'thumbnail', label: ui("썸네일"), isDone: status.isThumbnailDone },
         ]
         return (
-        <div className="std-sidebar-progress grid grid-cols-6 gap-1 px-2 py-3 border-b border-white/5 text-[10px] text-gray-400 font-medium">
+        <div className={`std-sidebar-progress grid ${showManualDirection ? 'grid-cols-6' : 'grid-cols-5'} gap-1 px-2 py-3 border-b border-white/5 text-[10px] text-gray-400 font-medium`}>
             {steps.map((step, idx) => {
                 const isCurrent = currentNav === step.id
                 return (
@@ -9718,7 +9718,7 @@ export default function StdPortalPage() {
                             { id: 'travel_shorts', label: '여행쇼츠' },
                                     { id: 'topics', label: t('nav_topics') },
                                     { id: 'image_gen', label: t('nav_image') },
-                                    { id: 'subtitle_vrew', label: subtitleNavLabel },
+                                    ...(showManualDirection ? [{ id: 'subtitle_vrew', label: subtitleNavLabel }] : []),
                                     { id: 'thumbnail', label: t('nav_thumbnail') },
                                     { id: 'template', label: t('nav_template') },
                                     { id: 'settings', label: t('nav_settings') },
@@ -9820,7 +9820,7 @@ export default function StdPortalPage() {
                             { id: 'travel_shorts', label: '여행쇼츠' },
                             { id: 'topics', label: t('nav_topics') },
                             { id: 'image_gen', label: t('nav_image') },
-                            { id: 'subtitle_vrew', label: subtitleNavLabel },
+                            ...(showManualDirection ? [{ id: 'subtitle_vrew', label: subtitleNavLabel }] : []),
                             { id: 'thumbnail', label: t('nav_thumbnail') },
                             { id: 'template', label: t('nav_template') },
                             { id: 'settings', label: t('nav_settings') },
@@ -13864,13 +13864,13 @@ export default function StdPortalPage() {
                                     >
                                         대본 전체 저장
                                     </button>
-                                    <button
+                                    {showManualDirection && <button
                                         onClick={() => setCurrentNav('subtitle_vrew')}
                                         className="px-5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg flex items-center gap-1.5"
                                     >
                                         <span>자막 편집 단계로 이동</span>
                                         <span>→</span>
-                                    </button>
+                                    </button>}
                                 </div>
                             </div>
 
