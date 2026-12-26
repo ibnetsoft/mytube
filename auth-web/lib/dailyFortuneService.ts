@@ -14,7 +14,7 @@ type Files={image:Asset;video:Asset;layout:any[];duration:number;music:string}
 type AccountRef={id:string;revision:number;app_revision:number}
 type Profile={revision:number;settings:FortuneSettings;enabled_since:number;accounts:Partial<Record<FortuneChannel,AccountRef>>}
 type Post={state:string;remote:SocialRemote;attempts:number;detail?:string}
-export type FortuneJob={id:string;owner:string;day:string;kind:'preview'|'scheduled'|'private_test';source_job_id?:string;due:number;profile_revision:number;settings:FortuneSettings;accounts:Profile['accounts'];revision:number;state:string;created_at:string;detail:string;content?:FortuneContent;files?:Files;posts:Partial<Record<FortuneChannel,Post>>;lease?:string|null;lease_until?:number;next_tick?:number;attempts:number}
+export type FortuneJob={id:string;owner:string;day:string;kind:'preview'|'scheduled'|'private_test'|'public_now';source_job_id?:string;due:number;profile_revision:number;settings:FortuneSettings;accounts:Profile['accounts'];revision:number;state:string;created_at:string;detail:string;content?:FortuneContent;files?:Files;posts:Partial<Record<FortuneChannel,Post>>;lease?:string|null;lease_until?:number;next_tick?:number;attempts:number}
 const terminalPosts=['completed','failed','cancelled','needs_reconcile']
 const stoppedJobs=['preview_ready','ready','completed','cancelled','failed','attention','expired']
 const sent=(r:SocialRemote)=>!!(r.intent||r.container_id||r.post_id||r.session_url||r.publish_id)
@@ -51,6 +51,7 @@ export class DailyFortuneService {
     owner(p:Principal){if(p.external||!p.owner)throw new SocialError('AIR에 로그인한 내 계정으로 이용하세요.',403);return p.owner.toLowerCase()}
     buildContent(day:string,owner:string,previous:string[]){return fortuneContent(day,fortuneHash(owner),previous)}
     publicationTitle(v:FortuneJob){return `${v.day} 오늘의 띠별 운세`}
+    immediateAuthorized(v:FortuneJob){return v.kind==='private_test'&&v.settings.privacy==='private'&&v.settings.channels.length===1&&v.settings.channels[0]==='youtube'}
     async profile(owner:string):Promise<Profile>{const r=await this.store.get(socialKey(owner,'fortunesettings'));return r?this.store.unpack(r):{revision:0,settings:fortuneDefaults(),enabled_since:0,accounts:{}}}
     async state(p:Principal){
         const owner=this.owner(p),profile=await this.profile(owner),rows=await this.store.list(socialKey(owner,'fortunejobs',''),20,true)
@@ -104,7 +105,7 @@ export class DailyFortuneService {
     async drain(p:Principal,id:string){const until=Date.now()+180000;while(Date.now()<until){const r=await this.process(p,id);if(r.busy||!r.job||stoppedJobs.includes(r.job.state))return r;await new Promise(resolve=>setTimeout(resolve,1000))}}
     async fence(v:FortuneJob,channel?:FortuneChannel){
         const current=await this.profile(v.owner)
-        const valid=v.kind==='private_test'?v.settings.privacy==='private'&&v.settings.channels.length===1&&v.settings.channels[0]==='youtube':v.kind==='scheduled'&&current.settings.enabled&&(!channel||current.settings.channels.includes(channel))
+        const valid=this.immediateAuthorized(v)||v.kind==='scheduled'&&current.settings.enabled&&(!channel||current.settings.channels.includes(channel))
         if(!valid||current.revision!==v.profile_revision||this.now()<v.due||this.now()>v.due+3600000)throw new SocialError('운세 일정이 바뀌었거나 게시 시간이 지나 새 전송을 중지했습니다.',409)
         if(channel){const a=await this.oauth.access(v.owner,channel),expected=v.accounts[channel];if(!expected||a.id!==expected.id||a.revision!==expected.revision||a.app_revision!==expected.app_revision)throw new SocialError('운세 게시 계정이 바뀌어 새 전송을 중지했습니다.',409)}
     }
@@ -116,7 +117,7 @@ export class DailyFortuneService {
         if(!locked)return{busy:true};row=locked;v=this.store.unpack(row)
         const save=async(patch:Partial<FortuneJob>)=>{const next={...v,...patch,revision:v.revision+1};const saved=await this.store.cas(row,next);if(!saved)throw new SocialError('운세 작업 버전이 변경됐습니다.',409);row=saved;v=next}
         try{
-            const profile=await this.profile(owner),allowed=v.kind==='preview'||(v.kind==='private_test'||profile.settings.enabled)&&profile.revision===v.profile_revision
+            const profile=await this.profile(owner),allowed=v.kind==='preview'||(this.immediateAuthorized(v)||v.kind==='scheduled'&&profile.settings.enabled)&&profile.revision===v.profile_revision
             if(!allowed&&!Object.values(v.posts).some(post=>sent(post!.remote))){await save({state:'cancelled',detail:'운세 설정 변경으로 대기 작업을 취소했습니다.'});return{job:this.publicJob(v)}}
             if(v.kind==='scheduled'&&this.now()>v.due+3600000&&!Object.values(v.posts).some(post=>sent(post!.remote))){await save({state:'expired',detail:'게시 시간이 지나 지난 운세를 전송하지 않았습니다.'});return{job:this.publicJob(v)}}
             if(!v.files){

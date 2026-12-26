@@ -33,6 +33,16 @@ music service is used. The existing original AIR background score is reused.
 - Preview creation never publishes. Completed media and a saved schedule are not
   evidence that a YouTube post exists. Remote IDs/privacy/channel/processing must
   be checked separately.
+- The English-only `publish-now` action accepts a completed same-day preview,
+  explicit public confirmation and fresh channel/account/app/profile revisions.
+  It pins the actual API identity to `@ksocks-d3z`, retains the immutable preview,
+  reuses the normal lease/fence/readback publisher and shares that edition's daily
+  publication ID. A completed immediate upload therefore satisfies that day's
+  later schedule. It does not enable a recurring schedule by itself.
+- Authenticated English state exposes only bounded, owner-scoped OAuth request
+  times/expiry/used flags and a safe callback reason receipt. Nonces, authorization
+  codes and credentials are excluded. Original grants and security checks remain
+  unchanged; an expired approval is restarted through the normal Google flow.
 
 ## Validation and artifact locations
 

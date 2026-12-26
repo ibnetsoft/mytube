@@ -24,6 +24,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{
     if(req.method==='POST'&&path==='preview')return Response.json(await service.preview(p,body),{headers})
     if(req.method==='POST'&&path==='process')return Response.json(await service.process(p,body.id),{headers})
     if(req.method==='POST'&&path==='private-test'){const r=await service.privateTest(p,body);waitUntil(service.drain(p,r.job.id).catch(()=>{}));return Response.json(r,{status:202,headers})}
+    if(req.method==='POST'&&path==='publish-now'){const r=await service.publishNow(p,body);waitUntil(service.drain(p,r.job.id).catch(()=>{}));return Response.json(r,{status:202,headers})}
     if(req.method==='GET'&&path==='file'){const file=await service.file(p,url.searchParams.get('id')||'',url.searchParams.get('kind')||'');return new Response(new Uint8Array(file.data),{headers:{...headers,'Content-Type':file.mime,'Content-Length':String(file.data.length),'Content-Disposition':`${url.searchParams.get('download')==='1'?'attachment':'inline'}; filename="${file.name}"`}})}
     return Response.json({error:'영어 운세 경로를 확인하세요.'},{status:404,headers})
 }catch(e:any){return Response.json({error:e instanceof SocialError?e.message:'영어 운세 설정·제작 상태를 확인하세요.'},{status:e.status||503,headers})}}

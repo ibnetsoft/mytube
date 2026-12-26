@@ -1,7 +1,7 @@
 import {DailyFortuneService,type FortuneJob} from './dailyFortuneService'
 import {socialKey} from './socialPublishingStore'
 import {SocialError} from './socialPublishing'
-import {fortuneHash,type FortuneContent} from './dailyFortune'
+import {fortuneHash,localFortuneDate,type FortuneContent} from './dailyFortune'
 import {englishDefaults,type EnglishEdition} from './englishFortuneContract'
 import {englishContent,type EnglishContent} from './englishFortune'
 import {EnglishFortuneStore} from './englishFortuneStore'
@@ -16,8 +16,22 @@ export class EnglishFortuneService extends DailyFortuneService{
     async profile(owner:string){const row=await this.store.get(socialKey(owner,'fortunesettings'));return row?this.store.unpack(row):{revision:0,settings:englishDefaults(this.edition),enabled_since:0,accounts:{}}}
     buildContent(day:string,owner:string,previous:string[]){return englishContent(this.edition,day,fortuneHash(owner),previous) as unknown as FortuneContent}
     publicationTitle(v:FortuneJob){return `${v.day} ${this.edition==='tarot_en'?'Daily Tarot | Pick a Card':'Daily Horoscope | All 12 Zodiac Signs'}`}
+    immediateAuthorized(v:FortuneJob){return super.immediateAuthorized(v)||v.kind==='public_now'&&!!v.source_job_id&&v.settings.privacy==='public'&&v.settings.channels.length===1&&v.settings.channels[0]==='youtube'}
     publicJob(v:FortuneJob){const job=super.publicJob(v),root=`/api/std/daily-english-fortune/file?edition=${this.edition}&id=${v.id}`;return{...job,edition:this.edition,...(v.files?{image_url:root+'&kind=image',video_url:root+'&kind=video'}:{})}}
-    async state(p:{owner:string;external?:boolean}){const state=await super.state(p);return{...state,edition:this.edition,language:'en',channels:state.channels.filter(c=>c.id==='youtube')}}
+    async state(p:{owner:string;external?:boolean}){const owner=this.owner(p),state=await super.state(p),pending=await this.store.list(socialKey(owner,'oauth',''),3,true),receipt=await this.store.get(socialKey(owner,'english_oauth_result'));return{...state,edition:this.edition,language:'en',channels:state.channels.filter(c=>c.id==='youtube'),oauth_result:receipt?this.store.unpack(receipt):null,oauth_requests:pending.map(row=>{const v=this.store.unpack(row);return{requested_at:new Date(v.expires-600000).toISOString(),expires_at:new Date(v.expires).toISOString(),expired:v.expires<this.now(),used:v.used,expected_handle:v.expected_handle}})}}
+    async publishNow(p:{owner:string;external?:boolean},body:any){
+        const owner=this.owner(p),profile=await this.profile(owner),{v:preview}=await this.job(owner,body.id)
+        if(body.confirmed!==true||body.privacy!=='public'||profile.revision!==body.expected_profile_revision||preview.kind!=='preview'||preview.state!=='preview_ready'||!preview.files||preview.revision!==body.expected_revision||preview.day!==localFortuneDate(this.now(),preview.settings.timezone).day)throw new SocialError('오늘의 완성된 미리보기와 지금 공개 업로드를 확인하세요.',409)
+        const a=await this.oauth.access(owner,'youtube'),identity=await this.oauth.identity('youtube',a.access_token)
+        if(!body.expected_channel_id||!body.expected_handle||identity.id!==body.expected_channel_id||identity.id!==a.id||identity.username.toLowerCase()!==String(body.expected_handle).toLowerCase()||identity.username.toLowerCase()!=='@ksocks-d3z'||a.revision!==body.expected_account_revision||a.app_revision!==body.expected_app_revision)throw new SocialError('공개 업로드 대상 채널 ID·핸들·연결 버전을 다시 확인하세요.',409)
+        await this.media.verify(owner,preview.id,preview.files.video)
+        // Share the daily publication identity: today's immediate post also
+        // satisfies today's later schedule instead of posting the same edition twice.
+        const id=fortuneHash([owner,this.edition,preview.day,'scheduled','daily']),key=this.jobKey(owner,id),old=await this.store.get(key)
+        if(old){const previous:FortuneJob=this.store.unpack(old);if(previous.accounts.youtube?.id!==a.id||previous.kind!=='public_now')throw new SocialError('오늘의 기존 예약·게시 이력을 먼저 확인하세요. 중복 업로드하지 않았습니다.',409);return{job:this.publicJob(previous)}}
+        const v:FortuneJob={...preview,id,kind:'public_now',source_job_id:preview.id,profile_revision:profile.revision,settings:{...preview.settings,channels:['youtube'],privacy:'public'},accounts:{youtube:{id:a.id,revision:a.revision,app_revision:a.app_revision}},due:this.now(),revision:1,state:'queued',created_at:new Date(this.now()).toISOString(),detail:'확인한 영어 운세 영상 지금 공개 업로드',posts:{youtube:{state:'queued',remote:{},attempts:0}},lease:null,lease_until:0,next_tick:0,attempts:0}
+        await this.queue(owner,id);await this.store.insert(key,v);return{job:this.publicJob((await this.job(owner,id)).v)}
+    }
     async configure(p:{owner:string;external?:boolean},body:any){
         const owner=this.owner(p),settings=body.settings
         if(settings?.channels?.some((c:string)=>c!=='youtube')||settings?.duration!==30||/[^\x20-\x7e\n]/.test(settings?.caption||''))throw new SocialError('영어 운세는 영어 문구·30초·유튜브 전용입니다.')

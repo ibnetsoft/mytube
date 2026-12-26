@@ -1,4 +1,4 @@
-import {SocialOAuth,socialOrigin,socialNonce} from './socialPublishingOAuth'
+import {SocialOAuth,SocialRemoteError,socialOrigin,socialNonce} from './socialPublishingOAuth'
 import {SocialError} from './socialPublishing'
 import {socialHash,socialKey} from './socialPublishingStore'
 import {EnglishFortuneStore} from './englishFortuneStore'
@@ -14,13 +14,15 @@ export class EnglishFortuneOAuth extends SocialOAuth{
     }
 }
 export async function completeEnglishFortuneOAuth(req:Request){
-    const origin=socialOrigin(req),url=new URL(req.url),state=(url.searchParams.get('state')||'').replace(/^fortune_en\./,''),store=new EnglishFortuneStore('tarot_en');let result='failed'
+    const origin=socialOrigin(req),url=new URL(req.url),state=(url.searchParams.get('state')||'').replace(/^fortune_en\./,''),store=new EnglishFortuneStore('tarot_en');let result='failed',pending:any=null,reason='request_invalid'
     try{
         if(!url.searchParams.has('error')&&/^[a-f0-9]{64}\.[A-Za-z0-9_-]{43}$/.test(state)){
-            const [ownerHash,random]=state.split('.'),row=await store.get(`air_social_v1:${ownerHash}:oauth:${socialHash(random)}`),pending=row?store.unpack(row):null
+            const [ownerHash,random]=state.split('.'),row=await store.get(`air_social_v1:${ownerHash}:oauth:${socialHash(random)}`);pending=row?store.unpack(row):null
             if(!pending?.expected_handle)throw new SocialError('연결할 채널 정보를 확인하세요.',409)
+            reason=pending.expires<Date.now()?'expired':!socialNonce(req)?'nonce_missing':pending.used?'already_used':'connection_rejected'
             await new EnglishFortuneOAuth(store,pending.expected_handle).finish('youtube',state,socialNonce(req),url.searchParams.get('code')||'',origin);result='connected'
         }
-    }catch{}
+    }catch(e){if(reason==='connection_rejected'){reason=e instanceof SocialRemoteError?e.code:e instanceof SocialError&&e.message.startsWith('선택한 채널')?'wrong_channel':e instanceof SocialError&&e.message.startsWith('필수 게시')?'missing_scopes':'connection_rejected'}}
+    if(pending?.owner)try{const key=socialKey(pending.owner,'english_oauth_result'),row=await store.get(key),receipt={result,reason:result==='connected'?'connected':reason,at:new Date().toISOString(),requested_at:new Date(pending.expires-600000).toISOString(),expires_at:new Date(pending.expires).toISOString(),expected_handle:pending.expected_handle};if(row)await store.cas(row,receipt);else await store.insert(key,receipt)}catch{}
     return new Response(null,{status:303,headers:{Location:origin+'/std?tab=settings&settings_tab=english_fortune&english_oauth='+result,'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':`air_social_oauth_v2=; Path=/api; HttpOnly; SameSite=Lax; Max-Age=0${origin.startsWith('https:')?'; Secure':''}`}})
 }
