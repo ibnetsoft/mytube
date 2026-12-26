@@ -33,6 +33,7 @@ function wrap(text:string,size:number,width:number){
     }
     if(line)result.push(line);return result
 }
+export const fortuneTypography={outline,centered,wrap}
 let iconCache:Promise<Buffer[]>|undefined
 async function icons(){
     if(!iconCache)iconCache=(async()=>{
@@ -98,17 +99,20 @@ export function fortuneMusicWav(seconds:number){
     for(let i=0;i<n;i++)data.writeInt16LE(Math.round(Math.max(-.9,Math.min(.9,samples[i]*gain))*32767),44+i*2)
     return data
 }
-export async function renderFortuneVideo(png:Buffer,settings:FortuneSettings){
+export async function renderFortuneVideo(png:Buffer,settings:FortuneSettings,intro?:{png:Buffer;seconds:number}){
+    if(intro&&(!Number.isFinite(intro.seconds)||intro.seconds<1||intro.seconds>settings.duration-5))throw Error('카드 선택 화면의 길이를 확인하세요.')
     const binary=process.env.FFMPEG_PATH||ffmpeg
     if(!binary)throw Error('운세 영상 출력기를 확인하세요.')
     const home=resolve(mkdtempSync(join(tmpdir(),'air-fortune-')))
     try{
         const picture=join(home,'image.png'),audio=join(home,'music.wav'),target=join(home,'fortune.mp4');writeFileSync(picture,png)
         const command=['-v','error','-y','-loop','1','-framerate','24','-i',picture]
+        if(intro){const cover=join(home,'intro.png');writeFileSync(cover,intro.png);command.push('-loop','1','-framerate','24','-i',cover)}
         if(settings.music==='gentle'){writeFileSync(audio,fortuneMusicWav(settings.duration));command.push('-i',audio,'-af',`volume=${settings.music_volume},afade=t=in:d=0.6,afade=t=out:st=${settings.duration-1.2}:d=1.2`,'-c:a','aac','-b:a','128k')}
         else command.push('-f','lavfi','-i','anullsrc=r=32000:cl=mono','-c:a','aac','-b:a','32k')
+        if(intro)command.push('-filter_complex',`[1:v]trim=duration=${intro.seconds},setpts=PTS-STARTPTS[a];[0:v]trim=duration=${settings.duration-intro.seconds},setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]`,'-map','[v]','-map','2:a:0')
         command.push('-t',String(settings.duration),'-r','24','-c:v','libx264','-preset','veryfast','-tune','stillimage','-crf','21','-pix_fmt','yuv420p','-threads','2','-movflags','+faststart',target)
         await execute(binary,command,{timeout:120000,maxBuffer:512000,windowsHide:true})
         return readFileSync(target)
-    }finally{if(home.startsWith(resolve(tmpdir())+sep)&&basename(home).startsWith('air-fortune-')){for(const name of ['image.png','music.wav','fortune.mp4']){const file=join(home,name);if(existsSync(file))unlinkSync(file)}rmdirSync(home)}}
+    }finally{if(home.startsWith(resolve(tmpdir())+sep)&&basename(home).startsWith('air-fortune-')){for(const name of ['image.png','music.wav','fortune.mp4','intro.png']){const file=join(home,name);if(existsSync(file))unlinkSync(file)}rmdirSync(home)}}
 }

@@ -49,6 +49,8 @@ export class FortuneMedia {
 export class DailyFortuneService {
     constructor(public store=new SocialStore(),public oauth=new SocialOAuth(store),public media=new FortuneMedia(),public transport=new SocialTransport(),public now:()=>number=Date.now){}
     owner(p:Principal){if(p.external||!p.owner)throw new SocialError('AIR에 로그인한 내 계정으로 이용하세요.',403);return p.owner.toLowerCase()}
+    buildContent(day:string,owner:string,previous:string[]){return fortuneContent(day,fortuneHash(owner),previous)}
+    publicationTitle(v:FortuneJob){return `${v.day} 오늘의 띠별 운세`}
     async profile(owner:string):Promise<Profile>{const r=await this.store.get(socialKey(owner,'fortunesettings'));return r?this.store.unpack(r):{revision:0,settings:fortuneDefaults(),enabled_since:0,accounts:{}}}
     async state(p:Principal){
         const owner=this.owner(p),profile=await this.profile(owner),rows=await this.store.list(socialKey(owner,'fortunejobs',''),20,true)
@@ -120,7 +122,7 @@ export class DailyFortuneService {
             if(!v.files){
                 const history=await this.store.list(socialKey(owner,'fortunejobs',''),20,true)
                 const previous=history.map(r=>this.store.unpack(r)).filter(r=>r.kind==='scheduled'&&r.day!==v.day).flatMap(r=>r.content?.cards?.map((c:any)=>c.sha256)||[])
-                const content=fortuneContent(v.day,fortuneHash(owner),previous);await save({state:'generating',detail:'띠별 본문·한글 조판·배경음 영상 제작 중'})
+                const content=this.buildContent(v.day,owner,previous);await save({state:'generating',detail:'운세 본문·글자 조판·배경음 영상 제작 중'})
                 const files=await this.media.create(owner,id,content,v.settings),current=await this.profile(owner)
                 if(current.revision!==v.profile_revision){await save({state:'cancelled',detail:'제작 중 설정이 바뀌어 새 파일은 게시하지 않았습니다.'});return{job:this.publicJob(v)}}
                 await save({content,files,state:v.kind==='preview'?'preview_ready':v.settings.channels.length?'waiting':'ready',detail:v.kind==='preview'?'이미지·배경음 영상 미리보기 저장 완료 · 외부 게시 없음':v.settings.channels.length?'이미지·영상 준비 완료 · 예약 시간 대기':'이미지·영상 준비 완료 · 게시 채널 선택 대기',attempts:0})
@@ -138,7 +140,7 @@ export class DailyFortuneService {
             const mediaJob=v.source_job_id||id
             await this.media.verify(owner,mediaJob,file)
             let readOnly=false;try{await this.fence(v,channel)}catch{readOnly=true}
-            const title=`${v.day} 오늘의 띠별 운세`,caption=v.settings.caption.replaceAll('{date}',v.day)
+            const title=this.publicationTitle(v),caption=v.settings.caption.replaceAll('{date}',v.day)
             const settings={...socialDefaults(channel),enabled:true,rights_confirmed:true,promotion:'none' as const,disclosure:'',privacy:v.settings.privacy,made_for_kids:false,synthetic_media:true}
             const source={project_id:id,asset_id:file.sha256,sha256:file.sha256,title,product_name:'',product_url:'',width:1080,height:1920,duration:v.files!.duration,size:file.size,bucket:file.bucket,path:file.path,generation:file.generation,images:[]}
             const input:SocialPost={channel,settings,source,content:{title,body:caption,caption},remote:post.remote,read_only:readOnly}

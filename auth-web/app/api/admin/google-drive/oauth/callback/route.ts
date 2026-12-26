@@ -34,6 +34,7 @@ function hasValidState(state: string, clientSecret: string): boolean {
 export async function GET(req: Request) {
     const url = new URL(req.url)
     const receivedState = String(url.searchParams.get('state') || '')
+    if (receivedState.startsWith('fortune_en.')) return (await import('@/lib/englishFortuneOAuth')).completeEnglishFortuneOAuth(req)
     if (receivedState.startsWith('social_yt.')) return completeSocialYoutubeOAuth(req)
     const config = await getGoogleDriveConfig()
     if (!config.clientId || !config.clientSecret) return redirect(req, 'client_not_configured')

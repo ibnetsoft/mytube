@@ -38,6 +38,18 @@ export async function runDailyFortunes(){
     if(!schedules.length&&!pointers?.length)return{processed:[]}
     return(await import('./dailyFortuneService')).processDailyFortunes(undefined,{now,schedules,queue:pointers})
 }
+export async function runEnglishFortunes(){
+    const processed:any[]=[],failures:string[]=[],now=Date.now(),bucket=String(Math.floor(now/60000)).padStart(12,'0')
+    for(const edition of ['tarot_en','horoscope_en'] as const){try{
+        const prefix=`air_english_${edition}_schedule_v1:`,r=await db.from('global_settings').select('key,value,updated_at').like('key',prefix+'%').lte('key',prefix+bucket+':~').order('key').limit(3).abortSignal(AbortSignal.timeout(10000))
+        if(r.error)throw Error('영어 운세 예약 조회 실패')
+        const schedules=r.data||[],pointers=schedules.length?undefined:await queue(`air_english_${edition}_queue_v1:`,3)
+        if(!schedules.length&&!pointers?.length)continue
+        const {EnglishFortuneService}=await import('./englishFortuneService'),{processDailyFortunes}=await import('./dailyFortuneService')
+        const result=await processDailyFortunes(new EnglishFortuneService(edition),{now,schedules,queue:pointers});processed.push(...result.processed.map(v=>({...v,edition})))
+    }catch{failures.push(edition)}}
+    return{processed,failures}
+}
 export async function runSocialPublishing(){
     const events=await queue('air_social_event_v1:',3)
     if(events.length){

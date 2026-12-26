@@ -37,6 +37,7 @@ const nextConfig = {
             '/api/cron/costco': ['./node_modules/@sparticuz/chromium/bin/*','./node_modules/playwright-core/lib/**/*'],
             '/api/cron/daily-fortune': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/daily-fortune/*': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
+            '/api/std/daily-english-fortune/*': ['./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/cron/*': ['./public/fonts/NotoSansKR-Bold.ttf','./lib/travel-original.mp3'],
             '/api/std/ai-chat/*': ['./public/fonts/NotoSansKR-Bold.ttf','./lib/travel-original.mp3'],
             '/api/std/shopping-videos': ['./public/fonts/NotoSansKR-Bold.ttf','./lib/travel-original.mp3'],
