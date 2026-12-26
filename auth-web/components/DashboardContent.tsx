@@ -1,5 +1,6 @@
 'use client'
 
+import VideoCategoryAdmin from './VideoCategoryAdmin'
 import { topicOutputStepDone } from '@/lib/stdOutputStepStatus'
 import StdSpeakerWorkInfo from './StdSpeakerWorkInfo'
 import Image from 'next/image'
@@ -3701,6 +3702,7 @@ export default function DashboardContent() {
 
                 {activeTab === 'topics' && (
                     <div className="space-y-8 animate-in fade-in duration-300">
+                        <VideoCategoryAdmin request={adminFetch} editable={canManageTopics} />
                         {/* 1. 카테고리 추가 */}
                         {!canManageTopics && (
                             <div className="rounded-[2rem] border border-indigo-500/20 bg-indigo-500/10 px-8 py-5 text-sm font-bold text-indigo-200">

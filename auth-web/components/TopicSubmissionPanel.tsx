@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {startVisiblePolling,pollingSessionAllowed,denyPollingSession} from '@/lib/stdVisiblePolling'
 import { topicUiText } from '@/lib/topicUiText'
+import { defaultVideoCategories, type VideoCategory } from '@/lib/videoCategories'
 import Image from 'next/image'
 import Link from 'next/link'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
@@ -41,6 +42,29 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
     const [documentary, setDocumentary] = useState(false)
     const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'travel_shorts' | 'shopping_shorts' | 'foreign_shorts' | 'political_shorts' | 'news_longform'>('longform')
     useEffect(()=>{const query=new URLSearchParams(window.location.search);if(query.get('video_mode')==='travel_shorts')setVideoMode('travel_shorts');else if(query.get('video_mode')==='news_longform')setVideoMode('news_longform');else if(query.get('video_mode')==='political_shorts')setVideoMode('political_shorts');else if(query.has('autopilot_job'))setVideoMode('shopping_shorts')},[])
+    const [catalog, setCatalog] = useState(defaultVideoCategories)
+    const [selectedCategory, setSelectedCategory] = useState<VideoCategory | null>(null)
+    const [catalogError, setCatalogError] = useState('')
+    const catalogHeaders = JSON.stringify(headers)
+    useEffect(() => {
+        const controller = new AbortController()
+        async function loadCatalog() {
+            const res = await fetch('/api/std/video-categories', { headers: JSON.parse(catalogHeaders), cache: 'no-store', signal: controller.signal })
+            if (!res.ok) throw Error()
+            const data = await res.json()
+            if (!controller.signal.aborted) { setCatalog(data.categories); setCatalogError('') }
+        }
+        loadCatalog().catch(() => { if (!controller.signal.aborted) setCatalogError('추가 카테고리를 불러오지 못했습니다. 페이지를 새로 고쳐 주세요.') })
+        return () => controller.abort()
+    }, [catalogHeaders])
+    const webtoon = selectedCategory?.format === 'longform' && selectedCategory.name === '롱폼 웹툰'
+    function chooseCategory(category: VideoCategory) {
+        setSelectedCategory(category)
+        setResourceId(''); setNonverbal(false); setDocumentary(false); setImages([])
+        if (category.format === 'shorts' && category.name === '여행 상품 쇼츠') setVideoMode('travel_shorts')
+        else if (category.format === 'shorts' && category.name === '아마존 상품 쇼츠') setVideoMode('shopping_shorts')
+        else setVideoMode(category.format)
+    }
     const shorts = !['longform','news_longform'].includes(videoMode)
     const shopping = videoMode === 'shopping_shorts'
     const foreign = videoMode === 'foreign_shorts'
@@ -96,6 +120,22 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
         finally { setReading(false) }
     }
     return <section lang={locale} className="mx-auto w-full max-w-5xl space-y-6 select-text">
+        <section aria-label="영상 제작 카테고리" className="space-y-5">
+            <h2 className="text-2xl font-semibold">새 영상 만들기</h2>
+            {(['longform','shorts'] as const).map(format => <div key={format}>
+                <h3 className="mb-2 font-semibold">{format === 'longform' ? '롱폼 · 16:9' : '숏폼 · 9:16'}</h3>
+                <div className={format === 'longform' ? 'grid gap-3 sm:grid-cols-2' : 'grid gap-3 sm:grid-cols-3'}>
+                    {catalog.filter(c => c.format === format).map(c => <button key={c.name} type="button" disabled={busy}
+                        aria-pressed={selectedCategory?.name === c.name && selectedCategory.format === format}
+                        onClick={() => chooseCategory(c)}
+                        style={c.name === '롱폼 웹툰' && format === 'longform' ? {backgroundImage: 'linear-gradient(90deg, #18202dec, #18202d50), url(/img/styles/style_wuxia_webtoon.png)'} : undefined}
+                        className="min-h-20 rounded-xl border border-white/20 bg-slate-800 bg-cover bg-center px-5 text-left font-bold aria-pressed:border-cyan-400">
+                        {c.name}
+                    </button>)}
+                </div>
+            </div>)}
+            {catalogError && <p role="alert">{catalogError}</p>}
+        </section>
         <div><h1 className="text-2xl font-semibold">{news?'뉴스 URL 롱폼':political?'정치 뉴스 쇼츠':foreign?'해외 영상 쇼츠 재편집':ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{news?'뉴스 기사 URL로 가로형 롱폼 영상을 자동 제작합니다.':political?'공식 자료와 허용된 공공영상·자체 그래픽으로 정치 뉴스 쇼츠를 제작합니다.':foreign?'채널·영상 URL과 출력 언어를 선택해 원본 영상으로 쇼츠를 재편집합니다.':ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-red-300">{ui(error)}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-500/10 p-3 text-emerald-300">{notice}</p>}
@@ -103,7 +143,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             <div><h2 className="font-semibold">2D 밈 애니메이션</h2><p className="mt-1 text-sm text-gray-400">캐릭터 연기·표정·자막을 음악 박자에 맞춰 편집하고 영상 파일로 출력합니다.</p></div>
             <Link href="/std/meme-animation" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-slate-950">밈 애니메이션 만들기 ↗</Link>
         </div>
-        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>setVideoMode(e.target.value as typeof videoMode)} className={input}><option value="news_longform">뉴스 URL 롱폼 자동 제작 · 16:9</option><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option><option value="travel_shorts">여행쇼츠 · 9:16</option><option value="foreign_shorts">해외 영상 쇼츠 재편집 · 한국어/일본어</option><option value="political_shorts">정치 뉴스 쇼츠 · 공공영상/자체 그래픽</option></select></label>
+        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>{ setSelectedCategory(null); setVideoMode(e.target.value as typeof videoMode) }} className={input}><option value="news_longform">뉴스 URL 롱폼 자동 제작 · 16:9</option><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option><option value="travel_shorts">여행쇼츠 · 9:16</option><option value="foreign_shorts">해외 영상 쇼츠 재편집 · 한국어/일본어</option><option value="political_shorts">정치 뉴스 쇼츠 · 공공영상/자체 그래픽</option></select></label>
         {videoMode==='travel_shorts'?<TravelShortsStudio headers={headers}/>:news?<NewsLongformStudio headers={headers}/>:political?<PoliticalShortsStudio headers={headers}/>:foreign?<ForeignShortsStudio headers={headers}/>:shopping?<ShoppingShortsStudio headers={headers} locale={locale}/>:<><TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
             const form = topicForm.current
             const url = form?.elements.namedItem('youtube_url') as HTMLInputElement | null
@@ -113,7 +153,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             setNotice(`${ui('참고 영상을 선택했습니다')}: ${video.title}`)
             url?.scrollIntoView({ behavior: 'smooth', block: 'center' })
         }} />
-        <form ref={topicForm} className="rounded-xl border border-white/10 bg-[#191e27] p-5 space-y-5" onSubmit={async event => {
+        <form key={selectedCategory ? selectedCategory.format + selectedCategory.name : videoMode} ref={topicForm} className="rounded-xl border border-white/10 bg-[#191e27] p-5 space-y-5" onSubmit={async event => {
             event.preventDefault(); if (inFlight.current || reading) return
             const form = event.currentTarget
             const data = Object.fromEntries(new FormData(form).entries()); delete data.images
@@ -131,7 +171,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
             try {
                 const res = await fetch('/api/std/topic-submissions', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': submission.current.key }, body })
                 const result = await res.json(); if (!res.ok) throw new Error(result.error)
-                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setVideoMode('longform'); setResourceId(''); submission.current = { key: '', body: '' }
+                form.reset(); setImages([]); setNonverbal(false); setDocumentary(false); setVideoMode('longform'); setSelectedCategory(null); setResourceId(''); submission.current = { key: '', body: '' }
                 setNotice(ui('토픽을 등록했습니다. 승인 대기 중입니다.')); await load()
             } catch (e) { setError(e instanceof Error ? e.message : '등록 실패') }
             finally { inFlight.current = false; setBusy(false) }
@@ -168,7 +208,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                 </div>
                 {images.length > 0 && <div className="flex gap-3 flex-wrap">{images.map((image, i) => <figure key={i}><img src={image.data} alt={image.name} className="h-28 w-28 rounded-lg object-contain bg-black/20" /><figcaption className="max-w-28 truncate mt-1">{image.name}</figcaption></figure>)}</div>}
                 <div className="grid gap-4 sm:grid-cols-3">
-                    {shopping?<input type="hidden" name="category" value="쇼핑 쇼츠"/>:<label>{ui('카테고리 *')}<select name="category" required defaultValue="" className={input} onChange={event=>{
+                    {shopping?<input type="hidden" name="category" value="쇼핑 쇼츠"/>:<label>{ui('카테고리 *')}<select name="category" required defaultValue={selectedCategory?.name || ''} className={input} onChange={event=>{
                         if (['웹툰','무협 웹툰'].includes(event.target.value) && !nonverbal && topicForm.current) {
                             setDocumentary(false)
                             const radio = topicForm.current.querySelector<HTMLInputElement>(`input[name="image_style"][value="${event.target.value==='웹툰'?'webtoon':'wuxia_webtoon'}"]`)
@@ -181,7 +221,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                         const set=(name:string,value:string)=>{const el=form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null;if(el)el.value=value}
                         set('language','ja');set('setting_country',ui('일본'));set('production_mode','standard');set('era_region',ui('현대 일본 · 도쿄 근교 주거지역'))
                         const radio=form.querySelector<HTMLInputElement>('input[value="jp_domestic_watercolor"]');if(radio)radio.checked=true
-                    }}><option value="" disabled>{categories.length ? ui('카테고리를 선택하세요') : ui('카테고리 불러오는 중…')}</option>{categories.map(category => <option key={category.id} value={category.name}>{ui(category.name)}</option>)}</select></label>}
+                    }}><option value="" disabled>{categories.length ? ui('카테고리를 선택하세요') : ui('카테고리 불러오는 중…')}</option>{selectedCategory && !categories.some(c => c.name === selectedCategory.name) && <option value={selectedCategory.name}>{selectedCategory.name}</option>}{categories.map(category => <option key={category.id} value={category.name}>{ui(category.name)}</option>)}</select></label>}
                     {!shorts && <label>{ui('분량 (분)')}<input name="duration_minutes" type="number" required readOnly={documentary} min={1} max={nonverbal ? 10 : 60} defaultValue={15} className={input} /></label>}
                     <label>{ui(nonverbal ? '기획 설명 언어' : '대본 언어')}<select name="language" disabled={documentary} className={input} onChange={event => {
                         if (event.currentTarget.value !== 'ja') return
@@ -193,7 +233,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                     }}><option value="ko">{ui('한국어')}</option><option value="en">{ui('영어')}</option><option value="ja">{ui('일본어')}</option><option value="es">{ui('스페인어')}</option></select></label>
                     <label>{ui('배경 국가 *')}<input name="setting_country" readOnly={documentary} required defaultValue={ui('한국')} maxLength={80} className={input} /></label>
                     <label>{ui('시대·지역 *')}<input name="era_region" required defaultValue={ui('현대 지방 소도시')} maxLength={120} className={input} /></label>
-                    <label>{ui('제작 모드')}<select name="production_mode" disabled={documentary || !!resource} className={input} onChange={event => {
+                    <label>{ui('제작 모드')}<select name="production_mode" defaultValue={webtoon ? 'moving_comic' : 'standard'} disabled={documentary || !!resource} className={input} onChange={event => {
                         const enabled = event.target.value === 'nonverbal_preschool'; setNonverbal(enabled)
                         if (enabled) setDocumentary(false)
                         if (enabled && topicForm.current) {
@@ -211,7 +251,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko' }: { heade
                     <p className="mt-1 text-sm text-gray-400">{ui('원하는 분위기의 썸네일을 선택하세요.')}</p>
                     <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-10">
                         {imageStyles.map(style => <label key={style.key} className="relative cursor-pointer">
-                            <input type="radio" name="image_style" value={style.key} defaultChecked={style.key === 'realistic'} disabled={nonverbal && ['jp_domestic_watercolor','sumi_e_ukiyo_e','jidaigeki_cel','realistic','cinematic','3d'].includes(style.key)} required onChange={() => {
+                            <input type="radio" name="image_style" value={style.key} defaultChecked={style.key === (webtoon ? 'wuxia_webtoon' : 'realistic')} disabled={nonverbal && ['jp_domestic_watercolor','sumi_e_ukiyo_e','jidaigeki_cel','realistic','cinematic','3d'].includes(style.key)} required onChange={() => {
                                 setDocumentary(style.key === 'sumi_e_ukiyo_e')
                                 if (!['jp_domestic_watercolor', 'sumi_e_ukiyo_e', 'jidaigeki_cel'].includes(style.key)) return
                                 const form = topicForm.current
