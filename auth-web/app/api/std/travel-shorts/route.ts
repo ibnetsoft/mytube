@@ -1,3 +1,4 @@
+import {readSelection} from '@/lib/videoCategoryStore'
 import {requireStdUser} from '@/lib/stdWeb'
 import {commerceBody} from '@/lib/stdCommerceIntegration'
 import {commerceSameOrigin} from '@/lib/commerceRequestOrigin'
@@ -30,7 +31,14 @@ async function handle(req:Request){
             }
         }
         if(body.action==='files'&&body.rights===true)return respond({connection_id:await travelConnection(owner)})
-        if(body.action==='start')return respond(await startTravel(owner,body),201)
+        if(body.action==='start'){
+            const selection=body.category_selection
+            if(!selection)return respond(await startTravel(owner,body),201)
+            let notes:string
+            try { notes=(await readSelection(selection,'travel')).notes }
+            catch(e){return respond({error:e instanceof Error?e.message:'여행 설정을 확인하세요.'},400)}
+            return respond(await startTravel(owner,{...body,seconds:selection.length},undefined,{look:selection.style,notes}),201)
+        }
         if(['retry','cancel'].includes(body.action)){
             const {items}=await shoppingProductions(owner,true)
             if(!items.some((r:any)=>r.id===body.id&&r.travel))return respond({error:'내 여행쇼츠 작업을 확인하세요.'},404)

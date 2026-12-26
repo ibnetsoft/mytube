@@ -1,3 +1,4 @@
+import {readSelection} from '@/lib/videoCategoryStore'
 import {NextResponse} from 'next/server'
 import {requireStdUser} from '@/lib/stdWeb'
 import {startShoppingProduction,shoppingProductions,controlShoppingProduction} from '@/lib/stdShoppingProduction'
@@ -20,6 +21,11 @@ export async function POST(req:Request) {
             if(!items.some((r:any)=>r.id===body.id))return NextResponse.json({error:'내 쇼핑쇼츠 작업을 확인하세요.'},{status:404})
             await controlShoppingProduction(auth.requester.email.toLowerCase(),body)
             return NextResponse.json({success:true})
+        }
+        if(body.category_selection) {
+            const selection=body.category_selection
+            const {notes}=await readSelection(selection,'shopping')
+            body.settings={...body.settings,look:selection.style,length_mode:'fixed',target_seconds:selection.length,product_details:[body.settings?.product_details,notes].filter(Boolean).join('\n')}
         }
         return NextResponse.json(await startShoppingProduction(auth.requester.email.toLowerCase(),body),{status:201})
     }catch(e:any){return NextResponse.json({error:e.message||'쇼핑쇼츠 제작 요청을 확인하세요.'},{status:e.status||400})}

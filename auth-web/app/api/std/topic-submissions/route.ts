@@ -1,3 +1,4 @@
+import { readSelection } from '@/lib/videoCategoryStore'
 import { fetchYoutubeSourceDuration } from '@/lib/youtubeSourceDuration'
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
@@ -55,7 +56,18 @@ export async function POST(req: Request) {
             if (size > 2300000) { await reader.cancel(); throw new Error('등록 용량을 초과했습니다.') }
             chunks.push(value)
         }
-        payload = validateTopicSubmission(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const selection = input.category_selection
+        if (selection) {
+            const { category, notes } = await readSelection(selection,'topic')
+            if ((input.output_format?.mode==='shorts') !== (category.format==='shorts') || input.shorts_resource) throw Error('카테고리 형식을 확인하세요.')
+            input.category=category.name
+            input.image_style=selection.style
+            if(category.format==='shorts') input.shorts_production={...input.shorts_production,target_seconds:selection.length}
+            else input.duration_minutes=selection.length
+            payload=validateTopicSubmission(input)
+            payload={...payload,requirements:[payload.requirements,notes].filter(Boolean).join('\n'),category_selection:{ name:category.name,format:category.format,revision:category.revision,style:selection.style,length:selection.length,answers:category.form!.fields.map((field,i)=>({label:field.label,value:selection.answers[i]})) }}
+        } else payload=validateTopicSubmission(input)
     } catch (error) {
         return NextResponse.json({ error: error instanceof Error ? error.message : '입력을 확인하세요.' }, { status: 400 })
     }

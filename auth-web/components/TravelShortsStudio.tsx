@@ -1,4 +1,5 @@
 'use client'
+import type {CategorySelection} from '@/lib/videoCategories'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {Check,MapPin,Plane,RefreshCw,Youtube} from 'lucide-react'
 import {SOCIAL_STATE_LABELS} from '@/lib/socialPublishing'
@@ -18,9 +19,11 @@ async function read(r:Response){
     if(!r.ok)throw Error(data.error||'요청을 처리하지 못했습니다.')
     return data
 }
-export default function TravelShortsStudio({headers}:{headers:Record<string,string>}){
+export default function TravelShortsStudio({headers,selection}:{headers:Record<string,string>;selection?:CategorySelection}){
     const [url,setUrl]=useState(''),[draft,setDraft]=useState<Draft|null>(null),[selected,setSelected]=useState<string[]>([])
-    const [files,setFiles]=useState<File[]>([]),[rights,setRights]=useState(false),[seconds,setSeconds]=useState(30)
+    const [files,setFiles]=useState<File[]>([]),[rights,setRights]=useState(false),[localSeconds,setSeconds]=useState(30)
+    const seconds=selection?.length ?? localSeconds
+    const quickSeconds=selection?.length ?? 30
     const [channel,setChannel]=useState<Channel|null>(null),[upload,setUpload]=useState('')
     const [items,setItems]=useState<Run[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('')
     const request=useRef({id:'',key:''}),lock=useRef(false),sequence=useRef(0)
@@ -63,7 +66,7 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
                 photos.push({uploaded:true,sha256:photo.sha256,mime_type:photo.mime_type})
             }
         }
-        const body={action:'start',url:source.url,name:source.name,description:source.description,photos,seconds:quick?30:seconds,rights:!!quick||rights,confirmed:true,youtube:!quick&&uploading?channel!.target:null}
+        const body={action:'start',category_selection:selection,url:source.url,name:source.name,description:source.description,photos,seconds:quick?quickSeconds:seconds,rights:!!quick||rights,confirmed:true,youtube:!quick&&uploading?channel!.target:null}
         const key=JSON.stringify(body)
         if(request.current.key!==key)request.current={key,id:crypto.randomUUID()}
         await post({...body,id:request.current.id})
@@ -83,7 +86,7 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
             if(quick){
                 setSeconds(30)
                 if(!d.name.trim()||!d.description.trim()||!d.photos.length||d.warning)throw Error('자동으로 확인하지 못한 상품 정보가 있습니다. 아래에서 보완해 주세요.')
-                setBusy('사진 저장 및 30초 여행쇼츠 제작 요청 중')
+                setBusy('사진 저장 및 여행쇼츠 제작 요청 중')
                 await start(d)
             }
         })}}>
@@ -94,10 +97,10 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
             </div>
             <p className="text-xs text-gray-400">단축 링크는 상세 페이지를 연 뒤 주소를 복사하세요. 날짜와 추적 매개변수는 제외됩니다.</p>
             <div className="rounded-xl bg-teal-300/5 p-4 text-sm leading-6">
-                <strong className="text-teal-200">30초 여행 브이로그 · 9:16 세로 MP4</strong>
-                <p>이름을 숨긴 호기심 대본 → 원본 사진 기반 Flow 영상 5컷 → 유니의 한국어 여성 내레이션 · 자막 · 배경음악</p>
+                <strong className="text-teal-200">{quickSeconds}초 여행 브이로그 · 9:16 세로 MP4</strong>
+                <p>이름을 숨긴 호기심 대본 → 원본 사진 기반 Flow 영상 {Math.ceil(quickSeconds/6)}컷 → 유니의 한국어 여성 내레이션 · 자막 · 배경음악</p>
                 <p className="mt-2 text-xs text-gray-300">상품 사진 사용 권한이 있는 경우에만 시작하세요. Flow와 음성 생성 크레딧을 사용합니다. 자동 제작은 MP4만 저장하며 유튜브에 게시하지 않습니다.</p>
-                <button type="submit" id="travel-quick" disabled={!!busy||!url.trim()} className={button+' mt-3 w-full'}>사진 사용 권한 확인 및 30초 자동 제작</button>
+                <button type="submit" id="travel-quick" disabled={!!busy||!url.trim()} className={button+' mt-3 w-full'}>사진 사용 권한 확인 및 {quickSeconds}초 자동 제작</button>
             </div>
         </form>
         {draft&&<form onSubmit={e=>{e.preventDefault();void run('원본 저장 및 제작 요청 중',start)}}>
@@ -121,7 +124,7 @@ export default function TravelShortsStudio({headers}:{headers:Record<string,stri
                 <label className="block text-sm text-gray-300">내 사진 추가 · 각 4MB 이하, 짧은 변 256px 이상
                     <input className="mt-2 block w-full text-xs" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>setFiles(Array.from(e.target.files||[]))}/>
                 </label>
-                <div className="flex flex-wrap items-center gap-2 text-sm">목표 길이
+                <div className={selection ? 'hidden' : 'flex flex-wrap items-center gap-2 text-sm'}>목표 길이
                     {[15,30,45].map(n=><button key={n} type="button" aria-pressed={seconds===n} className={'rounded-lg border px-4 py-2 '+(seconds===n?'border-teal-300 text-teal-200':'border-white/15')} onClick={()=>setSeconds(n)}>{n}초</button>)}
                 </div>
                 <p className="text-sm leading-6 text-gray-300">한국어 여행 소개 · 한국 시청자 · 현대 · 단편 1편 · 1080×1920<br/>원본 사진 기반 Flow 영상 {Math.ceil(seconds/6)}컷 · 유니 여성 음성 · 자막 · 오리지널 배경음악 (생성 크레딧 사용)<br/>대본과 내레이션, 자막, 커버를 만들고 MP4로 저장합니다. 가격과 예약 가능 여부는 안내하지 않습니다.</p>
