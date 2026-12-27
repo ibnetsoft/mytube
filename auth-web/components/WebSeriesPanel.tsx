@@ -1,5 +1,6 @@
 'use client'
 import {useState,useEffect,useCallback} from 'react'
+import StudioMcpLink from './StudioMcpLink'
 import VideoCategoryInputs from './VideoCategoryInputs'
 import type {CategorySelection,VideoCategory} from '@/lib/videoCategories'
 import type {Schedule} from '@/lib/webSeriesStore'
@@ -33,6 +34,7 @@ export default function WebSeriesPanel({request=fetch,headers,editable}:{request
     return <section className="space-y-4 rounded-2xl border border-teal-400/25 bg-slate-900 p-6">
         <h2 className="text-xl font-bold">웹 자동 제작 · 유튜브 예약</h2>
         {state&&<><p className="text-sm text-slate-300">제작 시각에 서버가 영상을 만들고 연결한 채널에 업로드합니다. 모든 시각은 한국 시간입니다. 유튜브에 이미 등록한 영상은 유튜브 스튜디오에서 관리하세요.</p>
+        {editable&&<StudioMcpLink request={request} headers={headers}/>}
         {state.schedules.map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 p-3">
             <div><b>{s.category}</b> · {s.enabled?'켜짐':'꺼짐'}<div className="text-sm text-slate-300">{s.next?'다음 제작 '+new Date(s.next).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'예약 중지'} · {s.publication?(s.days?'다음 날 ':'당일 ')+s.publication+' 공개':'완성 후 공개'}</div></div>
             <div className="flex gap-3"><button type="button" disabled={busy||!editable} onClick={()=>{const c=state.categories.find(c=>c.name===s.category&&c.format===s.format);if(c)select(c)}}>편집</button>{s.enabled&&<button type="button" disabled={busy||!editable} onClick={()=>void save({...s,enabled:false,pause:true})}>중지</button>}</div></div>)}

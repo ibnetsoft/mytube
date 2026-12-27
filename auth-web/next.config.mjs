@@ -67,6 +67,14 @@ const nextConfig = {
         // 빌드 시 린트 에러를 무시합니다 (배포 테스트용)
         ignoreDuringBuilds: true,
     },
+    async headers() {
+        return [{source:'/oauth/authorize',headers:[
+            {key:'Content-Security-Policy',value:"frame-ancestors 'none'"},
+            {key:'X-Frame-Options',value:'DENY'},
+            {key:'Referrer-Policy',value:'no-referrer'},
+            {key:'Cache-Control',value:'private, no-store'}
+        ]}]
+    },
     async redirects() {
         return [
             {

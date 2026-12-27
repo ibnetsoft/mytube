@@ -3,8 +3,9 @@ import {SocialStore} from './socialPublishingStore'
 import {SocialTransport,type SocialRemote} from './socialPublishingTransport'
 import {socialDefaults,type SocialSettings,type SocialSource} from './socialPublishing'
 import {readGcsPublicationRange} from './gcsStorage'
+import {enqueueSeriesDay} from './webSeriesQueue'
 import {dailySlot,koreanDay} from './dailySeriesRun'
-import {scheduleKey,jobKey,decode,encode,dueAt,insert,replace,getRow,dueRows,nextStart,reserved,oldClaimKey,digest,idle,cfgPrefix,jobPrefix, type Row,type Schedule} from './webSeriesStore'
+import {scheduleKey,decode,encode,dueAt,insert,replace,getRow,dueRows,nextStart,reserved,oldClaimKey,digest,idle,cfgPrefix,jobPrefix, type Row,type Schedule} from './webSeriesStore'
 import {outline,makePart,assemble,type Part,type Outline} from './webSeriesMedia'
 
 type Job={schedule:Schedule;day:string;phase:string;publishAt:string|null;attempts:number;detail:string;plan?:Outline;parts:Part[];file?:Awaited<ReturnType<typeof assemble>>;sealed?:string;video?:string}
@@ -18,11 +19,7 @@ export async function dispatch(row:Row,now:Date){
     const s=decode<Schedule>(row)
     if(!s.enabled||dueAt(row)>now.toISOString())return
     const day=koreanDay(now),slot=dailySlot(s,day)
-    if(+slot.start<=+now){
-        const key=jobKey(s,day)
-        const job:Job={schedule:s,day,phase:'대기',publishAt:slot.publishAt,attempts:0,parts:[],detail:''}
-        await insert(key,encode(now.toISOString(),job))
-    }
+    if(+slot.start<=+now)await enqueueSeriesDay(s,now)
     // Insert first. Concurrent ticks and a crash before advancing share the same day key.
     await replace(row,encode(nextStart(s.production,now),s))
 }

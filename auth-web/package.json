@@ -13,6 +13,7 @@
   "dependencies": {
     "@google-cloud/storage": "^8.2.0",
     "@google/genai": "^2.8.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@sparticuz/chromium": "158.0.1",
     "@supabase/auth-ui-react": "^0.4.7",
     "@supabase/auth-ui-shared": "^0.1.8",
@@ -39,7 +40,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "sharp": "^0.35.5",
-    "yauzl": "3.4.0"
+    "yauzl": "3.4.0",
+    "zod": "4.1.11"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
