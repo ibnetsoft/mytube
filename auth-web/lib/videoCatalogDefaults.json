@@ -99,7 +99,7 @@
     "name": "드라마·영화 리뷰",
     "format": "longform",
     "asset": "screen-review",
-    "summary": "작품명으로 스틸과 예고편을 찾아 대본에 맞게 편집",
+    "summary": "작품명으로 대본·내레이션·자막까지 자동 제작",
     "form": {
       "styles": ["mixed", "stills", "trailers"],
       "lengths": [2, 5, 10],

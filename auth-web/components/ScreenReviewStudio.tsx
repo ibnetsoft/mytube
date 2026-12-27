@@ -1,5 +1,6 @@
 'use client'
 
+import ScreenReviewProduction from './ScreenReviewProduction'
 import {useEffect,useRef,useState} from 'react'
 import type {CategorySelection} from '@/lib/videoCategories'
 import {arrange,editList,validCut,type ReviewAsset,type ReviewCollection,type ReviewCut} from '@/lib/screenReview'
@@ -155,10 +156,11 @@ export default function ScreenReviewStudio({headers,selection}:{headers:Record<s
             <label className="block font-semibold" htmlFor="review-title">작품 제목</label>
             <div className="flex flex-wrap gap-3">
                 <input id="review-title" className={input+' min-w-48 flex-1'} value={title} maxLength={100} placeholder="예) 폭싹 속았수다" onChange={e=>{setTitle(e.target.value);setRefs([])}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&title.trim()){e.preventDefault();search()}}}/>
-                <button className={primary} disabled={!title.trim()} onClick={search}>자료 수집 및 가편집</button>
+                <button className={button} disabled={!title.trim()} onClick={search}>자료 수집 및 가편집</button>
             </div>
-            <p className="text-xs leading-5 text-gray-400">넷플릭스 공개 작품 페이지에서 스틸과 예고편을 찾습니다. 대본이 없으면 선택한 길이로 먼저 배치합니다. 다시 검색하면 기존 컷을 새로 구성합니다.</p>
-            <details><summary className="cursor-pointer text-sm text-teal-200">리뷰 대본 연결 · 선택 {script && ' · '+script.length+'자'}</summary>
+            <p className="text-xs leading-5 text-gray-400">넷플릭스 · 디즈니+ · 프라임 비디오 등에서 작품을 찾습니다. 수동 가편집을 다시 시작하면 기존 컷이 교체됩니다.</p>
+            <ScreenReviewProduction title={title} selection={selection} headers={headers} run={run} status={setBusy}/>
+            <details><summary className="cursor-pointer text-sm text-teal-200">수동 편집용 대본 연결 · 선택 {script && ' · '+script.length+'자'}</summary>
                 <div className="mt-4 space-y-3">
                     <button className={button} onClick={()=>void run('프로젝트 목록 조회 중',async signal=>setProjects((await get('/api/std/projects',signal)).projects))}>AIR Studio 대본 불러오기</button>
                     {projects && <select className={input} aria-label="대본 프로젝트" value="" onChange={e=>{
@@ -203,7 +205,7 @@ export default function ScreenReviewStudio({headers,selection}:{headers:Record<s
                     <p className="text-sm text-gray-400">이미지 {assets.length-videos}개 · 영상 {videos}개 · {cuts.length}컷 · {clock(duration)}</p></div>
                 <button className={button} onClick={()=>void run('배치 중',async()=>apply(collection))}>대본과 설정으로 다시 배치</button>
             </div>
-            {collection.source && <a href={collection.source} target="_blank" rel="noreferrer" className="block text-sm text-teal-200 underline">넷플릭스 작품 정보와 출처 확인 ↗</a>}
+            {collection.source && <a href={collection.source} target="_blank" rel="noreferrer" className="block text-sm text-teal-200 underline">작품 정보와 출처 확인 ↗</a>}
             {applied!==signature && <p className="text-amber-300">변경한 설정이나 대본을 적용하려면 다시 배치하세요. 직접 편집한 컷도 교체됩니다.</p>}
             {(!videos||!assets.some(a=>a.kind==='image')||cuts.some(c=>c.reason==='스틸 재사용')||(!script && duration<selection.length*60))&&
                 <p className="text-sm text-amber-200">자료가 한정되어 일부 화면이 반복되거나 목표보다 짧을 수 있습니다. 직접 자료를 추가하거나 구간을 조절하세요.</p>}
@@ -248,7 +250,7 @@ export default function ScreenReviewStudio({headers,selection}:{headers:Record<s
                 <p className="text-xs leading-5 text-gray-400">공개 자료도 재사용 허락이 필요할 수 있습니다. 출처가 표시된 무음 영상으로 저장합니다. 작업은 이 탭에서만 유지됩니다.</p>
                 {invalid&&<p role="alert">컷 길이(1~15초)와 영상 끝 시간을 확인하세요.</p>}
                 <div className="flex flex-wrap gap-3">
-                    <button disabled={invalid||!rights} className={primary} onClick={exportVideo}>영상 저장 · 720p</button>
+                    <button disabled={invalid||!rights} className={primary} onClick={exportVideo}>무음 영상 저장 · 1080p</button>
                     <button className={button} disabled={invalid} onClick={()=>download(new Blob([JSON.stringify(editList(name,assets,cuts),null,2)],{type:'application/json'}),filename+'.json')}>편집표와 출처 저장</button>
                 </div>
             </div>

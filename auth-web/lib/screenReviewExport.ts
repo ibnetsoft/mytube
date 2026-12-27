@@ -1,20 +1,32 @@
 import {validCut,type ReviewAsset,type ReviewCut} from './screenReview'
-import {Input,ALL_FORMATS,UrlSource,CanvasSink,CanvasSource,Output,Mp4OutputFormat,WebMOutputFormat,BufferTarget,canEncodeVideo} from 'mediabunny'
+import type {NarratedReview} from './screenReviewNarration'
+import {canEncodeAudio,AudioBufferSource,Input,ALL_FORMATS,UrlSource,CanvasSink,CanvasSource,Output,Mp4OutputFormat,WebMOutputFormat,BufferTarget,canEncodeVideo} from 'mediabunny'
 
-export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],captions:boolean,signal:AbortSignal,progress:(value:number)=>void) {
-    if (!cuts.length || cuts.some(c=>!validCut(c,assets[c.asset]))) throw Error('구간을 확인하세요.')
-    const mp4=await canEncodeVideo('avc')
-    if (!mp4 && !await canEncodeVideo('vp9')) throw Error('영상 출력은 최신 Chrome 또는 Edge에서 열어 주세요.')
+export async function reviewFormat(withVoice:boolean) {
+    const mp4=await canEncodeVideo('avc') && (!withVoice || await canEncodeAudio('aac'))
+    if(!mp4 && (!await canEncodeVideo('vp9') || (withVoice && !await canEncodeAudio('opus'))))
+        throw Error('영상과 음성 출력은 최신 Chrome 또는 Edge에서 열어 주세요.')
+    return mp4
+}
+
+export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],captions:boolean,signal:AbortSignal,progress:(value:number)=>void,narration?:NarratedReview) {
+    if (!cuts.length || cuts.some(c=>!validCut(c,assets[c.asset],!!narration))) throw Error('구간을 확인하세요.')
+    const mp4=await reviewFormat(!!narration)
     const canvas=document.createElement('canvas')
-    canvas.width=1280
-    canvas.height=720
+    canvas.width=1920
+    canvas.height=1080
     const ctx=canvas.getContext('2d')!
+    ctx.scale(1.5,1.5)
     const target=new BufferTarget()
     const output=new Output({format:mp4?new Mp4OutputFormat({fastStart:'in-memory'}):new WebMOutputFormat(),target})
-    const track=new CanvasSource(canvas,{codec:mp4?'avc':'vp9',bitrate:3000000})
-    const fps=24, total=cuts.reduce((s,c)=>s+c.seconds*fps,0)
+    const track=new CanvasSource(canvas,{codec:mp4?'avc':'vp9',bitrate:5500000})
+    const fps=24, total=cuts.reduce((s,c)=>s+Math.round(c.seconds*fps),0)
     output.addVideoTrack(track,{frameRate:fps})
-    let frame=0
+    const audio=narration ? new AudioBufferSource({codec:mp4?'aac':'opus',bitrate:160000}) : null
+    if(audio) output.addAudioTrack(audio)
+    if(narration && total!==Math.ceil(narration.voice.duration*fps))throw Error('내레이션과 화면 길이가 일치하지 않습니다.')
+    let frame=0, captionIndex=0
+    let audioDone:Promise<void>|undefined, audioError:unknown
     const pictures=new Map<string,ImageBitmap>()
     const streams=new Map<string,{input:Input;sink:CanvasSink;first:number;end:number}>()
     function dispose() {
@@ -23,38 +35,59 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
     }
     signal.addEventListener('abort',dispose)
     try {
+        signal.throwIfAborted()
         await output.start()
+        if (audio && narration) audioDone=audio.add(narration.voice).then(()=>audio.close()).catch(e=>{audioError=e})
         for (const [index,c] of cuts.entries()) {
             signal.throwIfAborted()
             const a=assets[c.asset]
             const draw=async (source:ImageBitmap|HTMLCanvasElement|OffscreenCanvas,frames:number)=>{
                 signal.throwIfAborted()
-                const scale=Math.min(1280/source.width,720/source.height)
-                const w=source.width*scale,h=source.height*scale
-                ctx.fillStyle='#080b10'
-                ctx.fillRect(0,0,1280,720)
-                ctx.drawImage(source,(1280-w)/2,(720-h)/2,w,h)
-                ctx.textAlign='right'
-                ctx.font='18px sans-serif'
-                ctx.fillStyle='rgba(0,0,0,.68)'
-                ctx.fillRect(1266-Math.min(900,ctx.measureText(a.credit).width)-16,678,Math.min(900,ctx.measureText(a.credit).width)+16,30)
-                ctx.fillStyle='white'
-                ctx.fillText(a.credit,1258,700,900)
-                if (captions && c.text) {
-                    ctx.font='bold 34px sans-serif'
-                    ctx.textAlign='center'
-                    const lines=Array.from(c.text).join('').match(/.{1,29}/gu)||[]
-                    lines.forEach((line,i)=>{
-                        const y=633-(lines.length-1-i)*52
-                        const width=Math.min(1150,ctx.measureText(line).width)+40
-                        ctx.fillStyle='rgba(0,0,0,.75)'
-                        ctx.fillRect(640-width/2,y-37,width,50)
-                        ctx.fillStyle='white'
-                        ctx.fillText(line,640,y,1150)
-                    })
-                }
                 for(let i=0;i<frames;i++) {
                     signal.throwIfAborted()
+                    if(audioError)throw audioError
+                    const time=frame/fps
+                    let subtitle=c.text
+                    if (narration) {
+                        const cues=narration.captions
+                        while(captionIndex+1<cues.length && cues[captionIndex+1].start<=time)captionIndex++
+                        const cue=cues[captionIndex]
+                        subtitle=cue && cue.start<=time && time<cue.end ? cue.text : ''
+                    }
+                    if(i===0 || narration) {
+                        const scale=Math.min(1280/source.width,720/source.height)
+                        // Brief push on selected landscape stills only. Keep captions and credits fixed.
+                        const t=Math.min(1,Math.max(0,(i/fps-.35)/1.6))
+                        const accent=narration && a.kind==='image' && source.width>source.height && index%3===1
+                        const zoom=accent?1+.045*t*t*(3-2*t):1
+                        const w=source.width*scale*zoom,h=source.height*scale*zoom
+                        ctx.fillStyle='#080b10'
+                        ctx.fillRect(0,0,1280,720)
+                        ctx.drawImage(source,(1280-w)/2,(720-h)/2,w,h)
+                        ctx.textAlign='right'
+                        ctx.font='18px sans-serif'
+                        ctx.fillStyle='rgba(0,0,0,.68)'
+                        ctx.fillRect(1266-Math.min(900,ctx.measureText(a.credit).width)-16,678,Math.min(900,ctx.measureText(a.credit).width)+16,30)
+                        ctx.fillStyle='white'
+                        ctx.fillText(a.credit,1258,700,900)
+                        if (captions && subtitle) {
+                            ctx.font='bold 34px sans-serif'
+                            ctx.textAlign='center'
+                            const letters=Array.from(subtitle)
+                            const mid=Math.ceil(letters.length/2)
+                            const split=letters.reduce((best,ch,j)=>ch===' ' && Math.abs(j-mid)<Math.abs(best-mid)?j:best,0)
+                            const at=split && Math.abs(split-mid)<=5?split:mid
+                            const lines=letters.length>29?[letters.slice(0,at).join('').trim(),letters.slice(at).join('').trim()]:[subtitle]
+                            lines.forEach((line,i)=>{
+                                const y=633-(lines.length-1-i)*52
+                                const width=Math.min(1150,ctx.measureText(line).width)+40
+                                ctx.fillStyle='rgba(0,0,0,.75)'
+                                ctx.fillRect(640-width/2,y-37,width,50)
+                                ctx.fillStyle='white'
+                                ctx.fillText(line,640,y,1150)
+                            })
+                        }
+                    }
                     await track.add(frame/fps,1/fps)
                     if (++frame%12===0) progress(Math.floor(frame/total*100))
                 }
@@ -69,7 +102,7 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
                         if (pictures.size>=24) {const key=pictures.keys().next().value!;pictures.get(key)?.close();pictures.delete(key)}
                         pictures.set(a.url,image)
                     }
-                    await draw(image,c.seconds*fps)
+                    await draw(image,Math.round(c.seconds*fps))
                 } else {
                     let stream=streams.get(a.url)
                     if (!stream) {
@@ -86,7 +119,7 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
                         finally { signal.removeEventListener('abort',cancel) }
                     }
                     if (c.start+c.seconds>stream.end+0.05) throw Error()
-                    const times=Array.from({length:c.seconds*fps},(_,i)=>Math.max(stream.first,c.start+i/fps))
+                    const times=Array.from({length:Math.round(c.seconds*fps)},(_,i)=>Math.max(stream.first,c.start+i/fps))
                     for await (const sample of stream.sink.canvasesAtTimestamps(times)) {
                         if (!sample) throw Error()
                         await draw(sample.canvas,1)
@@ -99,8 +132,11 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
         }
         if (frame!==total) throw Error('편집 길이를 확인하세요.')
         track.close()
+        await audioDone
+        if (audioError) throw Error('내레이션을 영상에 넣지 못했습니다.')
+        signal.throwIfAborted()
         await output.finalize()
         return new Blob([target.buffer!],{type:mp4?'video/mp4':'video/webm'})
-    } catch(e) {await output.cancel().catch(()=>{}); throw e}
+    } catch(e) {await output.cancel().catch(()=>{}); await audioDone; throw e}
     finally {signal.removeEventListener('abort',dispose);dispose()}
 }

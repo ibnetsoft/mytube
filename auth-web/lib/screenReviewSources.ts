@@ -1,5 +1,5 @@
 import { load } from 'cheerio'
-import type { ReviewAsset } from './screenReview'
+import type { ReviewAsset, ReviewCollection } from './screenReview'
 
 export function cleanTitle(value: unknown) {
     if (typeof value !== 'string' || /[\x00-\x1f]/.test(value)) return ''
@@ -9,10 +9,15 @@ export function cleanTitle(value: unknown) {
 
 const key = (s:string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
 const service = 'https://www.netflix.com'
-const agent = 'AIRStudioMediaReview/1.0 (+https://mytube-ashy-seven.vercel.app)'
-async function read(url:string, signal:AbortSignal) {
+const agent = 'AIRStudioMediaReview/1.0 (+https://studio.airing.work)'
+async function read(url:string, signal:AbortSignal, redirects=2):Promise<string> {
     // Requests are built here only from a title path or numeric IDs. Never follow page-supplied URLs.
-    const res = await fetch(url, {headers:{'User-Agent':agent},redirect:'error',cache:'no-store',signal})
+    const res = await fetch(url, {headers:{'User-Agent':agent},redirect:'manual',cache:'no-store',signal})
+    if (res.status>=300 && res.status<400 && redirects && res.headers.has('location')) {
+        const next=new URL(res.headers.get('location')!,url)
+        if (next.origin===new URL(url).origin && !next.username && !next.password)
+            return read(next.href,signal,redirects-1)
+    }
     if (!res.ok || !res.body) return ''
     const reader = res.body.getReader(), decoder = new TextDecoder()
     let total = 0, html = ''
@@ -86,14 +91,70 @@ export function parseNetflix(html:string, id:string, titles:string[]) {
     return {name,source,summary,assets}
 }
 
-export async function collectReview(title:string, signal:AbortSignal) {
+type Platform='disney'|'prime'|'tmdb'
+const providers={
+    disney:{label:'Disney+',media:/^https:\/\/disney\.images\.edge\.bamgrid\.com\/ripcut-delivery\//},
+    prime:{label:'Prime Video',media:/^https:\/\/m\.media-amazon\.com\/images\/S\/pv-target-images\//},
+    tmdb:{label:'TMDB',media:/^https:\/\/media\.themoviedb\.org\/t\/p\//}
+}
+export function parsePlatform(html:string,source:string,titles:string[],platform:Platform):ReviewCollection|undefined {
+    const $=load(html), provider=providers[platform]
+    const pageTitle=$('title').text().replace(/^(?:Prime Video|프라임 비디오):\s*/i,'').replace(/\s*-\s*(?:시즌|Season)\s*\d+.*$/i,'')
+    const names=platform==='tmdb' ? [$('h2 a').first().text()] :
+        [$('h1').first().text(),$('h1 img').first().attr('alt'),pageTitle.split('|')[0]]
+    const name=names.find(n=>n && titles.some(t=>key(t)===key(n)))?.trim()
+    if (!name) return
+    const summary=($('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content') ||
+        $('[data-testid="dp-atf-synopsis"]').first().text()).trim().slice(0,650)
+    const assets:ReviewAsset[]=[]
+    const seen=new Set<string>()
+    function image(raw:string|undefined,label:string,description:string) {
+        if(!raw || raw.length>2048 || !provider.media.test(raw) || assets.length>=36)return
+        let url=raw
+        if (platform==='tmdb') url=raw.replace(/\/t\/p\/[^/]+\//,'/t/p/w1280/')
+        const identity=url.split('?')[0].split('._')[0]
+        if(seen.has(identity))return
+        seen.add(identity)
+        assets.push({kind:'image',url,label:label.slice(0,80),description:description.slice(0,450),source,credit:provider.label+' · '+name,duration:0,poster:''})
+    }
+    image($('meta[property="og:image"]').attr('content'),'대표 이미지',summary)
+    if(platform==='disney') {
+        $('img').each((_,el)=>{
+            const alt=$(el).attr('alt')||''
+            if (/^thumbnail - (시즌|season|episode|\d+회)/i.test(alt))
+                image($(el).attr('src'),alt.replace(/^thumbnail - /i,''),$(el).closest('button').text())
+        })
+    } else if(platform==='prime') {
+        $('[data-testid="episode-list-item"]').each((_,el)=>{
+            const card=$(el)
+            image(card.find('[data-testid="episode-image"] img').first().attr('src'),card.find('h3').first().text(),card.find('[data-testid^="synopsis-"]').first().text())
+        })
+    } else {
+        $('.media_panel img.backdrop').each((_,el)=>image($(el).attr('src'),'작품 스틸',summary))
+    }
+    if (assets.length) return {name,source,summary,assets}
+}
+
+export async function collectReview(title:string,signal:AbortSignal):Promise<ReviewCollection> {
     const ko=/[가-힣]/.test(title)
     const base=title.replace(/\s*\((?:\d{4}년? )?(?:영화|드라마|film|TV series)\)$/i,'')
     const path=title.replace(/ /g,'_')
-    const pages=base!==title ? [path] : ko ? [path,path+'_(영화)',path+'_(드라마)'] : [path,path+'_(film)',path+'_(TV_series)']
+    const pages=base!==title ? [path] : ko ? [path,path+'_(드라마)',path+'_(영화)'] : [path,path+'_(TV_series)',path+'_(film)']
     const safeRead=(url:string)=>read(url,AbortSignal.any([signal,AbortSignal.timeout(8500)])).catch(()=>'')
     const attempted=new Set<string>()
-    let connected=false
+    let connected=false, primeSearched=false
+    async function searchPrime(names:string[]) {
+        primeSearched=true
+        const query=new URLSearchParams({phrase:base,language:ko?'ko_KR':'en_US'})
+        const html=await safeRead('https://www.primevideo.com/search?'+query)
+        if(!html)return
+        const $=load(html)
+        for(const link of $('a[href*="/detail/"]').toArray()) {
+            if(!names.some(n=>key(n)===key($(link).text())))continue
+            const id=$(link).attr('href')?.match(/\/detail\/([A-Z0-9]{10,30})\b/)?.[1]
+            if(id) return 'https://www.primevideo.com/detail/'+id+'?language='+(ko?'ko_KR':'en_US')
+        }
+    }
     for (const page of pages) {
         signal.throwIfAborted()
         const html=await safeRead('https://'+(ko?'ko':'en')+'.wikipedia.org/wiki/'+encodeURIComponent(page))
@@ -101,26 +162,59 @@ export async function collectReview(title:string, signal:AbortSignal) {
         connected=true
         const {ids,entity}=titleLinks(html)
         const names=[base]
-        if (entity && (!ids.length || !ko)) {
+        const choices=new Map<string,Platform|'netflix'>()
+        function links(text:string) {
+            const prime=text.match(/primevideo\.com\/(?:[a-z-]+\/)?detail\/(?:[\w-]+\/)?([A-Z0-9]{10,30})\b/)?.[1]
+            if(prime) choices.set('https://www.primevideo.com/detail/'+prime+'?language=ko_KR','prime')
+            const disney=text.match(/disneyplus\.com\/(?:[a-z-]+\/)?browse\/(entity-[\da-f-]{36})/i)?.[1]
+            if(disney) choices.set('https://www.disneyplus.com/ko-kr/browse/'+disney,'disney')
+        }
+        links(html)
+        let tmdb=''
+        if(entity) {
             const json=await safeRead('https://www.wikidata.org/wiki/Special:EntityData/'+entity+'.json')
-            if (json) {
+            if(json) {
                 try {
                     const item=JSON.parse(json).entities[entity]
                     const aliases=[item.labels.ko?.value,item.labels.en?.value].filter(Boolean)
                     if (aliases.some(n=>key(n)===key(base))) {
                         names.push(...aliases)
-                        const id=item.claims.P1874?.[0]?.mainsnak?.datavalue?.value
-                        if (/^\d{6,10}$/.test(id)) ids.unshift(id)
+                        const claim=(p:string)=>String(item.claims[p]?.[0]?.mainsnak?.datavalue?.value||'')
+                        if (/^\d{6,10}$/.test(claim('P1874'))) ids.unshift(claim('P1874'))
+                        links(claim('P856'))
+                        if(/^entity-[\da-f-]{36}$/i.test(claim('P13902')))links('disneyplus.com/browse/'+claim('P13902'))
+                        if(/^\d+$/.test(claim('P4983')))tmdb='tv/'+claim('P4983')
+                        if(/^\d+$/.test(claim('P4947')))tmdb='movie/'+claim('P4947')
                     }
                 } catch {}
             }
         }
-        for (const id of ids.slice(0,2)) {
-            if (attempted.has(id) || attempted.size>=4) continue
-            attempted.add(id)
-            const doc=await safeRead(service+'/kr/title/'+id)
-            const result=doc && parseNetflix(doc,id,names)
-            if (result) return result
+        for (const id of ids.slice(0,2)) choices.set(service+'/kr/title/'+id,'netflix')
+        if(!primeSearched && !choices.size) {
+            const prime=await searchPrime(names)
+            if(prime)choices.set(prime,'prime')
+        }
+        if (tmdb) choices.set('https://www.themoviedb.org/'+tmdb+'?language=ko-KR','tmdb')
+        let found:ReviewCollection|undefined
+        for (const [url,platform] of choices) {
+            if (attempted.has(url) || attempted.size>=7) continue
+            if (found && found.assets.length>=3 && platform==='tmdb') break
+            attempted.add(url)
+            const doc=await safeRead(url)
+            if (!doc) continue
+            const result=platform==='netflix'?parseNetflix(doc,url.split('/').pop()!,names):parsePlatform(doc,url,names,platform)
+            if (!result) continue
+            if (!found) found=result
+            else found.assets.push(...result.assets)
+            if (found.assets.some(a=>a.kind==='video') && found.assets.length>=3) break
+        }
+        if (found) return found
+    }
+    if (!primeSearched) {
+        const prime=await searchPrime([base])
+        if(prime) {
+            const result=parsePlatform(await safeRead(prime),prime,[base],'prime')
+            if(result)return result
         }
     }
     throw Error(!connected ? '작품 정보에 연결하지 못했습니다. 제목이나 연결 상태를 확인하세요.' :

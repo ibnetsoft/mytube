@@ -137,7 +137,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
     const japanese=selectedCategory?.name==='일본 중장년 반전극'
     return <section lang={locale} className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-8 select-text">
         <button type="button" className="text-sm text-teal-200" onClick={()=>{setShowSettings(false);setSelectedCategory(null);setSelection(undefined)}}>← 카테고리 목록</button>
-        <div><h1 className="text-2xl font-semibold">{selectedCategory?selectedCategory.name:news?'뉴스 URL 롱폼':political?'정치 뉴스 쇼츠':foreign?'해외 영상 쇼츠 재편집':ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{review?'작품 제목으로 공개 스틸과 예고편을 찾고, 대본 순서에 맞춰 편집하세요.':news?'뉴스 기사 URL로 가로형 롱폼 영상을 자동 제작합니다.':political?'공식 자료와 허용된 공공영상·자체 그래픽으로 정치 뉴스 쇼츠를 제작합니다.':foreign?'채널·영상 URL과 출력 언어를 선택해 원본 영상으로 쇼츠를 재편집합니다.':ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
+        <div><h1 className="text-2xl font-semibold">{selectedCategory?selectedCategory.name:news?'뉴스 URL 롱폼':political?'정치 뉴스 쇼츠':foreign?'해외 영상 쇼츠 재편집':ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{review?'작품 제목으로 한국어 리뷰 영상을 완성하거나 직접 편집하세요.':news?'뉴스 기사 URL로 가로형 롱폼 영상을 자동 제작합니다.':political?'공식 자료와 허용된 공공영상·자체 그래픽으로 정치 뉴스 쇼츠를 제작합니다.':foreign?'채널·영상 URL과 출력 언어를 선택해 원본 영상으로 쇼츠를 재편집합니다.':ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-red-300">{ui(error)}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-500/10 p-3 text-emerald-300">{notice}</p>}
         {!selectedCategory && <>

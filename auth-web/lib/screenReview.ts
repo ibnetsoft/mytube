@@ -31,9 +31,9 @@ export function scriptBeats(script:string) {
     return result
 }
 
-export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:number):ReviewCut[] {
+export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:number,spoken?:{text:string;seconds:number}[]):ReviewCut[] {
     if (!assets.length) throw Error('먼저 편집할 자료를 추가하세요.')
-    const lines=scriptBeats(script)
+    const lines=spoken?.map(c=>c.text) ?? scriptBeats(script)
     if (lines.length>600) throw Error('대본을 600컷 이내로 나눠 주세요.')
     const cuts:ReviewCut[]=[], used=assets.map(()=>0), cursor:number[]=assets.map(a=>a.duration>12?2:0)
     const tags=assets.map(a=>terms(a.label+' '+a.description))
@@ -41,7 +41,7 @@ export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:
     let elapsed=0
     while (lines.length ? cuts.length<lines.length : elapsed<target && cuts.length<600) {
         const i=cuts.length, text=lines[i]||''
-        const seconds=text ? Math.max(3,Math.min(10,Math.ceil(text.replace(/\s/g,'').length/5))) : Math.min(5,target-elapsed)
+        const seconds=spoken?.[i].seconds ?? (text ? Math.max(3,Math.min(10,Math.ceil(text.replace(/\s/g,'').length/5))) : Math.min(5,target-elapsed))
         const words=terms(text)
         const motion=style==='trailers'?i%4!==3:style==='stills'?i%4===2:i%2===0
         const candidates=assets.map((a,j)=>{
@@ -68,8 +68,8 @@ export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:
     return cuts
 }
 
-export function validCut(c:ReviewCut, a:ReviewAsset) {
-    return !!a && Number.isInteger(c.seconds) && c.seconds>=1 && c.seconds<=15 &&
+export function validCut(c:ReviewCut, a:ReviewAsset, timed=false) {
+    return !!a && (timed ? Math.abs(c.seconds*24-Math.round(c.seconds*24))<1e-6 && c.seconds>0 : Number.isInteger(c.seconds) && c.seconds>=1) && c.seconds<=15 &&
         Number.isFinite(c.start) && c.start>=0 && (a.kind==='video'?c.start+c.seconds<=a.duration:c.start===0)
 }
 

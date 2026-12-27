@@ -71,3 +71,12 @@ export async function deleteServerCache(key: string) {
     memoryCache.delete(key)
     await redisCommand(['DEL', key])
 }
+
+/** Short, atomic admission window for a metered action. No user text in the key or value. */
+export async function claimServerWindow(key:string, ttlSeconds:number) {
+    if (isRedisEnabled()) return (await redisCommand(['SET',key,'1','NX','EX',ttlSeconds]))==='OK'
+    const now=Date.now()
+    if ((memoryCache.get(key)?.expiresAt??0)>now) return false
+    await setServerCache(key,true,ttlSeconds)
+    return true
+}
