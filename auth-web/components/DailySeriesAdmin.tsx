@@ -21,7 +21,8 @@ export default function DailySeriesAdmin({request=fetch, endpoint='/api/admin/da
         const data:Settings = await response.json()
         if (!signal?.aborted) {
             setSettings(data)
-            setId(previous => data.series.some(s=>s.id===previous) ? previous : data.series[0]?.id ?? '')
+            const requested=new URLSearchParams(window.location.search).get('series')
+            setId(previous => data.series.some(s=>s.id===previous) ? previous : data.series.find(s=>s.id===requested)?.id ?? data.series[0]?.id ?? '')
             setDraft(null)
         }
     },[request,endpoint,headers])

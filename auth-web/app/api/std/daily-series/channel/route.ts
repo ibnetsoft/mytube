@@ -4,6 +4,7 @@ import {scheduleScope,delegatedScheduleRequest} from '@/lib/dailySeriesScope'
 import {listSeries} from '@/lib/dailySeriesStore'
 import {seriesDefaults} from '@/lib/dailySeries'
 import {legacySeriesChannel} from '@/lib/legacySeriesChannel'
+import {socialKey} from '@/lib/socialPublishingStore'
 import {SocialOAuth,socialOrigin} from '@/lib/socialPublishingOAuth'
 
 export const dynamic='force-dynamic'
@@ -19,7 +20,12 @@ async function handle(req:Request){
             const selected=schedules.find(s=>s.id===new URL(req.url).searchParams.get('series'))
             if(!selected)return privateJson({error:'예약을 선택하세요.'},400)
             const grant=await legacySeriesChannel(owner,selected.id,selected.channel,true)
-            return privateJson({channels:{[selected.channel]:!!grant}})
+            const row=await oauth.store.get(socialKey(owner,'series_migration','staging'))
+            const migration=row?oauth.store.unpack(row):null
+            const manifest=migration&&await oauth.store.get(migration.manifest)
+            const ledger=manifest?oauth.store.unpack(manifest).ledger as {series:string;day:string;release_day:string;phase:string}[]:[]
+            const existing=ledger.filter(r=>r.series===selected.id&&r.phase==='registered').sort((a,b)=>b.release_day.localeCompare(a.release_day))
+            return privateJson({channels:{[selected.channel]:!!grant},registered:existing.length,lastRelease:existing[0]?.release_day??null})
         }
         const origin=socialOrigin(req)
         if(req.headers.get('origin')!==origin||!req.headers.get('content-type')?.startsWith('application/json'))return privateJson({error:'웹 예약 화면에서 연결하세요.'},403)
