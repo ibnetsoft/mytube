@@ -1,5 +1,5 @@
 import { requireStdUser } from '@/lib/stdWeb'
-import { delegatedScheduleRequest, scheduleScope, templates } from '@/lib/dailySeriesScope'
+import { delegatedScheduleRequest, scheduleScope, seriesKeys, templates } from '@/lib/dailySeriesScope'
 import { privateJson } from '@/lib/dailySeriesHttp'
 import { listSeries } from '@/lib/dailySeriesStore'
 import { dailySlot, koreanDay } from '@/lib/dailySeriesRun'
@@ -12,7 +12,7 @@ export async function POST(req:Request) {
     const auth = await requireStdUser(req)
     if (!auth.ok) return auth.response
     const email = auth.requester.authenticatedEmail
-    if (!email || delegatedScheduleRequest(req) || scheduleScope(email).managed)
+    if (!email || delegatedScheduleRequest(req))
         return privateJson({error:'개인 제작 채팅이 연결된 본인 계정에서 사용하세요.'},403)
     const b = await req.json().catch(()=>null)
     if (!b || !templates.some(t=>t.id===b.id) || typeof b.day!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.day)
@@ -20,8 +20,10 @@ export async function POST(req:Request) {
         || !['claim','before-upload','finish'].includes(b.action)
         || (b.action==='finish' && (typeof b.videoId!=='string' || !/^[A-Za-z0-9_-]{11}$/.test(b.videoId))))
         return privateJson({error:'회차, 실행 ID, 작업 단계를 확인하세요.'},400)
+    const seriesKey = seriesKeys(scheduleScope(email), b.id)
+    if (seriesKey.legacy) return privateJson({error:'기존 제작 PC가 관리하는 예약입니다.'},403)
     try {
-        const key = scheduleScope(email).schedules + b.id + ':run:' + b.day
+        const key = seriesKey.key + ':run:' + b.day
         const table = supabaseAdmin.from('global_settings')
         const {data:row,error} = await table.select('value').eq('key',key).maybeSingle()
         if (error) throw Error()

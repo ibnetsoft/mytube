@@ -1,5 +1,5 @@
 import { controls, validatePublication } from './dailySeries'
-import { delegatedScheduleRequest, scheduleScope, templates } from './dailySeriesScope'
+import { delegatedScheduleRequest, scheduleScope, seriesKeys, templates } from './dailySeriesScope'
 import { listSeries, updateSeries } from './dailySeriesStore'
 
 export const privateHeaders = {'Cache-Control':'private, no-store', Vary:'Authorization, Cookie, X-Impersonate-Email'}
@@ -20,6 +20,10 @@ export async function scheduleRequest(req:Request, email:string | undefined) {
             if (!await updateSeries(email, template.id, body.revision, value)) return privateJson({error:'다른 변경이 먼저 저장됐습니다. 새로고침 후 다시 확인하세요.'}, 409)
         } catch { return privateJson({error:'예약 저장 상태를 다시 조회하세요.'}, 503) }
     }
-    try { return privateJson({series:await listSeries(email), templates, managed:scheduleScope(email).managed}) }
+    try {
+        const scope = scheduleScope(email)
+        const managedIds = templates.filter(t=>seriesKeys(scope,t.id).legacy).map(t=>t.id)
+        return privateJson({series:await listSeries(email), templates, managed:scope.managed, managedIds})
+    }
     catch { return privateJson({error:'예약 조회 실패'}, 503) }
 }

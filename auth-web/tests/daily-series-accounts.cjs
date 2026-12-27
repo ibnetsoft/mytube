@@ -84,7 +84,7 @@ test('same series ID supports independent creation, edits and date claims per ac
         const {POST}=load('app/api/std/daily-series/runs/route.ts')
         const {koreanDay}=load('lib/dailySeriesRun.ts')
         const day=koreanDay(new Date()),attempt=randomUUID()
-        const run=(who,action,token=attempt)=>POST(new Request('https://site.test',{method:'POST',headers:{'test-identity':who},body:JSON.stringify({day,attempt:token,id:'history',action,videoId:'12345678901'})}))
+        const run=(who,action,token=attempt,id='history')=>POST(new Request('https://site.test',{method:'POST',headers:{'test-identity':who},body:JSON.stringify({day,attempt:token,id,action,videoId:'12345678901'})}))
         assert.equal((await run(owner,'claim')).status,403)
         assert.equal((await run(anna,'claim')).status,409)
         assert.equal((await run(ben,'claim')).status,200)
@@ -95,6 +95,22 @@ test('same series ID supports independent creation, edits and date claims per ac
         assert.equal((await run(ben,'before-upload')).status,409)
         assert.equal((await run(ben,'finish')).status,200)
         assert.equal((await run(ben,'finish')).status,200)
+        const review='screen-review'
+        const before=await (await request(owner)).json()
+        assert.ok(before.templates.some(t=>t.id===review))
+        assert.ok(!before.managedIds.includes(review))
+        assert.ok(!before.series.some(s=>s.id===review))
+        const draft={id:review,revision:'initial',enabled:true,production:'00:00',publication:null,days:0,channel:channelA}
+        assert.equal((await request(owner,'PUT',draft)).status,200)
+        assert.equal(await dailyBadges(owner),6)
+        assert.equal(await dailyBadges(ben),1)
+        assert.equal((await run(ben,'claim',attempt,review)).status,409)
+        assert.equal((await run(owner,'claim',attempt,review)).status,200)
+        assert.equal((await run(owner,'claim',randomUUID(),review)).status,409)
+        assert.equal((await request(ben,'PUT',{...draft,channel:channelB})).status,200)
+        assert.equal((await run(ben,'claim',attempt,review)).status,200)
+        assert.equal((await settings(owner)).find(s=>s.id===review).channel,channelA)
+        assert.equal((await settings(ben)).find(s=>s.id===review).channel,channelB)
     } finally { global.fetch=originalFetch }
 })
 test('personal release uses the publication region and handles both US clock changes',()=>{

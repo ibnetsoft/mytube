@@ -6,20 +6,33 @@ const existingOwner = 'ejsh0519@naver.com'
 export function scheduleScope(email: string) {
     const owner = email.trim().toLowerCase()
     if (!owner) throw Error('계정 인증이 필요합니다.')
-    if (owner === existingOwner) return { schedules: schedulePrefix, applied: appliedPrefix, managed: true }
     const account = createHash('sha256').update(owner).digest('hex')
-    return { schedules: 'air_series_personal_v1:' + account + ':', applied: null, managed: false }
+    const personal = 'air_series_personal_v1:' + account + ':'
+    return owner === existingOwner
+        ? { schedules:schedulePrefix, applied:appliedPrefix, managed:true, personal }
+        : { schedules:personal, applied:null, managed:false, personal }
 }
-export const templates = seriesDefaults.map(({id, name, zone, group}) => ({id, name, zone, group}))
+const legacyTemplates = seriesDefaults.map(({id, name, zone, group}) => ({id, name, zone, group}))
+export const templates = [...legacyTemplates, {id:'screen-review', name:'드라마 리뷰 롱폼', zone:'Asia/Seoul', group:'screen-review'}]
+
+export function seriesKeys(scope:ReturnType<typeof scheduleScope>, id:string) {
+    const legacy = scope.managed ? seriesDefaults.find(template => template.id === id) : undefined
+    return {
+        key:(legacy ? scope.schedules : scope.personal) + id,
+        ack:legacy && scope.applied ? scope.applied + id : null,
+        legacy,
+    }
+}
 
 export function seriesFromRows(scope: ReturnType<typeof scheduleScope>, records: {key:string;value:string;updated_at:string}[]): DailySeries[] {
     const rows = new Map(records.map(row => [row.key, row]))
-    return templates.flatMap((template, index) => {
-        const row = rows.get(scope.schedules + template.id)
-        if (!row && !scope.managed) return []
+    return templates.flatMap(template => {
+        const {key, ack, legacy} = seriesKeys(scope, template.id)
+        const row = rows.get(key)
+        if (!row && !legacy) return []
         const revision = row?.updated_at ?? originalRevision
-        const settings = controls(row ? JSON.parse(row.value) : {...seriesDefaults[index], enabled:true})
-        const applied = !!scope.applied && rows.get(scope.applied + template.id)?.value === revision
+        const settings = controls(row ? JSON.parse(row.value) : {...legacy!, enabled:true})
+        const applied = !!ack && rows.get(ack)?.value === revision
         return [{...template, ...settings, revision, applied}]
     })
 }
