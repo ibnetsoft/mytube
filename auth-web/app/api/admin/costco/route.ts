@@ -5,7 +5,7 @@ import {configure,overview} from '@/lib/costcoService'
 import {CatalogError} from '@/lib/costcoCatalog'
 
 export const dynamic='force-dynamic'
-export const maxDuration=60
+export const maxDuration=300
 const headers={'Cache-Control':'private, no-store'}
 export async function GET(req:Request){
     const a=await requireSuperAdmin(req)

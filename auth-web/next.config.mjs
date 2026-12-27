@@ -34,6 +34,7 @@ const nextConfig = {
     experimental: {
         serverComponentsExternalPackages: ['ffmpeg-static','playwright-core','@sparticuz/chromium'],
         outputFileTracingIncludes: {
+            '/api/admin/costco': ['./node_modules/@sparticuz/chromium/bin/*','./node_modules/playwright-core/lib/**/*'],
             '/api/cron/costco': ['./node_modules/@sparticuz/chromium/bin/*','./node_modules/playwright-core/lib/**/*'],
             '/api/std/screen-review/produce': ['./node_modules/ffmpeg-static/ffmpeg','./node_modules/ffmpeg-static/ffmpeg.exe'],
             '/api/cron/web-series': ['./public/fonts/NotoSansJP-Bold.woff','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg','./node_modules/ffmpeg-static/ffmpeg.exe'],

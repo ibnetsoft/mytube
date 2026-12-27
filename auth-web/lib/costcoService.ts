@@ -8,10 +8,11 @@ import {CatalogError} from './costcoCatalog'
 import {collect,compare,lookup,type Access,type Schedule} from './costcoScan'
 import {clearance,estimate,priceQueue,type Book} from './costcoSourcing'
 
+import {manualBook,saveObservations} from './costcoManual'
 import {noAlerts,notify,telegramConfig,type Alerts} from './costcoTelegram'
 import {costcoControlKey as key} from './costcoSchedule'
 const objectPath='commerce/costco/v1/book.json.gz'
-type Control=Schedule & {revision:number; enabled:boolean; mode:'web'|'feed'|'playwright'; alerts?:Alerts; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
+type Control=Schedule & {onePhase?:'catalog'|'pricing';revision:number; enabled:boolean; mode:'web'|'feed'|'playwright'; alerts?:Alerts; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
 const defaults:Control={revision:0,enabled:false,mode:'feed',interval:24,next:0,retry:0,message:'',source:'',
     sealed:'',lease:0,wake:0,stored:false,approvedAt:0}
 const config=(row:DomesticStored|null):Control=>row?JSON.parse(row.value):{...defaults}
@@ -30,9 +31,17 @@ async function load(c:Control):Promise<Book>{
     return JSON.parse(gunzipSync(data,{maxOutputLength:64*1024*1024}).toString())
 }
 export async function configure(input:any,store=new DomesticRecordStore()){
+    if(input.action==='observe')return saveObservations(input,store)
     const row=await store.get(key),c=config(row), now=Date.now()
     if(now<c.lease)throw new CatalogError('작업 중입니다. 잠시 후 저장하세요.')
     if(input.revision!==c.revision)throw new CatalogError('설정이 변경되었습니다. 새로고침하세요.')
+    if(input.action==='once'){
+        if(!row||!c.approvedAt||!c.source)throw new CatalogError('자료 출처와 이용 권한을 먼저 저장하세요.')
+        if(c.enabled)throw new CatalogError('정기 확인을 중지한 뒤 1회 수집을 실행하세요.')
+        if(c.mode==='feed'&&!credentials(c).feed)throw new CatalogError('자료 연결에서 피드 주소를 저장하세요.')
+        if(c.message&&c.wake>now)throw new CatalogError('오류 후 대기 중입니다. 잠시 후 다시 시도하세요.')
+        return tick(store,row,true)
+    }
     if(input.action==='telegram'){
         const access=credentials(c)
         const telegram=telegramConfig(input,access.telegram)
@@ -66,6 +75,7 @@ export async function configure(input:any,store=new DomesticRecordStore()){
             try{await lookup('코스트코',access)}catch(e){throw e instanceof CatalogError?e:new CatalogError('네이버 키 확인 실패')}
         }
         const source=domesticHash(input.mode+':'+(access.feed||''))
+        if(c.source!==source||input.enabled||!input.approved)delete c.onePhase
         if(c.source!==source||!c.enabled||c.interval!==input.interval)c.next=0
         c.approvedAt=input.approved===true?now:0
         Object.assign(c,{mode:input.mode,interval:input.interval,enabled:input.enabled,source,
@@ -76,9 +86,15 @@ export async function configure(input:any,store=new DomesticRecordStore()){
     return {saved:true}
 }
 
-export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticStored){
+export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticStored,once=false){
     const row=scheduled??await store.get(key),c=config(row),now=Date.now()
-    if(!row||!c.enabled||!c.approvedAt||now<c.wake||now<c.lease)return {active:false}
+    if(!row||!c.approvedAt||now<c.lease||(once?c.enabled:!c.enabled||now<c.wake))return {active:false}
+    if(once){
+        c.revision++
+        if(c.onePhase!=='pricing')c.next=0
+        c.onePhase??='catalog'
+    }
+    let progress:{done:number;left:number;count:number;pricing:number;errors:number}|undefined
     let lock=await store.cas(row,{...c,lease:now+330000})
     if(!lock)return {active:false}
     try{
@@ -87,11 +103,13 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
         if(c.retry<=now)c.message=''
         let changed=false
         try{
-            if(c.mode==='playwright'&&(book.scan||now>=c.next)){
+            if(once&&c.onePhase==='pricing'){
+                // Resume the current snapshot only. Never start another catalog pass for price comparisons.
+            }else if(c.mode==='playwright'&&(book.scan||now>=c.next)){
                 const {withCatalogBrowser}=await import('./costcoPlaywright')
-                changed=await withCatalogBrowser(read=>collect(book,c,access,now+145000,read))
+                changed=await withCatalogBrowser(read=>collect(book,c,access,now+(once?35000:145000),read))
             }else if(c.mode!=='playwright'){
-                changed=await collect(book,c,access,now+145000)
+                changed=await collect(book,c,access,now+(once?35000:145000))
             }
         }catch(e){
             book.failed=true
@@ -99,7 +117,7 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
             c.message=e instanceof CatalogError?e.message:'상품 목록을 읽지 못했습니다. 기존 기록을 유지합니다.'
             c.wake=now+6*3600000
         }
-        const compared=await compare(book,c,access,now+218000)
+        const compared=once&&(book.scan||book.errors?.length)?false:await compare(book,c,access,now+(once?70000:218000))
         const persist=async()=>{
             if(Date.now()>now+255000)throw Error('lease window')
             const json=Buffer.from(JSON.stringify(book))
@@ -115,13 +133,26 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
         }
         const retry=!!c.alerts?.retry&&c.alerts.retry<=Date.now()
         if(changed||compared||retry){
-            if(c.alerts?.enabled&&access.telegram&&book.source===c.source&&!book.scan&&!book.failed&&Date.now()<now+231000){
+            if(!once&&c.alerts?.enabled&&access.telegram&&book.source===c.source&&!book.scan&&!book.failed&&Date.now()<now+231000){
                 const policy=access.id?(await loadAutopilotPolicy(store)).markets.naver:null
                 await notify(book,c.alerts,access.telegram,policy,persist)
             }
             await persist()
         }
-        if(!book.failed){
+        if(once){
+            const scan=book.scan
+            const pricing=access.id&&book.last&&now-book.last<36*3600000&&!scan&&!book.failed&&!book.errors?.length?
+                priceQueue(book,Date.now()).length:0
+            progress={done:scan?.done??book.pages??0,left:scan?.queue.length??0,
+                count:Object.keys(scan?.pending??book.items).length-(scan?0:book.missing||0),
+                pricing,errors:(scan?.errors??book.errors)?.length||0}
+            if(!book.failed){
+                c.wake=c.message?c.retry:0
+                if(scan)c.onePhase='catalog'
+                else if(pricing)c.onePhase='pricing'
+                else delete c.onePhase
+            }
+        }else if(!book.failed){
             const due=access.id&&book.last?Math.max(c.retry,priceQueue(book,Date.now()).length?0:now+3600000):Infinity
             c.wake=book.scan?0:Math.min(c.next,due,c.alerts?.enabled&&c.alerts.retry?c.alerts.retry:Infinity)
         }
@@ -131,18 +162,20 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
     }
     c.lease=0
     if(!await store.cas(lock,c))throw Error('lock changed')
+    if(once)return {active:true,ok:!c.message,revision:c.revision,more:!!c.onePhase,progress,message:c.message}
     return {active:true,ok:!c.message}
 }
 
 export async function overview(params:URLSearchParams,store=new DomesticRecordStore()){
     const c=config(await store.get(key)),access=credentials(c),now=Date.now()
-    const [book,policy]=await Promise.all([load(c),loadAutopilotPolicy(store)])
+    const manual=params.get('view')==='manual'
+    const [book,policy,notes]=await Promise.all([manual?Promise.resolve<Book>({items:{}}):load(c),loadAutopilotPolicy(store),manual?manualBook(store):null])
     const same=book.source===c.source
     const scan=book.scan?.source===c.source?book.scan:null
     const current=same&&!book.failed&&!book.scan?.errors.length && !book.errors?.length && book.started && now-book.started<36*3600000
     const q=params.get('q')?.slice(0,100).trim().toLowerCase()||'',filter=params.get('filter')||'all'
-    const rows=Object.values(book.items).map(i=>{
-        const result=estimate(access.id?i:{...i,match:null},policy.markets.naver,now,current?book.last:undefined)
+    const rows=Object.values(notes?.items??book.items).map(i=>{
+        const result=estimate(manual||access.id?i:{...i,match:null},policy.markets.naver,now,manual?i.at:current?book.last:undefined)
         return {...i,match:result.market?i.match:null,...result,ending:clearance(i.price)}
     })
     const filters:Record<string,(i:typeof rows[number])=>boolean>={
@@ -152,9 +185,9 @@ export async function overview(params:URLSearchParams,store=new DomesticRecordSt
     const selected=rows.filter(i=>(Object.hasOwn(filters,filter)?filters[filter](i):true)&&
         (!q||(i.name+' '+i.code).toLowerCase().includes(q)))
         .sort((a,b)=>Number(b.qualified)-Number(a.qualified)||(b.profit??-Infinity)-(a.profit??-Infinity)||
-            b.signals.length-a.signals.length||Number(b.ending)-Number(a.ending)||a.name.localeCompare(b.name,'ko'))
+            b.signals.length-a.signals.length||Number(b.ending)-Number(a.ending)||b.at-a.at||a.name.localeCompare(b.name,'ko'))
     const page=Math.min(Math.max(1,Number.parseInt(params.get('page')||'1')||1),Math.max(1,Math.ceil(selected.length/40)))
-    return {config:{revision:c.revision,enabled:c.enabled,mode:c.mode,interval:c.interval,hasFeed:!!access.feed,
+    return {manual,manualRevision:notes?.revision,manualLast:notes?.last,config:{onePhase:c.onePhase,revision:c.revision,enabled:c.enabled,mode:c.mode,interval:c.interval,hasFeed:!!access.feed,
         hasTelegram:!!access.telegram,alerts:c.alerts||noAlerts,
         hasKey:!!access.id,approved:!!c.approvedAt,busy:c.lease>now,next:c.enabled?Math.max(c.wake,c.next):null,message:c.message},
         policy:policy.markets.naver.confirmed?policy.markets.naver:null,
