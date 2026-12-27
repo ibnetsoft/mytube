@@ -1,5 +1,6 @@
 'use client'
 import {useCallback, useEffect, useState} from 'react'
+import DailySeriesChannel from './DailySeriesChannel'
 import WebSeriesPanel from './WebSeriesPanel'
 import type {DailySeries} from '@/lib/dailySeries'
 
@@ -50,6 +51,7 @@ export default function DailySeriesAdmin({request=fetch, endpoint='/api/admin/da
         {managed && <p className="text-sm text-slate-300">연결된 제작 PC가 15분마다 이 계정의 예약을 동기화합니다.</p>}
         {settings && !items.length && <p className="text-sm text-slate-300">등록한 예약이 없습니다. 제작할 카테고리를 선택하세요.</p>}
         <div className="flex flex-wrap gap-2">{items.map(c=><button type="button" key={c.id} disabled={busy} aria-pressed={id===c.id} onClick={()=>{setId(c.id);setDraft(null);setNotice('')}} className="rounded border border-white/20 px-3 py-2 aria-pressed:bg-teal-800">{c.name} · {c.enabled?'켜짐':'꺼짐'}</button>)}</div>
+        {managed&&editable&&saved&&<DailySeriesChannel item={saved} request={request} headers={headers}/>}
         {value && <form onSubmit={e=>{e.preventDefault();void save()}}><fieldset disabled={!editable||busy} className="grid gap-4 sm:grid-cols-2">
             <legend className="mb-3 font-semibold">{value.name}</legend>
             <label className="sm:col-span-2"><input type="checkbox" checked={value.enabled} onChange={e=>patch({enabled:e.target.checked})}/> 매일 제작 예약 켜기</label>

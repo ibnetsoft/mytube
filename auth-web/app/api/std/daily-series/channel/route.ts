@@ -1,0 +1,36 @@
+import {requireStdUser} from '@/lib/stdWeb'
+import {privateJson,privateHeaders} from '@/lib/dailySeriesHttp'
+import {scheduleScope,delegatedScheduleRequest} from '@/lib/dailySeriesScope'
+import {listSeries} from '@/lib/dailySeriesStore'
+import {seriesDefaults} from '@/lib/dailySeries'
+import {socialKey} from '@/lib/socialPublishingStore'
+import {SocialOAuth,socialOrigin,type SocialAccount} from '@/lib/socialPublishingOAuth'
+
+export const dynamic='force-dynamic'
+async function handle(req:Request){
+    const auth=await requireStdUser(req)
+    if(!auth.ok)return auth.response
+    const owner=auth.requester.authenticatedEmail?.trim().toLowerCase()
+    if(!owner||!scheduleScope(owner).managed||delegatedScheduleRequest(req))return privateJson({error:'예약 소유자만 이용할 수 있습니다.'},403)
+    const oauth=new SocialOAuth()
+    try{
+        const schedules=(await listSeries(owner)).filter(s=>seriesDefaults.some(d=>d.id===s.id))
+        if(req.method==='GET'){
+            const app=await oauth.app(owner,'youtube')
+            const grants=await Promise.all(schedules.map(async s=>{
+                const row=await oauth.store.get(socialKey(owner,'series_channel',s.channel))
+                const a:SocialAccount|null=row?oauth.store.unpack(row):null
+                return [s.channel,!!a&&!a.revoked&&a.id===s.channel&&a.app_revision===app.revision&&!!a.refresh_token]
+            }))
+            return privateJson({channels:Object.fromEntries(grants)})
+        }
+        const origin=socialOrigin(req)
+        if(req.headers.get('origin')!==origin||!req.headers.get('content-type')?.startsWith('application/json'))return privateJson({error:'웹 예약 화면에서 연결하세요.'},403)
+        const b=await req.json()
+        const target=schedules.find(s=>s.id===b.series&&s.channel===b.channel)
+        if(!target)return privateJson({error:'예약 채널이 변경되었습니다. 새로고침하세요.'},409)
+        const r=await oauth.start(owner,'youtube',origin,target.channel)
+        return Response.json({url:r.url},{headers:{...privateHeaders,'Set-Cookie':'air_social_oauth_v2='+r.nonce+'; Path=/api; HttpOnly; SameSite=Lax; Max-Age=600'+(origin.startsWith('https:')?'; Secure':'')}})
+    }catch{return privateJson({error:'예약 채널의 연결 상태를 확인할 수 없습니다.'},503)}
+}
+export {handle as GET,handle as POST}
