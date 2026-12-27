@@ -18,6 +18,19 @@ export function validSpeech(owner:string,chunk:SpeechChunk) {
     return timingSafeEqual(Buffer.from(chunk.ticket),Buffer.from(sign(owner,chunk.expires,chunk.lines)))
 }
 
+// A voice ticket alone never authorizes media analysis. Bind the entire script and title.
+export function dialogueTicket(owner:string,title:string,lines:string[],expires:number) {
+    return sign('review-dialogue:'+owner,expires,[title,...lines])
+}
+
+export function validDialogue(owner:string,job:{title:string;lines:string[];expires:number;ticket:string}) {
+    if (!job || typeof job.title!=='string' || !Number.isSafeInteger(job.expires) || job.expires<Date.now() ||
+        !Array.isArray(job.lines) || !job.lines.length || job.lines.length>500 ||
+        !job.lines.every(t=>typeof t==='string' && t.length<=42) ||
+        typeof job.ticket!=='string' || !/^[a-f0-9]{64}$/.test(job.ticket)) return false
+    return timingSafeEqual(Buffer.from(job.ticket),Buffer.from(dialogueTicket(owner,job.title,job.lines,job.expires)))
+}
+
 export async function writeReview(owner:string,collection:ReviewCollection,minutes:number) {
     if(!(await getConfiguredElevenLabsKeys()).length)throw Error('voice-config')
     const {data}=await supabaseAdmin.from('global_settings').select('value').eq('key','sys_api_gemini').maybeSingle()

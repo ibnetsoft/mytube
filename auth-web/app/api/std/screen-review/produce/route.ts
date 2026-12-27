@@ -4,7 +4,7 @@ import {requireStdUser} from '@/lib/stdWeb'
 import {readSelection} from '@/lib/videoCategoryStore'
 import {claimServerWindow} from '@/lib/server-cache'
 import {collectReview,cleanTitle} from '@/lib/screenReviewSources'
-import {speakReview,validSpeech,writeReview} from '@/lib/screenReviewProduction'
+import {dialogueTicket,speakReview,validSpeech,writeReview} from '@/lib/screenReviewProduction'
 
 export const dynamic='force-dynamic'
 export const maxDuration=180
@@ -51,7 +51,11 @@ export async function POST(req:Request) {
     try {
         req.signal.throwIfAborted()
         const chunks=await writeReview(owner,media,selection.length)
-        return reply({media,chunks})
+        const expires=chunks[0].expires
+        const dialogue=body.dialogue===false?undefined:{
+            expires,ticket:dialogueTicket(owner,media.name,chunks.flatMap(c=>c.lines),expires)
+        }
+        return reply({media,chunks,dialogue})
     } catch(e) {
         return reply({error:e instanceof Error&&e.message==='voice-config'?'ElevenLabs 설정을 확인하세요.':'리뷰 대본을 생성하거나 분량을 검증하지 못했습니다. 모델 설정과 이용량을 확인하세요.'},502)
     }

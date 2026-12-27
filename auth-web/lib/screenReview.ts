@@ -7,8 +7,9 @@ export type ReviewAsset = {
     poster:string
     source:string
     credit:string
+    reviewTitle?:string
 }
-export type ReviewCut = { asset:number; text:string; start:number; seconds:number; reason:string }
+export type ReviewCut = { asset:number; text:string; start:number; seconds:number; reason:string; dialogue?:{speaker:string;text:string;start:number;end:number}[] }
 export type ReviewCollection = {name:string; summary:string; source:string; assets:ReviewAsset[]}
 
 function terms(text:string) {
@@ -31,7 +32,7 @@ export function scriptBeats(script:string) {
     return result
 }
 
-export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:number,spoken?:{text:string;seconds:number}[]):ReviewCut[] {
+export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:number,spoken?:{text:string;seconds:number}[],reserved:ReviewCut[]=[]):ReviewCut[] {
     if (!assets.length) throw Error('먼저 편집할 자료를 추가하세요.')
     const lines=spoken?.map(c=>c.text) ?? scriptBeats(script)
     if (lines.length>600) throw Error('대본을 600컷 이내로 나눠 주세요.')
@@ -47,7 +48,11 @@ export function arrange(assets:ReviewAsset[],script:string,style:string,minutes:
         const candidates=assets.map((a,j)=>{
             const video=a.kind==='video'
             const matches=[...words].filter(t=>tags[j].has(t))
-            const start=video ? cursor[j] : 0
+            let start=video ? cursor[j] : 0
+            if(video) for(const cut of reserved) {
+                if(cut.asset===j && start<cut.start+cut.seconds && start+seconds>cut.start)
+                    start=cut.start+cut.seconds+.25
+            }
             const score=matches.length*6+(video===motion?4:0)-Math.min(used[j],5)*1.1-(cuts.at(-1)?.asset===j?4:0)
             return {j,matches,score,start}
         }).filter(({j,start})=>assets[j].kind==='image' || start+seconds<=assets[j].duration)

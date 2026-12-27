@@ -132,6 +132,28 @@ export function parsePlatform(html:string,source:string,titles:string[],platform
     } else {
         $('.media_panel img.backdrop').each((_,el)=>image($(el).attr('src'),'작품 스틸',summary))
     }
+    // Use only explicitly attributed public trailer files. Never resolve a player,
+    // protected playback manifest, episode URL or third-party embed as a media file.
+    if(platform!=='tmdb')for(const el of $('script[type="application/ld+json"]').toArray()){
+        try {
+            const parsed=JSON.parse($(el).text())
+            for(const entry of [parsed['@graph']??parsed].flat()){
+                if(typeof entry?.name!=='string'||key(entry.name)!==key(name))continue
+                for(const clip of [entry.trailer].flat()){
+                    if(typeof clip?.contentUrl!=='string'||clip.contentUrl.length>2048)continue
+                    const url=new URL(clip.contentUrl)
+                    const allowed=platform==='disney'?/\.(disneyplus\.com|bamgrid\.com|disney\.com)$/:/\.(media-amazon\.com|primevideo\.com|amazon\.com)$/
+                    const time=/^PT(?:(\d+)M)?(?:(\d+)S)?$/.exec(clip.duration)
+                    const duration=time?Number(time[1]||0)*60+Number(time[2]||0):0
+                    if(!allowed.test(url.hostname)||url.protocol!=='https:'||url.username||url.password||url.port||
+                        !/\.mp4$/i.test(url.pathname)||duration<3||duration>600||seen.has(url.pathname)||assets.length>=40)continue
+                    seen.add(url.pathname)
+                    assets.push({kind:'video',url:url.href,label:String(clip.name||'공식 예고편').slice(0,100),
+                        description:summary,source,credit:provider.label+' · '+name,duration,poster:''})
+                }
+            }
+        } catch {}
+    }
     if (assets.length) return {name,source,summary,assets}
 }
 

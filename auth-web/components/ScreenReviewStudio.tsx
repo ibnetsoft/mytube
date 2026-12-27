@@ -159,7 +159,7 @@ export default function ScreenReviewStudio({headers,selection}:{headers:Record<s
                 <button className={button} disabled={!title.trim()} onClick={search}>자료 수집 및 가편집</button>
             </div>
             <p className="text-xs leading-5 text-gray-400">넷플릭스 · 디즈니+ · 프라임 비디오 등에서 작품을 찾습니다. 수동 가편집을 다시 시작하면 기존 컷이 교체됩니다.</p>
-            <ScreenReviewProduction title={title} selection={selection} headers={headers} run={run} status={setBusy}/>
+            <ScreenReviewProduction localVideos={assets.filter(a=>!a.source && a.kind==='video' && a.reviewTitle===title.trim())} title={title} selection={selection} headers={headers} run={run} status={setBusy}/>
             <details><summary className="cursor-pointer text-sm text-teal-200">수동 편집용 대본 연결 · 선택 {script && ' · '+script.length+'자'}</summary>
                 <div className="mt-4 space-y-3">
                     <button className={button} onClick={()=>void run('프로젝트 목록 조회 중',async signal=>setProjects((await get('/api/std/projects',signal)).projects))}>AIR Studio 대본 불러오기</button>
@@ -185,7 +185,7 @@ export default function ScreenReviewStudio({headers,selection}:{headers:Record<s
                         for(const file of files){
                             const a=await localAsset(file)
                             if(signal.aborted) {URL.revokeObjectURL(a.url);return}
-                            local.current.push(a.url);extra.push(a)
+                            local.current.push(a.url);extra.push({...a,reviewTitle:title.trim()})
                         }
                         if (assets.length) setCollection({...collection,assets:[...assets,...extra]})
                         else apply({...empty,name:title.trim(),assets:extra})

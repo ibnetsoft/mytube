@@ -70,6 +70,21 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
                         ctx.fillRect(1266-Math.min(900,ctx.measureText(a.credit).width)-16,678,Math.min(900,ctx.measureText(a.credit).width)+16,30)
                         ctx.fillStyle='white'
                         ctx.fillText(a.credit,1258,700,900)
+                        if(c.dialogue) {
+                            // Video frames arrive one at a time. Use the global caption clock for exchanges.
+                            const cue=narration?.captions[captionIndex]
+                            const speaker=cue && 'speaker' in cue?String(cue.speaker):undefined
+                            if(speaker && subtitle){
+                                ctx.textAlign='left'
+                                ctx.font='bold 23px sans-serif'
+                                const tag='극중 대사   /   '+speaker
+                                ctx.fillStyle='rgba(26,14,30,.84)'
+                                ctx.fillRect(54,464,Math.min(400,ctx.measureText(tag).width)+36,48)
+                                ctx.fillStyle='#f2d191'
+                                ctx.fillRect(54,464,4,48)
+                                ctx.fillText(tag,72,496,400)
+                            }
+                        }
                         if (captions && subtitle) {
                             ctx.font='bold 34px sans-serif'
                             ctx.textAlign='center'
