@@ -28,6 +28,7 @@ const getAuthClient = () => createClient(
 export type StdRequester = {
     user: User
     profile: any
+    authenticatedEmail?: string
     email: string
 }
 
@@ -87,6 +88,7 @@ export async function requireStdUser(req: Request): Promise<StdAuthResult> {
     const { getEmailFromDesktopToken } = await import('./desktopSession')
     const desktopEmail = getEmailFromDesktopToken(token)
 
+    let authenticatedEmail = desktopEmail || ''
     let profile: any = null
     let userEmail: string = ''
     let userId: string = ''
@@ -112,6 +114,7 @@ export async function requireStdUser(req: Request): Promise<StdAuthResult> {
         if(error&&[400,401,403].includes(error.status||0))rejectedStdSessions.remember(token)
         const user = data?.user
         if (!error && user?.email) {
+            authenticatedEmail = user.email
             userEmail = user.email
             userId = user.id
             const { data: pData } = await supabaseAdmin
@@ -149,6 +152,7 @@ export async function requireStdUser(req: Request): Promise<StdAuthResult> {
     }
 
     const requester: StdRequester = {
+        authenticatedEmail,
         user: { id: userId || profile.id, email: userEmail || profile.email } as any,
         profile,
         email: userEmail || profile.email,

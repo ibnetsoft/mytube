@@ -4,7 +4,6 @@
     "format": "longform",
     "asset": "ko-drama",
     "summary": "가족과 이웃 사이에 숨은 반전",
-    "daily": true,
     "form": {
       "styles": [
         "korean_webtoon",
@@ -29,7 +28,6 @@
     "format": "longform",
     "asset": "ja-drama",
     "summary": "일본의 일상을 담은 일본어 드라마",
-    "daily": true,
     "form": {
       "styles": [
         "korean_webtoon",
@@ -54,7 +52,6 @@
     "format": "longform",
     "asset": "history",
     "summary": "사료로 다시 읽는 역사 속 사건",
-    "daily": true,
     "form": {
       "styles": [
         "cinematic",
@@ -79,7 +76,6 @@
     "format": "longform",
     "asset": "defense",
     "summary": "국방 이슈와 정책을 해설하는 뉴스",
-    "daily": false,
     "form": {
       "styles": [
         "media_first",
@@ -104,7 +100,6 @@
     "format": "longform",
     "asset": "webtoon",
     "summary": "캐릭터와 줄거리로 만드는 연재 웹툰",
-    "daily": false,
     "form": {
       "styles": [
         "korean_webtoon",
@@ -129,7 +124,6 @@
     "format": "longform",
     "asset": "wuxia",
     "summary": "강호를 배경으로 펼쳐지는 무협 연재물",
-    "daily": false,
     "form": {
       "styles": [
         "wuxia_webtoon",
@@ -154,7 +148,6 @@
     "format": "shorts",
     "asset": "amazon",
     "summary": "영어로 소개하는 아마존 인기 상품",
-    "daily": true,
     "form": {
       "styles": [
         "clean_studio",
@@ -179,7 +172,6 @@
     "format": "shorts",
     "asset": "x-story",
     "summary": "X에서 찾은 일상 사연을 짧은 반전극으로",
-    "daily": true,
     "form": {
       "styles": [
         "korean_webtoon",
@@ -204,7 +196,6 @@
     "format": "shorts",
     "asset": "travel",
     "summary": "숙소·여행 코스의 매력을 담은 세로 영상",
-    "daily": false,
     "form": {
       "styles": [
         "natural_lifestyle",
