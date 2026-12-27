@@ -16,6 +16,15 @@ spec.loader.exec_module(m)
 
 class DailySeriesTest(unittest.TestCase):
     def setUp(self):
+        self.remote_rows={}
+        def remote(method,params,json=None,ignore_duplicates=False):
+            if method=='POST':
+                self.assertTrue(ignore_duplicates)
+                for row in json:self.remote_rows.setdefault(row['key'],row)
+            else:
+                keys=params['key'][4:-1].split(',')
+                return [self.remote_rows[key] for key in keys if key in self.remote_rows]
+        mocked=patch.object(m,'remote',remote);mocked.start();self.addCleanup(mocked.stop)
         self.folder=tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         for attr in ('HOME','DRAMA','MEDIA'):
@@ -61,6 +70,14 @@ class DailySeriesTest(unittest.TestCase):
             self.assertEqual(m.import_existing(db,[self.cfg]),0)
         receipt.unlink()
         with self.assertRaises(ValueError):self.call('claim',dict(self.cfg,days=1,publication='12:00'))
+
+    def test_server_claim_blocks_local_on_same_release_day(self):
+        slot=m.slot(self.cfg,self.date)
+        prefix='air_legacy_episode_v1:'+m.hashlib.sha256(b'ejsh0519@naver.com').hexdigest()+':ko-drama:release:'
+        key=prefix+slot['release_day']
+        self.remote_rows[key]={'key':key,'value':'{"executor":"server","day":"2026-12-26"}'}
+        with self.assertRaisesRegex(ValueError,'점유'):self.call('claim')
+        with closing(m.database()) as db:self.assertEqual(db.execute('SELECT count(*) FROM runs').fetchone()[0],0)
 
     def test_early_wake_waits_and_late_wake_claims_original_day(self):
         with closing(m.database()) as db:

@@ -1,5 +1,6 @@
 """Bridge the five web schedules to their original, owner-bound Codex heartbeats."""
 from contextlib import closing
+import hashlib
 import argparse
 import json
 import re
@@ -37,12 +38,12 @@ def presets():
     return json.loads((HOME / 'dailySeriesDefaults.json').read_text(encoding='utf-8-sig'))
 
 
-def remote(method, **kwargs):
+def remote(method, *, ignore_duplicates=False, **kwargs):
     env = dotenv_values(REPO / '.env')
     key = env['SUPABASE_SERVICE_ROLE_KEY']
     url = env['NEXT_PUBLIC_SUPABASE_URL'].rstrip('/') + '/rest/v1/global_settings'
     headers = {'apikey': key, 'Authorization': 'Bearer ' + key,
-               'Prefer': 'resolution=merge-duplicates,return=minimal'}
+               'Prefer': ('resolution=ignore-duplicates,return=minimal' if ignore_duplicates else 'resolution=merge-duplicates,return=minimal')}
     r = requests.request(method, url, headers=headers, timeout=12, **kwargs)
     if not r.ok:
         raise ValueError('예약 DB 응답 오류 HTTP ' + str(r.status_code))
@@ -240,6 +241,19 @@ def plan(db,configs,group,now):
     return output
 
 
+def reserve_remote_slot(s):
+    """The cloud scheduler uses these same insert-only production and release keys."""
+    owner = hashlib.sha256(b'ejsh0519@naver.com').hexdigest()
+    prefix = 'air_legacy_episode_v1:' + owner + ':' + s['series'] + ':'
+    keys = [prefix + 'day:' + s['day'], prefix + 'release:' + s['release_day']]
+    value = json.dumps({'executor':'desktop','day':s['day']}, separators=(',', ':'))
+    remote('POST', ignore_duplicates=True, params={'on_conflict':'key'},
+           json=[{'key':key, 'value':value} for key in keys])
+    rows = remote('GET', params={'select':'key,value','key':'in.('+','.join(keys)+')'})
+    if len(rows)!=2 or any(json.loads(row['value'])!={'executor':'desktop','day':s['day']} for row in rows):
+        raise ValueError('서버 또는 다른 회차가 이미 이 제작일·공개일을 점유했습니다.')
+
+
 def transition(db,c,args,now):
     day=date.fromisoformat(args.day)
     s=slot(c,day)
@@ -251,6 +265,7 @@ def transition(db,c,args,now):
             same_slot=day==now.date() or 0<=(now-datetime.fromisoformat(s['start'])).total_seconds()<=900
             if not same_slot or not a or a['action'] not in ('claim','resume'):
                 raise ValueError('현재 시각에 제작 가능한 미점유 회차가 없습니다.')
+            reserve_remote_slot(s)
             token=secrets.token_urlsafe(24)
             if row:
                 db.execute("UPDATE runs SET token=?,until=? WHERE series=? AND day=?",(token,time.time()+LEASE,c['id'],str(day)))
@@ -271,6 +286,7 @@ def transition(db,c,args,now):
                 raise ValueError('제작권이 만료되었거나 다른 실행이 게시 단계에 들어갔습니다.')
             if not c['enabled']:raise ValueError('웹어드민에서 이 예약을 껐습니다.')
             if args.command=='before-upload':
+                reserve_remote_slot(s)
                 if any(rd in (s['release_day'],row['release_day']) for rd,_,_ in receipts(c)):
                     raise ValueError('같은 날짜의 유튜브 기록이 있습니다. 새 업로드 대신 기존 영상을 확인하세요.')
                 if s['publish_at'] and datetime.fromisoformat(s['publish_at'])<=now:
