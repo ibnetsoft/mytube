@@ -27,13 +27,13 @@ export async function writeReview(owner:string,collection:ReviewCollection,minut
     return reviewChunks(raw,minutes).map(lines=>({lines,expires,ticket:sign(owner,expires,lines)}))
 }
 
-export async function speakReview(chunk:SpeechChunk,signal:AbortSignal) {
+export async function speakReview(chunk:SpeechChunk,signal:AbortSignal,language='ko') {
     const keys=await getConfiguredElevenLabsKeys()
     for (const key of keys) {
         const res=await fetch('https://api.elevenlabs.io/v1/text-to-speech/'+reviewVoice+'/with-timestamps?output_format=mp3_44100_128',{
             method:'POST',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(105000)]),
             headers:{'Content-Type':'application/json','xi-api-key':key},
-            body:JSON.stringify({text:chunk.lines.join(' '),model_id:'eleven_multilingual_v2',language_code:'ko'})
+            body:JSON.stringify({text:chunk.lines.join(' '),model_id:'eleven_multilingual_v2',language_code:language})
         })
         if(!res.ok) {
             const status=await res.json().then(v=>v.detail?.status).catch(()=>null)

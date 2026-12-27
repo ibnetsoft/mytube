@@ -23,6 +23,7 @@ export async function POST(req:Request) {
     const seriesKey = seriesKeys(scheduleScope(email), b.id)
     if (seriesKey.legacy) return privateJson({error:'기존 제작 PC가 관리하는 예약입니다.'},403)
     try {
+        if(b.action==='claim' && await (await import('@/lib/webSeriesStore')).webOwnsPersonalSeries(email,b.id))return conflict()
         const key = seriesKey.key + ':run:' + b.day
         const table = supabaseAdmin.from('global_settings')
         const {data:row,error} = await table.select('value').eq('key',key).maybeSingle()

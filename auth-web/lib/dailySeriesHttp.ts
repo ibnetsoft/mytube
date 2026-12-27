@@ -17,13 +17,19 @@ export async function scheduleRequest(req:Request, email:string | undefined) {
             validatePublication(value, template.zone)
         } catch (e) { return privateJson({error:(e as Error).message}, 400) }
         try {
+            if (value.enabled && seriesKeys(scheduleScope(email),template.id).legacy &&
+                await (await import('./webSeriesStore')).channelUsedByWeb(template.id,value.channel))
+                return privateJson({error:'같은 채널·카테고리에 웹 예약 또는 오늘 회차가 있습니다.'},409)
             if (!await updateSeries(email, template.id, body.revision, value)) return privateJson({error:'다른 변경이 먼저 저장됐습니다. 새로고침 후 다시 확인하세요.'}, 409)
         } catch { return privateJson({error:'예약 저장 상태를 다시 조회하세요.'}, 503) }
     }
     try {
         const scope = scheduleScope(email)
         const managedIds = templates.filter(t=>seriesKeys(scope,t.id).legacy).map(t=>t.id)
-        return privateJson({series:await listSeries(email), templates, managed:scope.managed, managedIds})
+        const web=await import('./webSeriesStore')
+        const migrated=new Set((await web.ownedSchedules(email)).map(row=>web.decode<import('./webSeriesStore').Schedule>(row).series))
+        const series=(await listSeries(email)).filter(s=>managedIds.includes(s.id)||!migrated.has(s.id))
+        return privateJson({series, templates, managed:scope.managed, managedIds})
     }
     catch { return privateJson({error:'예약 조회 실패'}, 503) }
 }

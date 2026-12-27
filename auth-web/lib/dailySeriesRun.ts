@@ -7,7 +7,7 @@ function localClock(at:Date, zone:string) {
     const p = Object.fromEntries(parts.map(part=>[part.type,part.value]))
     return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute
 }
-export function dailySlot(series:DailySeries, day:string) {
+export function dailySlot(series:Pick<DailySeries,'production'|'publication'|'days'|'zone'>, day:string) {
     const start = new Date(day+'T'+series.production+':00+09:00')
     if (!series.publication) return {start, publishAt:null}
     const localDay = localClock(start,series.zone).slice(0,10)

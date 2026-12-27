@@ -50,6 +50,9 @@ test('same series ID supports independent creation, edits and date claims per ac
         return Response.json(single?matches[0]??null:matches,{status})
     }
     try {
+        load('lib/webSeriesStore.ts').ownedSchedules=async()=>[]
+        load('lib/webSeriesStore.ts').channelUsedByWeb=async()=>false
+        load('lib/webSeriesStore.ts').webOwnsPersonalSeries=async()=>false
         const {scheduleRequest} = load('lib/dailySeriesHttp.ts')
         const request=(who,method='GET',body,head={})=>scheduleRequest(new Request('https://site.test',{method,headers:head,body:body&&JSON.stringify(body)}),who)
         const put=async(who,channel)=>request(who,'PUT',{id:'history',revision:'initial',enabled:true,production:'00:00',publication:null,days:0,channel,email:owner})
@@ -72,6 +75,7 @@ test('same series ID supports independent creation, edits and date claims per ac
         auth.requireStdUser=async req=>({ok:true,requester:{authenticatedEmail:req.headers.get('test-identity')}})
         const catalogStore=load('lib/videoCategoryStore.ts')
         catalogStore.listVideoCategories=async()=>load('lib/videoCategories.ts').defaultVideoCategories
+        load('lib/webSeriesStore.ts').ownedSchedules=async()=>[]
         const catalog=load('app/api/std/video-categories/route.ts')
         const dailyBadges=async(who,extra={})=>{
             const response=await catalog.GET(new Request('https://site.test',{headers:{'test-identity':who,...extra}}))
