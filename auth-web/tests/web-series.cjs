@@ -7,6 +7,25 @@ const {SocialStore}=load('lib/socialPublishingStore.ts')
 const originalStep=SocialTransport.prototype.step
 const {dispatch,runJob}=load('lib/webSeriesWorker.ts')
 const sample={owner:'member@example.test',id:'story',category:'창작',series:'story',format:'shorts',production:'00:00',enabled:true,channel:'UC'+'A'.repeat(22),days:1,zone:'Asia/Seoul',publication:'23:00',revision:'v1',binding:1,appRevision:1}
+test('new Japanese review jobs default to JUN and original dialogue without rewriting saved settings or explicit opt-outs',async t=>{
+ const {enqueueSeriesDay}=load('lib/webSeriesQueue.ts')
+ const original=store.insert
+ t.after(()=>{store.insert=original})
+ let queued
+ store.insert=async (key,value)=>{queued=store.decode({key,value});return true}
+ for(const [series,language,dialogue,expected] of [
+    ['screen-review','ja',undefined,true],['screen-review','ja',false,false],
+    ['screen-review','ko',true,true],['history','ja',undefined,undefined]
+ ]){
+    const s={...sample,format:'longform',series,language,dialogue}
+    await enqueueSeriesDay(s,new Date())
+    assert.equal(queued.schedule.dialogue,expected)
+    assert.equal(queued.schedule.reviewProfile,series==='screen-review'&&language==='ja'?'ja-jun-v1':undefined)
+    assert.equal(s.dialogue,dialogue)
+    assert.equal(s.reviewProfile,undefined)
+ }
+})
+
 test('web scheduler fences a day, resumes stages, binds OAuth and confirms the scheduled video',async()=>{
  const rows=new Map();let clock=0,starts=0,uploads=0,blocked=false
  const write=(key,value)=>{const row={key,value,updated_at:String(++clock)};rows.set(key,row);return row}

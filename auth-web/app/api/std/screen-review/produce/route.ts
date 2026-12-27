@@ -35,11 +35,20 @@ export async function POST(req:Request) {
         if(!validSpeech(owner,body.chunk))return reply({error:'대본의 제작 시간이 만료됐거나 내용이 변경됐습니다.'},403)
         if(!await claimServerWindow('review:voice:'+body.chunk.ticket,120))
             return reply({error:'음성 요청이 처리 중입니다. 2분 뒤 다시 시도하세요.'},429)
-        try {return reply(await speakReview(body.chunk,req.signal))}
+        try {
+            const recording=await speakReview(body.chunk,req.signal)
+            if(body.chunk.language==='ja'){
+                const {japaneseNarration}=await import('@/lib/screenReviewTempo')
+                return reply(await japaneseNarration(recording,req.signal))
+            }
+            return reply(recording)
+        }
         catch(e) {return reply({error:e instanceof Error&&e.message==='voice-config'?'ElevenLabs 키와 잔여 용량을 확인하세요.':'내레이션 생성 결과를 확인하지 못했습니다. 중복 과금 방지를 위해 자동 재요청하지 않습니다.'},502)}
     }
     const title=cleanTitle(body?.title)
     const selection=body?.selection
+    const language=body?.language===undefined?'ko':body.language
+    if(language!=='ko' && language!=='ja')return reply({error:'리뷰 언어를 확인하세요.'},400)
     if(!title||body.action!=='start'||body.confirmed!==true||body.rights!==true||
        !Number.isInteger(selection?.length)||selection.length<1||selection.length>10)
         return reply({error:'작품명, 자료 이용 근거와 최종 제작 설정을 확인하세요.'},400)
@@ -50,10 +59,10 @@ export async function POST(req:Request) {
         return reply({error:'해당 작품의 리뷰를 뒷받침할 공개 소개와 화면 자료가 부족합니다. 정식 작품명을 확인하세요.'},422)
     try {
         req.signal.throwIfAborted()
-        const chunks=await writeReview(owner,media,selection.length)
+        const chunks=await writeReview(owner,media,selection.length,language)
         const expires=chunks[0].expires
         const dialogue=body.dialogue===false?undefined:{
-            expires,ticket:dialogueTicket(owner,media.name,chunks.flatMap(c=>c.lines),expires)
+            language,expires,ticket:dialogueTicket(owner,media.name,chunks.flatMap(c=>c.lines),expires,language)
         }
         return reply({media,chunks,dialogue})
     } catch(e) {

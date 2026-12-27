@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from 'react'
 import {editList,type ReviewAsset,type ReviewCollection} from '@/lib/screenReview'
 import {composeReview,type Insert} from '@/lib/screenReviewDialogue'
 import type {AnalysisGrant} from '@/lib/screenReviewAnalysis'
-import {assembleSpeech,subtitleFile,timedLines,type SpeechChunk,type TimedCaption} from '@/lib/screenReviewNarration'
+import {assembleSpeech,subtitleFile,timedLines,type ReviewLanguage,type SpeechChunk,type TimedCaption} from '@/lib/screenReviewNarration'
 import type {CategorySelection} from '@/lib/videoCategories'
 
 type Session={
@@ -35,6 +35,8 @@ async function playable(url:string,signal:AbortSignal) {
 }
 
 export default function ScreenReviewProduction({title,selection,headers,run,status,localVideos}:Props) {
+    const [language,setLanguage]=useState<ReviewLanguage>('ko')
+    const ja=language==='ja'
     const [autoDialogue,setAutoDialogue]=useState(true)
     const [includeLocal,setIncludeLocal]=useState(false)
     const [approved,setApproved]=useState(false)
@@ -42,7 +44,7 @@ export default function ScreenReviewProduction({title,selection,headers,run,stat
     const [resume,setResume]=useState('')
     const session=useRef<Session>()
     const local=autoDialogue && includeLocal?localVideos:[]
-    const key=JSON.stringify([title.trim(),selection,autoDialogue,local.map(a=>a.url)])
+    const key=JSON.stringify([title.trim(),selection,language,autoDialogue,local.map(a=>a.url)])
     useEffect(()=>setIncludeLocal(false),[title])
     useEffect(()=>setApproved(false),[key])
     useEffect(()=>()=>{if(result)URL.revokeObjectURL(result.url)},[result])
@@ -58,7 +60,7 @@ export default function ScreenReviewProduction({title,selection,headers,run,stat
         const {renderReview,reviewFormat}=await import('@/lib/screenReviewExport')
         await reviewFormat(true)
         if(!canResume || !session.current) {
-            const {media,chunks,dialogue}=await post({action:'start',title:title.trim(),selection,dialogue:autoDialogue,confirmed:true,rights:approved})
+            const {media,chunks,dialogue}=await post({action:'start',title:title.trim(),selection,language,dialogue:autoDialogue,confirmed:true,rights:approved})
             signal.throwIfAborted()
             session.current={key,media,chunks,dialogue,speech:[]}
             setResume(key)
@@ -76,14 +78,14 @@ export default function ScreenReviewProduction({title,selection,headers,run,stat
         const decode=new OfflineAudioContext(1,1,48000)
         for(let i=speech.length;i<chunks.length;i++) {
             signal.throwIfAborted()
-            status('한국어 내레이션과 자막 시간 생성 중 · '+(i+1)+' / '+chunks.length)
+            status((ja?'일본어 남성 1.2배속':'한국어')+' 내레이션과 자막 시간 생성 중 · '+(i+1)+' / '+chunks.length)
             const chunk=chunks[i]
             const data=await post({action:'voice',chunk})
             const bytes=Uint8Array.from(atob(data.audio),char=>char.charCodeAt(0))
             const audio=await decode.decodeAudioData(bytes.buffer)
-            speech.push({audio,lines:timedLines(chunk.lines,data.alignment,audio.duration)})
+            speech.push({audio,lines:timedLines(chunk.lines,data.alignment,audio.duration,language)})
         }
-        const base=assembleSpeech(speech)
+        const base={...assembleSpeech(speech),language}
         let note=assets.length-local.length===media.assets.length?'':'일부 이미지를 읽지 못해 제외했습니다. '
         if(autoDialogue && dialogue && !current.analysis) {
             const {analyzeReview}=await import('@/lib/screenReviewAnalysis')
@@ -125,6 +127,7 @@ export default function ScreenReviewProduction({title,selection,headers,run,stat
         signal.throwIfAborted()
         if(!cuts.some(c=>assets[c.asset].kind==='video')&&!note.includes('다시 편집'))note+='사진과 회차 이미지를 사용했습니다.'
         const count=cuts.filter(c=>c.dialogue).length
+        if(ja)note+=' 일본어 남성 해설 1.2배속 · 일본어 자막.'
         if(autoDialogue)note+=count?' 극중 대사 '+count+'곳을 원래 속도로 넣었습니다.':' 적합한 대사를 넣을 수 없어 해설만 사용했습니다.'
         const script=narration.captions.map(c=>'speaker' in c?'['+c.speaker+'] '+c.text:c.text).join('\n')
         const list=JSON.stringify(editList(media.name,assets,cuts),null,2)
@@ -137,12 +140,17 @@ export default function ScreenReviewProduction({title,selection,headers,run,stat
     const filename=(result?.name||'리뷰').replace(/[\\/:*?"<>|]/g,'_')+' 리뷰'
     return <div className="space-y-3 rounded-xl border border-teal-300/30 bg-teal-300/5 p-4">
         <h3 className="font-semibold text-teal-200">리뷰 자동 완성 · 1080p</h3>
-        <p className="text-sm leading-6">결말을 제외한 한국어 리뷰 · {selection.length}분 목표 · 도입, 인물과 갈등, 감상 포인트, 추천<br/>
+        <label className="block text-sm">리뷰 언어
+            <select className="ml-3 rounded-lg bg-slate-900 px-3 py-2" value={language} onChange={e=>setLanguage(e.target.value==='ja'?'ja':'ko')}>
+                <option value="ko">한국어</option><option value="ja">일본어</option>
+            </select>
+        </label>
+        <p className="text-sm leading-6">결말을 제외한 {ja?'일본어':'한국어'} 리뷰 · {selection.length}분 목표 · 도입, 인물과 갈등, 감상 포인트, 추천<br/>
             작품의 시대·배경 유지 · 공개 스틸과 제공되는 예고편 · 장면별 컷 전환 · 16:9 · 24fps<br/>
-            ElevenLabs Mina 내레이션 · 발화에 맞춘 자막</p>
+            {ja?'ElevenLabs JUN · 일본어 남성 내레이션 1.2배속 · 일본어 자막':'ElevenLabs Mina 내레이션 · 발화에 맞춘 자막'}</p>
         <label className="block text-sm font-semibold"><input type="checkbox" checked={autoDialogue} onChange={e=>setAutoDialogue(e.target.checked)}/> 주요 인물의 실제 대사 자동 삽입</label>
         {autoDialogue && <div className="space-y-2 text-xs leading-5 text-gray-300">
-            <p>해설을 잠시 멈추고 대본과 맞는 장면을 원래 속도로 넣습니다. 인물 이름과 대사 자막을 표시하며, 삽입한 만큼 길이가 늘어납니다. 적합한 대사가 없으면 해설만 유지합니다.</p>
+            <p>해설을 잠시 멈추고 대본과 맞는 장면을 원래 속도로 넣습니다. 인물 이름과 {ja?'일본어 번역 자막을':'대사 자막을'} 표시하며, 삽입한 만큼 길이가 늘어납니다. 적합한 대사가 없으면 해설만 유지합니다.</p>
             <p>이용 가능한 예고편 등의 음성과 축소 화면을 Gemini로 분석합니다. 추가 사용량이 발생할 수 있습니다. 아래 ‘직접 자료 추가’에서 같은 작품의 영상도 연결할 수 있습니다.</p>
             {!!localVideos.length && <label className="block"><input type="checkbox" checked={includeLocal} onChange={e=>setIncludeLocal(e.target.checked)}/> 직접 추가한 영상 {localVideos.length}개도 분석과 자동 편집에 사용</label>}
         </div>}

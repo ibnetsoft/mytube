@@ -35,7 +35,8 @@ const nextConfig = {
         serverComponentsExternalPackages: ['ffmpeg-static','playwright-core','@sparticuz/chromium'],
         outputFileTracingIncludes: {
             '/api/cron/costco': ['./node_modules/@sparticuz/chromium/bin/*','./node_modules/playwright-core/lib/**/*'],
-            '/api/cron/web-series': ['./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
+            '/api/std/screen-review/produce': ['./node_modules/ffmpeg-static/ffmpeg','./node_modules/ffmpeg-static/ffmpeg.exe'],
+            '/api/cron/web-series': ['./public/fonts/NotoSansJP-Bold.woff','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg','./node_modules/ffmpeg-static/ffmpeg.exe'],
             '/api/cron/daily-fortune': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/daily-fortune/*': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/daily-english-fortune/*': ['./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],

@@ -11,7 +11,7 @@ import {SocialOAuth,type SocialAccount} from './socialPublishingOAuth'
 export const cfgPrefix='air_webvideo_cfg_v1:', jobPrefix='air_webvideo_job_v1:'
 export const idle='9999-12-31T23:59:59.999Z'
 export const digest=(s:string|Buffer)=>createHash('sha256').update(s).digest('hex')
-export type Schedule=DailyControls & {dialogue?:boolean;owner:string;id:string;series:string;category:string;format:'shorts'|'longform';selection:CategorySelection;notes:string;brief:string;language:string;zone:string;revision:string;binding:number;appRevision:number}
+export type Schedule=DailyControls & {reviewProfile?:'ja-jun-v1';dialogue?:boolean;owner:string;id:string;series:string;category:string;format:'shorts'|'longform';selection:CategorySelection;notes:string;brief:string;language:string;zone:string;revision:string;binding:number;appRevision:number}
 export type Row={key:string;value:string;updated_at:string}
 export const ownerPrefix=(email:string)=>cfgPrefix+digest(email.toLowerCase())+':'
 export const categoryId=(c:VideoCategory)=>digest(c.format+':'+storageName(c))

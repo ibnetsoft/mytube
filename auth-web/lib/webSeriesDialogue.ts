@@ -1,12 +1,13 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {join} from 'node:path'
-import {copyFile,readFile,writeFile} from 'node:fs/promises'
+import {readFile,writeFile} from 'node:fs/promises'
 import sharp from 'sharp'
 import ffmpeg from 'ffmpeg-static'
 import {collectReview} from './screenReviewSources'
 import {matchDialogue} from './screenReviewMatcher'
 import {chooseInserts,extractInserts} from './screenReviewDialogue'
+import {subtitleStyle} from './webSeriesSubtitles'
 import {subtitleFile} from './screenReviewNarration'
 import {shoppingMp4Info} from './stdShoppingMedia'
 import type {Part} from './webSeriesMedia'
@@ -33,7 +34,7 @@ async function promo(url:string,signal:AbortSignal) {
     return bytes
 }
 
-export async function seriesDialogue(title:string,parts:Part[],dir:string) {
+export async function seriesDialogue(title:string,parts:Part[],dir:string,ja=false) {
     const signal=AbortSignal.timeout(95000)
     const media=await collectReview(title,AbortSignal.any([signal,AbortSignal.timeout(20000)]))
     const asset=media.assets.find(a=>a.kind==='video')
@@ -50,20 +51,20 @@ export async function seriesDialogue(title:string,parts:Part[],dir:string) {
     const sheet=await sharp(join(dir,'sheet.png')).composite([{input:labels}]).jpeg().toBuffer()
     const wav=await readFile(join(dir,'speech.wav'))
     const lines=parts.map(p=>p.speech||'')
-    const matches=await matchDialogue({title:media.name,lines},wav.toString('base64'),sheet.toString('base64'),signal)
+    const matches=await matchDialogue({title:media.name,lines,language:ja?'ja':'ko'},wav.toString('base64'),sheet.toString('base64'),signal)
     const duration=parts.reduce((t,p)=>t+p.seconds,0)
     const choices=extractInserts(matches,0,asset,0,pcm,after=>{
         if(after>=parts.length-1 || !/[.!?。？！]["'”’]?$/.test(lines[after]?.trim()||''))return
         return {frame:Math.round(parts.slice(0,after+1).reduce((t,p)=>t+p.seconds,0)*24),target:.075}
-    })
+    },ja?'ja':'ko')
     const clips:SceneClip[]=[]
-    await copyFile(join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(dir,'NotoSansKR-Bold.ttf'))
+    const style=await subtitleStyle(dir,ja)
     for(const {cut,after,audio} of chooseInserts(choices,duration)){
         const file='dialogue-'+after+'.mp4'
         const cues=cut.dialogue!.map(l=>({...l,text:('['+l.speaker+'] '+l.text).replace(/[<>{}\\\r\n]/g,' ')}))
         await writeFile(join(dir,'actor.srt'),subtitleFile(cues))
         await writeFile(join(dir,'actor.pcm'),new Uint8Array(audio.buffer,audio.byteOffset,audio.byteLength))
-        const vf="fps=24,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,subtitles=actor.srt:fontsdir=.:force_style='FontName=Noto Sans KR,FontSize=19,Outline=2,MarginV=24,Alignment=2'"
+        const vf="fps=24,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,subtitles=actor.srt"+style
         await ff(['-ss',String(cut.start),'-i','promo.mp4','-f','f32le','-ar','48000','-ac','1','-i','actor.pcm',
             '-map','0:v:0','-map','1:a:0','-t',String(cut.seconds),'-vf',vf,'-c:v','libx264','-threads','2','-preset','ultrafast',
             '-crf','24','-pix_fmt','yuv420p','-c:a','aac','-b:a','96k',file])

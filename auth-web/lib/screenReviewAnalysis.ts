@@ -1,9 +1,9 @@
 import {ALL_FORMATS,AudioBufferSink,CanvasSink,Input,UrlSource} from 'mediabunny'
 import type {ReviewAsset} from './screenReview'
-import type {NarratedReview} from './screenReviewNarration'
+import type {NarratedReview,ReviewLanguage} from './screenReviewNarration'
 import {chooseInserts,narrationAnchor,extractInserts,type Insert} from './screenReviewDialogue'
 
-export type AnalysisGrant={ticket:string;expires:number}
+export type AnalysisGrant={language?:ReviewLanguage;ticket:string;expires:number}
 const rate=48000
 
 // Only the analysis copy is downsampled. The edit uses the source clock and 48 kHz samples.
@@ -94,7 +94,7 @@ export async function analyzeReview(assets:ReviewAsset[],n:NarratedReview,job:An
                 headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({job,slot:slot++,wav:wav16(pcm),sheet})})
             if(!response.ok){failed++;if([403,503].includes(response.status))break;continue}
             const {clips}=await response.json()
-            choices.push(...extractInserts(clips,i,a,from,pcm,after=>narrationAnchor(n,after)))
+            choices.push(...extractInserts(clips,i,a,from,pcm,after=>narrationAnchor(n,after),job.language))
         } catch {signal.throwIfAborted();failed++}
         finally {signal.removeEventListener('abort',cancel);input.dispose()}
     }

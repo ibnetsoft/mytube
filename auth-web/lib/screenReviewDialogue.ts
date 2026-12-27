@@ -1,7 +1,14 @@
 import {arrange,validCut,type ReviewAsset,type ReviewCut} from './screenReview'
 import {narrationShots,reviewFps as fps,type NarratedReview,type TimedCaption} from './screenReviewNarration'
 
-type Line=TimedCaption & {speaker:string}
+type Line=TimedCaption & {speaker:string;captionJa?:string}
+// A production subtitle is tied to one heard utterance. Never display untranslated fallback text.
+function japaneseCaption(l:Line) {
+    const s=typeof l.captionJa==='string'?l.captionJa.trim():''
+    return s.length<=42 && /[ぁ-ゖァ-ヺ一-龯]/u.test(s) && !/[가-힣ㄱ-ㅎㅏ-ㅣ<>\r\n{}]/u.test(s) &&
+        !/翻訳不可|聞き取れ|翻訳でき|不明|未翻訳/.test(s) && !/[가-힣]/u.test(l.speaker) &&
+        !/^(?:話者|男性|女性|不明|ナレーション|人物)\s*\d*$/u.test(l.speaker.trim())
+}
 export type Match={after:number;reason:string;lines:Line[];mainCharacter:boolean;complete:boolean;musicFree:boolean;relevant:boolean}
 export type Insert={cut:ReviewCut;frame:number;after:number;audio:Float32Array}
 const rate=48000, perFrame=rate/fps
@@ -27,7 +34,7 @@ function seam(n:NarratedReview,i:number) {
 }
 
 export function extractInserts(matches:Match[],asset:number,source:ReviewAsset,offset:number,pcm:Float32Array,
-    anchor:(after:number)=>{frame:number;target:number}|undefined) {
+    anchor:(after:number)=>{frame:number;target:number}|undefined,language:'ko'|'ja'='ko') {
     const result:Insert[]=[]
     for(const m of matches) {
         if(!m || !Number.isInteger(m.after) || m.after<0 || m.mainCharacter!==true || m.complete!==true ||
@@ -39,12 +46,13 @@ export function extractInserts(matches:Match[],asset:number,source:ReviewAsset,o
             !Number.isFinite(l.start)||!Number.isFinite(l.end)||l.start<0||l.end>pcm.length/rate ||
             l.end-l.start<.35 || (j>0 && (l.start<m.lines[j-1].end || l.start-m.lines[j-1].end>1.8)) ||
             level(pcm.subarray(Math.round(l.start*rate),Math.round(l.end*rate))).rms<.004))continue
+        if(language==='ja' && !m.lines.every(japaneseCaption))continue
         const first=m.lines[0].start,last=m.lines.at(-1)!.end
         if(last-first<1 || last-first>9)continue
         const from=Math.max(0,Math.floor((first-.10)*fps))
         const to=Math.min(Math.floor(pcm.length/perFrame),Math.ceil((last+.10)*fps))
         if(to/fps<last)continue
-        const lines=m.lines.map(l=>({text:l.text.trim(),speaker:l.speaker.trim(),start:l.start-from/fps,end:l.end-from/fps}))
+        const lines=m.lines.map(l=>({...(language==='ja'?{text:l.captionJa!.trim(),original:l.text.trim()}:{text:l.text.trim()}),speaker:l.speaker.trim(),start:l.start-from/fps,end:l.end-from/fps}))
         const cut:ReviewCut={asset,start:offset+from/fps,seconds:(to-from)/fps,reason:'극중 대사 · '+m.reason.slice(0,120),
             text:lines.map(l=>l.text).join(' '),dialogue:lines}
         if(!validCut(cut,source,true))continue
@@ -71,7 +79,7 @@ export function chooseInserts(options:Insert[],duration:number) {
     const seen=new Set<string>()
     let seconds=0
     for(const x of [...options].sort((a,b)=>a.frame-b.frame)) {
-        const c=x.cut, words=c.dialogue!.map(l=>l.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu,''))
+        const c=x.cut, words=c.dialogue!.map(l=>(l.original??l.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu,''))
         if(words.some(w=>!w || seen.has(w)) || seconds+c.seconds>Math.max(10,duration*.16))continue
         if(selected.some(({cut,frame})=>Math.abs(frame-x.frame)<fps*12 ||
             (cut.asset===c.asset && cut.start<c.start+c.seconds && c.start<cut.start+cut.seconds)))continue
@@ -117,5 +125,5 @@ export function composeReview(assets:ReviewAsset[],style:string,minutes:number,n
         if(at.has(i))cuts.push(at.get(i)!)
         cuts.push(cut)
     }
-    return {cuts,narration:{voice,captions}}
+    return {cuts,narration:{voice,captions,language:n.language}}
 }

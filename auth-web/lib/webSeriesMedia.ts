@@ -1,12 +1,14 @@
 import {getVercelOidcToken} from '@vercel/oidc'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {mkdtemp,writeFile,readFile,rm,copyFile} from 'node:fs/promises'
+import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import ffmpeg from 'ffmpeg-static'
 import sharp from 'sharp'
 import {seriesDialogue} from './webSeriesDialogue'
+import {subtitleStyle} from './webSeriesSubtitles'
+import {japaneseReview} from './screenReviewNarration'
 import {speakReview} from './screenReviewProduction'
 import {getGcsPublicationMetadata,uploadGcsBuffer,createGcsSignedReadUrl} from './gcsStorage'
 import {shoppingMp4Info} from './stdShoppingMedia'
@@ -62,6 +64,7 @@ export async function outline(s:Schedule,day:string):Promise<Outline>{
     return {workTitle:s.series==='screen-review' && typeof v.workTitle==='string'?v.workTitle.trim().slice(0,100):undefined,title:v.title.trim().slice(0,95),description:String(v.description||v.title).slice(0,1800),shots,sources}
 }
 export async function renderScene(s:Schedule,plan:Outline,i:number,dir:string):Promise<Buffer>{
+    const ja=s.reviewProfile==='ja-jun-v1'
     const sec=targetSeconds(s)/plan.shots.length,words=Math.max(5,Math.round(sec*(s.language==='en'?2.4:6)))
     const data=await completion('openai/gpt-4.1-mini',[{role:'system',content:'Write just this one beat of an original narrated video. JSON {speech,visual}. Speech is continuous spoken prose in the requested language; no stage directions, headings or lyrics. Follow the given target length closely. Visual is a detailed English prompt for an original illustrative shot in the requested visual style. Preserve recurring characters and location, no lettering or logos. For factual content stick strictly to the supplied outline.'},{role:'user',content:JSON.stringify({title:plan.title,brief:s.brief,conditions:s.notes,style:s.selection.style,language:s.language,target:words+(s.language==='en'?' words':' characters'),opening:plan.shots[0],previous:plan.shots[i-1],beat:plan.shots[i],next:plan.shots[i+1]})}],{response_format:{type:'json_object'}})
     const v=parsed(data)
@@ -78,15 +81,17 @@ export async function renderScene(s:Schedule,plan:Outline,i:number,dir:string):P
     const budget=sec-.17
     let speed=1
     for(let attempt=0;attempt<4;attempt++){
-        voice=await speakReview({lines:[speech],expires:0,ticket:''},AbortSignal.timeout(75000),s.language)
+        if(ja && (!/[ぁ-ゖ]/u.test(speech)||/[가-힣]/u.test(speech)))throw Error('일본어 해설을 확인하세요.')
+        voice=await speakReview({language:ja?'ja':undefined,lines:[speech],expires:0,ticket:''},AbortSignal.timeout(75000),s.language)
         const ends=voice.alignment?.character_end_times_seconds as number[]|undefined
         const spoken=ends?.at(-1)
         if(!spoken||!Number.isFinite(spoken))throw Error('내레이션 타이밍 확인 실패')
-        speed=spoken/budget
-        if(speed>=.72&&speed<=1.25)break
+        speed=ja?japaneseReview.speed:spoken/budget
+        const ratio=ja?spoken/(budget*speed):speed
+        if(ratio>=.72&&ratio<=1.25)break
         if(attempt===3)throw Error('장면 목표 길이에 맞는 내레이션을 다시 제작합니다.')
-        const length=Math.max(3,Math.round([...speech].length/speed))
-        const extend=speed<.72
+        const length=Math.max(3,Math.round([...speech].length/ratio))
+        const extend=ratio<.72
         const instruction=extend
             ? 'Append NEW sentences continuing the current paragraph in the same language. Output ONLY the added sentences. Use the provided scene context to develop concrete details or explain their significance without inventing facts. Do not paraphrase the existing sentence.'
             : 'Condense the whole passage in the same language, preserving the main event. Output only the shorter replacement.'
@@ -104,14 +109,19 @@ export async function renderScene(s:Schedule,plan:Outline,i:number,dir:string):P
     const subs:string[]=[]
     let from=0
     for(let n=0;n<chars.length;n++){
-        if(n+1<chars.length && n-from<42 && (n-from<18||!/[.!?。？！,，\s]/.test(chars[n])))continue
+        if(ja && n+1<chars.length){
+            if(/^[、。！？!?」』）]$/.test(chars[n+1]))continue
+            if(n-from<28 && !/[。！？!?」』]/.test(chars[n]) && (n-from<12||chars[n]!=='、'))continue
+        }else if(n+1<chars.length && n-from<42 && (n-from<18||!/[.!?。？！,，\s]/.test(chars[n])))continue
         const line=chars.slice(from,n+1).join('').replace(/[<>\r\n]/g,' ').trim()
         if(line)subs.push((subs.length+1)+'\n'+stamp(align.character_start_times_seconds[from]/speed)+' --> '+stamp(ends[n]/speed)+'\n'+line+'\n')
         from=n+1
     }
     await writeFile(join(dir,'captions.srt'),subs.join('\n'))
-    await copyFile(join(process.cwd(),'public/fonts/NotoSansKR-Bold.ttf'),join(dir,'NotoSansKR-Bold.ttf'))
-    await exec(process.env.FFMPEG_PATH||ffmpeg!,['-y','-loglevel','error','-loop','1','-framerate','24','-i','frame.png','-i','voice.mp3','-vf',"subtitles=captions.srt:fontsdir=.:force_style='FontName=Noto Sans KR,FontSize=19,Outline=2,MarginV=24,Alignment=2'",'-af','atrim=end='+ends.at(-1)+',atempo='+speed+',apad','-t',String(sec),'-c:v','libx264','-threads','2','-preset','ultrafast','-tune','stillimage','-crf','24','-pix_fmt','yuv420p','-c:a','aac','-ar','48000','-ac','1','-b:a','96k','scene.mp4'],{cwd:dir,timeout:85000})
+    const style=await subtitleStyle(dir,ja)
+    // Keep JUN's tempo fixed. End the shot after the measured speech, never in the middle of a word.
+    const duration=ja?Math.ceil((ends.at(-1)!/speed+.17)*24)/24:sec
+    await exec(process.env.FFMPEG_PATH||ffmpeg!,['-y','-loglevel','error','-loop','1','-framerate','24','-i','frame.png','-i','voice.mp3','-vf','subtitles=captions.srt'+style,'-af','atrim=end='+ends.at(-1)+',atempo='+speed+',apad','-t',String(duration),'-c:v','libx264','-threads','2','-preset','ultrafast','-tune','stillimage','-crf','24','-pix_fmt','yuv420p','-c:a','aac','-ar','48000','-ac','1','-b:a','96k','scene.mp4'],{cwd:dir,timeout:85000})
     return readFile(join(dir,'scene.mp4'))
 }
 async function temporary<T>(fn:(dir:string)=>Promise<T>){const dir=await mkdtemp(join(tmpdir(),'air-web-series-'));try{return await fn(dir)}finally{await rm(dir,{recursive:true,force:true})}}
@@ -129,7 +139,8 @@ export async function assemble(s:Schedule,day:string,parts:Part[],workTitle?:str
         const prefix='web-series/'+digest(s.owner)+'/'+s.id+'/'+day+'/'
         if(parts.some(p=>!p.path.startsWith(prefix)))throw Error('장면 소유 정보 불일치')
         const enabled=s.series==='screen-review' && s.format==='longform' && s.dialogue && workTitle && parts.every(p=>p.speech)
-        const clips=enabled?await seriesDialogue(workTitle!,parts,dir).catch(()=>[]):[]
+        const ja=s.reviewProfile==='ja-jun-v1'
+        const clips=enabled?await seriesDialogue(workTitle!,parts,dir,ja).catch(()=>[]):[]
         const extra=clips.reduce((t,c)=>t+c.seconds,0)
         const lines=[]
         for(const [i,p] of parts.entries()){
@@ -142,7 +153,7 @@ export async function assemble(s:Schedule,day:string,parts:Part[],workTitle?:str
         await writeFile(join(dir,'list.txt'),lines.join('\n'))
         await exec(process.env.FFMPEG_PATH||ffmpeg!,['-y','-loglevel','error','-protocol_whitelist','file,https,http,tls,tcp,crypto','-f','concat','-safe','0','-i','list.txt','-c','copy','-movflags','+faststart','final.mp4'],{cwd:dir,timeout:170000})
         const bytes=await readFile(join(dir,'final.mp4')),info=shoppingMp4Info(bytes,s.format==='shorts'?{width:720,height:1280}:{width:1280,height:720})
-        if(!info.width||!info.height||Math.abs(info.duration_seconds-extra-targetSeconds(s))>Math.max(1,parts.length/12)||Math.abs(info.duration_seconds-extra-parts.reduce((n,p)=>n+p.seconds,0))>Math.max(1,parts.length*.12))throw Error('완성 영상 검증 실패')
+        if(!info.width||!info.height||Math.abs(info.duration_seconds-extra-targetSeconds(s))>Math.max(1,parts.length/12,ja?targetSeconds(s)*.29:0)||Math.abs(info.duration_seconds-extra-parts.reduce((n,p)=>n+p.seconds,0))>Math.max(1,parts.length*.12))throw Error('완성 영상 검증 실패')
         const file=await uploadGcsBuffer({objectPath:prefix+'final-'+digest(bytes)+'.mp4',data:bytes,contentType:'video/mp4'})
         const meta=await getGcsPublicationMetadata({bucket:file.bucket,objectPath:file.path})
         if(meta.size!==bytes.length)throw Error('완성 영상 저장 확인 실패')

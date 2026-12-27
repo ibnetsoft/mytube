@@ -12,6 +12,9 @@ export async function reviewFormat(withVoice:boolean) {
 export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],captions:boolean,signal:AbortSignal,progress:(value:number)=>void,narration?:NarratedReview) {
     if (!cuts.length || cuts.some(c=>!validCut(c,assets[c.asset],!!narration))) throw Error('구간을 확인하세요.')
     const mp4=await reviewFormat(!!narration)
+    const ja=narration?.language==='ja'
+    const font=ja?'"NotoSansJP-Bold", sans-serif':'sans-serif'
+    if(ja)await document.fonts.load('bold 34px "NotoSansJP-Bold"')
     const canvas=document.createElement('canvas')
     canvas.width=1920
     canvas.height=1080
@@ -76,8 +79,8 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
                             const speaker=cue && 'speaker' in cue?String(cue.speaker):undefined
                             if(speaker && subtitle){
                                 ctx.textAlign='left'
-                                ctx.font='bold 23px sans-serif'
-                                const tag='극중 대사   /   '+speaker
+                                ctx.font='bold 23px '+font
+                                const tag=(ja?'本編音声   /   ':'극중 대사   /   ')+speaker
                                 ctx.fillStyle='rgba(26,14,30,.84)'
                                 ctx.fillRect(54,464,Math.min(400,ctx.measureText(tag).width)+36,48)
                                 ctx.fillStyle='#f2d191'
@@ -86,7 +89,7 @@ export async function renderReview(assets:ReviewAsset[],cuts:ReviewCut[],caption
                             }
                         }
                         if (captions && subtitle) {
-                            ctx.font='bold 34px sans-serif'
+                            ctx.font='bold 34px '+font
                             ctx.textAlign='center'
                             const letters=Array.from(subtitle)
                             const mid=Math.ceil(letters.length/2)

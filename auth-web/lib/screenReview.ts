@@ -9,7 +9,7 @@ export type ReviewAsset = {
     credit:string
     reviewTitle?:string
 }
-export type ReviewCut = { asset:number; text:string; start:number; seconds:number; reason:string; dialogue?:{speaker:string;text:string;start:number;end:number}[] }
+export type ReviewCut = { asset:number; text:string; start:number; seconds:number; reason:string; dialogue?:{speaker:string;text:string;original?:string;start:number;end:number}[] }
 export type ReviewCollection = {name:string; summary:string; source:string; assets:ReviewAsset[]}
 
 function terms(text:string) {

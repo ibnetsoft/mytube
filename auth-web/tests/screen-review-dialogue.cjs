@@ -58,6 +58,28 @@ test('dialogue replaces no narration, shifts the remaining clock exactly, and re
     assert.ok(!JSON.stringify(editList('영화',assets,cuts)).includes('blob:private'))
     assert.equal(composeReview(assets,'mixed',2,narration,[]).narration,narration)
 })
+test('Japanese cuts preserve the original samples, keep original text for the EDL and show only timed Japanese captions',t=>{
+    const old=global.AudioBuffer
+    global.AudioBuffer=Track
+    t.after(()=>{global.AudioBuffer=old})
+    const jp={...narration,language:'ja',captions:narration.captions.map(c=>({...c,text:'次の場面です。'}))}
+    const lines=match.lines.map((l,i)=>({...l,speaker:i?'ジウ':'ジヒョン',captionJa:i?'いいですよ。':'会いませんか？'}))
+    const find=ls=>extractInserts([{...match,lines:ls}],0,assets[0],0,mic,i=>narrationAnchor(jp,i),'ja')
+    const [clip]=find(lines)
+    assert.deepEqual(clip.audio,extract(match)[0].audio)
+    assert.equal(clip.cut.dialogue[0].original,line.text)
+    for(const captionJa of [undefined,'','번역 없음','未翻訳','???','No translation']){
+        assert.equal(find([lines[0],{...lines[1],captionJa}]).length,0)
+    }
+    const result=composeReview(assets,'mixed',2,jp,[clip])
+    assert.equal(result.narration.language,'ja')
+    const srt=subtitleFile(result.narration.captions)
+    assert.match(srt,/会いませんか？/)
+    assert.doesNotMatch(srt,/[가-힣]/)
+    assert.equal(result.narration.captions[1].start,clip.frame/24+clip.cut.dialogue[0].start)
+    assert.equal(result.narration.captions[3].start,jp.captions[1].start+clip.cut.seconds)
+})
+
 test('public promotional files require matching works, provider hosts, durations and explicit trailer metadata',()=>{
     for(const [provider,host] of [['disney','cdn.disneyplus.com'],['prime','m.media-amazon.com']]){
         const trailer={contentUrl:'https://'+host+'/promo.mp4',duration:'PT1M20S'}

@@ -64,4 +64,54 @@ test('only a confirmed review starts writing, and only its owner can synthesize 
     assert.equal((await post(voice)).status,200)
     assert.equal((await post(voice)).status,429)
     assert.equal(voices,1)
+    assert.equal((await post({...settings,language:'xx'})).status,400)
+    assert.ok(!production.validSpeech(owner,{...chunk,language:'ja'}))
+    assert.ok(!production.validDialogue(owner,{...job,language:'ja'}))
+})
+
+test('Japanese review signs the language, uses JUN and aligns continuous Japanese without artificial spaces',async t=>{
+    const narration=load('lib/screenReviewNarration.ts')
+    const text='人生を変える一言を思い出してみてください。どうして、あのとき彼女が選んだ場所に向かって二人は急いで出発することにしたのでしょうか？'.repeat(10)
+    const production=moduleWith('lib/screenReviewProduction.ts',{
+        './screenReviewNarration':narration,
+        './elevenLabsKeys':{getConfiguredElevenLabsKeys:async()=>['fixture']},
+        './supabaseAdmin':{supabaseAdmin:{from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({})})})})}},
+        './aiRouter':{generateJsonWithModelSetting:async(_,prompt)=>{
+            assert.match(prompt,/日本語だけ/)
+            return JSON.stringify({paragraphs:[text]})
+        }}
+    })
+    const parts=await production.writeReview('user',{name:'作品',summary:'',assets:[]},2,'ja')
+    assert.equal(parts.flatMap(c=>c.lines).join(''),text)
+    for(const c of parts){
+        assert.ok(c.lines.every(l=>l.length<=42 && /[ぁ-ゖァ-ヺ一-龯]/u.test(l)))
+        assert.ok(production.validSpeech('user',c))
+        assert.ok(!production.validSpeech('user',{...c,language:undefined}))
+    }
+    const job={language:'ja',title:'作品',lines:parts.flatMap(c=>c.lines),expires:parts[0].expires}
+    job.ticket=production.dialogueTicket('user',job.title,job.lines,job.expires,job.language)
+    assert.ok(production.validDialogue('user',job))
+    assert.ok(!production.validDialogue('user',{...job,language:'ko'}))
+    const saved=global.fetch,requests=[]
+    t.after(()=>{global.fetch=saved})
+    global.fetch=async(url,options)=>{
+        const body=JSON.parse(options.body)
+        requests.push({url,...body})
+        const characters=[...body.text]
+        return Response.json({audio_base64:'a'.repeat(2000),alignment:{characters,
+            character_start_times_seconds:characters.map((_,i)=>i*.1),character_end_times_seconds:characters.map((_,i)=>(i+1)*.1)}})
+    }
+    const signal=new AbortController().signal
+    const audio=await production.speakReview(parts[0],signal)
+    const caps=narration.timedLines(parts[0].lines,audio.alignment,100,'ja')
+    assert.equal(caps[1].start,caps[0].end)
+    const withPause=narration.timedLines(['雨。','晴。'],{characters:[...'雨。晴。'],
+        character_start_times_seconds:[0,.6,1.5,2],character_end_times_seconds:[.6,1.5,2,2.1]},2.1,'ja')
+    assert.ok(withPause[0].end<1 && withPause[1].start===1.5)
+    assert.ok(requests[0].url.includes('JOcmGzB8OFjY8MhjHHEf'))
+    assert.equal(requests[0].model_id,'eleven_v3')
+    assert.equal(requests[0].language_code,'ja')
+    assert.equal(requests[0].text,parts[0].lines.join(''))
+    await production.speakReview({lines:['別のジャンル']},signal,'ja')
+    assert.ok(requests[1].url.includes(narration.reviewVoice))
 })
