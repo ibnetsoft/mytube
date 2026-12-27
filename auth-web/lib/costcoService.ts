@@ -13,7 +13,7 @@ import {noAlerts,notify,telegramConfig,type Alerts} from './costcoTelegram'
 import {costcoControlKey as key} from './costcoSchedule'
 const objectPath='commerce/costco/v1/book.json.gz'
 type Control=Schedule & {onePhase?:'catalog'|'pricing';revision:number; enabled:boolean; mode:'web'|'feed'|'playwright'; alerts?:Alerts; sealed:string; lease:number; wake:number; stored:boolean; approvedAt:number}
-const defaults:Control={revision:0,enabled:false,mode:'feed',interval:24,next:0,retry:0,message:'',source:'',
+const defaults:Control={revision:0,enabled:false,mode:'playwright',interval:24,next:0,retry:0,message:'',source:domesticHash('playwright:'),
     sealed:'',lease:0,wake:0,stored:false,approvedAt:0}
 const config=(row:DomesticStored|null):Control=>row?JSON.parse(row.value):{...defaults}
 function secret(){
@@ -35,12 +35,15 @@ export async function configure(input:any,store=new DomesticRecordStore()){
     const row=await store.get(key),c=config(row), now=Date.now()
     if(now<c.lease)throw new CatalogError('작업 중입니다. 잠시 후 저장하세요.')
     if(input.revision!==c.revision)throw new CatalogError('설정이 변경되었습니다. 새로고침하세요.')
-    if(input.action==='once'){
-        if(!row||!c.approvedAt||!c.source)throw new CatalogError('자료 출처와 이용 권한을 먼저 저장하세요.')
+    if(input.action==='once'||input.action==='continueOnce'){
+        if(input.action==='continueOnce'&&!c.onePhase)throw new CatalogError('진행 중인 수집이 없습니다.')
         if(c.enabled)throw new CatalogError('정기 확인을 중지한 뒤 1회 수집을 실행하세요.')
-        if(c.mode==='feed'&&!credentials(c).feed)throw new CatalogError('자료 연결에서 피드 주소를 저장하세요.')
+        if(c.mode==='feed'&&(!c.approvedAt||!credentials(c).feed))throw new CatalogError('자료 연결에서 피드 주소와 이용 권한을 확인하세요.')
         if(c.message&&c.wake>now)throw new CatalogError('오류 후 대기 중입니다. 잠시 후 다시 시도하세요.')
-        return tick(store,row,true)
+        // First click initializes only the public catalog. Never grant approval or enable cron.
+        const current=row??await store.insert(key,c)
+        if(!current)throw new CatalogError('다른 수집 요청이 진행 중입니다. 새로고침하세요.')
+        return tick(store,current,true)
     }
     if(input.action==='telegram'){
         const access=credentials(c)
@@ -75,7 +78,7 @@ export async function configure(input:any,store=new DomesticRecordStore()){
             try{await lookup('코스트코',access)}catch(e){throw e instanceof CatalogError?e:new CatalogError('네이버 키 확인 실패')}
         }
         const source=domesticHash(input.mode+':'+(access.feed||''))
-        if(c.source!==source||input.enabled||!input.approved)delete c.onePhase
+        if(c.source!==source||input.enabled||(input.mode==='feed'&&!input.approved))delete c.onePhase
         if(c.source!==source||!c.enabled||c.interval!==input.interval)c.next=0
         c.approvedAt=input.approved===true?now:0
         Object.assign(c,{mode:input.mode,interval:input.interval,enabled:input.enabled,source,
@@ -88,12 +91,13 @@ export async function configure(input:any,store=new DomesticRecordStore()){
 
 export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticStored,once=false){
     const row=scheduled??await store.get(key),c=config(row),now=Date.now()
-    if(!row||!c.approvedAt||now<c.lease||(once?c.enabled:!c.enabled||now<c.wake))return {active:false}
+    if(!row||!c.source||now<c.lease)return {active:false}
     if(once){
+        if(c.enabled||(now<c.wake&&c.message)||(!c.approvedAt&&c.mode!=='playwright'&&c.mode!=='web'))return {active:false}
         c.revision++
         if(c.onePhase!=='pricing')c.next=0
         c.onePhase??='catalog'
-    }
+    }else if(!c.enabled||!c.approvedAt||now<c.wake)return {active:false}
     let progress:{done:number;left:number;count:number;pricing:number;errors:number}|undefined
     let lock=await store.cas(row,{...c,lease:now+330000})
     if(!lock)return {active:false}
@@ -146,6 +150,7 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
             progress={done:scan?.done??book.pages??0,left:scan?.queue.length??0,
                 count:Object.keys(scan?.pending??book.items).length-(scan?0:book.missing||0),
                 pricing,errors:(scan?.errors??book.errors)?.length||0}
+            if(book.failed&&!scan)delete c.onePhase
             if(!book.failed){
                 c.wake=c.message?c.retry:0
                 if(scan)c.onePhase='catalog'
@@ -158,7 +163,7 @@ export async function tick(store=new DomesticRecordStore(),scheduled?:DomesticSt
         }
     }catch{
         // Don't persist a moved cursor after a failed save.
-        Object.assign(c,config(row),{stored:c.stored,message:'수집 저장소 연결 실패 · 30분 후 재시도',wake:now+1800000})
+        Object.assign(c,config(row),{stored:c.stored,message:'수집 저장소 연결 실패 · 30분 후 다시 시도할 수 있습니다.',wake:now+1800000})
     }
     c.lease=0
     if(!await store.cas(lock,c))throw Error('lock changed')

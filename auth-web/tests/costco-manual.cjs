@@ -52,12 +52,77 @@ test('200 Excel rows, filters and pagination use the manual list alone',async()=
     assert.equal(list.total,200);assert.equal(list.rows.length,40)
 })
 const setup={action:'save',mode:'web',enabled:false,interval:24,revision:0}
-test('one-time online work also respects source permission and never switches the schedule on',async()=>{
+test('a saved external feed still requires permission and scheduling is never implicit',async()=>{
     const store=memory()
-    await svc.configure(setup,store)
+    await svc.configure({...setup,mode:'feed',feed:'https://example.org/feed'},store)
     await assert.rejects(svc.configure({action:'once',revision:1},store),/권한/)
     const ctrl=JSON.parse((await store.get(scheduler.costcoControlKey)).value)
     assert.equal(ctrl.enabled,false);assert.equal(ctrl.approvedAt,0)
+})
+test('first click runs the complete public catalog once, through pagination, without granting scheduled access',async ctx=>{
+    const store=memory(),key=scheduler.costcoControlKey
+    const storage=lib('gcsStorage'),scan=lib('costcoScan'),pw=lib('costcoPlaywright')
+    let saved,homes=0,pages=0
+    ctx.mock.method(storage,'uploadGcsBuffer',async({data})=>{saved=data})
+    ctx.mock.method(storage,'downloadGcsObject',async()=>saved)
+    const reader=async url=>{
+        const u=new URL(url)
+        assert.equal(u.origin,'https://www.costco.co.kr')
+        if(u.pathname==='/'){
+            homes++
+            return Array.from({length:100},(_,i)=>'<a href="/c/cos_'+i+'">분류</a>').join('')
+        }
+        pages++
+        const id=u.pathname.split('_').pop(),first=id==='0'&&!u.search
+        const code=u.search?'100':id
+        return '<div class="search-pagination-container">'+(first?'1 - 1 / 2':u.search?'2 - 2 / 2':'1 - 1 / 1')+'</div>'+
+            '<sip-product-list-item><a class="lister-name" href="/p/'+code+'">예시 '+code+'</a>'+
+            '<span class="product-price-amount">19,970원</span><button class="add-to-cart__btn">담기</button></sip-product-list-item>'+
+            (first?'<ul class="pagination"><a href="/c/cos_0?page=1">2</a></ul>':'')
+    }
+    ctx.mock.method(pw,'withCatalogBrowser',async work=>work(reader))
+    const collect=scan.collect
+    ctx.mock.method(scan,'collect',(...args)=>collect(...args,async()=>{}))
+    const catalog=()=>svc.overview(new URLSearchParams(),store)
+    assert.equal((await catalog()).config.mode,'playwright')
+    assert.equal(await store.get(key),null)
+    await assert.rejects(svc.configure({action:'continueOnce',revision:0},store),/진행 중/)
+    const click={action:'once',revision:0}
+    const results=await Promise.allSettled([svc.configure(click,store),svc.configure(click,store)])
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+    let batch=results.find(r=>r.status==='fulfilled').value
+    assert.equal(batch.more,true)
+    assert.equal((await catalog()).scan.done,35)
+    assert.deepEqual(await scheduler.runCostcoSchedule(store),{active:false})
+    await assert.rejects(svc.configure(click,store),/변경/)
+    for(let i=0;i<2&&batch.more;i++)batch=await svc.configure({action:'continueOnce',revision:batch.revision},store)
+    assert.equal(batch.more,false)
+    assert.equal(batch.progress.errors,0)
+    assert.equal(batch.progress.count,101)
+    const view=await catalog()
+    assert.equal(view.total,101)
+    assert.equal(view.config.enabled,false)
+    assert.equal(view.config.approved,false)
+    assert.equal(view.config.next,null)
+    await assert.rejects(svc.configure({action:'continueOnce',revision:batch.revision},store),/진행 중/)
+    await assert.rejects(svc.configure({...setup,enabled:true,revision:batch.revision},store),/권한/)
+    assert.deepEqual(await scheduler.runCostcoSchedule(store),{active:false})
+    assert.deepEqual(await svc.tick(store),{active:false})
+    assert.equal(homes,1)
+    assert.equal(pages,101)
+})
+test('access limit stops a button run without scheduling another attempt',async ctx=>{
+    const store=memory(),pw=lib('costcoPlaywright'),storage=lib('gcsStorage')
+    const {ProductReadError}=lib('shoppingProductSource')
+    ctx.mock.method(storage,'uploadGcsBuffer',async()=>{})
+    ctx.mock.method(pw,'withCatalogBrowser',async work=>work(async()=>{throw new ProductReadError('제한','http_429')}))
+    const result=await svc.configure({action:'once',revision:0},store)
+    assert.equal(result.ok,false)
+    assert.equal(result.more,false)
+    assert.match(result.message,/429/)
+    await assert.rejects(svc.configure({action:'once',revision:result.revision},store),/대기/)
+    assert.deepEqual(await scheduler.runCostcoSchedule(store),{active:false})
+    assert.equal(pw.withCatalogBrowser.mock.calls.length,1)
 })
 test('only interactive requests advance the single scan, never Telegram or a second pass',async ctx=>{
     const store=memory()

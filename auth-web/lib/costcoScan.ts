@@ -49,7 +49,7 @@ export async function collect(book:Book,plan:Schedule,access:Access,deadline:num
             let home:string
             try{home=await reader(origin+'/')}catch(e){
                 if(e instanceof ProductReadError&&['http_401','http_403','http_429'].includes(e.code))
-                    throw new CatalogError('코스트코 접근 제한 · '+e.code+' · 6시간 후 재확인')
+                    throw new CatalogError('코스트코 접근 제한 · '+e.code+' · 6시간 후 다시 시도할 수 있습니다.')
                 throw e
             }
             const queue=categories(home)
@@ -65,7 +65,7 @@ export async function collect(book:Book,plan:Schedule,access:Access,deadline:num
                 mergePage(scan,rows,next)
             }catch(e){
                 const code=e instanceof ProductReadError?e.code:''
-                if(['http_401','http_403','http_429'].includes(code))throw new CatalogError('코스트코 접근 제한 · '+code+' · 6시간 후 재확인')
+                if(['http_401','http_403','http_429'].includes(code))throw new CatalogError('코스트코 접근 제한 · '+code+' · 6시간 후 다시 시도할 수 있습니다.')
                 if(!page.retry){page.retry=1;break}
                 scan.errors.push(page.path)
                 scan.queue.shift()

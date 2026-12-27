@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {ArrowUpRight,ChevronDown,RefreshCw,Search,Settings2} from 'lucide-react'
 import {authedFetch,useAuthToken} from '../referrals/_hooks'
+import {supabase} from '@/lib/supabaseClient'
 import ManualEntry from './ManualEntry'
 import type {overview} from '@/lib/costcoService'
 
@@ -12,12 +13,19 @@ const field='w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 te
 const button='rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium hover:bg-slate-800 disabled:opacity-40'
 const filters=[['all','전체 기록'],['profit','수익 후보'],['priced','비교가 확보'],['change','변동 알림'],['ending','70·700원 끝자리']] as const
 
+// A catalog pass can outlast the access token captured when the page opened.
+async function requestCatalog(path:string,init?:RequestInit){
+    const {data:{session}}=await supabase.auth.getSession()
+    if(!session?.access_token)throw Error('로그인 세션이 만료되었습니다. 다시 로그인한 후 수집을 이어가세요.')
+    return authedFetch(session.access_token,'/api/admin/costco'+path,init)
+}
+
 export default function Costco(){
     const {ready,token}=useAuthToken()
     const [data,setData]=useState<Data>(),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false)
     const [filter,setFilter]=useState('all'),[page,setPage]=useState(1),[q,setQ]=useState('')
-    const [mode,setMode]=useState('feed')
-    const [manual,setManual]=useState(true),[editing,setEditing]=useState<Data['rows'][number]>()
+    const [mode,setMode]=useState('playwright')
+    const [manual,setManual]=useState(false),[editing,setEditing]=useState<Data['rows'][number]>()
     const [running,setRunning]=useState(false),stop=useRef(false)
     useEffect(()=>()=>{stop.current=true},[])
     function switchView(next:boolean){
@@ -28,7 +36,7 @@ export default function Costco(){
         if(!token)return
         const serial=++sequence.current
         try{
-            const response=await authedFetch(token,'/api/admin/costco?'+new URLSearchParams({q,page:String(page),filter,view:manual?'manual':'catalog'}))
+            const response=await requestCatalog('?'+new URLSearchParams({q,page:String(page),filter,view:manual?'manual':'catalog'}))
             const next=await response.json()
             if(serial!==sequence.current)return
             if(!response.ok)throw Error(next.error||'최고 관리자 권한이 필요합니다.')
@@ -38,23 +46,22 @@ export default function Costco(){
     },[token,q,page,filter,manual])
     useEffect(()=>{void refresh()},[refresh])
     useEffect(()=>{
-        if(manual||!data?.config.enabled)return
-        const id=setInterval(()=>{if(!document.hidden)void refresh()},120000)
+        if(manual||running||(!data?.config.enabled&&!data?.config.busy))return
+        const id=setInterval(()=>{if(!document.hidden)void refresh()},data.config.busy?12000:120000)
         return ()=>clearInterval(id)
-    },[refresh,data?.config.enabled,manual])
+    },[refresh,data?.config.enabled,data?.config.busy,manual,running])
     const c=data?.config
+    const feedBlocked=c?.mode==='feed'&&(!c.approved||!c.hasFeed)
     async function send(action:string,values={}){
         setBusy(true);setMsg('')
         try{
-            const r=await authedFetch(token,'/api/admin/costco',{method:'POST',body:JSON.stringify({action,revision:c?.revision,...values})})
-            const result=await r.json()
-            if(!r.ok)throw Error(result.error)
+            await submit({action,revision:c?.revision,...values})
             setMsg(action==='run'?'다음 예약 실행에서 확인합니다.':action==='stop'?'정기 확인을 중지했습니다.':'설정을 저장했습니다.')
             await refresh()
         }catch(e){setMsg((e as Error).message)}finally{setBusy(false)}
     }
     async function submit(payload:object){
-        const response=await authedFetch(token,'/api/admin/costco',{method:'POST',body:JSON.stringify(payload)})
+        const response=await requestCatalog('',{method:'POST',body:JSON.stringify(payload)})
         const result=await response.json()
         if(!response.ok)throw Error(result.error||'작업을 완료하지 못했습니다.')
         return result
@@ -71,15 +78,17 @@ export default function Costco(){
         finally{setBusy(false)}
     }
     async function runOnce(){
-        if(!c||running)return
+        if(!c||running||busy||c.enabled||c.busy||feedBlocked)return
         let revision=c.revision
+        let action='once'
         stop.current=false;setBusy(true);setRunning(true);setMsg('1회 수집을 시작합니다. 이 화면을 열어 두세요.')
         try{
             do{
-                const result=await submit({action:'once',revision})
+                const result=await submit({action,revision})
                 if(!result.active)throw Error('다른 작업이 실행 중입니다. 새로고침 후 확인하세요.')
                 if(!result.ok)throw Error(result.message||'수집을 중단했습니다.')
                 revision=result.revision
+                action='continueOnce'
                 const p=result.progress
                 const summary=p.done+'페이지 · 상품 '+p.count+'개 · 오류 '+p.errors+'건'
                 if(!result.more){setMsg((p.errors?'일부 누락 · ':'1회 수집 완료 · ')+summary);break}
@@ -101,39 +110,39 @@ export default function Costco(){
                 </div>
             </header>
             <div className="flex flex-wrap gap-2">
-                {([true,false] as const).map(v=><button key={String(v)} type="button" disabled={busy} aria-pressed={manual===v}
+                {([false,true] as const).map(v=><button key={String(v)} type="button" disabled={busy} aria-pressed={manual===v}
                     className={button+(manual===v?' border-emerald-400 bg-emerald-400/10 text-emerald-200':'')} onClick={()=>switchView(v)}>
-                    {v?'수동 입력 · 엑셀':'온라인몰 1회 수집 · 정기 설정'}
+                    {v?'직접 입력 · 엑셀':'온라인몰 전체 수집'}
                 </button>)}
             </div>
             {ready&&!token&&<a className="block text-amber-300" href="/dashboard">최고 관리자 계정으로 로그인하세요.</a>}
             {msg&&<p role="status" className="text-amber-200">{msg}</p>}
             {data&&c&&manual===data.manual?<><section className="space-y-3 rounded-2xl border border-slate-800 bg-[#111a28] p-5 text-sm">
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                    <strong className={c.enabled?'text-emerald-300':'text-amber-200'}>{!c.enabled?'정기 확인 꺼짐':c.busy?'실행 중':data.scan?'수집 중':c.interval+'시간마다 확인'}</strong>
+                    <strong className={c.enabled?'text-emerald-300':'text-amber-200'}>{!c.enabled?'정기 수집 꺼짐':c.busy?'실행 중':data.scan?'수집 중':c.interval+'시간마다 확인'}</strong>
                     <span>최근 기록 {time(manual?data.manualLast:data.last)}</span>
                     {!manual&&c.enabled&&<span>{data.scan?'남은 분류 '+data.scan.left+'개':c.next?'다음 확인 '+time(c.next):'다음 5분 주기에 시작'}</span>}
                     {data.scan&&<span>{data.scan.done}페이지 · {data.scan.count.toLocaleString()}개 확인 · 오류 {data.scan.errors}건</span>}
                     {!!data.pages&&<span>지난 확인 {data.pages}페이지 · 오류 {data.errors}건 · 미발견 {data.missing}개</span>}
                 </div>
-                {!manual&&c.message&&<p className="text-amber-300">{c.message}</p>}
+                {!manual&&!c.enabled&&<div className="space-y-3 border-t border-slate-800 pt-4">
+                    {running?<button className={button} onClick={()=>{stop.current=true;setMsg('현재 묶음을 저장한 뒤 일시정지합니다.')}}>일시정지</button>:
+                    <button type="button" className="rounded-lg bg-emerald-300 px-5 py-3 font-bold text-slate-950 disabled:opacity-40"
+                        disabled={busy||c.busy||feedBlocked} onClick={()=>void runOnce()}>
+                        {c.busy?'처리 중':c.onePhase==='pricing'?'네이버 비교 이어서 진행':c.onePhase||data.scan?'이어서 수집':c.mode==='feed'?'전체 상품 피드 수집':'코스트코 전체 상품 수집'}
+                    </button>}
+                    <p className="text-sm leading-6 text-slate-300">{c.mode==='feed'?'저장한 피드를 한 번 읽습니다.':'버튼을 누르면 온라인몰의 공개 카테고리별로 첫 페이지부터 마지막 페이지까지 확인합니다.'} 완료될 때까지 이 화면을 열어 두세요. 창을 닫으면 현재 묶음까지만 저장하고 멈춥니다.</p>
+                    {feedBlocked?<p className="text-amber-200">피드 주소와 이용 권한을 저장하거나 자료 출처를 온라인몰로 변경하세요.</p>:
+                        <p className="text-xs leading-5 text-slate-400">{c.mode==='feed'?'JSON 피드':c.mode==='web'?'HTML':'Playwright'} · 1회 실행 · 텔레그램 발송 없음{c.mode!=='feed'&&<> · 버튼으로 시작해도 자동 조회에 해당합니다. <a className="underline" href="https://www.costco.co.kr/termsAndConditions" target="_blank" rel="noreferrer">코스트코 이용약관</a>과 허용 범위를 확인하세요.</>}</p>}
+                </div>}
+                {!manual&&c.message&&msg!==c.message&&<p className="text-amber-300">{c.message}</p>}
                 {data.held&&<p className="text-amber-300">자료가 오래됐거나 수집 범위를 확인하지 못해 추천을 보류했습니다. 지난 기록을 표시합니다.</p>}
                 <div className="flex flex-wrap gap-4 border-t border-slate-800 pt-3 text-slate-300">
-                    <span>{manual?'직접 확인한 값만 저장 · 사이트 접속 및 알림 없음':c.hasKey?'네이버 검색 키 연결됨':'네이버 쇼핑 검색 키 필요'}</span>
+                    <span>{manual?'직접 확인한 값만 저장 · 사이트 접속 및 알림 없음':c.hasKey?'네이버 검색 키 연결됨':'네이버 검색 키 연결 시 판매가 비교 가능'}</span>
                     <a href="/admin/commerce-autopilot" className="text-emerald-300 underline underline-offset-4">{data.policy?'목표 마진 '+data.policy.target_margin_rate+'% · 비용 보기':'네이버 수수료·원가·목표 마진 설정'}</a>
                 </div>
                 {manual?<ManualEntry key={editing?.code||'new'} item={editing} disabled={busy} save={saveRows} cancel={()=>setEditing(undefined)}/>:<>
-                {!c.enabled&&<div className="space-y-3 border-t border-slate-800 pt-4">
-                    <h2 className="font-semibold">전체 상품 1회 수집</h2>
-                    <p className="text-xs leading-6 text-slate-400">저장한 자료 출처에서 한 번만 읽습니다. 정기 확인과 텔레그램 알림은 실행하지 않습니다. 화면을 닫으면 진행 중인 묶음까지만 처리합니다.</p>
-                    {running?<button className={button} onClick={()=>{stop.current=true;setMsg('현재 묶음을 저장한 뒤 일시정지합니다.')}}>일시정지</button>:
-                    <button type="button" className="rounded-lg bg-emerald-300 px-5 py-2 font-bold text-slate-950 disabled:opacity-40"
-                        disabled={busy||c.busy||!c.approved||(c.mode==='feed'&&!c.hasFeed)} onClick={()=>void runOnce()}>
-                        {c.busy?'처리 중':c.onePhase||data.scan?'이어서 수집':'지금 1회 수집'} · {c.mode==='feed'?'피드':c.mode==='web'?'HTML':'Playwright'}
-                    </button>}
-                    {(!c.approved||c.mode==='feed'&&!c.hasFeed)&&<p className="text-amber-200">온라인 자동 조회는 아래에서 자료 출처와 이용 권한을 먼저 저장하세요. 정기 확인은 꺼두셔도 됩니다.</p>}
-                </div>}
-                <details key={c.revision} open={!c.enabled&&!c.approved}>
+                <details key={c.revision} open={feedBlocked}>
                     <summary className="cursor-pointer py-2 font-semibold"><Settings2 className="mr-2 inline" size={16}/>자료 연결 및 정기 확인</summary>
                     <form className="mt-3" autoComplete="off" onSubmit={e=>{
                         e.preventDefault()
@@ -218,7 +227,7 @@ export default function Costco(){
                         <a className="text-emerald-300" href={'https://search.shopping.naver.com/search/all?query='+encodeURIComponent(i.name)} target="_blank" rel="noreferrer">네이버 검색 ↗</a>
                         <div className="max-h-48 overflow-auto">{i.history.slice().reverse().map(([at,p,s])=><p key={at}>{time(at)} · {won(p)} · {s==='inStock'?'구매 가능':s==='outOfStock'?'품절':'재고 확인 필요'}</p>)}</div>
                     </div></details>)}
-                {!data.rows.length&&<p className="p-10 text-center text-sm text-slate-400">{manual?(data.manualLast?'조건에 맞는 상품이 없습니다.':'직접 입력하거나 엑셀에서 붙여넣은 상품이 여기에 표시됩니다.'):data.last?'조건에 맞는 상품이 없습니다.':c.enabled?'첫 전체 확인이 끝나면 결과가 표시됩니다.':'자료 출처와 권한을 확인한 후 정기 확인을 켜세요.'}</p>}
+                {!data.rows.length&&<p className="p-10 text-center text-sm text-slate-400">{manual?(data.manualLast?'조건에 맞는 상품이 없습니다.':'직접 입력하거나 엑셀에서 붙여넣은 상품이 여기에 표시됩니다.'):data.last?'조건에 맞는 상품이 없습니다.':'전체 수집이 끝나면 여기에 상품과 가격이 표시됩니다.'}</p>}
             </section>
             {data.total>40&&<div className="flex items-center justify-center gap-4"><button className={button} disabled={data.page<=1} onClick={()=>setPage(data.page-1)}>이전</button>{data.page} / {Math.ceil(data.total/40)}<button className={button} disabled={data.page*40>=data.total} onClick={()=>setPage(data.page+1)}>다음</button></div>}
             <p className="pb-12 text-xs leading-6 text-slate-400">{manual?'직접 입력한 매입가와 비교가로 수익을 추정합니다. 비교가는 24시간, 매입가는 36시간 이내의 값만 계산에 사용합니다.':'수익 후보는 네이버 검색 상위 결과 중 규격을 포함한 이름이 일치하는 상품의 최저 표시가로 추정합니다.'} 옵션·배송 조건은 판매 전에 확인하세요. 예상 이익은 1개 판매 기준으로 배송 수입을 더하고 매입비·수수료·배송비·포장비·기타 설정 비용을 뺀 값입니다. 세금 정산과 반품 비용은 별도입니다. 가격 끝자리는 할인 보장이 아닙니다. 이 화면에서는 등록이나 판매 상태 변경을 실행하지 않습니다.</p>
