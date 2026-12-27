@@ -61,7 +61,6 @@ import StdHorizontalWebtoonMode from '@/components/StdHorizontalWebtoonMode'
 import { isNonverbalProject } from '@/lib/stdNonverbal'
 import StdScriptWorkerPanel from '@/components/StdScriptWorkerPanel'
 import { canUseScriptWorker } from '@/lib/stdScriptWorkerEntitlement'
-import TravelShortsStudio from '@/components/TravelShortsStudio'
 import TopicSubmissionPanel from '@/components/TopicSubmissionPanel'
 import { isComicProject, isWebtoonVideoProject, comicSettingsForProject, comicSettingsWithUploadedVideo } from '@/lib/stdComic'
 import { sceneVideoGeneration, videoPromptWithRatio, videoRatioLabels } from '@/lib/stdVideoGeneration'
@@ -1109,12 +1108,23 @@ export default function StdPortalPage() {
         onBusy: setSubtitleNavigationBusy,
     }), [])
     const [currentNav, setCurrentNavRaw] = useState<StdNavKey>(() => {
-        if (typeof window === 'undefined') return 'topics'
+        if (typeof window === 'undefined') return 'topic_submissions'
         const params = new URLSearchParams(window.location.search)
         return (params.has('social_oauth') ? 'settings' : normalizeStdNav(params.get('tab') || params.get('page')))
-            || normalizeStdNav(localStorage.getItem('std_current_nav'))
-            || 'topics'
+            || (params.has('projectId') ? normalizeStdNav(localStorage.getItem('std_current_nav')) || 'topics' : null)
+            || 'topic_submissions'
     })
+    const [catalogTools,setCatalogTools]=useState(false)
+    const [catalogVisit,setCatalogVisit]=useState(0)
+    const catalogOpen=currentNav==='topic_submissions'||currentNav==='travel_shorts'
+    function visitCatalog(tools:boolean){
+        const url=new URL(window.location.href)
+        url.searchParams.delete('video_mode')
+        url.searchParams.delete('autopilot_job')
+        url.searchParams.set('tab','topic_submissions')
+        window.history.replaceState(null,'',url)
+        setCatalogTools(tools);setCatalogVisit(v=>v+1);setCurrentNav('topic_submissions')
+    }
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
     const [mobileSubtitlePanelOpen, setMobileSubtitlePanelOpen] = useState(false)
 
@@ -9584,7 +9594,7 @@ export default function StdPortalPage() {
                 </div>
             )}
             {/* 모바일 상단 네비게이션 헤더 (md 미만 모바일 전용) */}
-            <div className="md:hidden flex items-center justify-between px-3 py-2 bg-[#161a22] border-b border-white/10 shrink-0 z-30 shadow-md">
+            <div className={`${catalogOpen?'hidden':'md:hidden flex'} items-center justify-between px-3 py-2 bg-[#161a22] border-b border-white/10 shrink-0 z-30 shadow-md`}>
                 <div className="flex items-center gap-2 min-w-0">
                     <button
                         type="button"
@@ -9715,8 +9725,7 @@ export default function StdPortalPage() {
                     <nav className="std-sidebar-hidden-scrollbar flex-1 px-2 py-1 space-y-0 overflow-y-auto text-xs">
                                 {[
                                     ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
-                            { id: 'topic_submissions', label: t('nav_topic_submissions') },
-                            { id: 'travel_shorts', label: '여행쇼츠' },
+                            { id: 'topic_submissions', label: currentLocale==='ko'?'새 영상':t('nav_topic_submissions') },
                                     { id: 'topics', label: t('nav_topics') },
                                     { id: 'image_gen', label: t('nav_image') },
                                     ...(showManualDirection ? [{ id: 'subtitle_vrew', label: subtitleNavLabel }] : []),
@@ -9756,7 +9765,15 @@ export default function StdPortalPage() {
                 )}
 
                 {/* 데스크톱 좌측 고정 사이드바 (md 이상에서만 표시) */}
-                <StdCollapsibleSidebar locale={currentLocale}>
+                {catalogOpen ? <aside aria-label="제작 공간" className="fixed bottom-0 left-0 right-0 z-30 flex shrink-0 items-center justify-around bg-[#152d29] px-2 py-2 text-[#ebf3e9] md:static md:w-[207px] md:flex-col md:items-stretch md:justify-start md:px-4 md:py-7">
+                    <b className="mb-12 hidden items-center gap-2 px-2 text-2xl tracking-tight md:flex"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#dbf685] text-sm text-[#17382d]">▶</span>AIR Studio</b>
+                    {([{label:'새 영상',icon:'＋',click:()=>visitCatalog(false),active:!catalogTools},
+                       {label:'내 작업',icon:'▤',click:openProjectList},
+                       {label:'AI 채팅',icon:'◌',click:()=>openAiChat()},
+                       {label:'제작 도구',icon:'☷',click:()=>visitCatalog(true),active:catalogTools}]).map(item=>
+                        <button key={item.label} type="button" onClick={item.click} className={`flex flex-col items-center gap-1 rounded-lg px-3 py-2 text-xs md:mb-1 md:flex-row md:gap-3 md:py-3 md:text-sm ${item.active?'bg-[#dbed9a] font-bold text-[#18342b]':'hover:bg-white/10'} ${item.label==='제작 도구'?'md:mt-auto':''}`}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
+                    <button onClick={()=>setCurrentNav('settings')} className="hidden px-4 pt-3 text-left text-xs text-[#c5d4cb] md:block">계정 설정</button>
+                </aside> : <StdCollapsibleSidebar locale={currentLocale}>
                     <div className="p-3 border-b border-white/10">{sidebarAccount}</div>
                     <div className="p-3 border-b border-white/5 space-y-2 text-[11px]">
                         <div className="flex items-center justify-between text-gray-400">
@@ -9817,8 +9834,7 @@ export default function StdPortalPage() {
                     <nav className="std-sidebar-hidden-scrollbar flex-1 px-2 py-1 space-y-0 overflow-y-auto text-xs">
                         {[
                             ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
-                            { id: 'topic_submissions', label: t('nav_topic_submissions') },
-                            { id: 'travel_shorts', label: '여행쇼츠' },
+                            { id: 'topic_submissions', label: currentLocale==='ko'?'새 영상':t('nav_topic_submissions') },
                             { id: 'topics', label: t('nav_topics') },
                             { id: 'image_gen', label: t('nav_image') },
                             ...(showManualDirection ? [{ id: 'subtitle_vrew', label: subtitleNavLabel }] : []),
@@ -9850,11 +9866,11 @@ export default function StdPortalPage() {
                         <span>{ui("연결됨")} {STD_BUILD_LABEL}</span>
                         <StdAiChatButton locale={currentLocale} open={aiChatOpen} onClick={() => { openAiChat(); setMobileMenuOpen(false) }} />
                     </div>
-                </StdCollapsibleSidebar>
+                </StdCollapsibleSidebar>}
 
                 {/* 우측 메인 작업 화면 (모바일 패딩 및 너비 최적화) */}
                 <main className={`min-w-0 flex-1 flex flex-col bg-[#14181f] space-y-3 sm:space-y-6 ${
-                    currentNav === 'subtitle_vrew'
+                    catalogOpen ? 'overflow-y-auto pb-20 md:pb-0' : currentNav === 'subtitle_vrew'
                         ? 'px-2 pb-2 pt-0.5 sm:px-5 sm:pb-5 sm:pt-[5px] md:px-6 md:pb-6 md:pt-1.5 overflow-y-auto lg:pb-0 lg:overflow-hidden'
                         : 'p-2 sm:p-5 md:p-6 overflow-y-auto'
                 }`}>
@@ -12313,8 +12329,7 @@ export default function StdPortalPage() {
 
                     {/* [주제 탐색 탭 (유저앱 topic.html 100% 동일 구현 + 상세 모달 + 프로젝트 자동 연동)] */}
                     {currentNav === 'script_worker' && (canUseScriptWorker(user?.email) && !isImpersonating) && <StdScriptWorkerPanel headers={authedJsonHeaders} onToken={setToken} onSignIn={signOut} />}
-                    {currentNav === 'travel_shorts' && <TravelShortsStudio headers={authedJsonHeaders} />}
-                    {currentNav === 'topic_submissions' && <TopicSubmissionPanel headers={authedJsonHeaders} locale={currentLocale} />}
+                    {catalogOpen && <TopicSubmissionPanel key={catalogVisit} tools={catalogTools} onWorkspace={()=>setCurrentNav('topics')} headers={authedJsonHeaders} locale={currentLocale} />}
                     {currentNav === 'topics' && (
                         <div className="space-y-6 max-w-7xl mx-auto w-full pb-10">
                             {SHOW_TOPIC_TREND_PANEL && (

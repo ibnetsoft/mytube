@@ -1,3 +1,4 @@
+import presets from './videoCatalogDefaults.json'
 import looks from './shoppingVideoLooks.json'
 
 export type VideoFormat = 'longform' | 'shorts'
@@ -5,22 +6,36 @@ export type CategoryField = { label: string; required: boolean; options: string[
 export type CategoryForm = { styles: string[]; lengths: number[]; fields: CategoryField[] }
 export type VideoCategory = { name: string; format: VideoFormat; image?: string; form?: CategoryForm; revision?: string }
 export type CategorySelection = { name: string; format: VideoFormat; revision?: string; style: string; length: number; answers: string[] }
-export const defaultVideoCategories: VideoCategory[] = [
-    { name: '중장년 이야기', format: 'longform' }, { name: '롱폼 웹툰', format: 'longform' },
-    { name: '아마존 상품 쇼츠', format: 'shorts' }, { name: 'X 소재 이야기', format: 'shorts' }, { name: '여행 상품 쇼츠', format: 'shorts' },
-]
+// Previous releases stored edits and in-flight selections under these names.
+const previousNames: Record<string,string> = {
+    'longform:한국 중장년 반전극':'중장년 이야기', 'longform:무협 웹툰':'롱폼 웹툰',
+    'shorts:미국 아마존 상품 쇼츠':'아마존 상품 쇼츠', 'shorts:X 사연 반전 웹툰':'X 소재 이야기',
+    'shorts:여행상품 쇼츠':'여행 상품 쇼츠',
+}
+export function storageName(c:VideoCategory) { return previousNames[c.format+':'+c.name] ?? c.name }
+export function categoryPreset(c:VideoCategory) { return presets.find(p=>p.format===c.format && (p.name===c.name || previousNames[p.format+':'+p.name]===c.name)) }
+export function categoryArt(c:VideoCategory) {
+    if(c.image) return '/api/std/video-category-images/'+c.image
+    const preset=categoryPreset(c)
+    return preset ? '/img/video-catalog/'+preset.asset+'.webp' : undefined
+}
+export const defaultVideoCategories: VideoCategory[] = presets.map(p=>({name:p.name,format:p.format as VideoFormat,form:p.form}))
 export function workflow(c: VideoCategory) {
-    if (c.format === 'shorts' && c.name === '아마존 상품 쇼츠') return 'shopping'
-    if (c.format === 'shorts' && c.name === '여행 상품 쇼츠') return 'travel'
+    const id=categoryPreset(c)?.asset
+    if (id==='defense') return 'news'
+    if (id==='amazon') return 'shopping'
+    if (id==='travel') return 'travel'
     return 'topic'
 }
 export function styleLabels(c: VideoCategory): Record<string,string> {
+    if (workflow(c)==='news') return { media_first:'보도 사진·자료영상', graphics:'정보 그래픽' }
     if (workflow(c) !== 'topic') return Object.fromEntries(Object.entries(looks).map(([k,v]) => [k,v.label]))
     return { realistic:'실사', cinematic:'시네마틱', korean_webtoon:'한국 웹툰', wuxia_webtoon:'무협 웹툰', anime:'애니메이션', minimal:'미니멀', '3d':'3D' }
 }
 export function starterForm(c: VideoCategory): CategoryForm {
-    const style = workflow(c) === 'travel' ? 'natural_lifestyle' : c.name === '롱폼 웹툰' ? 'wuxia_webtoon' : Object.keys(styleLabels(c))[0]
-    return { styles:[style], lengths:c.format === 'longform' ? [10,15,20] : [30,15,45], fields:[] }
+    const preset=categoryPreset(c)
+    if (preset) return preset.form
+    return { styles:[Object.keys(styleLabels(c))[0]], lengths:c.format === 'longform' ? [10,15,20] : [30,15,45], fields:[] }
 }
 const shortText = (s: unknown, max: number): s is string => typeof s === 'string' && !!s.trim() && s.length <= max && !/[\u0000-\u001f]/.test(s)
 export function parseVideoCategory(raw: unknown): VideoCategory | null {
@@ -28,6 +43,7 @@ export function parseVideoCategory(raw: unknown): VideoCategory | null {
     const v = raw as Record<string, any>
     if (!shortText(v.name,60) || !['longform','shorts'].includes(v.format)) return null
     const c: VideoCategory = {name:v.name.trim().normalize('NFC'),format:v.format}
+    c.name=categoryPreset(c)?.name ?? c.name
     if (v.image) {
         if (typeof v.image !== 'string' || !/^[a-f0-9]{64}$/.test(v.image)) return null
         c.image = v.image
@@ -35,7 +51,7 @@ export function parseVideoCategory(raw: unknown): VideoCategory | null {
     if (v.form === undefined) return c
     const f = v.form
     if (!f || !Array.isArray(f.styles) || !f.styles.length || f.styles.length > 12 || !f.styles.every((s:unknown)=>typeof s==='string' && Object.hasOwn(styleLabels(c),s))) return null
-    if (!Array.isArray(f.lengths) || !f.lengths.length || f.lengths.length>20 || !f.lengths.every((n:number)=>Number.isInteger(n) && (c.format==='longform'? n>=1 && n<=60 : n>=10 && n<=180) && (workflow(c)!=='travel'||[15,30,45].includes(n)))) return null
+    if (!Array.isArray(f.lengths) || !f.lengths.length || f.lengths.length>20 || !f.lengths.every((n:number)=>Number.isInteger(n) && (c.format==='longform'? n>=(workflow(c)==='news'?2:1) && n<=60 : n>=10 && n<=180) && (workflow(c)!=='travel'||[15,30,45].includes(n)))) return null
     if (!Array.isArray(f.fields) || f.fields.length>10) return null
     const fields: CategoryField[] = []
     for (const item of f.fields) {

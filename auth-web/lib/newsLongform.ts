@@ -19,7 +19,7 @@ export function newsArticleUrl(value: unknown): string {
     u.hash = ''; return u.toString()
 }
 
-export function newsLongformSettings(value: any): NewsLongformSettings {
+export function newsLongformSettings(value: any, savedSettings=false): NewsLongformSettings {
     if(value?.automation==='news_auto_v1')value={topic:'',language:'ko',target_seconds:120,as_of:new Date(Date.now()+9*3600000).toISOString().slice(0,10),visual_mode:'media_first',style:'compare',voice_id:'aiUUgjHa4mpHf6UenZuf',font_scale:1.5,edit_profile:'explainer_news_v1',music:'elevenlabs',publish:'save_only',output_format:{version:1,mode:'longform',aspect_ratio:'16:9'},...value}
     if(value?.automation!==undefined&&value.automation!=='news_auto_v1')throw Error('뉴스 자동 제작 버전을 확인하세요.')
     if(value?.automation==='news_auto_v1'&&value.presentation===undefined)value={...value,presentation:'motion_overlay_v1'}
@@ -27,7 +27,7 @@ export function newsLongformSettings(value: any): NewsLongformSettings {
     if (!value || !Array.isArray(value.source_urls) || value.source_urls.length < 1 || value.source_urls.length > 5) throw Error('뉴스 기사 URL을 1~5개 입력하세요.')
     const source_urls = [...new Set<string>(value.source_urls.map(newsArticleUrl))]
     if (!['ko', 'ja'].includes(value.language) || !Number.isInteger(value.target_seconds) || value.target_seconds < 120 || value.target_seconds > 3600 || value.target_seconds % 60) throw Error('대본 언어와 2~60분 목표 길이를 확인하세요.')
-    if (typeof value.topic !== 'string' || value.topic.trim().length > 200) throw Error('추가 설명은 200자 이내로 입력하세요.')
+    if (typeof value.topic !== 'string' || value.topic.trim().length > (savedSettings ? 4000 : 200)) throw Error('추가 설명은 200자 이내로 입력하세요.')
     if (!['briefing', 'timeline', 'compare'].includes(value.style) || !['graphics','media_first'].includes(value.visual_mode) || !['none','elevenlabs'].includes(value.music) || value.publish !== 'save_only') throw Error('뉴스 화면 구성·음악·완성본 저장 설정을 확인하세요.')
     if(value.automation==='news_auto_v1'&&(value.visual_mode!=='media_first'||value.edit_profile!=='explainer_news_v1'))throw Error('전체 자동 제작은 실사·정보 그래픽 해설 구성을 사용합니다.')
     if(value.music==='elevenlabs'&&value.automation!=='news_auto_v1')throw Error('자동 배경음악은 전체 자동 제작에서 사용하세요.')

@@ -1,0 +1,227 @@
+[
+  {
+    "name": "한국 중장년 반전극",
+    "format": "longform",
+    "asset": "ko-drama",
+    "summary": "가족과 이웃 사이에 숨은 반전",
+    "daily": true,
+    "form": {
+      "styles": [
+        "korean_webtoon",
+        "cinematic"
+      ],
+      "lengths": [
+        20,
+        10,
+        30
+      ],
+      "fields": [
+        {
+          "label": "인물 관계",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "일본 중장년 반전극",
+    "format": "longform",
+    "asset": "ja-drama",
+    "summary": "일본의 일상을 담은 일본어 드라마",
+    "daily": true,
+    "form": {
+      "styles": [
+        "korean_webtoon",
+        "anime"
+      ],
+      "lengths": [
+        20,
+        10,
+        30
+      ],
+      "fields": [
+        {
+          "label": "지역·생활 배경",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "한국사 실화 다큐",
+    "format": "longform",
+    "asset": "history",
+    "summary": "사료로 다시 읽는 역사 속 사건",
+    "daily": true,
+    "form": {
+      "styles": [
+        "cinematic",
+        "realistic"
+      ],
+      "lengths": [
+        10,
+        15,
+        20
+      ],
+      "fields": [
+        {
+          "label": "참고 자료",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "국방뉴스",
+    "format": "longform",
+    "asset": "defense",
+    "summary": "국방 이슈와 정책을 해설하는 뉴스",
+    "daily": false,
+    "form": {
+      "styles": [
+        "media_first",
+        "graphics"
+      ],
+      "lengths": [
+        5,
+        8,
+        12
+      ],
+      "fields": [
+        {
+          "label": "보도자료·출처",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "롱폼웹툰",
+    "format": "longform",
+    "asset": "webtoon",
+    "summary": "캐릭터와 줄거리로 만드는 연재 웹툰",
+    "daily": false,
+    "form": {
+      "styles": [
+        "korean_webtoon",
+        "anime"
+      ],
+      "lengths": [
+        5,
+        10,
+        20
+      ],
+      "fields": [
+        {
+          "label": "장르·등장인물",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "무협 웹툰",
+    "format": "longform",
+    "asset": "wuxia",
+    "summary": "강호를 배경으로 펼쳐지는 무협 연재물",
+    "daily": false,
+    "form": {
+      "styles": [
+        "wuxia_webtoon",
+        "korean_webtoon"
+      ],
+      "lengths": [
+        10,
+        15,
+        20
+      ],
+      "fields": [
+        {
+          "label": "문파·등장인물",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "미국 아마존 상품 쇼츠",
+    "format": "shorts",
+    "asset": "amazon",
+    "summary": "영어로 소개하는 아마존 인기 상품",
+    "daily": true,
+    "form": {
+      "styles": [
+        "clean_studio",
+        "natural_lifestyle"
+      ],
+      "lengths": [
+        30,
+        15,
+        45
+      ],
+      "fields": [
+        {
+          "label": "강조할 특징",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "X 사연 반전 웹툰",
+    "format": "shorts",
+    "asset": "x-story",
+    "summary": "X에서 찾은 일상 사연을 짧은 반전극으로",
+    "daily": true,
+    "form": {
+      "styles": [
+        "korean_webtoon",
+        "anime"
+      ],
+      "lengths": [
+        30,
+        40,
+        20
+      ],
+      "fields": [
+        {
+          "label": "반전 포인트",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "여행상품 쇼츠",
+    "format": "shorts",
+    "asset": "travel",
+    "summary": "숙소·여행 코스의 매력을 담은 세로 영상",
+    "daily": false,
+    "form": {
+      "styles": [
+        "natural_lifestyle",
+        "cinematic_luxury"
+      ],
+      "lengths": [
+        30,
+        15,
+        45
+      ],
+      "fields": [
+        {
+          "label": "핵심 여행 경험",
+          "required": false,
+          "options": []
+        }
+      ]
+    }
+  }
+]
