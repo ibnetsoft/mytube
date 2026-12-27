@@ -22,12 +22,14 @@ export function categoryArt(c:VideoCategory) {
 export const defaultVideoCategories: VideoCategory[] = presets.map(p=>({name:p.name,format:p.format as VideoFormat,form:p.form}))
 export function workflow(c: VideoCategory) {
     const id=categoryPreset(c)?.asset
+    if (id==='screen-review') return 'review'
     if (id==='defense') return 'news'
     if (id==='amazon') return 'shopping'
     if (id==='travel') return 'travel'
     return 'topic'
 }
 export function styleLabels(c: VideoCategory): Record<string,string> {
+    if (workflow(c)==='review') return { mixed:'스틸과 클립 교차 편집', stills:'스틸 중심', trailers:'클립 중심' }
     if (workflow(c)==='news') return { media_first:'보도 사진·자료영상', graphics:'정보 그래픽' }
     if (workflow(c) !== 'topic') return Object.fromEntries(Object.entries(looks).map(([k,v]) => [k,v.label]))
     return { realistic:'실사', cinematic:'시네마틱', korean_webtoon:'한국 웹툰', wuxia_webtoon:'무협 웹툰', anime:'애니메이션', minimal:'미니멀', '3d':'3D' }

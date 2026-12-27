@@ -5,8 +5,8 @@ const path=require('node:path')
 const load=require('./load-ts-module.cjs')
 const {defaultVideoCategories:catalog,categoryArt,categoryPreset,parseVideoCategory,storageName,selectionNotes,workflow}=load('lib/videoCategories.ts')
 
-test('approved catalog has six longforms, three shorts and nine readable covers',()=>{
-    assert.equal(catalog.filter(c=>c.format==='longform').length,6)
+test('approved catalog has seven longforms, three shorts and ten readable covers',()=>{
+    assert.equal(catalog.filter(c=>c.format==='longform').length,7)
     assert.equal(catalog.filter(c=>c.format==='shorts').length,3)
     assert.ok(catalog.every(c => !c.dailyEnabled && !("daily" in categoryPreset(c))))
     for(const c of catalog){
