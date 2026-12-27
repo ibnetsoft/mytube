@@ -4,11 +4,11 @@ import type {DailySeries} from '@/lib/dailySeries'
 export default function DailySeriesChannel({item,request,headers}:{item:DailySeries;request:typeof fetch;headers?:Record<string,string>}){
     const [accounts,setAccounts]=useState<Record<string,boolean>>({}),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
     useEffect(()=>{const ctl=new AbortController();setMessage('')
-        request('/api/std/daily-series/channel',{headers,cache:'no-store',signal:ctl.signal}).then(async r=>{
+        request('/api/std/daily-series/channel?series='+encodeURIComponent(item.id),{headers,cache:'no-store',signal:ctl.signal}).then(async r=>{
             if(!r.ok)throw Error('채널 연결 상태 조회 실패')
             const data=await r.json();if(!ctl.signal.aborted)setAccounts(data.channels)
         }).catch(e=>{if(!ctl.signal.aborted)setMessage(e.message)});return ()=>ctl.abort()
-    },[request,headers,item.channel])
+    },[request,headers,item.channel,item.id])
     async function connect(){
         setBusy(true);setMessage('')
         try{

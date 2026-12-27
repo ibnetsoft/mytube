@@ -3,8 +3,8 @@ import {privateJson,privateHeaders} from '@/lib/dailySeriesHttp'
 import {scheduleScope,delegatedScheduleRequest} from '@/lib/dailySeriesScope'
 import {listSeries} from '@/lib/dailySeriesStore'
 import {seriesDefaults} from '@/lib/dailySeries'
-import {socialKey} from '@/lib/socialPublishingStore'
-import {SocialOAuth,socialOrigin,type SocialAccount} from '@/lib/socialPublishingOAuth'
+import {legacySeriesChannel} from '@/lib/legacySeriesChannel'
+import {SocialOAuth,socialOrigin} from '@/lib/socialPublishingOAuth'
 
 export const dynamic='force-dynamic'
 async function handle(req:Request){
@@ -16,13 +16,10 @@ async function handle(req:Request){
     try{
         const schedules=(await listSeries(owner)).filter(s=>seriesDefaults.some(d=>d.id===s.id))
         if(req.method==='GET'){
-            const app=await oauth.app(owner,'youtube')
-            const grants=await Promise.all(schedules.map(async s=>{
-                const row=await oauth.store.get(socialKey(owner,'series_channel',s.channel))
-                const a:SocialAccount|null=row?oauth.store.unpack(row):null
-                return [s.channel,!!a&&!a.revoked&&a.id===s.channel&&a.app_revision===app.revision&&!!a.refresh_token]
-            }))
-            return privateJson({channels:Object.fromEntries(grants)})
+            const selected=schedules.find(s=>s.id===new URL(req.url).searchParams.get('series'))
+            if(!selected)return privateJson({error:'예약을 선택하세요.'},400)
+            const grant=await legacySeriesChannel(owner,selected.id,selected.channel,true)
+            return privateJson({channels:{[selected.channel]:!!grant}})
         }
         const origin=socialOrigin(req)
         if(req.headers.get('origin')!==origin||!req.headers.get('content-type')?.startsWith('application/json'))return privateJson({error:'웹 예약 화면에서 연결하세요.'},403)
