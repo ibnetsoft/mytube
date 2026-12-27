@@ -43,7 +43,15 @@ test('only a confirmed review starts writing, and only its owner can synthesize 
     assert.equal(writes,0)
     const response=await post(settings)
     assert.equal(response.status,200)
-    const chunk=(await response.json()).chunks[0]
+    const {chunks,dialogue,media}=await response.json()
+    const owner=require('node:crypto').createHash('sha256').update(actor).digest('hex')
+    const job={...dialogue,title:media.name,lines:chunks.flatMap(c=>c.lines)}
+    assert.ok(production.validDialogue(owner,job))
+    assert.ok(!production.validDialogue('other',job))
+    assert.ok(!production.validDialogue(owner,{...job,title:'무관한 다른 제목'}))
+    assert.ok(!production.validDialogue(owner,{...job,lines:['교체된 대본']}))
+    assert.ok(!production.validDialogue(owner,{...job,expires:1}))
+    const chunk=chunks[0]
     assert.equal((await post(settings)).status,429)
     assert.equal(writes,1)
     const voice={action:'voice',chunk}

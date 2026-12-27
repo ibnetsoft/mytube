@@ -1,7 +1,7 @@
 import {ALL_FORMATS,AudioBufferSink,CanvasSink,Input,UrlSource} from 'mediabunny'
 import type {ReviewAsset} from './screenReview'
 import type {NarratedReview} from './screenReviewNarration'
-import {chooseInserts,extractInserts,type Insert} from './screenReviewDialogue'
+import {chooseInserts,narrationAnchor,extractInserts,type Insert} from './screenReviewDialogue'
 
 export type AnalysisGrant={ticket:string;expires:number}
 const rate=48000
@@ -78,7 +78,7 @@ export async function analyzeReview(assets:ReviewAsset[],n:NarratedReview,job:An
         if(slot>=4)break
         signal.throwIfAborted()
         status('주요 인물과 대본에 맞는 대사 확인 중 · '+a.label)
-        const input=new Input({formats:ALL_FORMATS,source:new UrlSource(a.url,{getRetryDelay:()=>null,requestInit:{credentials:'omit',signal}})})
+        const input=new Input({formats:ALL_FORMATS,source:new UrlSource(a.url,{getRetryDelay:()=>null,requestInit:{credentials:'omit'}})})
         const cancel=()=>input.dispose()
         signal.addEventListener('abort',cancel)
         try {
@@ -94,7 +94,7 @@ export async function analyzeReview(assets:ReviewAsset[],n:NarratedReview,job:An
                 headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({job,slot:slot++,wav:wav16(pcm),sheet})})
             if(!response.ok){failed++;if([403,503].includes(response.status))break;continue}
             const {clips}=await response.json()
-            choices.push(...extractInserts(clips,i,a,from,pcm,n))
+            choices.push(...extractInserts(clips,i,a,from,pcm,after=>narrationAnchor(n,after)))
         } catch {signal.throwIfAborted();failed++}
         finally {signal.removeEventListener('abort',cancel);input.dispose()}
     }

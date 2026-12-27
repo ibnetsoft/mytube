@@ -2,7 +2,7 @@ import {arrange,validCut,type ReviewAsset,type ReviewCut} from './screenReview'
 import {narrationShots,reviewFps as fps,type NarratedReview,type TimedCaption} from './screenReviewNarration'
 
 type Line=TimedCaption & {speaker:string}
-type Match={after:number;reason:string;lines:Line[];mainCharacter:boolean;complete:boolean;musicFree:boolean;relevant:boolean}
+export type Match={after:number;reason:string;lines:Line[];mainCharacter:boolean;complete:boolean;musicFree:boolean;relevant:boolean}
 export type Insert={cut:ReviewCut;frame:number;after:number;audio:Float32Array}
 const rate=48000, perFrame=rate/fps
 function level(x:Float32Array) {
@@ -26,14 +26,15 @@ function seam(n:NarratedReview,i:number) {
     return frame
 }
 
-export function extractInserts(matches:Match[],asset:number,source:ReviewAsset,offset:number,pcm:Float32Array,n:NarratedReview) {
+export function extractInserts(matches:Match[],asset:number,source:ReviewAsset,offset:number,pcm:Float32Array,
+    anchor:(after:number)=>{frame:number;target:number}|undefined) {
     const result:Insert[]=[]
     for(const m of matches) {
         if(!m || !Number.isInteger(m.after) || m.after<0 || m.mainCharacter!==true || m.complete!==true ||
             m.musicFree!==true || m.relevant!==true || typeof m.reason!=='string' || !m.reason.trim() ||
             !Array.isArray(m.lines) || !m.lines.length || m.lines.length>4)continue
-        const frame=seam(n,m.after)
-        if(!frame || m.lines.some((l,j)=>!l || typeof l.text!=='string' || !l.text.trim() || l.text.length>54 ||
+        const point=anchor(m.after)
+        if(!point?.frame || m.lines.some((l,j)=>!l || typeof l.text!=='string' || !l.text.trim() || l.text.length>54 ||
             typeof l.speaker!=='string' || !l.speaker.trim() || l.speaker.length>24 || /^(화자|남자|여자|미상|나레이션|내레이션|unknown|speaker)\s*\d*$/i.test(l.speaker.trim()) ||
             !Number.isFinite(l.start)||!Number.isFinite(l.end)||l.start<0||l.end>pcm.length/rate ||
             l.end-l.start<.35 || (j>0 && (l.start<m.lines[j-1].end || l.start-m.lines[j-1].end>1.8)) ||
@@ -49,14 +50,20 @@ export function extractInserts(matches:Match[],asset:number,source:ReviewAsset,o
         if(!validCut(cut,source,true))continue
         const audio=pcm.slice(from*perFrame,to*perFrame)
         const {peak,rms}=level(audio)
-        const pos=frame*perFrame
-        const target=level(n.voice.getChannelData(0).subarray(Math.max(0,pos-2*rate),pos+2*rate)).rms
+        const {frame,target}=point
         const gain=Math.min(3,.92/peak,Math.max(.035,target)/rms)
         if(!Number.isFinite(gain))continue
         for(let i=0;i<audio.length;i++)audio[i]*=gain*Math.min(1,i/240,(audio.length-1-i)/240)
         result.push({cut,frame,after:m.after,audio})
     }
     return result
+}
+
+export function narrationAnchor(n:NarratedReview,after:number) {
+    const frame=seam(n,after)
+    if(!frame)return
+    const pos=frame*perFrame
+    return {frame,target:level(n.voice.getChannelData(0).subarray(Math.max(0,pos-2*rate),pos+2*rate)).rms}
 }
 
 export function chooseInserts(options:Insert[],duration:number) {

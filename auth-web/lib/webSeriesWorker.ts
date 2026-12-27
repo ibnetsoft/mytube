@@ -58,13 +58,14 @@ export async function runJob(initial:Row){
             j.parts.push(await makePart(s,j.day,j.plan!,j.parts.length))
             if(j.parts.length===j.plan!.shots.length)j.phase='최종 편집'
         }else if(j.phase==='최종 편집'){
-            j.file=await assemble(s,j.day,j.parts)
+            j.file=await assemble(s,j.day,j.parts,j.plan?.workTitle)
+            if(j.file.dialogueSource && !j.plan!.sources.includes(j.file.dialogueSource))j.plan!.sources.push(j.file.dialogueSource)
             j.phase='업로드'
         }else if(j.phase==='업로드'){
             const auth=new SocialOAuth(store),a=await auth.access(s.owner,'youtube'),app=await auth.app(s.owner,'youtube')
             if(a.id!==s.channel||a.revision!==s.binding||a.app_revision!==s.appRevision)throw new Disabled('승인된 게시 채널이 변경되었습니다.')
             const f=j.file!,transport=new SocialTransport()
-            const source:SocialSource={...f,asset_id:key,project_id:key,sha256:'',title:j.plan!.title,product_name:'',product_url:'',images:[],width:s.format==='shorts'?720:1280,height:s.format==='shorts'?1280:720,duration:j.parts.reduce((n,p)=>n+p.seconds,0)}
+            const source:SocialSource={...f,asset_id:key,project_id:key,sha256:'',title:j.plan!.title,product_name:'',product_url:'',images:[],width:s.format==='shorts'?720:1280,height:s.format==='shorts'?1280:720,duration:f.duration??j.parts.reduce((n,p)=>n+p.seconds,0)}
             const settings:SocialSettings={...socialDefaults('youtube'),privacy:j.publishAt?'private':'public'}
             const content={title:j.plan!.title,body:[j.plan!.description,...j.plan!.sources].join('\n').slice(0,4800),caption:''}
             const until=Date.now()+75000
@@ -74,7 +75,7 @@ export async function runJob(initial:Row){
                     if(r.intent)await active(s)
                     remote=r;j.sealed=store.pack(key,r)
                     if(r.post_id)j.video=r.post_id
-                    if(state==='completed'){j.phase='완료';j.detail='유튜브 처리 및 공개 설정 확인'}
+                    if(state==='completed'){j.phase='완료';j.detail='유튜브 처리 및 공개 설정 확인'+(s.series==='screen-review'&&s.dialogue?(f.dialogueCount?' · 실제 대사 '+f.dialogueCount+'곳':' · 사용 가능한 대사 없어 해설만 사용'):'')}
                     await save(after(360000))
                 },(start,end)=>readGcsPublicationRange({bucket:f.bucket,objectPath:f.path,generation:f.generation,start,end}))
                 if(remote.post_id)break

@@ -11,7 +11,7 @@ import {SocialOAuth,type SocialAccount} from './socialPublishingOAuth'
 export const cfgPrefix='air_webvideo_cfg_v1:', jobPrefix='air_webvideo_job_v1:'
 export const idle='9999-12-31T23:59:59.999Z'
 export const digest=(s:string|Buffer)=>createHash('sha256').update(s).digest('hex')
-export type Schedule=DailyControls & {owner:string;id:string;series:string;category:string;format:'shorts'|'longform';selection:CategorySelection;notes:string;brief:string;language:string;zone:string;revision:string;binding:number;appRevision:number}
+export type Schedule=DailyControls & {dialogue?:boolean;owner:string;id:string;series:string;category:string;format:'shorts'|'longform';selection:CategorySelection;notes:string;brief:string;language:string;zone:string;revision:string;binding:number;appRevision:number}
 export type Row={key:string;value:string;updated_at:string}
 export const ownerPrefix=(email:string)=>cfgPrefix+digest(email.toLowerCase())+':'
 export const categoryId=(c:VideoCategory)=>digest(c.format+':'+storageName(c))
@@ -108,6 +108,7 @@ export async function saveSchedule(owner:string,c:VideoCategory,b:any){
     const notes=selectionNotes(c,b.selection)
     const selection:CategorySelection={name:c.name,format:c.format,revision:c.revision,style:b.selection.style,length:b.selection.length,answers:b.selection.answers.map((v:string)=>v.trim())}
     const s:Schedule={...value,owner,id,series:categoryPreset(c)?.asset??id,category:c.name,format:c.format,selection,notes,brief:b.brief.trim(),language:b.language,zone,revision,binding:a.revision,appRevision:a.appRevision}
+    if(s.series==='screen-review')s.dialogue=b.dialogue!==false
     if(s.enabled && await reserved(s))throw Error('이 채널·카테고리는 기존 제작 예약에서 관리합니다.')
     if(s.enabled){
         const bindingKey=channelBinding(s.channel,id),v=JSON.stringify({key})

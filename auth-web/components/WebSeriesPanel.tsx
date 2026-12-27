@@ -41,6 +41,10 @@ export default function WebSeriesPanel({request=fetch,headers,editable}:{request
         <a className="text-sm underline" href="/std?tab=settings&settings_tab=publishing">내 유튜브 채널 연결·변경</a>
         <label className="block">예약할 카테고리<select className={field} value={cat?state.categories.indexOf(cat):''} onChange={e=>{const c=state.categories[Number(e.target.value)];if(c&&e.target.value!=='')select(c);else setDraft({})}}><option value="">카테고리 선택</option>{state.categories.map((c,i)=><option key={c.format+c.name} value={i}>{c.format==='longform'?'롱폼':'쇼츠'} · {c.name}</option>)}</select></label>
         {cat&&draft.selection&&<><p className="text-sm text-slate-300">장면 이미지를 새로 생성해 내레이션과 자막으로 편집합니다.</p><VideoCategoryInputs labels={{stills:'장면 일러스트',trailers:'예고편풍 장면 구성',mixed:'일러스트·시네마틱 혼합',media_first:'보도용 재현 일러스트'}} category={cat} selection={draft.selection} onChange={(selection:CategorySelection)=>patch({selection})}/>
+        {draft.category==='드라마·영화 리뷰' && <label className="block text-sm">
+            <input type="checkbox" checked={draft.dialogue!==false} onChange={e=>patch({dialogue:e.target.checked})}/> 주요 인물의 실제 대사 자동 삽입
+            <span className="block text-xs leading-5 text-gray-300">예고편의 음성과 화면을 Gemini로 분석해 해설 사이에 원음과 자막을 넣습니다. 사용량과 영상 길이가 늘어날 수 있습니다. 게시할 자료의 이용 근거를 확인하세요.</span>
+        </label>}
         <label className="block">매일 제작할 내용<textarea className={field} required maxLength={1800} rows={3} value={draft.brief} placeholder="소재 선택 기준, 시청자, 말투와 회차마다 달라질 내용을 적어주세요." onChange={e=>patch({brief:e.target.value})}/></label>
         <div className="grid gap-3 sm:grid-cols-2"><label>영상 언어<select className={field} value={draft.language} onChange={e=>patch({language:e.target.value})}><option value="ko">한국어</option><option value="en">영어</option><option value="ja">일본어</option></select></label>
         <label>제작 시각<input type="time" required className={field} value={draft.production} onChange={e=>patch({production:e.target.value})}/></label>
