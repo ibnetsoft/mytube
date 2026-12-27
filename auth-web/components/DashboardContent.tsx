@@ -1,5 +1,6 @@
 'use client'
 
+import DailySeriesAdmin from './DailySeriesAdmin'
 import VideoCategoryAdmin from './VideoCategoryAdmin'
 import { topicOutputStepDone } from '@/lib/stdOutputStepStatus'
 import StdSpeakerWorkInfo from './StdSpeakerWorkInfo'
@@ -3702,6 +3703,7 @@ export default function DashboardContent() {
 
                 {activeTab === 'topics' && (
                     <div className="space-y-8 animate-in fade-in duration-300">
+                        <DailySeriesAdmin request={adminFetch} editable={canManageTopics} />
                         <VideoCategoryAdmin request={adminFetch} editable={canManageTopics} />
                         {/* 1. 카테고리 추가 */}
                         {!canManageTopics && (

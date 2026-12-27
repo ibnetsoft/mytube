@@ -4,7 +4,7 @@ import styles from './VideoCatalog.module.css'
 
 export default function VideoCatalog({items,choose,error,notice}:{items:VideoCategory[];choose:(c:VideoCategory)=>void;error:string;notice:string}) {
     const [daily,setDaily]=useState(false)
-    const scheduled=items.filter(c=>categoryPreset(c)?.daily)
+    const scheduled=items.filter(c=>c.dailyEnabled)
     return <section className={styles.page} aria-label="영상 제작 카테고리">
         <div className={styles.crumb}>워크스페이스 <span>/</span> <b>새 영상</b></div>
         <div className={styles.body}>
@@ -24,7 +24,7 @@ export default function VideoCatalog({items,choose,error,notice}:{items:VideoCat
                         const preset=categoryPreset(category),image=categoryArt(category)
                         return <button className={styles.card} key={category.name} onClick={()=>choose(category)}>
                             <span className={styles.art}>{image?<img src={image} alt="" style={preset?.asset==='amazon'&&!category.image?{objectFit:'contain'}:undefined}/>:<span aria-hidden="true">{long?'16:9':'9:16'}</span>}
-                                {preset?.daily&&<small className={styles.daily}>매일 자동 제작</small>}</span>
+                                {category.dailyEnabled&&<small className={styles.daily}>매일 자동 제작</small>}</span>
                             <span className={styles.caption}><span><strong>{category.name}</strong>{preset?.summary&&<small>{preset.summary}</small>}</span><i aria-hidden="true">↗</i></span>
                         </button>
                     })}</div>

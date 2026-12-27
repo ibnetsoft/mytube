@@ -4,7 +4,7 @@ import looks from './shoppingVideoLooks.json'
 export type VideoFormat = 'longform' | 'shorts'
 export type CategoryField = { label: string; required: boolean; options: string[] }
 export type CategoryForm = { styles: string[]; lengths: number[]; fields: CategoryField[] }
-export type VideoCategory = { name: string; format: VideoFormat; image?: string; form?: CategoryForm; revision?: string }
+export type VideoCategory = { name: string; format: VideoFormat; image?: string; dailyEnabled?: boolean; form?: CategoryForm; revision?: string }
 export type CategorySelection = { name: string; format: VideoFormat; revision?: string; style: string; length: number; answers: string[] }
 // Previous releases stored edits and in-flight selections under these names.
 const previousNames: Record<string,string> = {

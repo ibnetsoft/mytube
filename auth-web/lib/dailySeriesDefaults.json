@@ -1,0 +1,7 @@
+[
+  {"id":"ko-drama","name":"한국 중장년 반전극","group":"drama","production":"21:00","channel":"UC4u8KzLyxVo_iyKTip1TYOg","handle":"먹어보자","zone":"Asia/Seoul","publication":null,"days":0},
+  {"id":"ja-drama","name":"일본 중장년 반전극","group":"drama","production":"21:00","channel":"UC3KbFJTqYtoautDGWlL21lg","handle":"歴史の裏帳簿","zone":"Asia/Tokyo","publication":null,"days":0},
+  {"id":"history","name":"한국사 실화 다큐","group":"history","production":"18:20","channel":"UCyCZgtJj2AhLp7igqqg0_3A","handle":"his토리","zone":"Asia/Seoul","publication":"02:20","days":1},
+  {"id":"amazon","name":"미국 아마존 상품 쇼츠","group":"amazon","production":"17:00","channel":"UCP3mRxNZV4IR_ZkOnxOtsjQ","handle":"JIN","zone":"America/New_York","publication":"20:00","days":0},
+  {"id":"x-story","name":"X 사연 반전 웹툰","group":"x-story","production":"09:07","channel":"UC051bWt44-5W0qxrtbNQYug","handle":"무협웹툰","zone":"Asia/Seoul","publication":"02:00","days":1}
+]
