@@ -116,6 +116,7 @@ def database():
         series TEXT, day TEXT, release_day TEXT, phase TEXT, token TEXT, until REAL,
         channel TEXT, publish_at TEXT, video TEXT, receipt TEXT,
         PRIMARY KEY(series,day), UNIQUE(series,release_day))""")
+    db.execute('CREATE TABLE IF NOT EXISTS reminders(series TEXT, day TEXT, sent REAL, PRIMARY KEY(series,day))')
     return db
 
 
@@ -229,6 +230,8 @@ def plan(db,configs,group,now):
         if c['id'] in ('history','x-story') and c['publication']:
             for release,vid,f in receipts(c):
                 check_at=datetime.fromisoformat(release+'T'+c['publication']).replace(tzinfo=ZoneInfo(c['zone']))
+                if 0<(check_at-now).total_seconds()<=900:
+                    output.append({'action':'wait_until','series':c['id'],'start':check_at.isoformat()})
                 if release==str(now.astimezone(ZoneInfo(c['zone'])).date()) and now>=check_at:
                     output.append(dict(action='verify_public',series=c['id'],video=vid,receipt=f))
     for row in db.execute("SELECT series,day,channel,release_day FROM runs WHERE phase='uploading' AND day<?",(str(now.date()),)):
@@ -299,11 +302,21 @@ def main():
         if args.command=='catchup':
             groups=set()
             for c in configs:
-                if c['applied'] or c['revision']=='initial' or not c['enabled']:continue
-                start=datetime.fromisoformat(slot(c,now.date())['start'])
-                saved=datetime.fromisoformat(c['revision'])
-                if saved<=start<=now and run_action(db,c,now.date(),now):
-                    groups.add(c['group'])
+                if not c['enabled']:continue
+                day=now.date()
+                start=datetime.fromisoformat(slot(c,day)['start'])
+                if c['revision']!='initial' and datetime.fromisoformat(c['revision'])>start:continue
+                late=(now-start).total_seconds()
+                # Give the nominal heartbeat its turn. A saved-but-unsynced timing
+                # change can need an immediate nudge. Never replay an old day.
+                if not (0<=late<=7200 and (not c['applied'] or late>=1200)):continue
+                action=run_action(db,c,day,now)
+                if not action or action['action'] not in ('claim','resume'):continue
+                sent=time.time()
+                admitted=db.execute('''INSERT INTO reminders VALUES(?,?,?) ON CONFLICT(series,day)
+                    DO UPDATE SET sent=excluded.sent WHERE reminders.sent<=excluded.sent-2700''',
+                    (c['id'],str(day),sent)).rowcount
+                if admitted:groups.add(c['group'])
             return [{'group':g,'targetThreadId':GROUPS[g][1],'prompt':automation_prompt(g)} for g in sorted(groups)]
         if args.command=='plan':
             if args.id not in GROUPS:raise ValueError('등록된 제작 채팅을 지정하세요.')
