@@ -1,3 +1,4 @@
+import {creativeBrief,ids,reportKey,type Series} from './channelPerformance'
 import {SocialOAuth} from './socialPublishingOAuth'
 import {SocialStore} from './socialPublishingStore'
 import {SocialTransport,type SocialRemote} from './socialPublishingTransport'
@@ -49,6 +50,11 @@ export async function runJob(initial:Row){
             if(!await fence('air_webvideo_channel_day_v1:'+digest(JSON.stringify([s.channel,s.id,j.day])),key))throw new Disabled('이 채널의 같은 카테고리 회차가 이미 있습니다.')
             const a=await new SocialOAuth().access(s.owner,'youtube')
             if(a.id!==s.channel||a.revision!==s.binding||a.app_revision!==s.appRevision)throw new Disabled('유튜브 연결이 변경되었습니다. 예약에서 채널을 다시 선택하세요.')
+            if(ids.includes(s.series as Series)&&creativeBrief(s.series as Series,s.channel)){
+                const report=await getRow(reportKey(s.channel)).then(r=>r?JSON.parse(r.value):undefined).catch(()=>undefined)
+                // Freeze once with this job. A later collection must not rewrite in-flight shots.
+                s.brief+='\n'+creativeBrief(s.series as Series,s.channel,report)
+            }
             j.plan=await outline(s,j.day)
             j.phase='장면 제작'
         }else if(j.phase==='장면 제작'){

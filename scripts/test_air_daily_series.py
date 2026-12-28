@@ -41,6 +41,24 @@ class DailySeriesTest(unittest.TestCase):
         try:return m.transition(db,cfg or self.cfg,args,self.now)
         finally:db.close()
 
+    def test_frozen_performance(self):
+        import channel_feedback as feedback
+        channel=self.cfg['channel']
+        now=int(feedback.time.time()*1000)
+        vid={'series':'ko-drama','id':'testvideo01','published':now-86400000,
+             'points':{'24':{'at':now,'views':72,'analysis':{'mode':'test'}}}}
+        key='air_public_metrics_v1:'+channel
+        self.remote_rows[key]={'key':key,'value':json.dumps({'channel':channel,'videos':[vid]})}
+        with patch.object(feedback,'BASE',m.HOME):
+            feedback.record(m.remote,'ko-drama',vid['id'],24,{'views':72,'impressions':650,'ctr':1.4},now)
+            direction=self.call('claim')['production_direction']
+            self.assertIn('썸네일',direction['experiment'])
+            self.assertEqual(direction['reference_video'],vid['id'])
+            self.assertEqual(feedback.brief('history',channel,self.date,m.remote),{})
+            del self.remote_rows[key]
+            with closing(m.database()) as db:db.execute('UPDATE runs SET until=0')
+            self.assertEqual(self.call('claim')['production_direction'],direction)
+
     def test_concurrent_threads_cannot_start_two_copies(self):
         def start(_):
             try:return self.call('claim')['token']

@@ -129,3 +129,7 @@
 ## Script-worker user-web delivery
 
 - For user-authorized script/artwork preparation and user-web registration, follow `docs/SCRIPT_WORKER_WEB_DELIVERY.md`. Preserve prior versions, map explicit cut IDs, review actual source pixels, verify storage hashes and database readback, and inspect the authenticated user-web result. Respect manual stage approvals and separately assigned audio/video/AE execution. The shared guidance loader includes this document in new request and manual-stage context; other computers must update the checkout and restart long-running workers before use. Do not claim remote adoption from a Git push alone.
+
+## AIR Studio 공개 성과 반영 · 2026-12-28
+
+이미 승인된 7개 채널의 새 자동 제작에만 적용한다. 기존 제작·게시 권한과 채널, 취소, 회차 확인을 그대로 지킨다. G:/AIRStudio/WorkData/Codex/DailySeries/controller.py claim의 production_direction을 기획부터 최종 검수까지 반영하고 근거와 결과를 회차 기록에 남긴다. 별도 하루뉴스 작업은 같은 폴더의 channel_feedback.py brief defense, 무협웹툰 채널에서 승인된 장편 제작은 channel_feedback.py brief wuxia를 먼저 실행한다. 파천무혼 후속을 우선하고 새 회차별 성장·반격·결과를 명확히 한다. 다른 채널·작품·일상 쇼츠에 장편 지표를 섞지 않는다. 성과 분석은 별도 시리즈 개시나 채널 분리·게시·기존 영상 변경 권한을 부여하지 않는다. 세부 운영은 docs/CHANNEL_PERFORMANCE.md를 따른다.

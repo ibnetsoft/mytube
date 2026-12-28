@@ -9,6 +9,20 @@ const owner='fortune-qa@example.invalid',p={owner}
 function fixture(){let clock=Date.parse('2026-12-22T20:00:00Z'),creates=0,sends=0;const store=new MemoryStore(),account={id:'qa-account',username:'qa',revision:1,app_revision:1,access_token:'never-expose'},oauth={access:async()=>account,identity:async()=>({id:account.id}),summary:async()=>({account:{id:account.id,app_current:true}}),app:async()=>({})},file={sha256:'a'.repeat(64),size:100,bucket:'test',path:'test',generation:'1'},media={create:async()=>{creates++;return{image:file,video:file,layout:[],duration:30,music:'gentle'}},verify:async()=>{},url:async()=>'',range:async()=>Buffer.alloc(0),bytes:async()=>Buffer.from('test')},transport={step:async(post,a,app,url,save)=>{sends++;await save({post_id:'qa-post',permalink:'https://www.youtube.com/watch?v=qa-post'},'completed')}};const service=new serviceModule.DailyFortuneService(store,oauth,media,transport,()=>clock);return{service,store,media,transport,oauth,account,setTime:t=>clock=Date.parse(t),creates:()=>creates,sends:()=>sends}}
 async function configure(f,patch={},rev=0){return f.service.configure(p,{expected_revision:rev,settings:{...fortune.fortuneDefaults(),enabled:true,...patch}})}
 async function tick(f,n=1){for(let i=0;i<n;i++)await serviceModule.processDailyFortunes(f.service)}
+test('production fortune applies layout only to the bound public channel and matching observation',async()=>{
+ const f=fixture(),channel='UC6_1ylSQQ5oTEMHEibaleww',at=f.service.now()
+ f.account.id=channel
+ await configure(f,{channels:['youtube'],privacy:'public'})
+ await f.service.store.insert('air_public_metrics_v1:'+channel,{channel,videos:[{series:'fortune',id:'daily-card1',published:at-86400000,points:{24:{at,views:120}}}]})
+ await f.service.store.insert('air_fortune_layout_v1:'+channel,{variant:'sign',video:'daily-card1',observed:at})
+ let seen
+ const create=f.media.create
+ f.media.create=async(...args)=>{seen=args[4];return create(...args)}
+ f.setTime('2026-12-22T20:51:00Z')
+ await tick(f,2)
+ assert.equal(seen,'sign')
+ assert.equal(f.sends(),0)
+})
 test('365 daily editions preserve exact 12-sign order and avoid recent full-text repeats',()=>{let history=[];for(let d=0;d<365;d++){const day=new Date(Date.UTC(2026,0,1+d)).toISOString().slice(0,10),c=fortune.fortuneContent(day,'test-owner',history);assert.deepEqual(c.cards.map(c=>c.sign),fortune.FORTUNE_SIGNS);for(const card of c.cards){assert(card.text.length>=125&&card.text.length<=170);assert(!history.includes(card.sha256))}history=[...history,...c.cards.map(c=>c.sha256)].slice(-240)}assert.deepEqual(fortune.fortuneContent('2026-12-22','same'),fortune.fortuneContent('2026-12-22','same'))})
 test('06:00 Seoul, midnight preparation and non-retroactive opt-in use local dates',()=>{const s={...fortune.fortuneDefaults(),enabled:true};assert.equal(new Date(fortune.fortuneDueAt('2026-12-23','06:00','Asia/Seoul')).toISOString(),'2026-12-22T21:00:00.000Z');assert.equal(fortune.fortuneDatesDue(s,0,Date.parse('2026-12-22T20:50:00Z')).length,1);assert.equal(fortune.fortuneDatesDue(s,Date.parse('2026-12-22T21:01:00Z'),Date.parse('2026-12-22T21:02:00Z')).length,0);assert.equal(fortune.fortuneDatesDue({...s,time:'00:05'},0,Date.parse('2026-12-22T14:56:00Z'))[0].day,'2026-12-23')})
 test('DST missing hour is skipped; repeated hour has a single stable daily slot',()=>{assert.throws(()=>fortune.fortuneDueAt('2026-03-08','02:30','America/New_York'));const t=fortune.fortuneDueAt('2026-11-01','01:30','America/New_York');assert.equal(fortune.localFortuneDate(t,'America/New_York').time,'01:30')})

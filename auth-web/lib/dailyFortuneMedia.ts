@@ -46,7 +46,7 @@ async function icons(){
         }))
     })();return iconCache
 }
-export async function renderFortuneImage(content:FortuneContent){
+export async function renderFortuneImage(content:FortuneContent,emphasis?:'sign'|'lead'){
     if(content.contract!==FORTUNE_VERSION||content.cards.length!==12||content.cards.some((c,i)=>c.sign!==FORTUNE_SIGNS[i]||c.sha256!==fortuneHash(c.text)))throw Error('운세 순서·본문 원본이 다릅니다.')
     const gridTop=160,rowHeight=278,colWidth=504,gridLeft=36
     let size=27,lines:string[][]=[]
@@ -59,14 +59,15 @@ export async function renderFortuneImage(content:FortuneContent){
     const layout:any[]=[]
     for(let i=0;i<12;i++){
         const x=gridLeft+(i%2)*colWidth,y=gridTop+Math.floor(i/2)*rowHeight
-        marks.push(outline(content.cards[i].sign,x+80,y+44,39).svg)
+        marks.push(outline(content.cards[i].sign,x+80,y+44,39,emphasis?'#005b58':ink).svg)
+        if(emphasis==='sign')marks.push(`<rect x="${x+61}" y="${y+9}" height="38" width="6" rx="3" fill="#00746b"/>`)
         const bounds=[]
         for(let n=0;n<lines[i].length;n++){
-            const p=outline(lines[i][n],x+18,y+72+n*(size+1.4),size)
+            const p=outline(lines[i][n],x+18,y+72+n*(size+1.4),size,emphasis==='lead'&&n===0?'#00605b':ink)
             if(p.bounds.x1<x+15||p.bounds.x2>x+colWidth-15||p.bounds.y2>y+rowHeight-4)throw Error('운세 글자가 칸 경계를 넘습니다.')
             bounds.push(p.bounds);marks.push(p.svg)
         }
-        layout.push({sign:content.cards[i].sign,text:content.cards[i].text,font_size:size,lines:lines[i],cell:{x,y,width:colWidth,height:rowHeight},bounds,icon:{x:x+18,y:y+3,width:48,height:48}})
+        layout.push({emphasis,sign:content.cards[i].sign,text:content.cards[i].text,font_size:size,lines:lines[i],cell:{x,y,width:colWidth,height:rowHeight},bounds,icon:{x:x+18,y:y+3,width:48,height:48}})
     }
     const grid=Array.from({length:7},(_,r)=>`<path d="M36 ${gridTop+r*rowHeight}H1044" stroke="${gold}" stroke-width="1.5"/>`).join('')+`<path d="M36 ${gridTop}V${gridTop+6*rowHeight}M540 ${gridTop}V${gridTop+6*rowHeight}M1044 ${gridTop}V${gridTop+6*rowHeight}" stroke="${gold}" stroke-width="1.5"/>`
     const corners=Array.from({length:4},(_,i)=>{const x=i%2?1014:18,y=i<2?20:1854;return`<g transform="translate(${x},${y})" fill="none" stroke="${gold}" stroke-width="2"><path d="M0 0h48v24H24v24H0ZM12 12h24v24H12Z"/></g>`}).join('')

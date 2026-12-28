@@ -1,3 +1,4 @@
+import {decision,reportKey,directions,fortuneVariant} from './channelPerformance'
 import {randomBytes} from 'node:crypto'
 import {SocialStore,socialKey,type SocialRow} from './socialPublishingStore'
 import {SocialOAuth,SocialRemoteError,socialOrigin,type SocialAccount} from './socialPublishingOAuth'
@@ -14,7 +15,7 @@ type Files={image:Asset;video:Asset;layout:any[];duration:number;music:string}
 type AccountRef={id:string;revision:number;app_revision:number}
 type Profile={revision:number;settings:FortuneSettings;enabled_since:number;accounts:Partial<Record<FortuneChannel,AccountRef>>}
 type Post={state:string;remote:SocialRemote;attempts:number;detail?:string}
-export type FortuneJob={id:string;owner:string;day:string;kind:'preview'|'scheduled'|'private_test'|'public_now';source_job_id?:string;due:number;profile_revision:number;settings:FortuneSettings;accounts:Profile['accounts'];revision:number;state:string;created_at:string;detail:string;content?:FortuneContent;files?:Files;posts:Partial<Record<FortuneChannel,Post>>;lease?:string|null;lease_until?:number;next_tick?:number;attempts:number}
+export type FortuneJob={id:string;owner:string;day:string;kind:'preview'|'scheduled'|'private_test'|'public_now';source_job_id?:string;due:number;profile_revision:number;settings:FortuneSettings;accounts:Profile['accounts'];revision:number;state:string;created_at:string;detail:string;performance?:ReturnType<typeof decision>;emphasis?:'lead'|'sign';content?:FortuneContent;files?:Files;posts:Partial<Record<FortuneChannel,Post>>;lease?:string|null;lease_until?:number;next_tick?:number;attempts:number}
 const terminalPosts=['completed','failed','cancelled','needs_reconcile']
 const stoppedJobs=['preview_ready','ready','completed','cancelled','failed','attention','expired']
 const sent=(r:SocialRemote)=>!!(r.intent||r.container_id||r.post_id||r.session_url||r.publish_id)
@@ -27,8 +28,8 @@ export function nextFortuneSlot(settings:FortuneSettings,after:number,startDay?:
 const scheduleKey=(owner:string,revision:number,due:number)=>`air_fortune_schedule_v1:${String(Math.floor((due-600000)/60000)).padStart(12,'0')}:${fortuneHash(owner)}:${revision}`
 const queueKey=(owner:string,id:string)=>'air_fortune_queue_v1:'+fortuneHash([owner,id])
 export class FortuneMedia {
-    async create(owner:string,id:string,content:FortuneContent,settings:FortuneSettings):Promise<Files>{
-        const image=await renderFortuneImage(content),video=await renderFortuneVideo(image.png,settings),info=shoppingMp4Info(video)
+    async create(owner:string,id:string,content:FortuneContent,settings:FortuneSettings,emphasis?:'sign'|'lead'):Promise<Files>{
+        const image=await renderFortuneImage(content,emphasis),video=await renderFortuneVideo(image.png,settings),info=shoppingMp4Info(video)
         if(info.width!==1080||info.height!==1920||Math.abs(info.duration_seconds-settings.duration)>.1)throw Error('운세 영상의 규격·길이가 다릅니다.')
         const upload=async(bytes:Buffer,name:string,mime:string):Promise<Asset>=>{
             const sha256=fortuneHash(bytes),stored=await uploadGcsBuffer({objectPath:`daily-fortune/${fortuneHash(owner)}/${id}/${sha256}.${name}`,data:bytes,contentType:mime})
@@ -123,8 +124,16 @@ export class DailyFortuneService {
             if(!v.files){
                 const history=await this.store.list(socialKey(owner,'fortunejobs',''),20,true)
                 const previous=history.map(r=>this.store.unpack(r)).filter(r=>r.kind==='scheduled'&&r.day!==v.day).flatMap(r=>r.content?.cards?.map((c:any)=>c.sha256)||[])
-                const content=this.buildContent(v.day,owner,previous);await save({state:'generating',detail:'운세 본문·글자 조판·배경음 영상 제작 중'})
-                const files=await this.media.create(owner,id,content,v.settings),current=await this.profile(owner)
+                const channel=v.accounts?.youtube?.id
+                let performance=v.performance, emphasis=v.emphasis
+                if(!performance&&v.kind==='scheduled'&&channel===directions.fortune.channel&&v.settings.channels.includes('youtube')&&v.settings.privacy==='public'){
+                    const report=await this.store.get(reportKey(channel)).then(r=>r?JSON.parse(r.value):undefined).catch(()=>undefined)
+                    performance=decision(report,'fortune',this.now())
+                    const signal=await this.store.get('air_fortune_layout_v1:'+channel).then(r=>r?JSON.parse(r.value):null).catch(()=>null)
+                    emphasis=fortuneVariant(performance,signal)
+                }
+                const content=this.buildContent(v.day,owner,previous);await save({performance,emphasis,state:'generating',detail:'운세 본문·글자 조판·배경음 영상 제작 중'})
+                const files=await this.media.create(owner,id,content,v.settings,emphasis),current=await this.profile(owner)
                 if(current.revision!==v.profile_revision){await save({state:'cancelled',detail:'제작 중 설정이 바뀌어 새 파일은 게시하지 않았습니다.'});return{job:this.publicJob(v)}}
                 await save({content,files,state:v.kind==='preview'?'preview_ready':v.settings.channels.length?'waiting':'ready',detail:v.kind==='preview'?'이미지·배경음 영상 미리보기 저장 완료 · 외부 게시 없음':v.settings.channels.length?'이미지·영상 준비 완료 · 예약 시간 대기':'이미지·영상 준비 완료 · 게시 채널 선택 대기',attempts:0})
                 return{job:this.publicJob(v)}

@@ -7,6 +7,10 @@
   },
   "crons": [
     {
+      "path": "/api/cron/channel-performance",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/costco",
       "schedule": "*/5 * * * *"
     },

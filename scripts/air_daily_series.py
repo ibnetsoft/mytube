@@ -118,6 +118,8 @@ def database():
         channel TEXT, publish_at TEXT, video TEXT, receipt TEXT,
         PRIMARY KEY(series,day), UNIQUE(series,release_day))""")
     db.execute('CREATE TABLE IF NOT EXISTS reminders(series TEXT, day TEXT, sent REAL, PRIMARY KEY(series,day))')
+    db.execute("""CREATE TABLE IF NOT EXISTS direction_history(
+        series TEXT, day TEXT, channel TEXT, brief TEXT, PRIMARY KEY(series,day,channel))""")
     return db
 
 
@@ -257,6 +259,10 @@ def reserve_remote_slot(s):
 def transition(db,c,args,now):
     day=date.fromisoformat(args.day)
     s=slot(c,day)
+    direction={}
+    if args.command=='claim':
+        from channel_feedback import brief
+        direction=brief(c['id'],s['channel'],str(day),remote)
     db.execute('BEGIN IMMEDIATE')
     try:
         row=db.execute('SELECT * FROM runs WHERE series=? AND day=?',(c['id'],str(day))).fetchone()
@@ -272,6 +278,13 @@ def transition(db,c,args,now):
             else:
                 db.execute("INSERT INTO runs VALUES(?,?,?,'working',?,?,?,?,NULL,NULL)",(c['id'],str(day),s['release_day'],token,time.time()+LEASE,s['channel'],s['publish_at']))
             result={**s,'token':token,'resume':bool(row)}
+            params=(s['series'],str(day),s['channel'])
+            if not row and direction:
+                db.execute('INSERT OR IGNORE INTO direction_history VALUES(?,?,?,?)',
+                           (*params,json.dumps(direction,ensure_ascii=False)))
+            saved=db.execute('SELECT brief FROM direction_history WHERE series=? AND day=? AND channel=?',params).fetchone()
+            if saved:
+                result['production_direction']=json.loads(saved[0])
         elif args.command=='reconcile':
             match=next(((vid,f) for rd,vid,f in receipts(c) if rd==(row['release_day'] if row else s['release_day']) and vid==args.video),None)
             if not match:raise ValueError('같은 회차의 등록 영상 ID와 영수증이 필요합니다.')
