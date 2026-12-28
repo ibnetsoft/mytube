@@ -106,6 +106,62 @@ test('real Chromium handles lazy content, skips assets, and stops on an access l
         assert.equal(context.pages().length,0)
     }finally{await browser.close()}
 })
+test('anonymous rendering only permits the two required bootstrap posts, not cookies or account operations',()=>{
+    const {allowedRequest}=lib('costcoGuest')
+    const page='https://www.costco.co.kr/c/cos_10'
+    const allow=(url,method='GET',type='fetch')=>allowedRequest(url,method,type,page)
+    const init='https://firebaseinstallations.googleapis.com/v1/projects/sip-web-prod-kr/installations'
+    const config='https://firebaseremoteconfig.googleapis.com/v1/projects/sip-web-prod-kr/namespaces/firebase:fetch'
+    assert(allow(init,'POST'));assert(allow(config+'?key=fixture','POST'))
+    assert(!allow(config+'/other','POST'));assert(!allow(init.replace('.com/','.com.invalid/'),'POST'))
+    assert(!allow('https://www.costco.co.kr/authorizationserver/oauth/token','POST'))
+    assert(!allow('https://www.costco.co.kr/cart','POST'));assert(!allow('https://other.example/'))
+    assert(allow(page,'GET','document'));assert(!allow(page+'?page=1','GET','document'))
+    assert(!allow(init,'POST','document'));assert(!allow(page,'GET','image'))
+})
+test('follow a renamed category only when the origin, category ID and page match',()=>{
+    const {listingRedirect}=lib('costcoGuest')
+    const target=new URL('https://www.costco.co.kr/old/c/cos_2.4.14?page=1')
+    const path='/new/c/cos_2.4.14?page=1'
+    assert.equal(listingRedirect(target,path).pathname,'/new/c/cos_2.4.14')
+    assert.equal(listingRedirect(target,path+'&itm_medium=blueNav&itm_term=giftset').search,'?page=1')
+    assert.equal(listingRedirect(target,path+'&q=filter'),null)
+    for(const bad of ['/maintenance/','/new/c/cos_2.4.15?page=1',path+'0','//example.com'+path,
+        'https://test@www.costco.co.kr'+path,path+'#account',target.href]){
+        assert.equal(listingRedirect(target,bad),null)
+    }
+    const cat=lib('costcoCatalog')
+    const menu=Array.from({length:100},(_,i)=>'<a href="/c/cos_'+i+'">상품</a>').join('')+
+        '<a href="/c/LG">브랜드</a><a href="/c/FY27_P5W1">행사</a><a href="https://example.com/c/other">외부</a>'
+    assert.equal(cat.categories(menu,true).length,102)
+    assert.equal(cat.categories(menu).length,100)
+    const html='<div class="search-pagination-container">1 - 1 / 2</div><sip-product-list-item><a class="lister-name" href="/p/01">예시</a></sip-product-list-item><div class="pagination"><a href="'+path+'">2</a></div>'
+    const task={path:target.pathname,start:1}
+    assert.equal(cat.parsePage(html,task).next.path,path)
+    assert.throws(()=>cat.parsePage(html.replace(path,'/c/cos_3?page=1'),task))
+})
+test('rendered cards replace stale first paint before pagination is read',{skip:!process.env.AIR_CHROMIUM_FIXTURE},async()=>{
+    const browser=await require('playwright-core').chromium.launch({executablePath:process.env.AIR_CHROMIUM_FIXTURE,headless:true})
+    try{
+        const context=await browser.newContext({serviceWorkers:'block',offline:true})
+        const newPage=context.newPage.bind(context)
+        context.newPage=async()=>{
+            const page=await newPage(),route=page.route.bind(page)
+            page.route=(pattern,handler)=>route(pattern,async r=>{
+                const req=r.request(),isDoc=req.resourceType()==='document'
+                const html='<base href="/spartacus/assets/"><div class="search-pagination-container">1 - 1 / 1203</div><sip-product-list-item><a class="lister-name" href="/p/01">샘플</a><span class="product-price-amount">24,490원</span></sip-product-list-item><script>setTimeout(async()=>{await fetch("/api/v2/sites/korea/search?q=fixture");document.querySelector(".search-pagination-container").textContent="1 - 1 / 1086";setTimeout(()=>document.querySelector(".product-price-amount").textContent="21,490원",800)},300)</script>'
+                await handler({request:()=>req,abort:()=>r.abort(),fetch:async()=>({status:()=>200,dispose:async()=>{}}),
+                    fulfill:()=>r.fulfill({status:200,contentType:isDoc?'text/html; charset=utf-8':'application/json',body:isDoc?html:JSON.stringify({products:[{code:'01',price:{value:21490}}],pagination:{totalResults:1086}})})})
+            })
+            return page
+        }
+        const read=await pw.catalogReader(context)
+        const result=await read('https://www.costco.co.kr/c/SpecialPriceOffers')
+        assert.match(result,/>1 - 1 \/ 1086</)
+        assert.match(result,/>21,490원</)
+        assert.equal(context.pages().length,0)
+    }finally{await browser.close()}
+})
 test('scheduler integrates browser reader, persistence and notification without any live operation',async ctx=>{
     const previousFetch=global.fetch
     global.fetch=async()=>{throw Error('network disabled')}

@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>코스트코 소싱센터 · AIR Studio</title>
+<meta name="local-request" content="__TICKET__">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b111c;color:#f1f5fa;font:15px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:1130px;margin:auto;padding:36px 20px}header,.bar,.tools{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+small,p,#state,.meta{color:#aabacd}small{letter-spacing:1px}h1{font-size:29px;margin:4px 0 18px}h2{font-size:17px;margin:0}section,.card{background:#121d2d;border:1px solid #27394f;border-radius:16px;padding:20px}
+button,a,input,select{font:inherit}button,.download,select,input{padding:10px 15px;border:1px solid #35445b;color:white;background:#162336;border-radius:9px}
+button,.download,summary{cursor:pointer}button.primary{color:#062222;background:#61ecc5;font-weight:bold;border-color:transparent}button:disabled{opacity:.6;cursor:wait}
+a{color:#68efca;text-decoration:none}a:hover{text-decoration:underline}.badge{font-size:14px;border-radius:30px;background:#233247;padding:6px 13px;color:#b6cae4}
+.stats{display:grid;gap:12px;grid-template-columns:repeat(4,1fr);margin:18px 0}.card b{display:block;font-size:26px}.card span{font-size:13px;color:#bccee0}
+.tools{margin:24px 0 14px;justify-content:flex-start}input{flex:1;min-width:120px}table{border-collapse:collapse;width:100%;text-align:left}th,td{border-bottom:1px solid #2a3a50;padding:14px 10px}th,.meta{color:#aebed3;font-size:13px}td:nth-child(n+2){white-space:nowrap}td:nth-child(2){font-weight:bold}td:first-child a{color:white}
+#status{color:#89f0d3;margin:14px 0 5px}#state,#issues{overflow-wrap:anywhere;word-break:break-all;font-size:13px}#issues{color:#ffcd93}#foot{margin-top:18px}#table{overflow:auto}#errors{margin-top:12px}p{margin:8px 0;font-size:14px}progress{width:100%;height:7px;accent-color:#5ae6c0}
+@media(max-width:690px){.stats{grid-template-columns:repeat(2,1fr)}main{padding:22px 12px}.card{padding:12px}h1{font-size:23px}td,th{padding:10px 5px;font-size:13px}td:first-child{min-width:145px}}
+</style><script defer src="/app.js"></script></head>
+<body><main><header><div><small>AIR STUDIO　/　이 PC 전용</small><h1>코스트코 소싱센터</h1></div><span class="badge">정기 수집 꺼짐</span></header>
+<section><div class="bar"><h2>온라인몰 전체 수집</h2><div><button id="retry" hidden>누락 목록 다시 확인</button> <button class="primary" id="run" disabled>상태 확인 중</button></div></div>
+<p>로그인 없이 공개된 상품 목록을 한 번 확인합니다. 회원 전용 가격은 비워 둡니다. <a href="https://www.costco.co.kr/termsAndConditions" target="_blank" rel="noreferrer">이용약관</a></p>
+<div id="status" role="status"></div><progress id="progress" value="0" max="1"></progress><div id="state"></div>
+<details id="errors" hidden><summary>누락 목록 보기</summary><div id="issues"></div></details></section>
+<div class="stats"><div class="card"><span>중복 제외 상품</span><b id="count">—</b></div><div class="card"><span>가격 확인</span><b id="priced">—</b></div><div class="card"><span>회원 전용</span><b id="member">—</b></div><div class="card"><span>구매 가능</span><b id="available">—</b></div></div>
+<div class="tools"><input id="query" type="search" placeholder="상품명 또는 상품번호" aria-label="상품 검색"><select id="filter" aria-label="상품 필터"><option value="all">전체 상품</option><option value="priced">가격 확인</option><option value="stock">구매 가능</option><option value="member">회원 전용</option><option value="ending">70·700원 끝자리</option></select><a class="download" href="/catalog.csv" download>CSV 저장</a></div>
+<div id="table"><table><thead><tr><th>상품명</th><th>매입가</th><th>재고</th><th>가격 비교</th></tr></thead><tbody id="items"></tbody></table></div>
+<div class="bar" id="foot"><button id="prev">이전</button><span id="number"></span><button id="next">다음</button></div>
+<p>수집 중에는 현재까지 확인한 상품만 표시됩니다. 이 PC의 수집기를 종료하면 다음 실행 때 버튼을 눌러 이어갈 수 있습니다. 외부 알림이나 상품 등록은 실행하지 않습니다.</p></main></body></html>

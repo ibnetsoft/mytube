@@ -16,11 +16,12 @@ function localPath(href:string){
     return ''
 }
 
-export function categories(html:string):Page[]{
+export function categories(html:string,includeCampaigns=false):Page[]{
     const $=load(html), paths=new Map<string,string>()
     $('a[href*="/c/"]').each((_,a)=>{
         const path=localPath($(a).attr('href')||'')
-        const id=path.match(/\/c\/(cos_[\d.]+|ks_[\w-]+|KirklandSignature|SpecialPriceOffers|OnlineOnly|whatsnew|CostcoDirect|giftset_[\w-]+)$/i)?.[1]
+        const id=includeCampaigns?path.match(/\/c\/([a-z0-9][\w.-]{0,99})$/i)?.[1]:
+            path.match(/\/c\/(cos_[\d.]+|ks_[\w-]+|KirklandSignature|SpecialPriceOffers|OnlineOnly|whatsnew|CostcoDirect|giftset_[\w-]+)$/i)?.[1]
         if(id && (!paths.has(id)||path.length>paths.get(id)!.length)) paths.set(id,path)
     })
     if([...paths.keys()].filter(k=>k.startsWith('cos_')).length<100 || paths.size>1200) throw new CatalogError('전체 카테고리 메뉴를 확인하지 못했습니다.')
@@ -58,10 +59,12 @@ export function parsePage(html:string,page:Page){
     let next:Page|null=null
     if(end<total){
         const base=page.path.split('?')[0], current=Number(new URL(page.path,origin).searchParams.get('page')||0)
-        const path=base+'?page='+(current+1)
-        if(!$('.pagination a').toArray().some(a=>new URL($(a).attr('href')||'',origin).href===origin+path))
+        const suffix=base.match(/\/c\/[\w.-]+$/)?.[0]
+        const link=$('.pagination a').toArray().map(a=>new URL($(a).attr('href')||'',origin))
+            .find(u=>suffix&&localPath(u.href).endsWith(suffix)&&u.search==='?page='+(current+1)&&!u.hash)
+        if(!link)
             throw new CatalogError('다음 페이지 링크를 확인하지 못했습니다.')
-        next={path,start:end+1,total}
+        next={path:link.pathname+link.search,start:end+1,total}
     }
     return {rows,next}
 }

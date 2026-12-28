@@ -104,18 +104,24 @@ export default function Costco(){
             <header className="flex flex-wrap items-center justify-between gap-4">
                 <div><h1 className="text-3xl font-bold tracking-tight">코스트코 소싱센터</h1>
                     <p className="mt-2 text-sm text-slate-400">온라인몰 상품을 비교하고 스마트스토어 판매 시 예상 이익을 검토합니다.</p></div>
-                <div className="flex gap-2"><button className={button} disabled={busy} onClick={()=>{setMsg('');void refresh()}}><RefreshCw className="mr-2 inline" size={15}/>새로고침</button>
+                {token&&<div className="flex gap-2"><button className={button} disabled={busy} onClick={()=>{setMsg('');void refresh()}}><RefreshCw className="mr-2 inline" size={15}/>새로고침</button>
                     {!manual&&c?.enabled&&<><button className={button} disabled={busy||c.busy||!!data?.scan} onClick={()=>send('run')}>지금 확인 요청</button>
                         <button className={button} disabled={busy||c.busy} onClick={()=>send('stop')}>중지</button></>}
-                </div>
+                </div>}
             </header>
-            <div className="flex flex-wrap gap-2">
+            {token&&<div className="flex flex-wrap gap-2">
                 {([false,true] as const).map(v=><button key={String(v)} type="button" disabled={busy} aria-pressed={manual===v}
                     className={button+(manual===v?' border-emerald-400 bg-emerald-400/10 text-emerald-200':'')} onClick={()=>switchView(v)}>
                     {v?'직접 입력 · 엑셀':'온라인몰 전체 수집'}
                 </button>)}
-            </div>
-            {ready&&!token&&<a className="block text-amber-300" href="/dashboard">최고 관리자 계정으로 로그인하세요.</a>}
+            </div>}
+            {ready&&!token&&<section className="space-y-4 rounded-2xl border border-slate-800 bg-[#111a28] p-6">
+                <h2 className="text-lg font-semibold">로그인 없이 이 PC에서 수집</h2>
+                <p className="text-sm leading-6 text-slate-300">로컬 수집기를 실행한 PC에서 열 수 있습니다. 공개 상품 목록을 한 번씩 확인하며 정기 수집은 꺼져 있습니다. 결과는 이 PC에만 저장됩니다.</p>
+                <a className="inline-block rounded-lg bg-emerald-300 px-5 py-3 font-bold text-slate-950" href="http://127.0.0.1:41783/" rel="noreferrer">로컬 소싱센터 열기</a>
+                <p className="text-sm text-slate-400">화면이 열리지 않으면 이 PC에서 <strong>Start-Costco.cmd</strong>를 실행하세요.</p>
+                <a className="block border-t border-slate-800 pt-4 text-sm text-slate-300 underline" href="/dashboard">서버 기록과 연동 설정 관리용 로그인</a>
+            </section>}
             {msg&&<p role="status" className="text-amber-200">{msg}</p>}
             {data&&c&&manual===data.manual?<><section className="space-y-3 rounded-2xl border border-slate-800 bg-[#111a28] p-5 text-sm">
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
