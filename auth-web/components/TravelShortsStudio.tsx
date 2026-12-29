@@ -4,7 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import {Check,MapPin,Plane,RefreshCw,Youtube} from 'lucide-react'
 import {SOCIAL_STATE_LABELS} from '@/lib/socialPublishing'
 import type {TravelChannel} from '@/lib/stdShoppingSettings'
-import {travelReviewRule,type TravelReviews} from '@/lib/travelReviews'
+import {travelComplaintRule,travelReviewRule,type TravelReviews} from '@/lib/travelReviews'
 
 type Photo={sha256:string;mime_type:string;url:string;thumb:string}
 type Draft={url:string;platform:string;kind:string;name:string;description:string;photos:Photo[];reviews:TravelReviews}
@@ -93,7 +93,10 @@ export default function TravelShortsStudio({headers,selection}:{headers:Record<s
             }
         })}}>
             <label htmlFor="travel-url" className="font-semibold">상품 상세 URL</label>
-            <p className="text-sm leading-6 text-teal-200">{travelReviewRule}</p>
+            <div className="text-sm leading-6 text-teal-200">
+                <p>{travelReviewRule}</p>
+                <p className="text-gray-300">{travelComplaintRule}</p>
+            </div>
             <div className="flex flex-col gap-3 sm:flex-row">
                 <input id="travel-url" required type="url" className={input+' min-w-0'} value={url} maxLength={2048} disabled={!!busy} placeholder="숙소 또는 투어 상세 페이지 주소를 붙여넣으세요" onChange={e=>{reset();setUrl(e.target.value)}}/>
                 <button disabled={!!busy} className={button+' shrink-0'}>사진 선택 · 업로드 설정</button>

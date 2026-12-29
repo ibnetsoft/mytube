@@ -5,7 +5,7 @@ const hotel='https://www.yeogi.com/domestic-accommodations/46558', trip='https:/
 const ld=data=>'<script type="application/ld+json">'+JSON.stringify(data)+'</script>'
 const ratings=(score=9,count=30,points=[8,10],scale=10)=>({
     aggregateRating:{ratingValue:score,bestRating:scale,reviewCount:count},
-    review:points.map(ratingValue=>({reviewRating:{ratingValue,bestRating:scale}}))
+    review:points.map((ratingValue,i)=>({reviewRating:{ratingValue,bestRating:scale},reviewBody:['객실이 깨끗해요','응대가 친절해요'][i]}))
 })
 const listing=(data,url=hotel)=>Buffer.from(ld({'@type':'Hotel',name:'제주 여행',url,image:'/main.jpg',...data}))
 test('travel requires overall and public review averages of 90% and 30 written reviews',()=>{
@@ -26,7 +26,7 @@ test('a rejected listing never downloads photos or borrows a different product r
     assert.equal(r.reviews.eligible,false)
     assert.equal(calls,1);assert.deepEqual(r.photos,[])
 })
-test('only the matching MyRealTrip tour can supply the individual score',()=>{
+test('one matching MyRealTrip representative review is counted but insufficient to qualify',()=>{
     const check=(productNos,score)=>{
         const travelerReview={statistic:{productNos},representReview:{score,comment:'private sample'}}
         const partitions=[{key:'REVIEW',partitionData:{travelerReview}}]
@@ -34,12 +34,57 @@ test('only the matching MyRealTrip tour can supply the individual score',()=>{
         const raw=listing(ratings(4.7,130,[],5),trip)+'<script id="__NEXT_DATA__">'+JSON.stringify({props:{pageProps:{dehydratedState:{queries}}}})+'</script>'
         const product=parseTravelPage(Buffer.from(raw),trip)
         assert.doesNotMatch(JSON.stringify(product),/private sample/)
-        return product.reviews.eligible
+        assert.equal(product.reviews.eligible,false)
+        return product.reviews
     }
-    assert.ok(check(['6316335'],5))
-    assert.equal(check(['6316335'],4),false)
-    assert.equal(check(['1'],5),false)
-    assert.equal(check(['6316335','2'],5),false)
+    assert.equal(check(['6316335'],5).analyzed,1)
+    assert.match(check(['6316335'],4).message,/개별 후기의 평균/)
+    assert.equal(check(['1'],5).analyzed,0)
+    assert.equal(check(['6316335','2'],5).analyzed,0)
+})
+const written=(...bodies)=>({...ratings(9.8,500),review:bodies.map(reviewBody=>({reviewBody,reviewRating:{ratingValue:10,bestRating:10}}))})
+const evaluate=(...bodies)=>parseTravelPage(listing(written(...bodies)),hotel).reviews
+test('two distinct complaints about the same aspect override perfect review scores',()=>{
+    for(const [name,a,b] of [
+        ['청결·위생','침구에 머리카락이 있었어요','화장실 청소가 제대로 안 됐습니다'],
+        ['청결·위생','욕실에 곰팡이가 가득','청결하지 않았어요.'],
+        ['서비스·응대','직원이 불친절해요','프론트 응대가 너무 느렸어요'],
+        ['서비스·응대','가이드는 정말 무례했어요','직원의 태도가 별로예요'],
+        ['소음·방음','밤마다 시끄러워요','방음이 전혀 안 돼요'],
+        ['시설·설비','온수가 나오지 않아 불편했어요','에어컨이 고장 났어요'],
+        ['악취','담배 냄새가 심했어요','욕실에서 악취가 나요'],
+        ['주차','주차타워라서 차를\n빼기가 힘듬','주차 공간이 좁았어요'],
+        ['예약·환불','예약이 누락됐어요','환불을 거부했어요'],
+        ['청결·위생','The bathroom was filthy','The sheets were dirty'],
+        ['서비스·응대','The staff were rude','The service was terrible and the host was unhelpful']
+    ]){
+        const r=evaluate(a,b,'뷰도 좋고 만족합니다')
+        assert.deepEqual(r.repeated,[{name,count:2}],a)
+        assert.equal(r.eligible,false)
+        assert.ok(r.message.includes(name+' 2건'))
+    }
+})
+test('separate issues, praise, reported worries and negated issues do not create a pattern',()=>{
+    assert.ok(evaluate('불친절해요. 무례하고 불친절해요','직원은 친절했지만 객실이 더러웠어요').eligible)
+    for(const good of [
+        '직원이 불친절하지 않았어요. 침구는 지저분하지 않아요.',
+        '공간이 더럽다는 느낌은 없고, 지저분하다는 느낌은 전혀 없었습니다.',
+        '불친절하다는 후기가 있어 걱정했지만 깨끗하고 친절했어요',
+        '무례한 직원이 없었어요. 쓰레기나 먼지도 없어요',
+        '시끄럽지 않았고 주차도 불편하지 않았습니다. 냄새도 안 나요.',
+        '방음이 안 된다는 후기를 봤지만 소음이 심하지 않았어요',
+        'No bed bugs. Not dirty or noisy. Staff were not rude.',
+    ])assert.ok(evaluate('불친절하고 더러웠어요. 시끄럽고 주차가 불편했어요. 냄새가 심해요',good).eligible,good)
+})
+test('duplicate content, IDs, non-text and repeated phrases never count twice',()=>{
+    const result=evaluate('직원이 불친절해요','직원이 불친절해요!!','  직원이  불친절해요.','👍',null)
+    assert.equal(result.analyzed,1);assert.equal(result.eligible,false);assert.deepEqual(result.repeated,[])
+    assert.equal(evaluate('후기 없음','---','작성된 리뷰가 없습니다','N/A','…','☺️').analyzed,0)
+    const data=written('직원이 불친절해요','태도가 별로였어요','친절해요')
+    data.review[0].reviewId=data.review[1].reviewId=5
+    const product=parseTravelPage(listing(data),hotel)
+    assert.equal(product.reviews.analyzed,2);assert.ok(product.reviews.eligible)
+    assert.doesNotMatch(JSON.stringify(product),/태도가|직원이/)
 })
 test('only individual HTTPS travel products, no search, credentials, share parameters or untrusted redirects',async()=>{
     assert.equal(travelUrl(hotel+'/?checkin=2026-05-02&track=123#info').url,hotel)
@@ -98,9 +143,9 @@ function setup(reviewData=ratings()){
     return {start:b=>startTravel('me',{...input,...b},service),target,runs:()=>starts,plan:()=>plan}
 }
 test('server rechecks eligibility even with uploaded assets and forged client scores',async()=>{
-    for(const bad of [ratings(8),ratings(9,29),ratings(9,30,[]),ratings(9,50,[7,8])]){
+    for(const bad of [ratings(8),ratings(9,29),ratings(9,30,[]),ratings(9,50,[7,8]),written('좋아요'),written('방이 더러웠어요','위생이 엉망이에요')]){
         const t=setup(bad)
-        await assert.rejects(t.start({reviews:{eligible:true},...ratings()}),/후기/)
+        await assert.rejects(t.start({reviews:{eligible:true},...ratings()}),/후기|반복 불만/)
         assert.equal(t.runs(),0);assert.equal(t.plan(),undefined)
     }
 })

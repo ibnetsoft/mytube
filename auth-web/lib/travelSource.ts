@@ -65,7 +65,7 @@ export function parseTravelPage(raw:Buffer,url:string) {
     const amenities=list(p?.amenityFeature).filter(a=>a?.value===true).map(a=>clean(a.name)).filter(Boolean)
     let queries:any[]=[]
     try { queries=list(JSON.parse($('#__NEXT_DATA__').text()).props.pageProps.dehydratedState.queries) } catch { /* optional */ }
-    const tourScores:unknown[]=[]
+    const tourReviews:{score:unknown;comment:unknown;id:unknown}[]=[]
     for(const q of queries.slice(0,40)) {
         const [scope,type,key]=list(q?.queryKey), data=q?.state?.data?.data
         if(source.platform!=='마이리얼트립'||!data)continue
@@ -81,7 +81,7 @@ export function parseTravelPage(raw:Buffer,url:string) {
                     const ids=reviews?.statistic?.productNos
                     // A partner's or a related tour's ratings cannot qualify this product.
                     if(Array.isArray(ids)&&ids.length===1&&String(ids[0])===source.id&&reviews.representReview)
-                        tourScores.push(reviews.representReview.score)
+                        tourReviews.push(reviews.representReview)
                 }
                 if(part?.key==='INTRODUCTION') {
                     const intro=clean(part.partitionData?.introduction)
@@ -98,7 +98,7 @@ export function parseTravelPage(raw:Buffer,url:string) {
                 if(group?.title==='편의 시설')amenities.push(...list(group.representItems).map(i=>clean(i?.title)).filter(Boolean))
     }
     if(amenities.length)facts.push('편의 시설 · '+[...new Set(amenities)].slice(0,12).join(', '))
-    const reviews=evaluateTravelReviews(p?.aggregateRating,list(p?.review),tourScores)
+    const reviews=evaluateTravelReviews(p?.aggregateRating,list(p?.review),tourReviews)
     return {...source,name,reviews,description:facts.join('\n').slice(0,4000),images:[...images.values()]}
 }
 
