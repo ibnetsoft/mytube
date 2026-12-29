@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import secrets
+import sys
 import sqlite3
 import time
 import tomllib
@@ -318,13 +319,21 @@ def transition(db,c,args,now):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=['plan','claim','check','before-upload','reconcile','import-existing','sync-plan','sync-ack','catchup'])
+    parser.add_argument('command',choices=['plan','claim','check','before-upload','reconcile','import-existing','sync-plan','sync-ack','catchup','stock-check','stock-ready'])
     parser.add_argument('id',nargs='?');parser.add_argument('day',nargs='?')
     parser.add_argument('--token');parser.add_argument('--video')
     args=parser.parse_args()
     configs=configuration()
+    api=sys.modules[__name__]
     if args.command.startswith('sync-'):
-        return sync_plan(configs,args.command=='sync-ack')
+        result=sync_plan(configs,args.command=='sync-ack')
+        if args.command=='sync-ack':
+            try:
+                import production_center
+                production_center.push(api,configs,datetime.now(KST))
+            except Exception as exc:
+                print('관제 갱신 지연:',type(exc).__name__,file=sys.stderr)
+        return result
     with closing(database()) as db:
         if args.command=='import-existing':return {'imported':import_existing(db,presets())}
         now=datetime.now(KST)
@@ -338,7 +347,16 @@ def main():
                 late=(now-start).total_seconds()
                 # Give the nominal heartbeat its turn. A saved-but-unsynced timing
                 # change can need an immediate nudge. Never replay an old day.
-                if not (0<=late<=7200 and (not c['applied'] or late>=1200)):continue
+                if late<0 or (c['applied'] and late<1200):continue
+                s=slot(c,day)
+                row=existing(db,s)
+                if row:
+                    try:
+                        import production_center
+                        if not production_center.recoverable(HOME,row,s,now):continue
+                    except Exception:
+                        continue
+                elif late>7200:continue
                 action=run_action(db,c,day,now)
                 if not action or action['action'] not in ('claim','resume'):continue
                 sent=time.time()
@@ -351,7 +369,21 @@ def main():
             if args.id not in GROUPS:raise ValueError('등록된 제작 채팅을 지정하세요.')
             return plan(db,configs,args.id,now)
         c=next(c for c in configs if c['id']==args.id)
-        return transition(db,c,args,now)
+        if args.command in ('stock-check','stock-ready'):
+            import production_center
+            return production_center.stock_check(api,configs,db,c,date.fromisoformat(args.day),now,args.command=='stock-ready')
+        result=transition(db,c,args,now)
+        try:
+            import production_center
+            if args.command=='claim':
+                bundle=production_center.prepared(HOME,slot(c,date.fromisoformat(args.day)))
+                if bundle:result['prepared']=bundle
+            if args.command=='reconcile':
+                job=production_center.opportunity(api,configs,db,c,args.day,now)
+                if job:result['prepare_only']=job
+        except Exception as exc:
+            print('예비 영상 조회 생략:',type(exc).__name__,file=sys.stderr)
+        return result
 
 
 if __name__=='__main__':

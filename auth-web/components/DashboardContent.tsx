@@ -1,5 +1,6 @@
 'use client'
 
+import ProductionCenter from './ProductionCenter'
 import DailySeriesAdmin from './DailySeriesAdmin'
 import VideoCategoryAdmin from './VideoCategoryAdmin'
 import { topicOutputStepDone } from '@/lib/stdOutputStepStatus'
@@ -265,7 +266,7 @@ export default function DashboardContent() {
     const [publishingRequests, setPublishingRequests] = useState<PublishingRequest[]>([])
     const [withdrawals, setWithdrawals] = useState<WithdrawalReq[]>([])
     const [publishingFilter, setPublishingFilter] = useState<'all' | 'pending' | 'processing' | 'published' | 'failed' | 'invalid'>('all')
-    const [activeTab, setActiveTab] = useState<'topics' | 'topics-queue' | 'overview' | 'music' | 'users' | 'api' | 'render-queue' | 'styles' | 'withdrawals' | 'learning' | 'tenants' | 'referral-admin' | 'subscription-verifications' | 'support' | 'announcements' | 'error-logs' | 'script-worker' | 'guidelines'>('topics')
+    const [activeTab, setActiveTab] = useState<'production-center' | 'topics' | 'topics-queue' | 'overview' | 'music' | 'users' | 'api' | 'render-queue' | 'styles' | 'withdrawals' | 'learning' | 'tenants' | 'referral-admin' | 'subscription-verifications' | 'support' | 'announcements' | 'error-logs' | 'script-worker' | 'guidelines'>('topics')
     const [authToken, setAuthToken] = useState('')
     const [renderQueue, setRenderQueue] = useState<any[]>([])
     const [renderQueueFilter, setRenderQueueFilter] = useState<'all' | 'intro_ready'>('all')
@@ -493,6 +494,9 @@ export default function DashboardContent() {
     const canManageSystemSettings = isSuperAdmin;
     const canManageStyles = isSuperAdmin;
     const canManageRenderQueue = isSuperAdmin;
+    useEffect(() => {
+        if (isSuperAdmin && window.location.hash === '#production-center') setActiveTab('production-center')
+    }, [isSuperAdmin])
     const canManageTopics = isAdmin;
     const canDeleteTopics = normalizedUserEmail === SUPER_ADMIN_EMAIL.toLowerCase();
     const canManageSensitiveUserSettings = isSuperAdmin;
@@ -3367,6 +3371,7 @@ export default function DashboardContent() {
                         <a href="/admin/ae-worker" className="rounded-lg border border-blue-500/20 px-3 py-2 text-xs font-bold text-blue-300 hover:bg-blue-500/10">After Effects 제작 현황</a>
                         {[
                             {title:'제작 운영',tabs:[
+                                {id:'production-center',label:'AI 제작 관제센터',superOnly:true},
                                 {id:'topics',label:'토픽·카테고리',superOnly:false},
                                 {id:'topics-queue',label:ui.topicsQueue,superOnly:false},
                                 {id:'render-queue',label:ui.renderQueue,superOnly:true},
@@ -3699,6 +3704,10 @@ export default function DashboardContent() {
                             )
                         })()}
                     </div>
+                )}
+
+                {activeTab === 'production-center' && isSuperAdmin && (
+                    <ProductionCenter key={normalizedUserEmail} request={adminFetch} schedules={()=>setActiveTab('topics')} />
                 )}
 
                 {activeTab === 'topics' && (
