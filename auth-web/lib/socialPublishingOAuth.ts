@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto'
 import {SocialStore,socialHash,socialKey} from './socialPublishingStore'
-import {SocialError,socialFail,socialProvider,type SocialProvider} from './socialPublishing'
+import {SocialError,socialFail,socialProvider,socialSlot,type SocialProvider} from './socialPublishing'
 import {socialGoogleApp} from './socialGoogleApp'
 
 export class SocialRemoteError extends Error {
@@ -41,10 +41,11 @@ export class SocialOAuth {
     }
     appSummary(app:SocialApp){return{revision:app.revision,client_id:app.client_id,configured:true,public_access:app.public_access,domain_verified:app.domain_verified,source:app.source||'custom'}}
     async summary(owner:string,provider:SocialProvider){const [a,c]=await Promise.all([this.store.get(socialKey(owner,'apps',provider)),this.store.get(socialKey(owner,'accounts',provider))]);const app=a?this.store.unpack(a):null,account=c?this.store.unpack(c):null,managed=provider==='youtube'?await this.managedGoogle():null;return{managed_available:!!managed,app:app?this.appSummary(app):{revision:0,configured:false,client_id:'',public_access:false,domain_verified:false},account:account&&!account.revoked?{id:account.id,name:account.name,username:account.username,connected_at:account.connected_at,expires_at:account.expires_at,revision:account.revision,app_revision:account.app_revision,app_current:account.app_revision===app?.revision&&(!app?.source||managed?.client_id===app.client_id)}:null}}
-    async start(owner:string,provider:SocialProvider,origin:string,seriesChannel?:string){
+    async start(owner:string,provider:SocialProvider,origin:string,seriesChannel?:string,additional=false,expectedId=''){
+        if(expectedId)socialSlot(expectedId)
         if(seriesChannel&&(provider!=='youtube'||!/^UC[\w-]{22}$/.test(seriesChannel)))socialFail('예약 채널을 확인하세요.')
         const app=await this.app(owner,provider),state=randomBytes(32).toString('base64url'),nonce=randomBytes(32).toString('base64url'),key=socialKey(owner,'oauth',socialHash(state))
-        const value={owner,provider,origin,seriesChannel,nonce:socialHash(nonce),app_revision:app.revision,expires:Date.now()+600000,used:false}
+        const value={owner,provider,origin,seriesChannel,additional,expectedId,nonce:socialHash(nonce),app_revision:app.revision,expires:Date.now()+600000,used:false}
         if(!await this.store.insert(key,value))socialFail('연결 요청을 다시 시작하세요.',409)
         // State carries an opaque owner hash so callbacks can locate only this exact nonce.
         const stateValue=(app.source==='air_managed'?'social_yt.':'')+socialHash(owner.toLowerCase())+'.'+state,u=new URL(provider==='youtube'?'https://accounts.google.com/o/oauth2/v2/auth':provider==='instagram'?'https://www.instagram.com/oauth/authorize':provider==='threads'?'https://www.threads.net/oauth/authorize':'https://www.tiktok.com/v2/auth/authorize/')
@@ -75,15 +76,28 @@ export class SocialOAuth {
         if(!SOCIAL_SCOPES[provider].every(s=>scopes.includes(s)))socialFail('필수 게시 권한을 모두 허용하세요.')
         const identity=await this.identity(provider,token.access_token);if(!/^[A-Za-z0-9_-]{3,128}$/.test(identity.id)||!identity.name)socialFail('연결 계정 확인에 실패했습니다.')
         if(v.seriesChannel&&(provider!=='youtube'||identity.id!==v.seriesChannel||!token.refresh_token))socialFail('예약에 지정된 유튜브 채널의 오프라인 업로드 권한을 허용하세요.',409)
-        const accountKey=v.seriesChannel?socialKey(v.owner,'series_channel',v.seriesChannel):socialKey(v.owner,'accounts',provider),before=await this.store.get(accountKey),old=before?this.store.unpack(before):null
+        if(v.expectedId&&v.expectedId!==identity.id)socialFail('다시 연결할 계정과 다른 계정입니다.',409)
+        // Keep the original provider key for existing auto-publish and series workflows.
+        let accountKey=socialKey(v.owner,'series_channel',v.seriesChannel)
+        if(!v.seriesChannel){
+            const primaryKey=socialKey(v.owner,'accounts',provider)
+            const extraKey=socialKey(v.owner,'profiles',provider+':'+identity.id)
+            const [primaryRow,extraRow]=await Promise.all([this.store.get(primaryKey),this.store.get(extraKey)])
+            const primary=primaryRow?this.store.unpack(primaryRow):null
+            const extra=extraRow?this.store.unpack(extraRow):null
+            const useExtra=primary?.id!==identity.id&&(v.additional||!!extra&&!extra.revoked||!!primary?.id||!!primary&&!primary.revoked)
+            accountKey=useExtra?extraKey:primaryKey
+        }
+        const before=await this.store.get(accountKey),old=before?this.store.unpack(before):null
+        if(!v.seriesChannel&&old&&!old.revoked&&old.id!==identity.id)socialFail('다른 계정이 이미 연결되었습니다.',409)
         const account:SocialAccount={provider,...identity,access_token:token.access_token,refresh_token:token.refresh_token||'',expires_at:Date.now()+Math.max(60,Number(token.expires_in)||3600)*1000,connected_at:new Date().toISOString(),revision:(old?.revision||0)+1,app_revision:app.revision,revoked:false,scope:scopes}
         if(!(before?await this.store.cas(before,account):await this.store.insert(accountKey,account)))socialFail('계정 연결이 변경됐습니다. 다시 연결하세요.',409)
         return{owner:v.owner,name:identity.name,seriesChannel:v.seriesChannel as string|undefined}
     }
-    async disconnect(owner:string,provider:SocialProvider,revision:number){const r=await this.store.get(socialKey(owner,'accounts',provider));if(!r)return;if(this.store.unpack(r).revision!==revision)socialFail('최신 계정 연결을 확인하세요.',409);if(!await this.store.cas(r,{provider,revoked:true,revision:revision+1}))socialFail('계정 연결이 변경됐습니다.',409)}
-    async access(owner:string,provider:SocialProvider,seriesChannel?:string):Promise<SocialAccount>{
-        let row=await this.store.get(seriesChannel?socialKey(owner,'series_channel',seriesChannel):socialKey(owner,'accounts',provider));if(!row)socialFail('게시 계정을 먼저 연결하세요.');let a:SocialAccount=this.store.unpack(row),app=await this.app(owner,provider)
-        if((seriesChannel&&(provider!=='youtube'||a.id!==seriesChannel))||a.revoked||a.app_revision!==app.revision)socialFail('앱 설정이 바뀌었거나 연결이 해제됐습니다. 다시 연결하세요.',409)
+    async disconnect(owner:string,provider:SocialProvider,revision:number,slot='',expectedId=''){const r=await this.store.get(socialSlot(slot)?socialKey(owner,'profiles',provider+':'+slot):socialKey(owner,'accounts',provider));if(!r)return;if((expectedId&&this.store.unpack(r).id!==expectedId)||this.store.unpack(r).revision!==revision)socialFail('최신 계정 연결을 확인하세요.',409);if(!await this.store.cas(r,{provider,id:this.store.unpack(r).id,revoked:true,revision:revision+1}))socialFail('계정 연결이 변경됐습니다.',409)}
+    async access(owner:string,provider:SocialProvider,seriesChannel?:string,slot=''):Promise<SocialAccount>{
+        let row=await this.store.get(seriesChannel?socialKey(owner,'series_channel',seriesChannel):socialSlot(slot)?socialKey(owner,'profiles',provider+':'+slot):socialKey(owner,'accounts',provider));if(!row)socialFail('게시 계정을 먼저 연결하세요.');let a:SocialAccount=this.store.unpack(row),app=await this.app(owner,provider)
+        if((slot&&(a.provider!==provider||a.id!==slot))||(seriesChannel&&(provider!=='youtube'||a.id!==seriesChannel))||a.revoked||a.app_revision!==app.revision)socialFail('앱 설정이 바뀌었거나 연결이 해제됐습니다. 다시 연결하세요.',409)
         if(a.expires_at>Date.now()+300000)return a
         const lock=(a as any).refresh_lock_until;if(lock&&lock>Date.now())socialFail('계정 연결을 갱신 중입니다. 잠시 후 다시 확인하세요.',409)
         const locked=await this.store.cas(row,{...a,refresh_lock_until:Date.now()+120000});if(!locked)socialFail('계정 갱신 상태가 변경됐습니다.',409);row=locked

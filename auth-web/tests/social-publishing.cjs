@@ -204,3 +204,145 @@ test('travel channel is attached to the adopted asset only and cannot follow a r
     s.plans[0].shopping.travel.youtube=null
     assert.equal((await s.reader.resolve(owner,project)).auto_publish_disabled,true)
 })
+
+async function multiFixture(){
+ const f=fixture(),{store,reader,transport}=f, sent=[],targets=[]
+ const auth=new oauthModule.SocialOAuth(store)
+ auth.identity=async(provider,token)=>({id:token.slice(6)})
+ const service=new serviceModule.SocialPublishingService(store,auth,reader,transport)
+ transport.step=async(post,a,app,url,save)=>{
+    assert.equal(a.id,post.account.id);assert.equal(a.access_token,'token-'+a.id)
+    sent.push([post.channel,a.id,post.content.title]);await save({post_id:'published_123'},'completed')
+ }
+ for(const [channel,id,extra,category] of [['youtube','video_1',false,'메인'],['instagram','reel_1',false,'메인'],['instagram','reel_2',true,'동물·힐링'],['threads','thread_1',false,'동물·힐링'],['tiktok','tik_1',false,'메인']]){
+    await store.insert(key(owner,'apps',channel),f.app)
+    await store.insert(key(owner,extra?'profiles':'accounts',extra?channel+':'+id:channel),{...f.account,provider:channel,id,name:id,access_token:'token-'+id})
+    const t={channel,slot:extra?id:'',account_id:id,account_revision:1,settings_revision:1}
+    await service.configure(principal,{...model.socialDefaults(channel),...t,expected_revision:0,rights_confirmed:true,enabled:true,category,auto_after_render:channel==='youtube'})
+    targets.push(t)
+ }
+ const batch=(list=targets,mode='selected')=>service.previewBatch(principal,{project_id:project,targets:list,mode})
+ const confirm=v=>({mode:v.mode,batch_id:v.batch_id,confirmed:true,targets:v.previews.map(r=>({preview_id:r.preview_id,confirmed:true}))})
+ return {...f,service,targets,sent,batch,confirm}
+}
+test('extra Instagram OAuth sign-in is independent of primary, refresh and disconnect use the exact profile',async()=>{
+ const s=await multiFixture(),provider='instagram',origin='https://studio.airing.work'
+ let id='reel_3'
+ const auth=new oauthModule.SocialOAuth(s.store,async url=>Response.json(url.includes('/me?')?{user_id:id,account_type:'BUSINESS',username:id}:{access_token:'verified-'+id,expires_in:3600}))
+ async function connect(expected=''){
+    const r=await auth.start(owner,provider,origin,undefined,true,expected)
+    return auth.finish(provider,new URL(r.url).searchParams.get('state'),r.nonce,'mock-code',origin)
+ }
+ await connect()
+ assert.equal((await auth.access(owner,provider)).id,'reel_1')
+ const saved=await auth.access(owner,provider,undefined,id)
+ assert.equal(saved.id,id)
+ const profile=await s.store.get(key(owner,'profiles','instagram:'+id))
+ await s.store.cas(profile,{...saved,expires_at:Date.now()+1000})
+ assert.equal((await auth.access(owner,provider,undefined,id)).access_token,'verified-'+id)
+ await assert.rejects(connect('reel_2'),/다른 계정/)
+ await auth.disconnect(owner,provider,saved.revision,id,id)
+ await assert.rejects(auth.access(owner,provider,undefined,id))
+ assert.equal((await auth.access(owner,provider)).id,'reel_1')
+ assert.equal((await auth.access(owner,provider,undefined,'reel_2')).id,'reel_2')
+})
+test('categories and edits are separate, Instagram only prevents cross-post and automatic discovery',async()=>{
+ const s=await multiFixture(),state=await s.service.state(principal)
+ assert.equal(state.additional.length,1)
+ assert.equal(state.additional[0].settings.category,'동물·힐링')
+ assert.equal(state.channels.find(c=>c.id==='instagram').settings.category,'메인')
+ assert(!JSON.stringify(state).includes('token-reel_2'))
+ await assert.rejects(s.batch(s.targets,'instagram'),/인스타/)
+ await assert.rejects(s.batch([s.targets[2],s.targets[2]]),/중복/)
+ await assert.rejects(s.batch([{...s.targets[2],slot:''}]),/계정/)
+ await assert.rejects(s.service.previewBatch({owner:'other'},{project_id:project,targets:[s.targets[2]],mode:'selected'}))
+ const v=await s.batch([s.targets[1],{...s.targets[2],edit:{title:'동물 이야기',body:'한 줄'}}],'instagram')
+ const b=s.confirm(v)
+ await assert.rejects(s.service.start(principal,b.targets[0]))
+ await assert.rejects(s.service.startBatch(principal,{...b,mode:'selected'}))
+ await assert.rejects(s.service.startBatch(principal,{...b,targets:b.targets.slice(0,1)}))
+ await assert.rejects(s.service.startBatch({owner:'other'},b))
+ const a=await s.service.startBatch(principal,b)
+ assert.equal(a.results.length,2)
+ assert.deepEqual((await s.service.startBatch(principal,b)).results.map(r=>r.job.id),a.results.map(r=>r.job.id))
+ const at=new Date(Date.now()+60000).toISOString()
+ assert((await s.service.finalCompleted(owner,project,asset,at)).skipped)
+ s.reader.completed=async()=>[{id:project,project_id:project,updated_at:at}]
+ await s.service.discover(owner,'')
+ for(const r of a.results)await s.service.drain(principal,r.job.id)
+ assert.deepEqual(s.sent,[['instagram','reel_1',source().title],['instagram','reel_2','동물 이야기']])
+ assert.equal((await s.service.state(principal)).jobs.length,2)
+})
+test('all four platforms check per-account TikTok consent before any queued job; repeated requests converge',async()=>{
+ const s=await multiFixture(),v=await s.batch([s.targets[0],...s.targets.slice(2)]),b=s.confirm(v)
+ await assert.rejects(s.service.startBatch(principal,b),/동의/)
+ assert.equal((await s.service.state(principal)).jobs.length,0)
+ Object.assign(b.targets[3],{music_consent:true,upload_consent:true,tiktok:{privacy_level:'SELF_ONLY',confirmed:true,commercial_disclosure:false,disable_comment:true,disable_duet:true,disable_stitch:true,brand_content_toggle:false,brand_organic_toggle:false,is_aigc:true}})
+ const [first,second]=await Promise.all([s.service.startBatch(principal,b),s.service.startBatch(principal,b)])
+ assert.deepEqual(first.results.map(r=>r.job.id),second.results.map(r=>r.job.id))
+ for(const r of first.results)await s.service.drain(principal,r.job.id)
+ assert.deepEqual(s.sent.map(r=>r[0]),['youtube','instagram','threads','tiktok'])
+})
+test('stale account, changes to category, and changed video all stop batch before enqueue',async()=>{
+ const s=await multiFixture(),v=await s.batch(s.targets.slice(0,3)),b=s.confirm(v)
+ s.failVerify()
+ await assert.rejects(s.service.startBatch(principal,b),/영상/)
+ s.reader.verify=async()=>{}
+ await s.service.configure(principal,{...model.socialDefaults('instagram'),...s.targets[2],category:'수정',expected_revision:1})
+ await assert.rejects(s.service.startBatch(principal,b),/설정/)
+ await s.service.oauth.disconnect(owner,'instagram',1,'reel_2','reel_2')
+ await assert.rejects(s.batch([{...s.targets[2],settings_revision:2}]))
+ assert.equal((await s.service.state(principal)).jobs.length,0)
+})
+test('an automatic job still waiting locally is superseded by an explicit Instagram selection',async()=>{
+ const s=await multiFixture(),auto=await s.service.finalCompleted(owner,project,asset,new Date(Date.now()+60000).toISOString())
+ const b=s.confirm(await s.batch([s.targets[2]],'instagram'))
+ await s.service.startBatch(principal,b)
+ assert.equal((await s.service.drain(principal,auto.job.id)).job.state,'cancelled')
+ assert.deepEqual(s.sent,[])
+})
+
+test('per-project manual mode applies before render and neither retroactively releases nor blocks explicit posts',async()=>{
+ const s=await multiFixture(),b={project_id:project,manual:true,expected_revision:0}
+ const at=new Date(Date.now()+60000).toISOString()
+ assert.equal((await s.service.projectMode(principal,b)).manual,true)
+ await assert.rejects(s.service.projectMode(principal,b),e=>e.status===409)
+ assert.equal((await s.service.projectMode(principal,{project_id:project})).manual,true)
+ assert((await s.service.finalCompleted(owner,project,asset,at)).skipped)
+ s.reader.completed=async()=>[{id:project,project_id:project,updated_at:at}]
+ await s.service.discover(owner,'')
+ assert.equal((await s.service.state(principal)).jobs.length,0)
+ const preview=await s.batch([s.targets[2]],'instagram')
+ const reset=await s.service.projectMode(principal,{...b,manual:false,expected_revision:1})
+ assert((await s.service.finalCompleted(owner,project,asset,reset.updated_at)).skipped)
+ const result=await s.service.startBatch(principal,s.confirm(preview))
+ assert.equal(result.results[0].job.account.id,'reel_2')
+ s.reader.transmissionAllowed=async()=>false
+ await assert.rejects(s.service.projectMode(principal,b),/내 쇼츠/)
+})
+test('authenticated batch API queues every reviewed account, supports partial receipts and background work',async()=>{
+ const s=await multiFixture(),tasks=[]
+ const route=mod('app/api/commerce/social/[[...path]]/route.ts',{
+   '@/lib/stdCommerceIntegration':{commercePrincipal:async()=>principal,commerceBody:r=>r.json()},
+   '@/lib/commerceRequestOrigin':{commerceSameOrigin:()=>true},
+   '@/lib/socialPublishingService':{SocialPublishingService:class{constructor(){return s.service}}},
+   '@/lib/socialPublishing':model,'@/lib/socialPublishingOAuth':oauthModule,'@vercel/functions':{waitUntil:p=>tasks.push(p)}
+ })
+ const call=(path,data)=>route.POST(new Request('https://studio.airing.work/api/commerce/social/'+path,{method:'POST',body:JSON.stringify(data)}),{params:{path:path.split('/')}})
+ const preview=await call('batch/preview',{project_id:project,mode:'selected',targets:s.targets.slice(0,4)})
+ assert.equal(preview.status,200)
+ const b=s.confirm(await preview.json())
+ const insert=s.store.insert.bind(s.store)
+ s.store.insert=async(k,v)=>{
+   if(k.includes(':jobs:')&&v.account.id==='reel_1')throw Error('simulated write error')
+   return insert(k,v)
+ }
+ const response=await call('batch/start',b)
+ assert.equal(response.status,202)
+ const {results}=await response.json()
+ assert.equal(results.length,4)
+ assert(results[1].error)
+ assert(!JSON.stringify(results).includes('token-'))
+ await Promise.all(tasks)
+ assert.deepEqual(s.sent.map(v=>v[1]).sort(),['reel_2','thread_1','video_1'])
+})

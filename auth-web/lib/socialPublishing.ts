@@ -13,12 +13,19 @@ export class SocialError extends Error {constructor(message:string,public status
 export function socialFail(message:string,status=400):never {throw new SocialError(message,status)}
 export function socialChannel(value:unknown):SocialChannel {if(!SOCIAL_CHANNELS.some(c=>c.id===value))socialFail('게시 채널을 확인하세요.');return value as SocialChannel}
 export function socialProvider(value:unknown):SocialProvider {const c=socialChannel(value);if(SOCIAL_CHANNELS.find(s=>s.id===c)!.mode==='manual')socialFail('이 블로그는 게시 패키지로 이용하세요.');return c as SocialProvider}
-export type SocialSettings={channel:SocialChannel;enabled:boolean;auto_after_render:boolean;delay_minutes:number;title_template:string;body_template:string;tags:string;privacy:'private'|'unlisted'|'public';made_for_kids:boolean;synthetic_media:boolean;share_to_feed:boolean;blog_id:string;rights_confirmed:boolean;promotion:'none'|'own'|'paid';disclosure:string}
+export const SOCIAL_CATEGORIES=['메인','유머·반전','연애·결혼','직장인 공감','동물·힐링','돈·재테크','음식·맛집','신기한 지식','미스터리·괴담','논쟁·밸런스게임']
+export function socialSlot(value:unknown):string {
+    if(value===undefined||value==='')return ''
+    if(typeof value!=='string'||!/^[A-Za-z0-9_-]{3,128}$/.test(value))socialFail('게시 계정을 확인하세요.')
+    return value
+}
+export type SocialSettings={channel:SocialChannel;category?:string;enabled:boolean;auto_after_render:boolean;delay_minutes:number;title_template:string;body_template:string;tags:string;privacy:'private'|'unlisted'|'public';made_for_kids:boolean;synthetic_media:boolean;share_to_feed:boolean;blog_id:string;rights_confirmed:boolean;promotion:'none'|'own'|'paid';disclosure:string}
 export function socialDefaults(channel:SocialChannel):SocialSettings {return{channel,enabled:false,auto_after_render:false,delay_minutes:0,title_template:'{title}',body_template:'{title}\n{product_url}',tags:'',privacy:'private',made_for_kids:false,synthetic_media:true,share_to_feed:true,blog_id:'',rights_confirmed:false,promotion:'own',disclosure:'AI로 제작한 상품 홍보 콘텐츠입니다.'}}
 function text(v:unknown,max:number,label:string){if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v))socialFail(label+'을 확인하세요.');return v.trim()}
 export function socialSettings(input:any):SocialSettings {
     const channel=socialChannel(input.channel),d=socialDefaults(channel),out={...d}
     for(const k of ['enabled','auto_after_render','made_for_kids','synthetic_media','share_to_feed','rights_confirmed'] as const){if(typeof input[k]!=='boolean')socialFail('게시 설정의 선택 항목을 확인하세요.');out[k]=input[k]}
+    if(input.category!==undefined)out.category=text(input.category,40,'카테고리')
     if(!Number.isInteger(input.delay_minutes)||input.delay_minutes<0||input.delay_minutes>10080)socialFail('예약 지연은 0~10080분으로 설정하세요.');out.delay_minutes=input.delay_minutes
     out.title_template=text(input.title_template,100,'제목');out.body_template=text(input.body_template,4500,'본문');out.tags=text(input.tags,400,'태그');out.disclosure=text(input.disclosure,200,'광고·AI 안내');out.blog_id=text(input.blog_id,64,'블로그 ID')
     if(!['private','unlisted','public'].includes(input.privacy)||!['none','own','paid'].includes(input.promotion))socialFail('공개 범위·광고 구분을 확인하세요.');out.privacy=input.privacy;out.promotion=input.promotion
