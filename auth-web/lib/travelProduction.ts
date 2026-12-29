@@ -7,7 +7,7 @@ import {SHOPPING_AUTOMATION_CONTRACT,type TravelChannel} from './stdShoppingSett
 import {SocialPublishingService} from './socialPublishingService'
 import {socialHash,socialKey} from './socialPublishingStore'
 import {socialContent} from './socialPublishing'
-import {travelUrl} from './travelSource'
+import {readTravelProduct,travelUrl} from './travelSource'
 import {fetchPublicProduct} from './shoppingProductSource'
 import {getGcsConfig,getGcsObjectMetadata,uploadGcsBuffer} from './gcsStorage'
 
@@ -59,6 +59,9 @@ export async function startTravel(owner:string,b:any,service=new SocialPublishin
     const title=name.replace(/[<>\r\n]/g,' ').trim().slice(0,90)
     if(!title||/[<>]/.test(name)||!Array.isArray(b.photos)||!b.photos.length||b.photos.length>8||new Set(b.photos.map((a:any)=>a?.sha256)).size!==b.photos.length)
         fail('상품명과 서로 다른 원본 사진 1~8장을 확인하세요.')
+    // Re-read before storing assets or queuing production. Client preview data can be stale.
+    const {reviews}=await readTravelProduct(source.url)
+    if(!reviews.eligible)fail(reviews.message)
     const channel=b.youtube===null?null:await service.travelChannel({owner})
     if(b.youtube!==null&&!sameTravelChannel(channel?.target,b.youtube))fail('유튜브 채널 또는 자동 게시 설정이 바뀌었습니다. 새로고침 후 확인하세요.')
     if(channel){

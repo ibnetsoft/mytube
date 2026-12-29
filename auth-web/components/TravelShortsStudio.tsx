@@ -4,9 +4,10 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import {Check,MapPin,Plane,RefreshCw,Youtube} from 'lucide-react'
 import {SOCIAL_STATE_LABELS} from '@/lib/socialPublishing'
 import type {TravelChannel} from '@/lib/stdShoppingSettings'
+import {travelReviewRule,type TravelReviews} from '@/lib/travelReviews'
 
 type Photo={sha256:string;mime_type:string;url:string;thumb:string}
-type Draft={url:string;platform:string;kind:string;name:string;description:string;photos:Photo[];warning?:string}
+type Draft={url:string;platform:string;kind:string;name:string;description:string;photos:Photo[];reviews:TravelReviews}
 type Channel={name:string;privacy:string;delay:number;target:TravelChannel}
 type Run={id:string;title:string;state:string;stage:string;revision:number;detail:string;video_url?:string;upload:boolean;changed:boolean;platform:string;quality_notes:string[];youtube?:{state:string;detail:string;link?:string}}
 const endpoint='/api/std/travel-shorts'
@@ -55,7 +56,7 @@ export default function TravelShortsStudio({headers,selection}:{headers:Record<s
     const uploading=!!upload&&upload===channelKey
     async function start(quick?:Draft){
         const source=quick||draft
-        if(!source||(!quick&&(!rights||!count||count>8||upload&&!uploading)))throw Error('사진과 최종 설정을 다시 확인하세요.')
+        if(!source?.reviews?.eligible||(!quick&&(!rights||!count||count>8||upload&&!uploading)))throw Error('후기 기준과 사진, 최종 설정을 다시 확인하세요.')
         const photos:any[]=source.photos.filter(p=>quick||selected.includes(p.sha256)).map(({thumb,...p})=>p)
         if(!quick&&files.length){
             const {connection_id}=await post({action:'files',rights})
@@ -82,15 +83,17 @@ export default function TravelShortsStudio({headers,selection}:{headers:Record<s
         <form className={card} onSubmit={e=>{e.preventDefault();const quick=(e.nativeEvent as SubmitEvent).submitter?.id==='travel-quick';void run('상품과 사진 확인 중',async()=>{
             reset()
             const d:Draft=await post({action:'preview',url})
+            if(!d.reviews?.eligible)throw Error(d.name+' · '+(d.reviews?.message||'후기를 확인할 수 없습니다.'))
             setDraft(d);setSelected(d.photos.map(p=>p.sha256))
             if(quick){
                 setSeconds(30)
-                if(!d.name.trim()||!d.description.trim()||!d.photos.length||d.warning)throw Error('자동으로 확인하지 못한 상품 정보가 있습니다. 아래에서 보완해 주세요.')
+                if(!d.name.trim()||!d.description.trim()||!d.photos.length)throw Error('자동으로 확인하지 못한 상품 정보가 있습니다. 아래에서 보완해 주세요.')
                 setBusy('사진 저장 및 여행쇼츠 제작 요청 중')
                 await start(d)
             }
         })}}>
             <label htmlFor="travel-url" className="font-semibold">상품 상세 URL</label>
+            <p className="text-sm leading-6 text-teal-200">{travelReviewRule}</p>
             <div className="flex flex-col gap-3 sm:flex-row">
                 <input id="travel-url" required type="url" className={input+' min-w-0'} value={url} maxLength={2048} disabled={!!busy} placeholder="숙소 또는 투어 상세 페이지 주소를 붙여넣으세요" onChange={e=>{reset();setUrl(e.target.value)}}/>
                 <button disabled={!!busy} className={button+' shrink-0'}>사진 선택 · 업로드 설정</button>
@@ -106,7 +109,7 @@ export default function TravelShortsStudio({headers,selection}:{headers:Record<s
         {draft&&<form onSubmit={e=>{e.preventDefault();void run('원본 저장 및 제작 요청 중',start)}}>
             <fieldset className={card} disabled={!!busy}>
                 <div className="flex items-center gap-2 font-semibold text-teal-200"><MapPin size={18}/>{draft.platform} · {draft.kind}</div>
-                {draft.warning&&<p className="text-sm text-amber-200">{draft.warning}</p>}
+                <p className="text-sm text-teal-200">선정 기준 통과 · {draft.reviews.summary}</p>
                 <label className="block text-sm">상품명<input required className={input+' mt-2'} maxLength={160} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
                 <label className="block text-sm">소개할 내용<textarea required className={input+' mt-2'} rows={4} maxLength={4000} value={draft.description} placeholder="위치, 편의 시설, 여행 코스 등 확인된 내용을 입력하세요." onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
                 <div className="text-sm">원본 사진 선택 · {count}/8장</div>

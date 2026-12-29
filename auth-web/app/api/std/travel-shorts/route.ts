@@ -23,12 +23,7 @@ async function handle(req:Request){
         if(req.method==='GET')return respond(await travelStatus(owner))
         const body=await commerceBody(req)
         if(body.action==='preview'){
-            const source=travelUrl(body.url)
-            try{return respond(await previewTravel(source.url))}
-            catch(e){
-                if(!(e instanceof ProductReadError)||e.code==='blocked_address')throw e
-                return respond({...source,name:'',description:'',photos:[],warning:'공개 페이지를 읽지 못했습니다. 주소를 확인하거나 사용 가능한 상품 설명과 사진을 직접 추가하세요.'})
-            }
+            return respond(await previewTravel(travelUrl(body.url).url))
         }
         if(body.action==='files'&&body.rights===true)return respond({connection_id:await travelConnection(owner)})
         if(body.action==='start'){

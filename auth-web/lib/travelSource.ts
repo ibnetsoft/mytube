@@ -1,5 +1,6 @@
 import {load, loadBuffer} from 'cheerio'
 import sharp from 'sharp'
+import {evaluateTravelReviews} from './travelReviews'
 import {fetchPublicProduct, publicProductUrl, ProductReadError} from './shoppingProductSource'
 
 export function travelUrl(input: unknown) {
@@ -64,6 +65,7 @@ export function parseTravelPage(raw:Buffer,url:string) {
     const amenities=list(p?.amenityFeature).filter(a=>a?.value===true).map(a=>clean(a.name)).filter(Boolean)
     let queries:any[]=[]
     try { queries=list(JSON.parse($('#__NEXT_DATA__').text()).props.pageProps.dehydratedState.queries) } catch { /* optional */ }
+    const tourScores:unknown[]=[]
     for(const q of queries.slice(0,40)) {
         const [scope,type,key]=list(q?.queryKey), data=q?.state?.data?.data
         if(source.platform!=='마이리얼트립'||!data)continue
@@ -74,6 +76,13 @@ export function parseTravelPage(raw:Buffer,url:string) {
                 if(region)facts.push(region)
             }
             if(type==='item')for(const part of list(data.partitions)){
+                if(part?.key==='REVIEW'){
+                    const reviews=part.partitionData?.travelerReview
+                    const ids=reviews?.statistic?.productNos
+                    // A partner's or a related tour's ratings cannot qualify this product.
+                    if(Array.isArray(ids)&&ids.length===1&&String(ids[0])===source.id&&reviews.representReview)
+                        tourScores.push(reviews.representReview.score)
+                }
                 if(part?.key==='INTRODUCTION') {
                     const intro=clean(part.partitionData?.introduction)
                     if(intro)facts.push(intro)
@@ -89,14 +98,20 @@ export function parseTravelPage(raw:Buffer,url:string) {
                 if(group?.title==='편의 시설')amenities.push(...list(group.representItems).map(i=>clean(i?.title)).filter(Boolean))
     }
     if(amenities.length)facts.push('편의 시설 · '+[...new Set(amenities)].slice(0,12).join(', '))
-    return {...source,name,description:facts.join('\n').slice(0,4000),images:[...images.values()]}
+    const reviews=evaluateTravelReviews(p?.aggregateRating,list(p?.review),tourScores)
+    return {...source,name,reviews,description:facts.join('\n').slice(0,4000),images:[...images.values()]}
 }
 
-export async function previewTravel(url:string,read=fetchPublicProduct) {
+export async function readTravelProduct(url:string,read=fetchPublicProduct) {
     const source=travelUrl(url)
     const page=await read(source.url,'page',true)
     if(travelUrl(page.source.final_url).url!==source.url)throw new ProductReadError('다른 상품으로 이동했습니다. 최종 상품 주소를 입력하세요.')
-    const {images,...details}=parseTravelPage(page.raw,source.url)
+    return parseTravelPage(page.raw,source.url)
+}
+
+export async function previewTravel(url:string,read=fetchPublicProduct) {
+    const {images,...details}=await readTravelProduct(url,read)
+    if(!details.reviews.eligible)return {...details,photos:[]}
     const photos=await Promise.allSettled(images.map(async image=>{
         const f=await read(image,'image')
         const img=sharp(f.raw,{limitInputPixels:32000000})
