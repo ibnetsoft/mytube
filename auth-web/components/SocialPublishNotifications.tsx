@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useState} from 'react'
 import {startVisiblePolling,pollingSessionAllowed,denyPollingSession} from '@/lib/stdVisiblePolling'
-const names:Record<string,string>={youtube:'유튜브',instagram:'릴스',threads:'스레드',tiktok:'틱톡',commerce:'상품 등록·홍보'}
+const names:Record<string,string>={youtube:'유튜브',instagram:'인스타 릴스',facebook:'페이스북 페이지',threads:'스레드',tiktok:'틱톡',commerce:'상품 등록·홍보'}
 
 export default function SocialPublishNotifications({headers}:{headers:Record<string,string>}){
     const [items,setItems]=useState<any[]>([])

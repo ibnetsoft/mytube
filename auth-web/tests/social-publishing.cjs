@@ -20,7 +20,7 @@ const owner='social-qa@example.invalid',principal={owner},project='11111111-1111
 test('unreadable owner connection exposes recovery without exposing credentials or losing other channels',async()=>{
  const f=fixture();for(const kind of ['apps','accounts','settings']){const k=key(owner,kind,'youtube');f.store.rows.set(k,{key:k,value:'unreadable-original-'+kind,updated_at:'1'})}
  const k=key(owner,'jobs','old');f.store.rows.set(k,{key:k,value:'unreadable-original-job',updated_at:'1'});
- const before=[...f.store.rows.values()].map(r=>({...r})),state=await f.service.state(principal);assert(state.channels.find(c=>c.id==='youtube').recovery.fingerprint);assert.equal(state.channels.find(c=>c.id==='youtube').settings.enabled,false);assert.equal(state.channels.length,6);assert.equal(state.preserved_history,1);assert.deepEqual([...f.store.rows.values()],before);assert(!JSON.stringify(state).includes('unreadable-original'))
+ const before=[...f.store.rows.values()].map(r=>({...r})),state=await f.service.state(principal);assert(state.channels.find(c=>c.id==='youtube').recovery.fingerprint);assert.equal(state.channels.find(c=>c.id==='youtube').settings.enabled,false);assert.equal(state.channels.length,7);assert.equal(state.preserved_history,1);assert.deepEqual([...f.store.rows.values()],before);assert(!JSON.stringify(state).includes('unreadable-original'))
 })
 test('reconnect archives exact unreadable originals, rejects stale/foreign snapshots, and requires fresh consent',async()=>{
  const store=new MemoryStore();for(const kind of ['apps','accounts','settings']){const k=key(owner,kind,'youtube');store.rows.set(k,{key:k,value:'unreadable-original-'+kind,updated_at:'1'})}
@@ -41,9 +41,9 @@ function fixture(channel='youtube'){
 async function configure(s,patch={}){return s.service.configure(principal,{...model.socialDefaults(s.channel),enabled:true,rights_confirmed:true,expected_revision:0,blog_id:'qa-blog',...patch})}
 async function enqueue(s){await configure(s);const p=await s.service.preview(principal,{channel:s.channel,project_id:project});return(await s.service.start(principal,{preview_id:p.preview_id,confirmed:true})).job}
 async function due(s,id){const r=await s.store.get(key(owner,'jobs',id)),v=s.store.unpack(r);await s.store.cas(r,{...v,due_at:0,next_tick_at:0,lease_until:0})}
-test('six channels describe actual capabilities and API-closed blogs never claim automatic publication',()=>{assert.equal(model.SOCIAL_CHANNELS.length,6);assert.equal(model.SOCIAL_CHANNELS.find(c=>c.id==='tiktok').mode,'confirmation');for(const id of ['naver_blog','tistory'])assert.equal(model.SOCIAL_CHANNELS.find(c=>c.id===id).mode,'manual');assert.throws(()=>model.socialProvider('naver_blog'))})
+test('seven channels describe actual capabilities and API-closed blogs never claim automatic publication',()=>{assert.equal(model.SOCIAL_CHANNELS.length,7);assert.equal(model.SOCIAL_CHANNELS.find(c=>c.id==='tiktok').mode,'confirmation');for(const id of ['naver_blog','tistory'])assert.equal(model.SOCIAL_CHANNELS.find(c=>c.id===id).mode,'manual');assert.throws(()=>model.socialProvider('naver_blog'))})
 test('settings require rights, bounded delay, known templates and safe blog identity',()=>{const d=model.socialDefaults('youtube');for(const patch of [{enabled:true},{delay_minutes:-1},{delay_minutes:10081},{body_template:'{owner_secret}'},{blog_id:'x/../other'},{privacy:'everyone'}])assert.throws(()=>model.socialSettings({...d,...patch}));assert.equal(model.socialSettings({...d,enabled:true,rights_confirmed:true}).privacy,'private')})
-test('caption limits include title/disclosure/tags and user edits replace the preview verbatim',()=>{const s=source(),d={...model.socialDefaults('threads'),body_template:'x'.repeat(490)};assert.throws(()=>model.socialContent(d,s),/500/);const c=model.socialContent(model.socialDefaults('youtube'),s,{title:'사용자 제목',body:'직접 쓴 본문'});assert.equal(c.body,'직접 쓴 본문');assert.equal(c.title,'사용자 제목')})
+test('caption limits include title/disclosure/tags and user edits replace the preview verbatim',()=>{const s=source(),d={...model.socialDefaults('threads'),body_template:'x'.repeat(490),disclosure:'광고 및 AI 제작 안내'};assert.throws(()=>model.socialContent(d,s),/500/);const c=model.socialContent(model.socialDefaults('youtube'),s,{title:'사용자 제목',body:'직접 쓴 본문'});assert.equal(c.body,'직접 쓴 본문');assert.equal(c.title,'사용자 제목')})
 test('blog package escapes HTML and contains owner-authenticated attachments, never claims posted',()=>{const d={...model.socialDefaults('naver_blog'),blog_id:'qa'},s=source(),c={title:'<img src=x onerror=alert(1)>',body:'<script>bad</script>',caption:''},p=model.socialBlogPackage(d,s,c);assert.equal(p.state,'manual_ready');assert(!p.html.includes('<script>'));assert(!p.html.includes('<img '));assert(p.video_download.startsWith('/api/std/'));assert(p.editor_url.startsWith('https://blog.naver.com/qa'))})
 test('credentials and media capabilities are encrypted at rest and bound to their exact record key',async()=>{const s=new MemoryStore(),r=await s.insert(key(owner,'accounts','youtube'),{access_token:'SECRET_QA_TOKEN',owner});assert(!r.value.includes('SECRET_QA_TOKEN'));assert(!r.value.includes(owner));assert.equal(s.unpack(r).access_token,'SECRET_QA_TOKEN');assert.throws(()=>s.unpack({...r,key:key('other@example.invalid','accounts','youtube')}))})
 test('settings and jobs are strictly owner-scoped; external integration tokens cannot manage channels',async()=>{const s=fixture();await configure(s);assert.equal((await s.service.state({owner:'other@example.invalid'})).jobs.length,0);await assert.rejects(s.service.state({...principal,external:true}),/AIR 로그인/);const j=(await s.service.preview(principal,{channel:s.channel,project_id:project}));await assert.rejects(s.service.start({owner:'other@example.invalid'},{preview_id:j.preview_id,confirmed:true}),/만료/);assert.equal(s.sends(),0)})
@@ -57,7 +57,7 @@ test('auto discovery queues only post-opt-in completions, reuses jobs, and TikTo
 test('API-closed blogs create packages without making OAuth or provider calls',async()=>{const s=fixture('tistory');s.oauth.access=async()=>{throw Error('must not connect')};const j=await enqueue(s);assert.equal(j.state,'manual_ready');assert(j.package);await s.service.process(principal,{id:j.id});assert.equal(s.sends(),0)})
 test('TikTok requires per-post preview, upload/music consent, fresh creator limits and explicit privacy',async()=>{const s=fixture('tiktok');await configure(s);const p=await s.service.preview(principal,{channel:s.channel,project_id:project}),body={preview_id:p.preview_id,confirmed:true,tiktok:{privacy_level:'SELF_ONLY',confirmed:true,commercial_disclosure:false,disable_comment:true,disable_duet:true,disable_stitch:true,brand_content_toggle:false,brand_organic_toggle:false,is_aigc:true}};await assert.rejects(s.service.start(principal,body),/동의/);await assert.rejects(s.service.start(principal,{...body,upload_consent:true,music_consent:true,tiktok:{...body.tiktok,privacy_level:''}}),/공개 범위/);assert.equal((await s.service.start(principal,{...body,upload_consent:true,music_consent:true})).job.state,'queued')})
 test('TikTok respects creator-disabled interactions, domain verification, audit and branded-content privacy',()=>{const t=new SocialTransport(),p={source:source(),content:{caption:'QA'},tiktok:{privacy_level:'SELF_ONLY',confirmed:true,commercial_disclosure:false,disable_comment:false,disable_duet:true,disable_stitch:true,brand_content_toggle:false,brand_organic_toggle:false,is_aigc:true}},app={domain_verified:true,public_access:true};assert.equal(t.validateTik(p,creator(),app).disable_comment,true);assert.throws(()=>t.validateTik(p,creator(),{...app,domain_verified:false}));assert.throws(()=>t.validateTik({...p,tiktok:{...p.tiktok,privacy_level:'PUBLIC_TO_EVERYONE'}},creator(),{...app,public_access:false}));assert.throws(()=>t.validateTik({...p,tiktok:{...p.tiktok,commercial_disclosure:true,brand_content_toggle:true}},creator(),app));assert.throws(()=>t.validateTik({...p,source:{...source(),duration:100}},creator(),app))})
-test('provider request errors never echo access tokens/secret bodies and reject arbitrary hosts',async()=>{let called=0;await assert.rejects(oauthModule.socialRequest('https://other.invalid/x',{},async()=>{called++}));assert.equal(called,0);await assert.rejects(oauthModule.socialRequest('https://graph.threads.net/me',{},async()=>Response.json({error:{code:190,message:'SECRET_QA_TOKEN'}},{status:400})),e=>!e.message.includes('SECRET_QA_TOKEN')&&e.code==='provider_190')})
+test('provider request errors never echo access tokens/secret bodies and reject arbitrary hosts',async()=>{let called=0;await assert.rejects(oauthModule.socialRequest('https://other.invalid/x',{},async()=>{called++}));assert.equal(called,0);await assert.rejects(oauthModule.socialRequest('https://graph.threads.com/me',{},async()=>Response.json({error:{code:190,message:'SECRET_QA_TOKEN'}},{status:400})),e=>!e.message.includes('SECRET_QA_TOKEN')&&e.code==='provider_190')})
 test('OAuth state is bound to browser, provider, origin and app revision, and is single use',async()=>{const store=new MemoryStore(),oauth=new oauthModule.SocialOAuth(store,async url=>url.includes('oauth2')?Response.json({access_token:'token-test',refresh_token:'refresh-test',scope:oauthModule.SOCIAL_SCOPES.youtube.join(' '),expires_in:3600}):Response.json({items:[{id:'UC_test_oauth',snippet:{title:'QA OAuth'}}]}));await oauth.configure(owner,{channel:'youtube',expected_revision:0,client_id:'test-client',client_secret:'test-secret'});const r=await oauth.start(owner,'youtube','https://studio.airing.work'),state=new URL(r.url).searchParams.get('state');await assert.rejects(oauth.finish('youtube',state,'wrong','test-code','https://studio.airing.work'));await assert.rejects(oauth.finish('threads',state,r.nonce,'test-code','https://studio.airing.work'));await assert.rejects(oauth.finish('youtube',state,r.nonce,'test-code','https://other.invalid'));await oauth.finish('youtube',state,r.nonce,'test-code','https://studio.airing.work');await assert.rejects(oauth.finish('youtube',state,r.nonce,'test-code','https://studio.airing.work'));const summary=await oauth.summary(owner,'youtube');assert.equal(summary.account.id,'UC_test_oauth');assert(!JSON.stringify(summary).includes('refresh-test'));assert(!JSON.stringify(summary).includes('test-secret'))})
 test('Instagram Login exchanges the data-wrapped short token and verifies a professional identity',async()=>{const calls=[],store=new MemoryStore(),oauth=new oauthModule.SocialOAuth(store,async url=>{calls.push(url);return Response.json(url.includes('api.instagram.com')?{data:[{access_token:'short-test',permissions:'instagram_business_basic,instagram_business_content_publish'}]}:url.includes('/access_token')?{access_token:'long-test',expires_in:5184000}:{user_id:'12345678',username:'qa_instagram',account_type:'BUSINESS'})});await oauth.configure(owner,{channel:'instagram',expected_revision:0,client_id:'123456',client_secret:'test-secret'});const r=await oauth.start(owner,'instagram','https://studio.airing.work'),u=new URL(r.url);assert.equal(u.hostname,'www.instagram.com');assert(u.searchParams.get('scope').includes('instagram_business_content_publish'));await oauth.finish('instagram',u.searchParams.get('state'),r.nonce,'test-code','https://studio.airing.work');assert.equal((await oauth.summary(owner,'instagram')).account.id,'12345678');assert(!calls.some(u=>u.includes('graph.facebook.com')))})
 test('Instagram/Threads persist container and post identifiers and only finish after actual readback',async()=>{for(const channel of ['instagram','threads']){const requests=[],a={id:'123456',username:'qa',access_token:'test'},p={channel,source:source(),settings:model.socialDefaults(channel),content:{caption:'상품 소개',title:'QA',body:''},remote:{}},t=new SocialTransport(async(url,init)=>{requests.push({url,init});return Response.json(url.includes('fields=')?(url.includes('/456789')?{id:'456789',username:'qa',permalink:channel==='instagram'?'https://www.instagram.com/reel/qa':'https://www.threads.net/@qa/post/qa'}:channel==='instagram'?{status_code:'FINISHED'}:{status:'FINISHED'}):url.includes('publish')?{id:'456789'}:{id:'234567'})}),states=[];const save=async(remote,state)=>{p.remote=remote;states.push(state)};for(let i=0;i<4;i++)await t.step(p,a,{},'https://studio.airing.work/media/qa',save,async()=>Buffer.alloc(0));assert.equal(states.at(-1),'completed');assert.equal(p.remote.post_id,'456789');assert.equal(requests.filter(r=>r.init.method==='POST').length,2);assert(!requests[0].url.includes('graph.facebook.com'))}})
@@ -345,4 +345,132 @@ test('authenticated batch API queues every reviewed account, supports partial re
  assert(!JSON.stringify(results).includes('token-'))
  await Promise.all(tasks)
  assert.deepEqual(s.sent.map(v=>v[1]).sort(),['reel_2','thread_1','video_1'])
+})
+
+test('Meta schedules validate Korea time and reject contradictory settings',()=>{
+ const base={...model.socialDefaults('threads'),enabled:true,rights_confirmed:true,auto_after_render:true,daily_time:'00:00'}
+ for(const v of [{daily_time:'24:00'},{daily_time:'9:30'},{delay_minutes:1},{channel:'youtube'},{channel:'instagram',threads_text_only:true}])
+    assert.throws(()=>model.socialSettings({...base,...v}))
+ assert.equal(model.metaSlotToday('00:00',Date.parse('2026-01-31T15:00:00Z')).day,'2026-02-01')
+ assert.equal(model.socialSettings(base).daily_time,'00:00')
+ assert.throws(()=>model.socialContent(model.socialDefaults('facebook'),{...source(),duration:91}),/90/)
+})
+async function dailyFixture(channel='threads'){
+ const f=fixture(channel)
+ await f.store.insert(key(owner,'accounts',channel),f.account)
+ const config=await configure(f,{account_id:f.account.id,account_revision:1,auto_after_render:true,daily_time:'09:00'})
+ const first=model.metaSlotToday('09:00',Date.parse(config.enabled_since)+86400000).at
+ const runs=[1,2,3].map((n,i)=>({id:String(n),updated_at:new Date(first-3000+i*1000).toISOString(),project_id:'item'+n}))
+ f.reader.completed=async(o,at,id)=>runs.filter(r=>r.updated_at>at||r.updated_at===at&&r.id>id)
+ f.reader.resolve=async(o,id)=>({...source(),project_id:id,sha256:hash(id)})
+ return {...f,runs,first,tick:(now=first)=>f.service.discover(owner,config.enabled_since,'',now),
+    jobs:async()=>(await f.service.state(principal)).jobs}
+}
+test('daily Meta skips late arrivals until tomorrow, one job per KST date even across concurrent discovery',async()=>{
+ for(const channel of ['threads','instagram','facebook']){
+    const f=await dailyFixture(channel)
+    f.runs[1].updated_at=new Date(f.first+1).toISOString()
+    f.runs.length=2
+    await f.tick(f.first-1)
+    assert.equal((await f.jobs()).length,0)
+    await Promise.all([f.tick(),f.tick()])
+    await f.tick(f.first+1)
+    const [j]=await f.jobs()
+    assert.equal((await f.jobs()).length,1)
+    assert.equal(j.source.project_id,'item1')
+    await f.service.process(principal,{id:j.id})
+    assert.equal(f.sends(),1)
+    await f.tick(f.first+86400000)
+    await f.tick(f.first+86400000*2)
+    assert.deepEqual((await f.jobs()).map(j=>j.source.project_id).sort(),['item1','item2'])
+ }
+})
+test('daily cursor excludes save-only, wrong final and manual routes, and never backfills an empty day',async()=>{
+ const f=await dailyFixture()
+ f.runs[1].final_sha256='another'
+ await f.store.insert(key(owner,'projectmode','item3'),{manual:true})
+ const resolve=f.reader.resolve
+ f.reader.resolve=async(o,id)=>({...await resolve(o,id),auto_publish_disabled:id==='item1'})
+ await f.tick()
+ assert.equal((await f.jobs()).length,0)
+ f.runs.push({id:'4',updated_at:new Date(f.first+2500).toISOString(),project_id:'item4'})
+ await f.tick(f.first+3000)
+ assert.equal((await f.jobs()).length,0)
+ await f.tick(f.first+86400000)
+ assert.equal((await f.jobs())[0].source.project_id,'item4')
+})
+test('a lost queue write replays only its reserved job and a changed account cannot send',async()=>{
+ const f=await dailyFixture(),insert=f.store.insert.bind(f.store)
+ let fail=true
+ f.store.insert=async(k,v)=>{if(fail&&k.includes(':jobs:')){fail=false;throw Error('offline')}return insert(k,v)}
+ await assert.rejects(f.tick())
+ await f.tick()
+ const jobs=await f.jobs()
+ assert.equal(jobs.length,1)
+ assert.equal(jobs[0].source.project_id,'item1')
+ f.account.revision++
+ await f.service.process(principal,{id:jobs[0].id})
+ assert.equal(f.sends(),0)
+})
+test('Threads TEXT creates no video attachment and uses current Graph host',async()=>{
+ let req
+ const t=new SocialTransport(async(url,init)=>{req={url,init};return Response.json({id:'12345'})})
+ await t.step({channel:'threads',remote:{},settings:{threads_text_only:true},content:{caption:'오늘의 글'}},
+    {id:'12345',access_token:'test'}, {},'https://example.invalid/video',async()=>{})
+ assert.equal(new URL(req.url).host,'graph.threads.com')
+ assert.deepEqual(Object.fromEntries(req.init.body),{media_type:'TEXT',text:'오늘의 글'})
+})
+test('Facebook OAuth requires the specified Page, all permissions and a matching Page identity',async()=>{
+ for(const scenario of ['ok','wrong page','missing grant']){
+    const store=new MemoryStore(),origin='https://studio.airing.work'
+    const oauth=new oauthModule.SocialOAuth(store,async(url,init)=>{
+        const u=new URL(url)
+        assert.equal(u.hostname,'graph.facebook.com')
+        if(u.pathname.endsWith('/oauth/access_token'))return Response.json({access_token:u.searchParams.has('code')?'short':'long'})
+        if(u.pathname.endsWith('/me/permissions'))return Response.json({data:oauthModule.SOCIAL_SCOPES.facebook.map(permission=>({permission,status:scenario==='missing grant'?'declined':'granted'}))})
+        if(u.pathname.endsWith('/12345')){
+            assert.equal(init.headers.Authorization,'Bearer long')
+            return Response.json({access_token:'page-only',id:'12345'})
+        }
+        assert.equal(init.headers.Authorization,'Bearer page-only')
+        return Response.json({id:scenario==='wrong page'?'99999':'12345',name:'테스트 페이지'})
+    })
+    await oauth.configure(owner,{channel:'facebook',expected_revision:0,client_id:'123456',client_secret:'test-secret'})
+    await assert.rejects(oauth.start(owner,'facebook',origin))
+    const r=await oauth.start(owner,'facebook',origin,undefined,false,'12345'),u=new URL(r.url)
+    assert.equal(u.hostname,'www.facebook.com')
+    const finish=oauth.finish('facebook',u.searchParams.get('state'),r.nonce,'test-code',origin)
+    if(scenario!=='ok'){await assert.rejects(finish);continue}
+    await finish
+    assert.equal((await oauth.access(owner,'facebook')).access_token,'page-only')
+    assert(!JSON.stringify(await oauth.summary(owner,'facebook')).includes('page-only'))
+ }
+})
+test('Facebook Reel persists phases, uses Page credentials, and reconciles a lost finish response without republishing',async()=>{
+ for(const lost of [false,true]){
+    const a={id:'12345',access_token:'test'},post={channel:'facebook',source:source(),content:{title:'QA',caption:'소개'},remote:{}}
+    let finish=0,ready=false,state
+    const t=new SocialTransport(async(url,init)=>{
+        if(url.includes('rupload.facebook.com')){
+            assert.equal(init.headers.Authorization,'OAuth test')
+            assert.equal(init.headers.file_url,'https://studio.airing.work/video')
+            return Response.json({success:true})
+        }
+        if(init.body?.get('upload_phase')==='start')return Response.json({video_id:'45678'})
+        if(init.body?.get('upload_phase')==='finish'){
+            finish++;assert.equal(init.body.get('video_state'),'PUBLISHED')
+            if(lost)throw Error('timeout')
+            return Response.json({success:true})
+        }
+        return Response.json({id:'45678',status:{publishing_phase:ready?{status:'completed',publish_status:'published'}:{status:'in_progress'}}})
+    })
+    const step=()=>t.step(post,a,{},'https://studio.airing.work/video',async(r,s)=>{post.remote=r;state=s})
+    await step();await step()
+    if(lost)await assert.rejects(step());else await step()
+    await step();assert.equal(state,'processing')
+    ready=true;await step()
+    assert.equal(finish,1)
+    assert.equal(state,'completed')
+    assert.equal(post.remote.permalink,'https://www.facebook.com/reel/45678')
+ }
 })

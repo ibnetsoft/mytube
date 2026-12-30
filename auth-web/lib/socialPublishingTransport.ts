@@ -1,4 +1,4 @@
-import {socialRequest,SocialRemoteError,type SocialAccount,type SocialApp} from './socialPublishingOAuth'
+import {FACEBOOK_GRAPH,FACEBOOK_VERSION,socialRequest,SocialRemoteError,type SocialAccount,type SocialApp} from './socialPublishingOAuth'
 import {socialFail,type SocialSettings,type SocialSource} from './socialPublishing'
 export type SocialRemote={intent?:string;session_url?:string;offset?:number;container_id?:string;post_id?:string;publish_id?:string;phase?:string;permalink?:string;detail?:string;attempted_at?:number;resume_status?:number;resume_location?:boolean;verified_channel_id?:string;verified_privacy?:string;verified_processing?:string;verified_at?:string}
 export type SocialPost={publishAt?:string;channel:string;settings:SocialSettings;source:SocialSource;content:{title:string;body:string;caption:string};remote:SocialRemote;tiktok?:any;read_only?:boolean}
@@ -19,6 +19,7 @@ export class SocialTransport {
     }
     async step(post:SocialPost,account:SocialAccount,app:SocialApp,mediaUrl:string,save:(remote:SocialRemote,state:string)=>Promise<void>,range:(start:number,end:number)=>Promise<Buffer>){
         const r={...post.remote},provider=post.channel
+        if(provider==='facebook')return this.facebook(post,account,mediaUrl,save)
         if(provider==='youtube')return this.youtube(post,account,save,range)
         if(provider==='tiktok'){
             if(!r.publish_id){if(r.intent)throw new SocialRemoteError('posting_result_uncertain',true)
@@ -36,16 +37,16 @@ export class SocialTransport {
             }
             await save(r,'processing');return
         }
-        const instagram=provider==='instagram',host=instagram?'https://graph.instagram.com':'https://graph.threads.net/v1.0'
+        const instagram=provider==='instagram',host=instagram?'https://graph.instagram.com':'https://graph.threads.com/v1.0'
         if(r.post_id){const fields=instagram?'id,permalink,media_type,username':'id,permalink,username',data=await this.api(`${host}/${r.post_id}?fields=${fields}`,account)
             if(String(data.id)!==r.post_id||data.username!==account.username)throw new SocialRemoteError('post_readback_identity')
             const url=String(data.permalink||'');if(!this.permalink(provider,url))throw new SocialRemoteError('post_permalink_invalid')
-            await save({...r,permalink:url,phase:'done',intent:undefined},'completed');return
+            await save({...r,permalink:url,phase:'done',intent:undefined,verified_at:new Date().toISOString(),verified_channel_id:account.id},'completed');return
         }
         if(!r.container_id){if(r.intent)throw new SocialRemoteError('container_result_uncertain',true)
             if(post.read_only){await save({...r,detail:'채널 설정이 바뀌어 새 전송을 중지했습니다.'},'cancelled');return}
             await save({...r,intent:'create_container',attempted_at:Date.now()},'uploading')
-            const data=await this.api(`${host}/${account.id}/${instagram?'media':'threads'}`,account,instagram?{media_type:'REELS',video_url:mediaUrl,caption:post.content.caption,share_to_feed:post.settings.share_to_feed,thumb_offset:0}:{media_type:'VIDEO',video_url:mediaUrl,text:post.content.caption})
+            const data=await this.api(`${host}/${account.id}/${instagram?'media':'threads'}`,account,instagram?{media_type:'REELS',video_url:mediaUrl,caption:post.content.caption,share_to_feed:post.settings.share_to_feed,thumb_offset:0}:post.settings.threads_text_only?{media_type:'TEXT',text:post.content.caption}:{media_type:'VIDEO',video_url:mediaUrl,text:post.content.caption})
             await save({...r,container_id:remoteId(data.id),phase:'container',intent:undefined},'processing');return
         }
         const data=await this.api(`${host}/${r.container_id}?fields=${instagram?'status_code,status':'status,error_message'}`,account),status=instagram?data.status_code:data.status
@@ -57,6 +58,49 @@ export class SocialTransport {
         await save({...r,intent:'publish_container',attempted_at:Date.now()},'publishing')
         const published=await this.api(`${host}/${account.id}/${instagram?'media_publish':'threads_publish'}`,account,{creation_id:r.container_id})
         await save({...r,post_id:remoteId(published.id),phase:'readback',intent:undefined},'publishing')
+    }
+    private async facebook(post:SocialPost,a:SocialAccount,mediaUrl:string,save:(r:SocialRemote,state:string)=>Promise<void>){
+        const r={...post.remote},endpoint=FACEBOOK_GRAPH+'/'+a.id+'/video_reels'
+        if(!/^\d+$/.test(a.id)||post.source.duration<3||post.source.duration>90)
+            socialFail('페이스북 페이지와 릴스 길이(3~90초)를 확인하세요.')
+        // Once finish has been attempted only poll the existing video, including on timeout.
+        if(r.container_id&&(r.intent==='fb_finish'||r.phase==='readback')){
+            const result=await this.api(FACEBOOK_GRAPH+'/'+r.container_id+'?fields=id,status',a)
+            if(result.id!==r.container_id)throw new SocialRemoteError('facebook_video_mismatch',true)
+            const status=result.status,phase=status?.publishing_phase
+            if(['error','expired','upload_failed'].includes(status?.video_status)||phase?.status==='error'||phase?.publish_status==='error')
+                throw new SocialRemoteError('facebook_processing_failed')
+            if(phase?.status!=='completed'||phase.publish_status!=='published'){
+                if(Date.now()-Number(r.attempted_at)>3600000)throw new SocialRemoteError('facebook_check_page',true)
+                return save(r,'processing')
+            }
+            return save({...r,post_id:r.container_id,phase:'done',intent:undefined,
+                permalink:'https://www.facebook.com/reel/'+r.container_id,
+                verified_at:new Date().toISOString(),verified_channel_id:a.id},'completed')
+        }
+        if(r.intent)throw new SocialRemoteError('facebook_upload_uncertain',true)
+        if(post.read_only)return save({...r,detail:'페이지 게시 설정이 변경되어 전송을 중지했습니다.'},'cancelled')
+        if(!r.container_id){
+            await save({...r,intent:'fb_start',attempted_at:Date.now()},'uploading')
+            const start=await this.api(endpoint,a,{upload_phase:'start'})
+            if(typeof start.video_id!=='string'||!/^\d{3,32}$/.test(start.video_id))
+                throw new SocialRemoteError('facebook_missing_video',true)
+            return save({...r,container_id:start.video_id,phase:'fb_upload'},'uploading')
+        }
+        if(r.phase==='fb_upload'){
+            await save({...r,intent:'fb_upload',attempted_at:Date.now()},'uploading')
+            const uploaded=await socialRequest('https://rupload.facebook.com/video-upload/'+FACEBOOK_VERSION+'/'+r.container_id,
+                {method:'POST',headers:{Authorization:'OAuth '+a.access_token,file_url:mediaUrl}},this.fetcher)
+            if(uploaded.success!==true)throw new SocialRemoteError('facebook_upload_failed')
+            return save({...r,phase:'fb_finish'},'publishing')
+        }
+        if(r.phase!=='fb_finish')throw new SocialRemoteError('facebook_phase_invalid')
+        const attempted_at=Date.now()
+        await save({...r,intent:'fb_finish',attempted_at},'publishing')
+        const finish=await this.api(endpoint,a,{upload_phase:'finish',video_id:r.container_id,
+            video_state:'PUBLISHED',title:post.content.title,description:post.content.caption})
+        if(finish.success!==true)throw new SocialRemoteError('facebook_publish_failed',true)
+        return save({...r,phase:'readback',attempted_at},'processing')
     }
     permalink(provider:string,url:string){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&(provider==='instagram'?['www.instagram.com','instagram.com'].includes(u.hostname):['www.threads.net','threads.net','www.threads.com','threads.com'].includes(u.hostname))}catch{return false}}
     private async raw(url:string,init:RequestInit,phase:string){try{return await this.fetcher(url,{...init,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(25000)})}catch(e:any){const code=String(e?.cause?.code||e?.code||e?.name||'network'),safe=['UND_ERR_REQ_CONTENT_LENGTH_MISMATCH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_SOCKET','ECONNRESET','ETIMEDOUT','ENOTFOUND','AbortError','TimeoutError'].includes(code)?code:'network';throw new SocialRemoteError(`youtube_${phase}_${safe}`,true)}}

@@ -6,7 +6,7 @@ import {socialGoogleApp} from './socialGoogleApp'
 import {SocialOAuth,SocialRemoteError,socialOrigin,type SocialAccount} from './socialPublishingOAuth'
 import {SocialTransport,type SocialPost,type SocialRemote} from './socialPublishingTransport'
 import {SocialSourceReader} from './socialPublishingSource'
-import {SOCIAL_CHANNELS,socialProvider,socialSlot,socialChannel,socialDefaults,socialSettings,socialContent,socialBlogPackage,socialFail,type SocialChannel,type SocialProvider,type SocialSource,type SocialSettings} from './socialPublishing'
+import {metaSlotToday,SOCIAL_CHANNELS,socialProvider,socialSlot,socialChannel,socialDefaults,socialSettings,socialContent,socialBlogPackage,socialFail,type SocialChannel,type SocialProvider,type SocialSource,type SocialSettings} from './socialPublishing'
 
 type Principal={owner:string;external?:boolean}
 const stopped=['completed','failed','cancelled','manual_ready','awaiting_confirmation']
@@ -60,13 +60,16 @@ export class SocialPublishingService {
             if(!account||this.store.unpack(account).revoked||this.store.unpack(account).id!==slot)socialFail('연결된 계정을 확인하세요.',409)
             if(settings.auto_after_render)socialFail('추가 계정은 선택 게시만 가능합니다.')
         }
+        if(settings.daily_time&&(!b.account_id||!b.account_revision))socialFail('매일 게시할 기본 계정을 확인하세요.')
         if(b.account_id){
             const row=await this.store.get(slot?socialKey(owner,'profiles',channel+':'+slot):socialKey(owner,'accounts',channel))
             if(!row||this.store.unpack(row).id!==b.account_id||this.store.unpack(row).revision!==b.account_revision)socialFail('계정이 변경됐습니다. 다시 확인하세요.',409)
         }
         if(settings.enabled&&SOCIAL_CHANNELS.find(c=>c.id===channel)!.mode!=='manual'){await this.oauth.access(owner,channel as SocialProvider,undefined,slot);const app=await this.oauth.app(owner,channel as SocialProvider);if(channel==='tiktok'&&!app.domain_verified)socialFail('TikTok 개발자 앱에서 AIR 동영상 도메인 검증을 먼저 완료하세요.')}
         const now=new Date().toISOString(),automatic=settings.enabled&&settings.auto_after_render,previous=old?.settings.enabled&&old?.settings.auto_after_render
-        const next={revision:(old?.revision||0)+1,settings,enabled_since:automatic?(previous?old.enabled_since:now):null}
+        const sameMode=!!old?.settings.daily_time===!!settings.daily_time
+        const next={revision:(old?.revision||0)+1,settings,enabled_since:automatic?(previous&&sameMode?old.enabled_since:now):null,
+            ...(settings.daily_time?{daily_account:{id:b.account_id,revision:b.account_revision}}:{})}
         if(settings.enabled)await this.watch(owner,now)
         if(!(row?await this.store.cas(row,next):await this.store.insert(key,next)))socialFail('게시 설정이 변경됐습니다.',409)
         return next
@@ -228,7 +231,7 @@ export class SocialPublishingService {
         const retry=explicit&&old&&['failed','cancelled'].includes(old.state)&&!Object.values(old.remote||{}).some(Boolean)
         const adopt=explicit&&old?.automatic&&old.state==='queued'&&!Object.values(old.remote||{}).some(Boolean)&&!(old.lease_until>Date.now())
         if(old&&old.state!=='awaiting_confirmation'&&!retry&&!adopt){if(!stopped.includes(old.state))await this.pointer(owner,id);return old}
-        const job={id,owner,automatic:!explicit&&!v.source.publication_workflow_id,channel:v.channel,slot:v.slot,source:v.source,content:v.content,settings:v.settings,settings_revision:v.settings_revision,account:v.account,created_at:old?.created_at||new Date().toISOString(),state,revision:(old?.revision||0)+1,due_at:Date.now()+v.settings.delay_minutes*60000,remote:{},tiktok_consent:v.tiktok_consent,tiktok:tiktok?{privacy_level:tiktok.privacy_level,commercial_disclosure:tiktok.commercial_disclosure===true,confirmed:tiktok.confirmed===true,disable_comment:tiktok.disable_comment===true,disable_duet:tiktok.disable_duet===true,disable_stitch:tiktok.disable_stitch===true,brand_content_toggle:tiktok.brand_content_toggle===true,brand_organic_toggle:tiktok.brand_organic_toggle===true,is_aigc:tiktok.is_aigc===true}:undefined,attempts:0,detail:v.auto_error|| (state==='manual_ready'?'게시용 초안을 준비했습니다. 편집기에서 등록을 마치세요.':state==='awaiting_confirmation'?'TikTok 영상·공개 범위·업로드 동의를 확인하세요.':'저장된 설정으로 게시를 기다립니다.')}
+        const job={id,owner,automatic:!explicit&&!v.source.publication_workflow_id,channel:v.channel,slot:v.slot,source:v.source,content:v.content,settings:v.settings,settings_revision:v.settings_revision,account:v.account,created_at:old?.created_at||new Date().toISOString(),state,revision:(old?.revision||0)+1,daily_day:v.daily_day,due_at:v.daily_day?Date.now():Date.now()+v.settings.delay_minutes*60000,remote:{},tiktok_consent:v.tiktok_consent,tiktok:tiktok?{privacy_level:tiktok.privacy_level,commercial_disclosure:tiktok.commercial_disclosure===true,confirmed:tiktok.confirmed===true,disable_comment:tiktok.disable_comment===true,disable_duet:tiktok.disable_duet===true,disable_stitch:tiktok.disable_stitch===true,brand_content_toggle:tiktok.brand_content_toggle===true,brand_organic_toggle:tiktok.brand_organic_toggle===true,is_aigc:tiktok.is_aigc===true}:undefined,attempts:0,detail:v.auto_error|| (state==='manual_ready'?'게시용 초안을 준비했습니다. 편집기에서 등록을 마치세요.':state==='awaiting_confirmation'?'TikTok 영상·공개 범위·업로드 동의를 확인하세요.':'저장된 설정으로 게시를 기다립니다.')}
         // Durable pointer first: if the subsequent insert fails cron can retire this dangling pointer safely.
         if(state==='queued')await this.pointer(owner,id)
         const saved=oldRow?await this.store.cas(oldRow,job):await this.store.insert(key,job)
@@ -276,8 +279,19 @@ export class SocialPublishingService {
             if(a.id!==v.account.id||a.revision!==v.account.revision)socialFail('게시 계정이 바뀌어 작업을 중지했습니다.',409)
             const identity=await this.oauth.identity(v.channel,a.access_token);if(identity.id!==a.id)socialFail('게시 계정 확인에 실패했습니다.',409)
             // Already accepted posts must be reconciled even if a newer final video is selected.
-            if(!sent){await this.source.verify(owner,v.source);await this.source.bytes(v.source)}
-            if(!v.media_url&&v.channel!=='youtube'){const url=await this.source.capability(owner,v.id,v.source,socialOrigin());const next={...v,media_url:url};const saved=await this.store.cas(row,next);if(!saved)socialFail('미디어 전달 상태가 변경됐습니다.',409);row=saved;v=next}
+            if(v.daily_day&&!v.remote.post_id&&!v.remote.intent&&v.remote.phase!=='readback'){
+                const current=await this.source.resolve(owner,v.source.project_id)
+                if(current.asset_id!==v.source.asset_id||current.sha256!==v.source.sha256||
+                    current.generation!==v.source.generation||current.path!==v.source.path||current.bucket!==v.source.bucket||
+                    current.travel_channel||current.publication_workflow_id||current.auto_publish_disabled||
+                    await this.automaticBlocked(owner,v.source,v.created_at))
+                    socialFail('최종 영상 또는 자동 게시 범위가 변경되었습니다.',409)
+            }
+            if(!sent){
+                if(!v.daily_day)await this.source.verify(owner,v.source)
+                await this.source.bytes(v.source)
+            }
+            if(!v.media_url&&v.channel!=='youtube'&&!(v.channel==='threads'&&v.settings.threads_text_only)){const url=await this.source.capability(owner,v.id,v.source,socialOrigin());const next={...v,media_url:url};const saved=await this.store.cas(row,next);if(!saved)socialFail('미디어 전달 상태가 변경됐습니다.',409);row=saved;v=next}
             const previous=socialHash(v.remote||{}),hadPost=!!v.remote?.post_id
             let allowed=!sent||await this.source.transmissionAllowed(owner,v.source.project_id)
             if(v.source.publication_workflow_id){const r=await this.store.get(socialKey(owner,'commercereleases',v.source.publication_workflow_id)),release=r?this.store.unpack(r):null;allowed=allowed&&!!release&&!release.revoked&&release.asset_id===v.source.asset_id&&release.sha256===v.source.sha256}
@@ -285,7 +299,7 @@ export class SocialPublishingService {
             const advancing=v.channel==='youtube'&&previous!==socialHash(v.remote||{})&&(v.state==='uploading'||!hadPost&&!!v.remote?.post_id)
             v={...v,lease_until:0,lease:null,next_tick_at:advancing?0:Date.now()+30000,attempts:0};await this.store.cas(row,v)
         }catch(e:any){const remote=v.remote||{},uncertain=e instanceof SocialRemoteError&&e.uncertain,accepted=!!(remote.post_id||remote.publish_id||remote.session_url||remote.container_id),attempts=(v.attempts||0)+1
-            const recoverable=e instanceof SocialRemoteError&&(uncertain||e.code.endsWith('_429')||e.code==='provider_connection'),state=uncertain?'needs_reconcile':recoverable&&accepted&&attempts<8?'processing':'failed'
+            const recoverable=e instanceof SocialRemoteError&&(uncertain||e.code.endsWith('_429')||e.code==='provider_connection'),state=uncertain?'needs_reconcile':recoverable&&(accepted||v.daily_day&&!remote.intent)&&attempts<8?'processing':'failed'
             const rejected=e instanceof SocialRemoteError&&!e.uncertain&&!accepted
             v={...v,remote:rejected?{}:remote,state,lease_until:0,lease:null,revision:v.revision+1,attempts,next_tick_at:Date.now()+Math.min(3600000,60000*2**Math.min(6,attempts)),detail:e instanceof SocialRemoteError?`${e.message} (${e.code})${uncertain?' 기존 접수 결과부터 조회하며 다시 등록하지 않습니다.':''}`:e.name==='SocialError'?e.message:'게시 작업을 처리하지 못했습니다. 계정 연결과 최종 파일을 확인하세요.'}
             await this.store.cas(row,v)
@@ -293,7 +307,81 @@ export class SocialPublishingService {
         await this.notify(owner,v)
         return{job:this.publicJob(v)}
     }
-    async discover(owner:string,cursor:string,cursorId=''){const all=await Promise.all(SOCIAL_CHANNELS.map(c=>this.settings(owner,c.id))),enabled=all.filter(v=>v.settings.enabled&&v.settings.auto_after_render&&v.enabled_since);if(!enabled.length)return{at:new Date().toISOString(),id:''}
+    // Each daily channel has its own ordered cursor. Atomically reserve the day and
+    // exact payload together. A crash between reservation and enqueue replays only that job.
+    private async daily(owner:string,config:any,now:number){
+        const settings:SocialSettings=config.settings,channel=settings.channel as SocialProvider
+        const {day,at}=metaSlotToday(settings.daily_time!,now)
+        if(now<at||Date.parse(config.enabled_since)>=at)return
+        const key=socialKey(owner,'daily',channel),row=await this.store.get(key)
+        const previous=row?this.store.unpack(row):null
+        const commit=(value:any)=>row?this.store.cas(row,value):this.store.insert(key,value)
+        const deliver=async(reservation:SocialRow)=>{
+            const {pending,...progress}=this.store.unpack(reservation)
+            if(pending.settings_revision===config.revision){
+                // Never start a new remote job for a missed past day.
+                if(pending.daily_day!==day&&!await this.store.get(socialKey(owner,'jobs',
+                    socialHash([channel,pending.account.id,pending.source.project_id,pending.source.sha256])))){
+                    await this.store.cas(reservation,progress)
+                    return
+                }
+                const job=await this.enqueue(owner,pending,pending.auto_error?'failed':'queued')
+                if(job.state==='failed')await this.notify(owner,job)
+            }
+            await this.store.cas(reservation,progress)
+        }
+        if(previous?.pending){await deliver(row!);return}
+        if(previous?.day>=day)return
+        // Refresh expiring long-lived tokens even on a day with no new video.
+        if(channel!=='facebook'){
+            const {account}=await this.oauth.summary(owner,channel)
+            if(account?.app_current&&account.id===config.daily_account.id&&account.revision===config.daily_account.revision&&
+                account.expires_at>now&&account.expires_at<=now+7*86400000)
+                await this.oauth.access(owner,channel).catch(()=>null)
+        }
+        const sameWindow=previous?.since===config.enabled_since
+        let cursor=sameWindow?previous.cursor:{at:config.enabled_since,id:''}
+        const runs=await this.source.completed(owner,cursor.at,cursor.id)
+        let pending,exhausted=runs.length<10
+        for(const run of runs){
+            if(Date.parse(run.updated_at)>at){exhausted=true;break}
+            cursor={at:run.updated_at,id:run.id}
+            if(!Number.isFinite(Date.parse(run.updated_at))||Date.parse(run.updated_at)<=Date.parse(config.enabled_since))continue
+            let source:SocialSource
+            try{source=await this.source.resolve(owner,run.project_id)}
+            catch(e:any){if([400,404,409].includes(e.status))continue;throw e}
+            // A newer final must wait for its own completion event.
+            if((run.final_asset_id&&run.final_asset_id!==source.asset_id)||
+                (run.final_sha256&&run.final_sha256!==source.sha256)||
+                source.publication_workflow_id||source.auto_publish_disabled||source.travel_channel||
+                await this.automaticBlocked(owner,source,run.updated_at))continue
+            const target=config.daily_account
+            const jobId=socialHash([channel,target.id,source.project_id,source.sha256])
+            if(await this.store.get(socialKey(owner,'jobs',jobId)))continue
+            const account=(await this.oauth.summary(owner,channel)).account
+            let content,auto_error
+            try{
+                if(!account?.app_current||account.id!==target.id||account.revision!==target.revision)
+                    socialFail('기본 계정을 다시 확인하고 매일 게시 설정을 저장하세요.')
+                content=socialContent(settings,source)
+            }catch(e:any){auto_error=e.message;content={title:source.title,body:'',caption:''}}
+            pending={source,channel,settings,settings_revision:config.revision,content,auto_error,
+                account:{...target,name:account&&account.id===target.id?account.name:channel},daily_day:day}
+            break
+        }
+        const saved=await commit({since:config.enabled_since,cursor,day:pending||exhausted?day:previous?.day,pending})
+        if(saved&&pending)await deliver(saved)
+    }
+    async discover(owner:string,cursor:string,cursorId='',now=Date.now()){
+        const all=await Promise.all(SOCIAL_CHANNELS.map(c=>this.settings(owner,c.id)))
+        const automatic=all.filter(v=>v.settings.enabled&&v.settings.auto_after_render&&v.enabled_since)
+        const daily=await Promise.allSettled(automatic.filter(v=>v.settings.daily_time).map(v=>this.daily(owner,v,now)))
+        const enabled=automatic.filter(v=>!v.settings.daily_time)
+        const finish=(next:{at:string;id:string})=>{
+            if(daily.some(r=>r.status==='rejected'))socialFail('매일 게시 대기열을 다시 확인합니다.',503)
+            return next
+        }
+        if(!enabled.length)return finish({at:new Date(now).toISOString(),id:''})
         const runs=await this.source.completed(owner,cursor,cursorId);let next={at:cursor,id:cursorId}
         for(const run of runs){let source:SocialSource
             try{source=await this.source.resolve(owner,run.project_id)}catch(e:any){if(e.status===400||e.status===404){next={at:run.updated_at,id:run.id};continue}throw e}
@@ -308,7 +396,7 @@ export class SocialPublishingService {
                 await this.enqueue(owner,{channel:v.settings.channel,source,content,settings:v.settings,settings_revision:v.revision,account:account?{id:account.id,revision:account.revision,name:account.name}:null},mode==='manual'?'manual_ready':mode==='confirmation'?'awaiting_confirmation':'queued')
             }next={at:run.updated_at,id:run.id}
         }
-        return next
+        return finish(next)
     }
     async cleanup(owner:string){for(const kind of ['previews','batches','oauth','media']){const rows=await this.store.list(socialKey(owner,kind,''),5);for(const row of rows){const v=this.store.unpack(row);if(v.expires&&v.expires<Date.now()-86400000)await this.store.remove(row)}}}
 }

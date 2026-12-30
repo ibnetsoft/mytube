@@ -6,7 +6,9 @@ import {socialGoogleApp} from './socialGoogleApp'
 export class SocialRemoteError extends Error {
     constructor(public code:string,public uncertain=false,public status=502){super('채널 API 권한·계정·앱 심사 상태를 확인하세요.');this.name='SocialRemoteError'}
 }
-const hosts=['oauth2.googleapis.com','www.googleapis.com','graph.instagram.com','api.instagram.com','graph.threads.net','open.tiktokapis.com']
+export const FACEBOOK_VERSION='v26.0'
+export const FACEBOOK_GRAPH='https://graph.facebook.com/'+FACEBOOK_VERSION
+const hosts=['graph.facebook.com','rupload.facebook.com','oauth2.googleapis.com','www.googleapis.com','graph.instagram.com','api.instagram.com','graph.threads.com','open.tiktokapis.com']
 export async function socialRequest(url:string,init:RequestInit={},fetcher:typeof fetch=fetch){
     const u=new URL(url);if(u.protocol!=='https:'||!hosts.includes(u.hostname)||u.username||u.password)throw new SocialRemoteError('provider_host')
     let response:Response
@@ -24,7 +26,7 @@ export function socialOrigin(request?:Request){
     return u.origin
 }
 export const socialCallback=(origin:string,provider:SocialProvider,managed=false)=>managed&&provider==='youtube'?`${origin}/api/admin/google-drive/oauth/callback`:`${origin}/api/commerce/social/oauth/${provider}/callback`
-export const SOCIAL_SCOPES:Record<SocialProvider,string[]>={youtube:['https://www.googleapis.com/auth/youtube.upload','https://www.googleapis.com/auth/youtube.readonly'],instagram:['instagram_business_basic','instagram_business_content_publish'],threads:['threads_basic','threads_content_publish'],tiktok:['user.info.basic','video.publish']}
+export const SOCIAL_SCOPES:Record<SocialProvider,string[]>={facebook:['pages_show_list','pages_read_engagement','pages_manage_posts'],youtube:['https://www.googleapis.com/auth/youtube.upload','https://www.googleapis.com/auth/youtube.readonly'],instagram:['instagram_business_basic','instagram_business_content_publish'],threads:['threads_basic','threads_content_publish'],tiktok:['user.info.basic','video.publish']}
 export type SocialApp={revision:number;client_id:string;client_secret:string;public_access:boolean;domain_verified:boolean;source?:'air_managed'}
 export type SocialAccount={provider:SocialProvider;id:string;name:string;username:string;access_token:string;refresh_token:string;expires_at:number;connected_at:string;revision:number;app_revision:number;revoked:boolean;scope:string[];refresh_until?:number}
 export class SocialOAuth {
@@ -42,22 +44,43 @@ export class SocialOAuth {
     appSummary(app:SocialApp){return{revision:app.revision,client_id:app.client_id,configured:true,public_access:app.public_access,domain_verified:app.domain_verified,source:app.source||'custom'}}
     async summary(owner:string,provider:SocialProvider){const [a,c]=await Promise.all([this.store.get(socialKey(owner,'apps',provider)),this.store.get(socialKey(owner,'accounts',provider))]);const app=a?this.store.unpack(a):null,account=c?this.store.unpack(c):null,managed=provider==='youtube'?await this.managedGoogle():null;return{managed_available:!!managed,app:app?this.appSummary(app):{revision:0,configured:false,client_id:'',public_access:false,domain_verified:false},account:account&&!account.revoked?{id:account.id,name:account.name,username:account.username,connected_at:account.connected_at,expires_at:account.expires_at,revision:account.revision,app_revision:account.app_revision,app_current:account.app_revision===app?.revision&&(!app?.source||managed?.client_id===app.client_id)}:null}}
     async start(owner:string,provider:SocialProvider,origin:string,seriesChannel?:string,additional=false,expectedId=''){
+        if(provider==='facebook'&&(typeof expectedId!=='string'||!/^\d{3,32}$/.test(expectedId)))
+            socialFail('게시할 페이스북 페이지의 숫자 ID를 입력하세요.')
         if(expectedId)socialSlot(expectedId)
         if(seriesChannel&&(provider!=='youtube'||!/^UC[\w-]{22}$/.test(seriesChannel)))socialFail('예약 채널을 확인하세요.')
         const app=await this.app(owner,provider),state=randomBytes(32).toString('base64url'),nonce=randomBytes(32).toString('base64url'),key=socialKey(owner,'oauth',socialHash(state))
         const value={owner,provider,origin,seriesChannel,additional,expectedId,nonce:socialHash(nonce),app_revision:app.revision,expires:Date.now()+600000,used:false}
         if(!await this.store.insert(key,value))socialFail('연결 요청을 다시 시작하세요.',409)
         // State carries an opaque owner hash so callbacks can locate only this exact nonce.
-        const stateValue=(app.source==='air_managed'?'social_yt.':'')+socialHash(owner.toLowerCase())+'.'+state,u=new URL(provider==='youtube'?'https://accounts.google.com/o/oauth2/v2/auth':provider==='instagram'?'https://www.instagram.com/oauth/authorize':provider==='threads'?'https://www.threads.net/oauth/authorize':'https://www.tiktok.com/v2/auth/authorize/')
+        const stateValue=(app.source==='air_managed'?'social_yt.':'')+socialHash(owner.toLowerCase())+'.'+state,u=new URL(provider==='youtube'?'https://accounts.google.com/o/oauth2/v2/auth':provider==='instagram'?'https://www.instagram.com/oauth/authorize':provider==='threads'?'https://threads.com/oauth/authorize':provider==='facebook'?'https://www.facebook.com/'+FACEBOOK_VERSION+'/dialog/oauth':'https://www.tiktok.com/v2/auth/authorize/')
         u.searchParams.set(provider==='tiktok'?'client_key':'client_id',app.client_id);u.searchParams.set('redirect_uri',socialCallback(origin,provider,app.source==='air_managed'));u.searchParams.set('response_type','code');u.searchParams.set('state',stateValue);u.searchParams.set('scope',SOCIAL_SCOPES[provider].join(provider==='youtube'?' ':','))
         if(provider==='youtube'){u.searchParams.set('access_type','offline');u.searchParams.set('prompt','consent')}if(provider==='instagram'){u.searchParams.set('enable_fb_login','0');u.searchParams.set('force_authentication','1')}
         return{url:u.toString(),nonce}
     }
     private async request(url:string,body?:Record<string,string>,token?:string){return socialRequest(url,{...(body?{method:'POST',body:new URLSearchParams(body)}:{}),headers:{...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{}),...(token?{Authorization:'Bearer '+token}:{})}},this.fetcher)}
+    private async facebookPage(app:SocialApp,code:string,redirect_uri:string,pageId:string){
+        // Only a Page token is persisted. Never select the first Page on the user's behalf.
+        const exchange=(params:Record<string,string>)=>this.request(FACEBOOK_GRAPH+'/oauth/access_token?'+
+            new URLSearchParams({client_id:app.client_id,client_secret:app.client_secret,...params}))
+        const short=await exchange({code,redirect_uri})
+        if(!short.access_token)socialFail('Facebook 로그인 권한을 확인하세요.')
+        const user=await exchange({grant_type:'fb_exchange_token',fb_exchange_token:short.access_token})
+        if(!user.access_token)socialFail('Facebook 장기 연결에 실패했습니다.')
+        const grants=await this.request(FACEBOOK_GRAPH+'/me/permissions',undefined,user.access_token)
+        const scope=(grants.data||[]).filter((p:any)=>p.status==='granted').map((p:any)=>p.permission)
+        if(!SOCIAL_SCOPES.facebook.every(s=>scope.includes(s)))socialFail('페이지 게시 권한을 모두 허용하세요.')
+        const page=await this.request(FACEBOOK_GRAPH+'/'+pageId+'?fields=id,name,access_token',undefined,user.access_token)
+        if(!page.access_token||page.id!==pageId)socialFail('선택한 페이지의 관리 및 게시 권한을 확인하세요.')
+        return {access_token:page.access_token,scope}
+    }
     async identity(provider:SocialProvider,token:string){
         if(provider==='youtube'){const r=await this.request('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',undefined,token),items=r.items||[];if(items.length!==1)socialFail('OAuth에서 사용할 유튜브 채널 하나를 선택하세요.');return{id:String(items[0].id),name:String(items[0].snippet?.title||''),username:String(items[0].snippet?.customUrl||'')}}
+        if(provider==='facebook'){
+            const page=await this.request(FACEBOOK_GRAPH+'/me?fields=id,name',undefined,token)
+            return {id:String(page.id||''),name:String(page.name||''),username:''}
+        }
         if(provider==='instagram'){const r=await this.request('https://graph.instagram.com/me?fields=user_id,username,account_type',undefined,token);if(!['BUSINESS','MEDIA_CREATOR'].includes(r.account_type))socialFail('Instagram 비즈니스·크리에이터 계정을 연결하세요.');return{id:String(r.user_id||r.id||''),name:String(r.username||''),username:String(r.username||'')}}
-        if(provider==='threads'){const r=await this.request('https://graph.threads.net/v1.0/me?fields=id,username',undefined,token);return{id:String(r.id||''),name:String(r.username||''),username:String(r.username||'')}}
+        if(provider==='threads'){const r=await this.request('https://graph.threads.com/v1.0/me?fields=id,username',undefined,token);return{id:String(r.id||''),name:String(r.username||''),username:String(r.username||'')}}
         const r=await this.request('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name',undefined,token),u=r.data?.user;return{id:String(u?.open_id||''),name:String(u?.display_name||''),username:''}
     }
     async finish(provider:SocialProvider,state:string,nonce:string,code:string,origin:string){
@@ -69,8 +92,9 @@ export class SocialOAuth {
         const callback=socialCallback(origin,provider,app.source==='air_managed'),base={client_id:app.client_id,client_secret:app.client_secret,code,grant_type:'authorization_code',redirect_uri:callback}
         let token:any
         if(provider==='youtube')token=await this.request('https://oauth2.googleapis.com/token',base)
+        else if(provider==='facebook')token=await this.facebookPage(app,code,callback,v.expectedId)
         else if(provider==='tiktok'){const {client_id,...rest}=base;token=await this.request('https://open.tiktokapis.com/v2/oauth/token/',{...rest,client_key:client_id})}
-        else{token=await this.request(provider==='instagram'?'https://api.instagram.com/oauth/access_token':'https://graph.threads.net/oauth/access_token',base);if(provider==='instagram'&&Array.isArray(token.data))token=token.data[0]||{};if(!token.access_token)socialFail('채널 인증 코드를 확인하지 못했습니다. 다시 연결하세요.');const u=new URL(provider==='instagram'?'https://graph.instagram.com/access_token':'https://graph.threads.net/access_token');u.searchParams.set('grant_type',provider==='instagram'?'ig_exchange_token':'th_exchange_token');u.searchParams.set('client_secret',app.client_secret);u.searchParams.set('access_token',token.access_token);token={...token,...await this.request(u.toString())}}
+        else{token=await this.request(provider==='instagram'?'https://api.instagram.com/oauth/access_token':'https://graph.threads.com/oauth/access_token',base);if(provider==='instagram'&&Array.isArray(token.data))token=token.data[0]||{};if(!token.access_token)socialFail('채널 인증 코드를 확인하지 못했습니다. 다시 연결하세요.');const u=new URL(provider==='instagram'?'https://graph.instagram.com/access_token':'https://graph.threads.com/access_token');u.searchParams.set('grant_type',provider==='instagram'?'ig_exchange_token':'th_exchange_token');u.searchParams.set('client_secret',app.client_secret);u.searchParams.set('access_token',token.access_token);token={...token,...await this.request(u.toString())}}
         if(!token.access_token)socialFail('게시 권한을 받지 못했습니다. 다시 연결하세요.')
         const granted=token.scope||token.permissions,scopes=typeof granted==='string'?granted.split(/[ ,]+/):Array.isArray(granted)?granted:SOCIAL_SCOPES[provider]
         if(!SOCIAL_SCOPES[provider].every(s=>scopes.includes(s)))socialFail('필수 게시 권한을 모두 허용하세요.')
@@ -90,7 +114,7 @@ export class SocialOAuth {
         }
         const before=await this.store.get(accountKey),old=before?this.store.unpack(before):null
         if(!v.seriesChannel&&old&&!old.revoked&&old.id!==identity.id)socialFail('다른 계정이 이미 연결되었습니다.',409)
-        const account:SocialAccount={provider,...identity,access_token:token.access_token,refresh_token:token.refresh_token||'',expires_at:Date.now()+Math.max(60,Number(token.expires_in)||3600)*1000,connected_at:new Date().toISOString(),revision:(old?.revision||0)+1,app_revision:app.revision,revoked:false,scope:scopes}
+        const account:SocialAccount={provider,...identity,access_token:token.access_token,refresh_token:token.refresh_token||'',expires_at:provider==='facebook'?0:Date.now()+Math.max(60,Number(token.expires_in)||3600)*1000,connected_at:new Date().toISOString(),revision:(old?.revision||0)+1,app_revision:app.revision,revoked:false,scope:scopes}
         if(!(before?await this.store.cas(before,account):await this.store.insert(accountKey,account)))socialFail('계정 연결이 변경됐습니다. 다시 연결하세요.',409)
         return{owner:v.owner,name:identity.name,seriesChannel:v.seriesChannel as string|undefined}
     }
@@ -98,13 +122,20 @@ export class SocialOAuth {
     async access(owner:string,provider:SocialProvider,seriesChannel?:string,slot=''):Promise<SocialAccount>{
         let row=await this.store.get(seriesChannel?socialKey(owner,'series_channel',seriesChannel):socialSlot(slot)?socialKey(owner,'profiles',provider+':'+slot):socialKey(owner,'accounts',provider));if(!row)socialFail('게시 계정을 먼저 연결하세요.');let a:SocialAccount=this.store.unpack(row),app=await this.app(owner,provider)
         if((slot&&(a.provider!==provider||a.id!==slot))||(seriesChannel&&(provider!=='youtube'||a.id!==seriesChannel))||a.revoked||a.app_revision!==app.revision)socialFail('앱 설정이 바뀌었거나 연결이 해제됐습니다. 다시 연결하세요.',409)
-        if(a.expires_at>Date.now()+300000)return a
+        // Long-lived Page tokens have no scheduled expiry. Verify identity on each send.
+        if(provider==='facebook')return a
+        const refreshAhead=(provider==='threads'||provider==='instagram')&&Date.parse(a.connected_at)<Date.now()-86400000?7*86400000:300000
+        if(a.expires_at>Date.now()+refreshAhead)return a
         const lock=(a as any).refresh_lock_until;if(lock&&lock>Date.now())socialFail('계정 연결을 갱신 중입니다. 잠시 후 다시 확인하세요.',409)
         const locked=await this.store.cas(row,{...a,refresh_lock_until:Date.now()+120000});if(!locked)socialFail('계정 갱신 상태가 변경됐습니다.',409);row=locked
         try{let token:any
             if(provider==='youtube'){if(!a.refresh_token)socialFail('유튜브 계정을 다시 연결하세요.');token=await this.request('https://oauth2.googleapis.com/token',{client_id:app.client_id,client_secret:app.client_secret,refresh_token:a.refresh_token,grant_type:'refresh_token'})}
             else if(provider==='tiktok'){if(!a.refresh_token)socialFail('틱톡 계정을 다시 연결하세요.');token=await this.request('https://open.tiktokapis.com/v2/oauth/token/',{client_key:app.client_id,client_secret:app.client_secret,refresh_token:a.refresh_token,grant_type:'refresh_token'})}
-            else{if(a.expires_at<Date.now())socialFail('채널 연결이 만료됐습니다. 다시 연결하세요.');const u=new URL(provider==='instagram'?'https://graph.instagram.com/refresh_access_token':'https://graph.threads.net/refresh_access_token');u.searchParams.set('grant_type',provider==='instagram'?'ig_refresh_token':'th_refresh_token');u.searchParams.set('access_token',a.access_token);token=await this.request(u.toString())}
+            else{if(a.expires_at<=Date.now())socialFail('채널 연결이 만료됐습니다. 다시 연결하세요.');const u=new URL(provider==='instagram'?'https://graph.instagram.com/refresh_access_token':'https://graph.threads.com/refresh_access_token');u.searchParams.set('grant_type',provider==='instagram'?'ig_refresh_token':'th_refresh_token');u.searchParams.set('access_token',a.access_token);try{token=await this.request(u.toString())}
+                catch(e){if(a.expires_at>Date.now()+300000&&e instanceof SocialRemoteError){
+                    await this.store.cas(row,{...a,refresh_lock_until:0})
+                    return a
+                }throw e}}
             if(!token.access_token)socialFail('계정 갱신에 실패했습니다. 다시 연결하세요.');const identity=await this.identity(provider,token.access_token);if(identity.id!==a.id)socialFail('갱신된 계정이 기존 계정과 다릅니다.',409)
             a={...a,access_token:token.access_token,refresh_token:token.refresh_token||a.refresh_token,expires_at:Date.now()+Number(token.expires_in||3600)*1000};delete(a as any).refresh_lock_until
             if(!await this.store.cas(row,a))socialFail('계정 연결 버전이 변경됐습니다.',409);return a

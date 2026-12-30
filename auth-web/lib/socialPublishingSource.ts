@@ -65,8 +65,8 @@ export class SocialSourceReader {
         if(!/^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)$/.test(after)||!Number.isFinite(Date.parse(after))||afterId&&!uuid(afterId))socialFail('완성 쇼츠 조회 위치를 확인하세요.')
         const scope=(q:any)=>{q=afterId?q.or(`updated_at.gt.${after},and(updated_at.eq.${after},id.gt.${afterId})`):q.gt('updated_at',after);return read(q.order('updated_at').order('id').limit(10))}
         const [runs,renders]=await Promise.all([
-            scope(this.db.from('std_ai_chat_production_runs').select('id,project_id,updated_at').eq('owner_email',owner).eq('state','completed').not('final_asset_id','is',null)),
-            scope(this.db.from('remote_render_queue').select('id,project_id:metadata->>std_web_project_id,updated_at').eq('email',owner).eq('status','completed').not('metadata->>std_web_project_id','is',null)),
+            scope(this.db.from('std_ai_chat_production_runs').select('id,project_id,updated_at,final_asset_id,final_sha256').eq('owner_email',owner).eq('state','completed').not('final_asset_id','is',null)),
+            scope(this.db.from('remote_render_queue').select('id,project_id:metadata->>std_web_project_id,updated_at,final_sha256:metadata->>sha256').eq('email',owner).eq('status','completed').not('metadata->>std_web_project_id','is',null)),
         ])
         return[...(runs||[]),...(renders||[])].filter(v=>uuid(v.project_id||'')).sort((a,b)=>Date.parse(a.updated_at)-Date.parse(b.updated_at)||a.id.localeCompare(b.id)).slice(0,10)
     }
