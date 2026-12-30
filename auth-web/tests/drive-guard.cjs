@@ -47,4 +47,16 @@ test('denies anonymous requests, rejects stale writes and accepts no directory o
     assert.equal((await put({id:'drive',revision:drivePolicy.revision,enabled:false})).status,200)
     assert.equal(updates,1)
     assert.equal(JSON.parse(row.value).enabled,false)
+    const driveRow=row
+    row=undefined
+    assert.equal((await put({...request,id:'uploads',path:'never-trusted'})).status,200)
+    assert.equal(row.key,pc.uploadKey)
+    assert.equal(pc.readPolicy(row.value,'fixture'),null)
+    assert.equal(pc.readPolicy(driveRow.value,'fixture',pc.uploadKey),null)
+    assert(!row.value.includes('never-trusted'))
+    const {uploadPolicy}=await (await route.GET(new Request(url))).json()
+    assert.equal(uploadPolicy.enabled,true)
+    assert.equal((await put({...request,id:'uploads'})).status,409)
+    assert.equal((await put({id:'uploads',enabled:false,revision:uploadPolicy.revision})).status,200)
+    assert.equal(JSON.parse(row.value).enabled,false)
 })

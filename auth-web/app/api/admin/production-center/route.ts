@@ -4,7 +4,7 @@ import {privateJson} from '@/lib/dailySeriesHttp'
 import {listSeries} from '@/lib/dailySeriesStore'
 import {supabaseAdmin as db} from '@/lib/supabaseAdmin'
 import {directions,reportKey,type Series} from '@/lib/channelPerformance'
-import {drivePolicy,driveKey,readPolicy,parseSnapshot,performanceFor,snapshotKey,stockKey,stockSetting,stockIds,targetOf} from '@/lib/productionCenter'
+import {drivePolicy,driveKey,uploadKey,readPolicy,parseSnapshot,performanceFor,snapshotKey,stockKey,stockSetting,stockIds,targetOf} from '@/lib/productionCenter'
 
 export const dynamic='force-dynamic'
 
@@ -20,18 +20,19 @@ async function handle(req:Request) {
         const secret=process.env.SUPABASE_SERVICE_ROLE_KEY!
         if(req.method==='PUT') {
             const body=await req.json().catch(()=>null)
-            if(body?.id==='drive') {
+            if(body?.id==='drive'||body?.id==='uploads') {
+                const policyKey=body.id==='drive'?driveKey:uploadKey
                 if(typeof body.enabled!=='boolean' || !Number.isSafeInteger(body.revision))
                     return privateJson({error:'자동 관리 설정을 확인하세요.'},400)
                 const table=db.from('global_settings')
-                const prev=await table.select('value').eq('key',driveKey).maybeSingle()
+                const prev=await table.select('value').eq('key',policyKey).maybeSingle()
                 if(prev.error) throw Error()
-                const current=readPolicy(prev.data?.value,secret)
+                const current=readPolicy(prev.data?.value,secret,policyKey)
                 if((current?.revision??0)!==body.revision)
                     return privateJson({error:'설정 변경 후 다시 조회하세요.'},409)
-                const value=JSON.stringify(drivePolicy(body.enabled,Math.max(Date.now(),body.revision+1),secret))
-                const row={key:driveKey,value,updated_at:new Date().toISOString()}
-                const write=prev.data?table.update(row).eq('key',driveKey).eq('value',prev.data.value):table.insert(row)
+                const value=JSON.stringify(drivePolicy(body.enabled,Math.max(Date.now(),body.revision+1),secret,policyKey))
+                const row={key:policyKey,value,updated_at:new Date().toISOString()}
+                const write=prev.data?table.update(row).eq('key',policyKey).eq('value',prev.data.value):table.insert(row)
                 const saved=await write.select('value').maybeSingle()
                 if(saved.error || saved.data?.value!==value) return privateJson({error:'변경 결과를 다시 확인하세요.'},409)
                 return privateJson({saved:true})
@@ -52,12 +53,13 @@ async function handle(req:Request) {
             const id=s.id as Series
             if(directions[id]?.channel===s.channel) tracked.push(id)
         }
-        const keys=[snapshotKey,driveKey,...stock.map(s=>stockKey(s.id)),...tracked.map(id=>reportKey(directions[id].channel))]
+        const keys=[snapshotKey,driveKey,uploadKey,...stock.map(s=>stockKey(s.id)),...tracked.map(id=>reportKey(directions[id].channel))]
         const {data,error}=await db.from('global_settings').select('key,value').in('key',keys).abortSignal(AbortSignal.timeout(8000))
         if(error) throw Error()
         const rows=new Map<string,string>(data.map(r=>[r.key,r.value]))
         return privateJson({
             drivePolicy:readPolicy(rows.get(driveKey),secret),
+            uploadPolicy:readPolicy(rows.get(uploadKey),secret,uploadKey),
             snapshot:parseSnapshot(rows.get(snapshotKey)),
             settings:stock.map(s=>({id:s.id,enabled:s.enabled,revision:s.revision,target:targetOf(s,rows.get(stockKey(s.id)),secret)})),
             performance:tracked.map(id=>({id,stats:performanceFor(id,rows.get(reportKey(directions[id].channel)))}))

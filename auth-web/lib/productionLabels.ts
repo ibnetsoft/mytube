@@ -15,4 +15,8 @@ export type DriveStatus = {
     state:'idle'|'deferred'|'off'|'unverified',revision:number,low:number,critical:number,days:number,
     volumes:{letter:string,free:number,total:number}[],last:Cleanup|null,history:Cleanup[]
 }
-export type Snapshot = {drive?:DriveStatus,at:number,free:number,minimum:number,items:Entry[]}
+export type UploadCleanup = {
+    state:'idle'|'deferred'|'off'|'unverified',revision:number,waiting:number,
+    history:{at:number,count:number,removed:number}[]
+}
+export type Snapshot = {uploads?:UploadCleanup,drive?:DriveStatus,at:number,free:number,minimum:number,items:Entry[]}

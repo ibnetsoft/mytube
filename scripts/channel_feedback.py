@@ -74,6 +74,11 @@ def brief(series, channel, day, remote, now=None):
         return {}
     now=now or int(time.time()*1000)
     out={'channel':channel,'series':series,'guide':policy['guide'],'experiment':policy['seed'],'evidence':[]}
+    if series=='defense':
+        out['receipt_guide']=('하루뉴스 새 회차의 원본과 최종 MP4는 G:/AIRStudio/WorkData/TestOutputs/harunews-주제영문-YYYYMMDD 폴더에 모은다. '
+            '같은 폴더의 youtube-reservation.json에 file, sha256, videoId, channelId, privacy, publishAt, verifiedAt을 기록한다. '
+            '실제 업로드와 썸네일 확인을 마친 후 YouTube를 재조회해 processing, upload를 실제 상태로 갱신한다. '
+            'succeeded와 processed가 확인되면 관제센터 자동 정리 대상이다. 자료를 직접 삭제하지 않는다.')
     if series=='ko-drama':
         out['length']='12~15분' if date.fromisoformat(day).toordinal()%2 else '20분'
     if series=='ja-drama':

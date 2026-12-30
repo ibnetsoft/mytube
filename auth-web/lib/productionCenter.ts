@@ -1,4 +1,4 @@
-import {labels,names,type Snapshot,type Cleanup,type DriveStatus} from './productionLabels'
+import {labels,names,type Snapshot,type Cleanup,type UploadCleanup,type DriveStatus} from './productionLabels'
 import {createHmac} from 'node:crypto'
 import {decision, directions, type Report, type Series} from './channelPerformance'
 import type {DailySeries} from './dailySeries'
@@ -23,15 +23,16 @@ export function targetOf(item:DailySeries, raw:string|undefined, secret:string) 
 }
 
 export const driveKey = centerPrefix+'drive'
-export function drivePolicy(enabled:boolean,revision:number,secret:string) {
-    const message=[driveKey,Number(enabled),revision].join('|')
+export const uploadKey = centerPrefix+'uploads'
+export function drivePolicy(enabled:boolean,revision:number,secret:string,key=driveKey) {
+    const message=[key,Number(enabled),revision].join('|')
     return {enabled,revision,signature:createHmac('sha256',secret).update(message).digest('hex')}
 }
-export function readPolicy(raw:string|undefined,secret:string){
+export function readPolicy(raw:string|undefined,secret:string,key=driveKey){
     try {
         const p=JSON.parse(raw||'{}')
         if(typeof p.enabled==='boolean' && Number.isSafeInteger(p.revision) && p.revision>0 &&
-           drivePolicy(p.enabled,p.revision,secret).signature===p.signature)
+           drivePolicy(p.enabled,p.revision,secret,key).signature===p.signature)
             return {enabled:p.enabled,revision:p.revision}
     } catch {}
     return null
@@ -52,6 +53,16 @@ function parseDrive(d?:DriveStatus):DriveStatus|undefined {
     } catch {return}
 }
 
+function parseUploads(u?:UploadCleanup):UploadCleanup|undefined {
+    try {
+        if(!u||!['idle','deferred','off','unverified'].includes(u.state)) return
+        const history=u.history.slice(0,5).map(({at,count,removed})=>({at,count,removed}))
+        if(![u.revision,u.waiting,...history.flatMap(h=>[h.at,h.count,h.removed])]
+            .every(n=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000))return
+        return {revision:u.revision,state:u.state,waiting:u.waiting,history}
+    }catch{return}
+}
+
 export function parseSnapshot(raw?:string):Snapshot|null {
     try {
         const s = JSON.parse(raw || '{}') as Snapshot
@@ -64,7 +75,7 @@ export function parseSnapshot(raw?:string):Snapshot|null {
             return {id:i.id,day:i.day,start:i.start,publish:i.publish,status:i.status,
                 previous:i.previous||null,ready:(i.ready||[]).slice(0,3),until:i.until||null,external:!!i.external}
         })
-        return {at:s.at,free:s.free,minimum:s.minimum,items,drive:parseDrive(s.drive)}
+        return {at:s.at,free:s.free,minimum:s.minimum,items,drive:parseDrive(s.drive),uploads:parseUploads(s.uploads)}
     } catch {return null}
 }
 
@@ -78,6 +89,7 @@ export function performanceFor(id:Series,raw?:string,now=Date.now()) {
 }
 export type CenterData = {
     snapshot:Snapshot|null,
+    uploadPolicy?:ReturnType<typeof readPolicy>,
     drivePolicy?:ReturnType<typeof readPolicy>,
     settings:{id:string,enabled:boolean,revision:string,target:number}[],
     performance:{id:string,stats:ReturnType<typeof performanceFor>}[]

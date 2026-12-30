@@ -217,6 +217,11 @@ def push(api, configs, now):
                 payload['free'] = drive['free'] * 100 // 2**30 / 100
     except Exception as exc:
         print('디스크 확인 보류:',type(exc).__name__,file=sys.stderr)
+    try:
+        import upload_cleanup
+        payload['uploads'] = upload_cleanup.tick(api,payload['items'],now)
+    except Exception as exc:
+        print('업로드 파일 정리 보류:',type(exc).__name__,file=sys.stderr)
     api.remote('POST',params={'on_conflict':'key'},json={
         'key':PREFIX+'snapshot','value':json.dumps(payload,separators=(',',':')),
         'updated_at':now.isoformat()})

@@ -23,22 +23,22 @@ PACK = re.compile(r'(?:index|\d+)\.pack(?:\.old|\.br|\.gz)?')
 BUCKET = re.compile(r'(?:client|server|edge-server)-(?:production|development)(?:-fallback)?')
 
 
-def policy_value(secret, enabled, revision):
-    message = f'{KEY}|{int(enabled)}|{revision}'.encode()
+def policy_value(secret, enabled, revision, key=KEY):
+    message = f'{key}|{int(enabled)}|{revision}'.encode()
     return dict(enabled=enabled, revision=revision,
                 signature=hmac.new(secret.encode(), message, hashlib.sha256).hexdigest())
 
 
-def policy(api):
+def policy(api, key=KEY):
     from dotenv import dotenv_values
-    rows = api.remote('GET', params={'select':'value', 'key':'eq.'+KEY})
+    rows = api.remote('GET', params={'select':'value', 'key':'eq.'+key})
     if len(rows) != 1:
         return None
     raw = json.loads(rows[0]['value'])
     if type(raw['enabled']) is not bool or type(raw['revision']) is not int:
         return None
     secret = dotenv_values(api.REPO/'.env')['SUPABASE_SERVICE_ROLE_KEY']
-    expected = policy_value(secret,raw['enabled'],raw['revision'])
+    expected = policy_value(secret,raw['enabled'],raw['revision'],key)
     if hmac.compare_digest(expected['signature'],raw['signature']):
         return expected
     return None
