@@ -38,6 +38,11 @@ export async function runDailyFortunes(){
     if(!schedules.length&&!pointers?.length)return{processed:[]}
     return(await import('./dailyFortuneService')).processDailyFortunes(undefined,{now,schedules,queue:pointers})
 }
+export async function runOwnedVideoPublications(){
+    const rows=await queue('air_owned_video_publication_queue_v1:',1)
+    if(!rows.length)return{processed:[]}
+    return(await import('./ownedVideoPublication')).processOwnedVideoPublications(rows)
+}
 export async function runEnglishFortunes(){
     const processed:any[]=[],failures:string[]=[],now=Date.now(),bucket=String(Math.floor(now/60000)).padStart(12,'0')
     for(const edition of ['tarot_en','horoscope_en'] as const){try{
