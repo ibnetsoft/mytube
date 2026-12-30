@@ -122,3 +122,23 @@ test('personal release uses the publication region and handles both US clock cha
     assert.equal(dailySlot(config,'2026-03-08').publishAt,'2026-03-08T07:30:00.000Z')
     assert.equal(dailySlot({...config,publication:'01:30'},'2026-11-01').publishAt,'2026-11-01T05:30:00.000Z')
 })
+
+test('a paused owner override keeps its revision and cannot hide or reactivate other series', () => {
+    const scope = scheduleScope(owner)
+    const paused = {key:scope.schedules+'amazon',value:'{"enabled":false}',updated_at:'paused'}
+    const japan = {key:scope.schedules+'ja-drama',value:'{"enabled":false,"production":"14:05"}',updated_at:'jp'}
+    const records=[paused,japan,{key:scope.applied+'amazon',value:'paused',updated_at:'ack'}]
+    const before=JSON.stringify(records)
+    const result=seriesFromRows(scope,records)
+    assert.deepEqual(result.filter(s=>s.enabled).map(s=>s.id).sort(),['history','ko-drama','x-story'])
+    const off=result.find(s=>s.id==='amazon')
+    assert.equal(off.enabled,false)
+    assert.equal(off.applied,true)
+    assert.equal(off.revision,'paused')
+    assert.equal(off.channel,seriesDefaults.find(s=>s.id==='amazon').channel)
+    assert.equal(result.find(s=>s.id==='ja-drama').production,'14:05')
+    assert.equal(JSON.stringify(records),before)
+    assert.throws(()=>seriesFromRows(scope,[{...paused,value:'{"enabled":true}'}]))
+    const personal=scheduleScope(anna)
+    assert.throws(()=>seriesFromRows(personal,[{...paused,key:personal.personal+'amazon'}]))
+})

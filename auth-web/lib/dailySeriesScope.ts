@@ -31,7 +31,10 @@ export function seriesFromRows(scope: ReturnType<typeof scheduleScope>, records:
         const row = rows.get(key)
         if (!row && !legacy) return []
         const revision = row?.updated_at ?? originalRevision
-        const settings = controls(row ? JSON.parse(row.value) : {...legacy!, enabled:true})
+        const raw = row ? JSON.parse(row.value) : {...legacy!, enabled:true}
+        // Older producer chats could write only { enabled: false }. Mirror the PC's
+        // defaults for paused legacy rows only. Never fill missing active schedules.
+        const settings = controls(legacy && raw?.enabled === false ? {...legacy, ...raw} : raw)
         const applied = !!ack && rows.get(ack)?.value === revision
         return [{...template, ...settings, revision, applied}]
     })
