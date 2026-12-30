@@ -10,4 +10,9 @@ export const labels = {
 export type Phase = keyof typeof labels
 export type Entry = {id:string, day:string, start:string, publish:string|null, status:Phase,
     previous?:string|null, ready?:string[], until?:number|null, external?:boolean}
-export type Snapshot = {at:number,free:number,minimum:number,items:Entry[]}
+export type Cleanup = {scanned:number,eligible:number,removed:number,count:number,skipped:number,partial:boolean}
+export type DriveStatus = {
+    state:'idle'|'deferred'|'off'|'unverified',revision:number,low:number,critical:number,days:number,
+    volumes:{letter:string,free:number,total:number}[],last:Cleanup|null,history:Cleanup[]
+}
+export type Snapshot = {drive?:DriveStatus,at:number,free:number,minimum:number,items:Entry[]}

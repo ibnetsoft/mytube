@@ -109,7 +109,9 @@ class TestCenter(unittest.TestCase):
             (p/'final.mp4').write_bytes(b'test')
             (p/'notes.md').write_text('qa')
             day=self.now.date()+timedelta(days=1)
-            result=center.stock_check(api,[self.cfg],self.db,self.cfg,day,self.now,True)
+            with patch.object(center,'datetime',wraps=datetime) as clock:
+                clock.now.return_value=self.now
+                result=center.stock_check(api,[self.cfg],self.db,self.cfg,day,self.now,True)
             self.assertEqual('2026-12-31',result['prepare_only']['day'])
             self.assertEqual(str(p),center.prepared(self.home,job))
             self.assertIsNone(center.prepared(self.home,{**job,'revision':'changed'}))

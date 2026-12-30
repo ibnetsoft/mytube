@@ -4,6 +4,7 @@ import hmac
 import json
 import shutil
 import sqlite3
+import sys
 import tomllib
 from contextlib import closing
 from datetime import date, datetime, timedelta
@@ -106,7 +107,7 @@ def opportunity(api, configs, db, c, day, now):
     if c['id'] not in STOCK or str(now.date()) != day or not c['enabled']:
         return None
     free = shutil.disk_usage(api.HOME).free // 2**30
-    if free < MIN_FREE:
+    if free < max(20, MIN_FREE):
         return None
     times = [x['production'] for x in configs if x['enabled']] + [x[1] for x in EXTERNAL.values()]
     for clock in times:
@@ -208,6 +209,14 @@ def snapshot(api, configs, now):
 
 def push(api, configs, now):
     payload = snapshot(api,configs,now)
+    try:
+        import drive_guard
+        payload['drive'] = drive_guard.tick(api,payload['items'],now)
+        for drive in payload['drive']['volumes']:
+            if drive['letter']=='G':
+                payload['free'] = drive['free'] * 100 // 2**30 / 100
+    except Exception as exc:
+        print('디스크 확인 보류:',type(exc).__name__,file=sys.stderr)
     api.remote('POST',params={'on_conflict':'key'},json={
         'key':PREFIX+'snapshot','value':json.dumps(payload,separators=(',',':')),
         'updated_at':now.isoformat()})

@@ -1,11 +1,12 @@
 'use client'
 
+import DriveControl from './DriveControl'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {labels,names,type Entry,type Phase} from '@/lib/productionLabels'
 import type {CenterData} from '@/lib/productionCenter'
 
 const url='/api/admin/production-center'
-const sections=['장애 복구','제작 대기열','예비 영상','성과 분석']
+const sections=['장애 복구','제작 대기열','예비 영상','성과 분석','드라이브 관리']
 const urgent:Phase[]=['access','review','verify','retry','unknown']
 const actions:Partial<Record<Phase,string>>={
     access:'Chrome에서 해당 YouTube 채널에 접근 가능한 계정으로 전환한 후 원래 제작 채팅에서 같은 회차의 중복 여부를 확인하세요.',
@@ -94,9 +95,14 @@ export default function ProductionCenter({request,schedules}:{request:typeof fet
                 {alerts.map(i=>names[i.id]+' · '+(urgent.includes(i.status)?labels[i.status]:'이전 회차 확인')).join(' / ')} <span className="ml-2 underline">복구 안내</span>
             </button>}
         </>}
-        {data&&<nav className="grid grid-cols-2 gap-2 border-b border-white/10 pb-3 sm:flex" aria-label="관제 항목">
+        {snap && snap.free<50 && tab!==4 && <button type="button" onClick={()=>setTab(4)}
+            className="w-full rounded-xl bg-amber-400/10 px-4 py-3 text-left text-amber-200">
+            G 드라이브 여유 {snap.free} GiB · {snap.free<20?'새 예비 제작 보류':'공간 부족'} · 드라이브 관리 열기
+        </button>}
+        {data&&<nav className="grid grid-cols-2 gap-2 border-b border-white/10 pb-3 sm:flex sm:flex-wrap" aria-label="관제 항목">
             {sections.map((s,t)=><button key={s} aria-pressed={tab===t} className={'rounded-lg px-3 py-2 font-bold '+(tab===t?'bg-blue-600 text-white':'text-slate-300 hover:bg-white/10')} onClick={()=>setTab(t)}>{s}</button>)}
         </nav>}
+        {tab===4&&data&&<DriveControl data={data} stale={stale} request={request} refresh={load}/>}
         {tab===0&&snap&&<div className="space-y-3">
             {alerts.length===0&&<p>기록상 확인할 장애가 없습니다.</p>}
             {alerts.map(i=><article key={i.id} className={box}><h3 className="mb-2 font-bold">{names[i.id]} · {i.day} <Badge status={i.status}/></h3>
@@ -122,7 +128,7 @@ export default function ProductionCenter({request,schedules}:{request:typeof fet
             <p className="mt-3 text-xs leading-5 text-slate-400">등록은 원장의 업로드 기록 기준입니다. 별도 예약은 PC 일정만 확인하며 공개 성공 여부는 집계하지 않습니다.</p>
         </div>}
         {tab===2&&data&&<div className="space-y-3">
-            {snap&&<p className={snap.free<snap.minimum?'text-amber-200':'text-slate-300'}>G 드라이브 여유 {snap.free} GiB · {snap.minimum} GiB 미만이면 예비 제작을 보류합니다.</p>}
+            {snap&&<p className={snap.free<20?'text-amber-200':'text-slate-300'}>G 드라이브 여유 {snap.free} GiB · 20 GiB 미만이면 새 예비 제작을 보류합니다.</p>}
             <p className="text-xs leading-5 text-slate-400">정규 등록 후 한 번에 다음 한 편만 준비합니다. 설정을 꺼도 파일은 보존됩니다. 예약 설정을 변경하면 예비 제작을 다시 켜야 합니다.</p>
             {notice&&<p role="status">{notice}</p>}
             {data.settings.map(item=>{

@@ -1,4 +1,4 @@
-import {labels,names,type Snapshot} from './productionLabels'
+import {labels,names,type Snapshot,type Cleanup,type DriveStatus} from './productionLabels'
 import {createHmac} from 'node:crypto'
 import {decision, directions, type Report, type Series} from './channelPerformance'
 import type {DailySeries} from './dailySeries'
@@ -22,6 +22,36 @@ export function targetOf(item:DailySeries, raw:string|undefined, secret:string) 
     } catch {return 0}
 }
 
+export const driveKey = centerPrefix+'drive'
+export function drivePolicy(enabled:boolean,revision:number,secret:string) {
+    const message=[driveKey,Number(enabled),revision].join('|')
+    return {enabled,revision,signature:createHmac('sha256',secret).update(message).digest('hex')}
+}
+export function readPolicy(raw:string|undefined,secret:string){
+    try {
+        const p=JSON.parse(raw||'{}')
+        if(typeof p.enabled==='boolean' && Number.isSafeInteger(p.revision) && p.revision>0 &&
+           drivePolicy(p.enabled,p.revision,secret).signature===p.signature)
+            return {enabled:p.enabled,revision:p.revision}
+    } catch {}
+    return null
+}
+function cleanup(c:Cleanup):Cleanup {
+    const {scanned,eligible,removed,count,skipped,partial}=c
+    if(![scanned,eligible,removed,count,skipped].every(n=>Number.isSafeInteger(n)&&n>=0)||scanned>8640000000000000) throw Error()
+    return {scanned,eligible,removed,count,skipped,partial:!!partial}
+}
+function parseDrive(d?:DriveStatus):DriveStatus|undefined {
+    try {
+        if(!d || !['idle','deferred','off','unverified'].includes(d.state) || !Number.isSafeInteger(d.revision))return
+        const volumes=d.volumes.filter(v=>['C','D','G'].includes(v.letter)&&Number.isSafeInteger(v.total)&&
+            Number.isSafeInteger(v.free)&&v.free>=0&&v.total>0&&v.total>=v.free).slice(0,3)
+            .map(({letter,free,total})=>({letter,free,total}))
+        return {volumes,state:d.state,revision:d.revision,low:50,critical:20,days:7,
+            last:d.last?cleanup(d.last):null,history:d.history.slice(0,5).map(cleanup)}
+    } catch {return}
+}
+
 export function parseSnapshot(raw?:string):Snapshot|null {
     try {
         const s = JSON.parse(raw || '{}') as Snapshot
@@ -34,7 +64,7 @@ export function parseSnapshot(raw?:string):Snapshot|null {
             return {id:i.id,day:i.day,start:i.start,publish:i.publish,status:i.status,
                 previous:i.previous||null,ready:(i.ready||[]).slice(0,3),until:i.until||null,external:!!i.external}
         })
-        return {at:s.at,free:s.free,minimum:s.minimum,items}
+        return {at:s.at,free:s.free,minimum:s.minimum,items,drive:parseDrive(s.drive)}
     } catch {return null}
 }
 
@@ -48,6 +78,7 @@ export function performanceFor(id:Series,raw?:string,now=Date.now()) {
 }
 export type CenterData = {
     snapshot:Snapshot|null,
+    drivePolicy?:ReturnType<typeof readPolicy>,
     settings:{id:string,enabled:boolean,revision:string,target:number}[],
     performance:{id:string,stats:ReturnType<typeof performanceFor>}[]
 }
