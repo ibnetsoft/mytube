@@ -10,7 +10,8 @@ import ui from './StudioFrame.module.css'
 type WebJob={id:string;day:string;category:string;phase:string;detail:string;video?:string}
 type WebData={schedules:{series:string;category:string;production:string;enabled:boolean}[];jobs:WebJob[]}
 type ChatData={series:DailySeries[];managed:boolean}
-type Info={web?:WebData;chat?:ChatData;pc?:Snapshot;at:number}
+type PcSummary=Pick<Snapshot,'at'|'items'>
+type Info={web?:WebData;chat?:ChatData;pc?:PcSummary;missing?:boolean;at:number}
 const stamp=(at:number)=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(at)
 const important=['verify','review','access','retry','unknown']
 const covers=new Map(defaultVideoCategories.map(c=>[categoryPreset(c)?.asset,categoryArt(c)]))
@@ -35,9 +36,9 @@ export default function StudioOverview({headers,go,work,delegated,projects,open,
         async function refresh(){
             setPending(true)
             const [web,chat]=await Promise.all([get<WebData>('/api/std/web-series'),get<ChatData>('/api/std/daily-series')])
-            const pc=chat?.managed?(await get<{snapshot:Snapshot|null}>('/api/admin/production-center'))?.snapshot:undefined
+            const state=chat?.managed?await get<{snapshot:PcSummary|null}>('/api/std/daily-series/overview'):undefined
             if(!ctl.signal.aborted){
-                setData({web,chat,pc:pc??undefined,at:Date.now()})
+                setData({web,chat,pc:state?.snapshot??undefined,missing:state?.snapshot===null,at:Date.now()})
                 setPending(false)
             }
         }
@@ -81,7 +82,7 @@ export default function StudioOverview({headers,go,work,delegated,projects,open,
         {pc&&<p>제작 PC 기록 · {stamp(pc.at)}</p>}
         {entries.slice().sort((a,b)=>a.start.localeCompare(b.start)).map(i=><div className={ui.row} key={i.id}>
             {covers.get(i.id)?<img alt="" src={covers.get(i.id)}/>:<i><CalendarDays size={19}/></i>}
-            <span><b>{chat?.series.find(s=>s.id===i.id)?.name||names[i.id]}</b><small>{i.day.slice(5).replace('-','월 ')}일 · {i.starts?.join(' / ')||i.start} {i.publish?(i.status==='registered'?' · 예약 기록 ':' · 공개 목표 ')+stamp(Date.parse(i.publish)):''}</small></span>
+            <span><b>{chat?.series.find(s=>s.id===i.id)?.name||names[i.id]}</b><small>{i.day.slice(5).replace('-','월 ')}일 · {i.starts?.join(' / ')||i.start} {i.status!=='off'&&i.publish?(i.status==='registered'?' · 예약 기록 ':' · 공개 목표 ')+stamp(Date.parse(i.publish)):''}</small></span>
             <em data-tone={important.includes(i.status)?'warn':i.status==='registered'?'ok':i.status==='working'?'live':''}>{labels[i.status]}</em>
         </div>)}
         {jobs.length>0&&<p>최근 웹 제작 회차</p>}
@@ -96,7 +97,7 @@ export default function StudioOverview({headers,go,work,delegated,projects,open,
             <button className={ui.primary} onClick={()=>go('create')}><Plus size={18}/>새 영상 만들기</button>
         </header>
         {delegated?<>{recent}<p>예약과 게시 기록은 본인 계정에서 확인할 수 있습니다.</p></>:<>
-            {data&&unavailable&&<div role="status" className={ui.warning}>{!chat?'제작 채팅 예약을 불러오지 못했습니다. ':''}{!web?'웹 제작 기록을 불러오지 못했습니다. ':''}{chat?.managed&&!pc?'제작 PC 기록을 기다리고 있습니다. ':''}{stale?'35분 이상 지난 PC 기록입니다. 최신 상태를 확인하세요.':''}</div>}
+            {data&&unavailable&&<div role="status" className={ui.warning}>{!chat?'제작 채팅 예약을 불러오지 못했습니다. ':''}{!web?'웹 제작 기록을 불러오지 못했습니다. ':''}{chat?.managed&&!pc?(data.missing?'제작 PC 기록을 기다리고 있습니다. ':'제작 PC 기록을 불러오지 못했습니다. '):''}{stale?'35분 이상 지난 PC 기록입니다. 최신 상태를 확인하세요.':''}</div>}
             {!work&&<><div className={ui.stats}>{metrics.map(([label,value,Icon])=><div key={label}><span><Icon size={17}/>{label}</span><strong>{value}</strong></div>)}</div>
             <p>영상 예약은 웹과 제작 채팅 기준입니다. 제작·등록 건수에는 제작 PC 기록과 최근 웹 회차가 포함됩니다.</p></>}
             {alerts.length+issues.length>0&&<div className={ui.warning}><CircleAlert size={17}/>{[...alerts.map(i=>names[i.id]+' · '+labels[i.status]),...issues.map(j=>j.category+' · '+j.phase)].join(' / ')}</div>}

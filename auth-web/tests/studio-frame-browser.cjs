@@ -39,7 +39,7 @@ const topic={id:3428,topic:'日本語の長いタイトル テスト',generated_
    if(u.pathname.endsWith('/web-series'))body={categories:catalog,schedules:[],jobs:[],account:null}
    if(u.pathname.endsWith('/daily-series/channel'))body={channels:{},registered:0,lastRelease:null}
    if(u.pathname.endsWith('/daily-series'))body={series,managed:true,managedIds:series.map(s=>s.id)}
-   if(u.pathname.endsWith('/production-center'))body={snapshot:{at:Date.now(),items:series.map((s,i)=>({id:s.id,status:['working','off','waiting','off','registered'][i],start:s.production,day:'2026-12-30'}))}}
+   if(u.pathname.endsWith('/daily-series/overview'))body={snapshot:{at:Date.now(),items:series.map((s,i)=>({id:s.id,status:['working','off','waiting','off','registered'][i],start:s.production,day:'2026-12-30'}))}}
    return route.fulfill({json:body})
   })
 

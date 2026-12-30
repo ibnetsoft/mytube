@@ -61,3 +61,43 @@ test('only stock setting can be written, schedule and execution keys are untouch
     assert.match(r.headers.get('Cache-Control'),/no-store/)
     assert.equal((await r.json()).settings.length,4)
 })
+
+test('studio overview accepts only direct owner sessions and only returns display fields',async()=>{
+    const std=load('lib/stdWeb.ts')
+    const overview=load('app/api/std/daily-series/overview/route.ts')
+    const target='https://test.invalid/api/std/daily-series/overview'
+    const saved=std.requireStdUser,from=supabaseAdmin.from
+    let reads=0
+    try{
+        const owner=auth.SUPER_ADMIN_EMAIL
+        std.requireStdUser=async()=>({ok:false,response:new Response(null,{status:401})})
+        assert.equal((await overview.GET(new Request(target))).status,401)
+        const session=(authenticatedEmail,email=authenticatedEmail)=>{
+            std.requireStdUser=async()=>({ok:true,requester:{authenticatedEmail,email}})
+        }
+        const items=Object.keys(names).map(id=>({id,day:'2026-12-30',start:'21:00',status:'registered',until:124,ready:['secret']}))
+        supabaseAdmin.from=table=>({
+            select(fields){assert.equal(table,'global_settings');assert.equal(fields,'value');return this},
+            eq(key,value){assert.equal(key,'key');assert.equal(value,pc.snapshotKey);return this},
+            abortSignal(){return this},
+            maybeSingle(){reads++;return {data:{value:JSON.stringify({at:900,free:3,minimum:2,items})}}}
+        })
+        for(const identity of [['other@example.test'],[owner,'other@example.test'],['other@example.test',owner]]){
+            session(...identity)
+            assert.equal((await overview.GET(new Request(target))).status,403)
+        }
+        session(owner)
+        assert.equal((await overview.GET(new Request(target+'?impersonate='+owner))).status,403)
+        assert.equal((await overview.GET(new Request(target,{headers:{'x-impersonate-email':owner}}))).status,403)
+        assert.equal(reads,0)
+        const result=await overview.GET(new Request(target))
+        assert.equal(result.status,200)
+        assert.match(result.headers.get('cache-control'),/no-store/)
+        const {snapshot}=await result.json()
+        assert.equal(snapshot.items.length,7)
+        assert.deepEqual(Object.keys(snapshot).sort(),['at','items'])
+        assert.deepEqual(Object.keys(snapshot.items[0]).sort(),['day','id','start','status'])
+        assert.equal(reads,1)
+        assert.equal(overview.PUT,undefined)
+    }finally{std.requireStdUser=saved;supabaseAdmin.from=from}
+})
