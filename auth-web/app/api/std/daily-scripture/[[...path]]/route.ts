@@ -12,6 +12,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{
     if(req.method==='GET'&&path==='state')return Response.json(await service.state(p),{headers})
     if(req.method==='POST'&&path==='configure')return Response.json(await service.configure(p,body),{headers})
     if(req.method==='POST'&&path==='preview')return Response.json(await service.preview(p,body),{headers})
+    if(req.method==='POST'&&path==='publish-now')return Response.json(await service.publishNow(p,body),{headers})
     if(req.method==='POST'&&path==='process')return Response.json(await service.process(p,body.id),{headers})
     if(req.method==='GET'&&path==='file'){const f=await service.file(p,url.searchParams.get('id')||'',url.searchParams.get('kind')||'');return new Response(new Uint8Array(f.data),{headers:{...headers,'Content-Type':f.mime,'Content-Length':String(f.data.length),'Content-Disposition':`inline; filename="${f.name}"`}})}
     return Response.json({error:'말씀 경로를 확인하세요.'},{status:404,headers})

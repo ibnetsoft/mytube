@@ -50,6 +50,20 @@ The result is read back into `air_scripture_transition_v1:<owner-hash>`; it incl
 settings, next slot, verified identity, preview status and owner-bound file metadata.
 No Codex or cloud duplicate recurring automation is created.
 
+## Explicit immediate public publication
+
+An authenticated owner can separately confirm `publish-now` for today's completed
+preview, pinned to profile/preview/account/app revisions and the fixed actual
+YouTube identity. The preview remains non-publishing. A distinct `public_now` job
+reuses its immutable files and the canonical daily publication identity, so an
+immediate publication satisfies today's later scheduled slot without duplication.
+The usual cancellation fences, leases, resumable upload and remote readback apply.
+An explicitly authorized privileged producer can submit the same action using
+`air_scripture_public_now_queue_v1:<owner-hash>:<day>` with a profile UUID and
+reviewed preview/profile revisions. The existing cron resolves that owner and
+verifies the actual channel before admission. The result receipt contains public
+job status, verified provider fields and saved settings, never access tokens.
+
 ## Verification
 
 Functional checks: daily-scripture, English/Korean fortune, social publishing and

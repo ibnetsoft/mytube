@@ -51,14 +51,16 @@ export async function runEnglishFortunes(){
     return{processed,failures}
 }
 export async function runDailyScripture(){
+    const publications=await queue('air_scripture_public_now_queue_v1:',1)
+    const publication=publications.length?await(await import('./dailyScripturePublication')).processScripturePublications(publications):{processed:[]}
     const transitions=await queue('air_scripture_transition_queue_v1:',1)
     const transition=transitions.length?await(await import('./dailyScriptureTransition')).processScriptureTransitions(transitions):{processed:[]}
     const now=Date.now(),prefix='air_scripture_schedule_v1:',bucket=String(Math.floor(now/60000)).padStart(12,'0'),r=await db.from('global_settings').select('key,value,updated_at').like('key',prefix+'%').lte('key',prefix+bucket+':~').order('key').limit(3).abortSignal(AbortSignal.timeout(10000))
     if(r.error)throw Error('말씀 예약 조회 실패')
     const schedules=r.data||[],pointers=schedules.length?undefined:await queue('air_scripture_queue_v1:',3)
-    if(!schedules.length&&!pointers?.length)return{transition,processed:[]}
+    if(!schedules.length&&!pointers?.length)return{transition,publication,processed:[]}
     const {DailyScriptureService}=await import('./dailyScriptureService'),{processDailyFortunes}=await import('./dailyFortuneService')
-    return{transition,...await processDailyFortunes(new DailyScriptureService(),{now,schedules,queue:pointers})}
+    return{transition,publication,...await processDailyFortunes(new DailyScriptureService(),{now,schedules,queue:pointers})}
 }
 export async function runSocialPublishing(){
     const events=await queue('air_social_event_v1:',3)
