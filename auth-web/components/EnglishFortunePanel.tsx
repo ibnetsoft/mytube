@@ -19,12 +19,13 @@ export default function EnglishFortunePanel({headers}:{headers:Record<string,str
             <p className="text-sm">{connected?`${account.name} · ${account.username} · ${account.id}`:'영어 운세용 유튜브 채널 연결이 필요합니다.'}</p>
             {diagnostics?.oauth_requests?.[0]&&<p className="text-xs text-slate-400">최근 연결 요청: {diagnostics.oauth_requests[0].requested_at} · 유효기한: {diagnostics.oauth_requests[0].expires_at} · 사용: {diagnostics.oauth_requests[0].used?'예':'아니요'} · {diagnostics.oauth_requests[0].expired?'유효기간 경과':'유효기간 내'}{diagnostics.oauth_result?` · 콜백: ${diagnostics.oauth_result.reason} (${diagnostics.oauth_result.at})`:''}</p>}
             <div className="flex flex-wrap gap-3"><button type="button" className={button} disabled={busy||!connection} onClick={()=>void run(async()=>{const r=await api('oauth/start',{handle,expected_app_revision:connection.app?.revision||0});window.location.assign(r.url)})}>{connected?'영어 운세 채널 다시 연결':'영어 운세 유튜브 채널 연결'}</button><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await refresh();setVersion(v=>v+1)})}>연결 상태 새로고침</button></div>
-            {connected&&<button type="button" className={button} disabled={busy||account.username?.toLowerCase()!==handle.toLowerCase()} onClick={()=>void run(async()=>{
+            {connected&&!diagnostics?.retired&&<button type="button" className={button} disabled={busy||account.username?.toLowerCase()!==handle.toLowerCase()} onClick={()=>void run(async()=>{
                 const completed:string[]=[]
                 for(const which of ENGLISH_EDITIONS){const current=await api('state',undefined,which),a=current.channels.find((c:any)=>c.id==='youtube')?.account;if(!a?.app_current||a.id!==account.id||a.username.toLowerCase()!==handle.toLowerCase())throw Error('영어 운세 연결이 바뀌었습니다. 다시 확인하세요.');await api('configure',{expected_revision:current.revision,settings:{...englishDefaults(which),enabled:true,channels:['youtube']},expected_channel_id:a.id,expected_handle:a.username,expected_account_revision:a.revision},which);completed.push(which);setMessage(completed.map(v=>v==='tarot_en'?'타로':'별자리').join(' · ')+' 매일 20:00 한국 시간 공개 예약 저장 완료')}
                 setVersion(v=>v+1)
             })}>두 영상 매일 20:00 공개 예약 시작</button>}
         </div>
+        {diagnostics?.retired&&<p className="rounded-xl border border-amber-300/30 p-4 text-sm">사용자 요청으로 타로·별자리 자동 제작과 업로드를 중지했습니다. 영어 말씀 · 매일 게시에서 새 예약을 확인하세요.</p>}
         <div className="flex gap-3"><button type="button" className={button} onClick={()=>setEdition('tarot_en')}>Tarot · 타로</button><button type="button" className={button} onClick={()=>setEdition('horoscope_en')}>Horoscope · 별자리</button></div>
         <DailyFortunePanel key={edition+':'+version} edition={edition} headers={headers}/>
     </section>

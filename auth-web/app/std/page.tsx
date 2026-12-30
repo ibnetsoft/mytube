@@ -84,6 +84,7 @@ import SocialPublishingPanel from '@/components/SocialPublishingPanel'
 import DailySeriesAdmin from '@/components/DailySeriesAdmin'
 import DailyFortunePanel from '@/components/DailyFortunePanel'
 import EnglishFortunePanel from '@/components/EnglishFortunePanel'
+import DailyScripturePanel from '@/components/DailyScripturePanel'
 import Ali1688ConnectionPanel from '@/components/Ali1688ConnectionPanel'
 import AliexpressConnectionPanel from '@/components/AliexpressConnectionPanel'
 import SocialPublishNotifications from '@/components/SocialPublishNotifications'
@@ -1424,7 +1425,7 @@ export default function StdPortalPage() {
     const renderedVideoUrl = latestPlayableRender?.url || ''
     const { progress: renderProgress, logs: renderLogList } = stdRenderDisplay(renderVersions)
 
-    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'daily_series' | 'fortune' | 'english_fortune' | 'suppliers' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='daily_series'?'daily_series':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='english_fortune'?'english_fortune':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='fortune'?'fortune':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='suppliers'?'suppliers':typeof window!=='undefined'&&(new URLSearchParams(window.location.search).has('social_oauth')||new URLSearchParams(window.location.search).get('settings_tab')==='publishing')?'publishing':'basic')
+    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'daily_series' | 'fortune' | 'scripture' | 'english_fortune' | 'suppliers' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='scripture'?'scripture':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='daily_series'?'daily_series':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='english_fortune'?'english_fortune':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='fortune'?'fortune':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='suppliers'?'suppliers':typeof window!=='undefined'&&(new URLSearchParams(window.location.search).has('social_oauth')||new URLSearchParams(window.location.search).get('settings_tab')==='publishing')?'publishing':'basic')
     const [settingName, setSettingName] = useState('김호')
     const [settingNationality, setSettingNationality] = useState('대한민국')
     const [settingPhone, setSettingPhone] = useState('010-0000-0000')
@@ -14139,7 +14140,7 @@ export default function StdPortalPage() {
                                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                                     <span>{ui("⚙️ 세팅")}</span>
                                 </h2>
-                                {settingsSubTab === 'daily_series' || settingsSubTab === 'publishing' || settingsSubTab === 'fortune' || settingsSubTab === 'english_fortune' || settingsSubTab === 'suppliers' ? <span className="text-xs text-gray-400">각 설정 화면에서 저장하세요.</span> : <div className="flex items-center gap-2">
+                                {settingsSubTab === 'daily_series' || settingsSubTab === 'publishing' || settingsSubTab === 'fortune' || settingsSubTab === 'scripture' || settingsSubTab === 'english_fortune' || settingsSubTab === 'suppliers' ? <span className="text-xs text-gray-400">각 설정 화면에서 저장하세요.</span> : <div className="flex items-center gap-2">
                                     <label className="flex items-center gap-1.5 text-xs text-gray-400 bg-[#202632] px-2.5 py-1.5 rounded-lg border border-white/5 cursor-pointer">
                                         <input type="checkbox" defaultChecked className="rounded bg-black border-gray-600 w-3.5 h-3.5" />
                                         <span>{ui("새로고침")}</span>
@@ -14161,6 +14162,7 @@ export default function StdPortalPage() {
                                         { id: 'basic', label: ui("■■ 기본 설정") },
                                         ...(!isImpersonating ? [{ id: 'daily_series', label: '자동 제작 예약' }] : []),
                                         { id: 'fortune', label: '띠별 운세 · 매일 게시' },
+                                        { id: 'scripture', label: '영어 말씀 · 매일 게시' },
                                         { id: 'english_fortune', label: '영어 타로·별자리' },
                                         { id: 'publishing', label: '채널 · 자동 게시' },
                                         { id: 'suppliers', label: '상품 수집 · 공급처' },
@@ -14484,6 +14486,7 @@ export default function StdPortalPage() {
                                 {settingsSubTab === 'publishing' && <SocialPublishingPanel headers={authedJsonHeaders} projectId={selectedProject?.project?.id}/>}
                                 {settingsSubTab === 'daily_series' && !isImpersonating && <DailySeriesAdmin key={user.email} endpoint="/api/std/daily-series" headers={authedJsonHeaders} editable/>}
                                 {settingsSubTab === 'fortune' && <DailyFortunePanel key={`fortune-${user?.email||''}`} headers={authedJsonHeaders}/>}
+                                {settingsSubTab === 'scripture' && <DailyScripturePanel key={`daily-scripture-${user?.email||''}`} headers={authedJsonHeaders}/>}
                                 {settingsSubTab === 'english_fortune' && <EnglishFortunePanel key={`english-fortune-${user?.email||''}`} headers={authedJsonHeaders}/>}
                                 {settingsSubTab === 'suppliers' && <div className="space-y-8"><AliexpressConnectionPanel headers={authedJsonHeaders}/><Ali1688ConnectionPanel headers={authedJsonHeaders}/></div>}
 

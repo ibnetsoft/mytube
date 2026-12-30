@@ -52,6 +52,7 @@ export class DailyFortuneService {
     owner(p:Principal){if(p.external||!p.owner)throw new SocialError('AIR에 로그인한 내 계정으로 이용하세요.',403);return p.owner.toLowerCase()}
     buildContent(day:string,owner:string,previous:string[]){return fortuneContent(day,fortuneHash(owner),previous)}
     publicationTitle(v:FortuneJob){return `${v.day} 오늘의 띠별 운세`}
+    publicationCaption(v:FortuneJob){return v.settings.caption.replaceAll('{date}',v.day)}
     immediateAuthorized(v:FortuneJob){return v.kind==='private_test'&&v.settings.privacy==='private'&&v.settings.channels.length===1&&v.settings.channels[0]==='youtube'}
     async profile(owner:string):Promise<Profile>{const r=await this.store.get(socialKey(owner,'fortunesettings'));return r?this.store.unpack(r):{revision:0,settings:fortuneDefaults(),enabled_since:0,accounts:{}}}
     async state(p:Principal){
@@ -150,7 +151,7 @@ export class DailyFortuneService {
             const mediaJob=v.source_job_id||id
             await this.media.verify(owner,mediaJob,file)
             let readOnly=false;try{await this.fence(v,channel)}catch{readOnly=true}
-            const title=this.publicationTitle(v),caption=v.settings.caption.replaceAll('{date}',v.day)
+            const title=this.publicationTitle(v),caption=this.publicationCaption(v)
             const settings={...socialDefaults(channel),enabled:true,rights_confirmed:true,promotion:'none' as const,disclosure:'',privacy:v.settings.privacy,made_for_kids:false,synthetic_media:true}
             const source={project_id:id,asset_id:file.sha256,sha256:file.sha256,title,product_name:'',product_url:'',width:1080,height:1920,duration:v.files!.duration,size:file.size,bucket:file.bucket,path:file.path,generation:file.generation,images:[]}
             const input:SocialPost={channel,settings,source,content:{title,body:caption,caption},remote:post.remote,read_only:readOnly}

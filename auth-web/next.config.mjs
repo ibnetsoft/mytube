@@ -40,6 +40,7 @@ const nextConfig = {
             '/api/cron/web-series': ['./public/fonts/NotoSansJP-Bold.woff','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg','./node_modules/ffmpeg-static/ffmpeg.exe'],
             '/api/cron/daily-fortune': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/daily-fortune/*': ['./assets/daily-fortune/*','./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
+            '/api/std/daily-scripture/*': ['./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/std/daily-english-fortune/*': ['./public/fonts/NotoSansKR-Bold.ttf','./node_modules/ffmpeg-static/ffmpeg'],
             '/api/cron/*': ['./public/fonts/NotoSansKR-Bold.ttf','./lib/travel-original.mp3'],
             '/api/std/ai-chat/*': ['./public/fonts/NotoSansKR-Bold.ttf','./lib/travel-original.mp3'],
