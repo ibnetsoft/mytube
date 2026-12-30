@@ -118,5 +118,25 @@ class TestCenter(unittest.TestCase):
             self.assertEqual(1,self.db.execute('SELECT count(*) FROM runs').fetchone()[0])
 
 
+class DisplaySchedule(unittest.TestCase):
+    def test_external_hours_do_not_change_maintenance_guards(self):
+        now = datetime(2026,12,30,12,0,tzinfo=api.KST)
+        for status,rule,expected in [('ACTIVE','1,9,17,19','external'),('PAUSED','1,9,17,19','off'),('ACTIVE','24,25','unknown')]:
+            fixture = f'status="{status}"\nrrule="FREQ=DAILY;BYHOUR={rule};BYMINUTE=50;BYSECOND=0"'
+            with patch.object(Path,'read_text',return_value=fixture), patch.object(Path,'is_file',return_value=False):
+                before = list(center.external_rows(api,now))
+                view = list(center.external_rows(api,now,display=True))
+                self.assertEqual(before,list(center.external_rows(api,now)))
+                for row in before:
+                    self.assertEqual('unknown',row['status'])
+                    self.assertNotIn('starts',row)
+                for row in view:
+                    self.assertEqual(expected,row['status'])
+                    if expected != 'unknown':
+                        self.assertEqual(['01:50','09:50','17:50','19:50'],row['starts'])
+                    else:
+                        self.assertNotIn('starts',row)
+
+
 if __name__=='__main__':
     unittest.main()

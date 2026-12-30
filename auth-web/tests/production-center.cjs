@@ -14,6 +14,11 @@ test('snapshot preserves the seven distinct series and drops unrecognized fields
     const raw=()=>JSON.stringify({at:1000,minimum:15,free:2,items})
     assert.equal(pc.parseSnapshot(raw()).items.length,7)
     assert(!JSON.stringify(pc.parseSnapshot(raw())).includes('secret'))
+    items[0].external=true
+    items[0].starts=['01:50','09:50','17:50','19:50']
+    assert.deepEqual(pc.parseSnapshot(raw()).items[0].starts,items[0].starts)
+    items[0].starts=['01:50','25:60']
+    assert.equal(pc.parseSnapshot(raw()).items[0].starts,undefined)
     items[0].status='bad'
     assert.equal(pc.parseSnapshot(raw()),null)
     items.pop()

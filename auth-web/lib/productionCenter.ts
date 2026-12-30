@@ -72,7 +72,9 @@ export function parseSnapshot(raw?:string):Snapshot|null {
         const items=s.items.map(i=>{
             if(!Object.hasOwn(labels,i.status) || !/^\d\d:\d\d$/.test(i.start) ||
                 !/^\d{4}-\d\d-\d\d$/.test(i.day) || (i.publish && !Number.isFinite(Date.parse(i.publish)))) throw Error()
-            return {id:i.id,day:i.day,start:i.start,publish:i.publish,status:i.status,
+            const starts=i.external && Array.isArray(i.starts) && i.starts.length>1 && i.starts.length<=24 &&
+                i.starts.every(t=>typeof t==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t)) ? i.starts : undefined
+            return {id:i.id,day:i.day,start:i.start,starts,publish:i.publish,status:i.status,
                 previous:i.previous||null,ready:(i.ready||[]).slice(0,3),until:i.until||null,external:!!i.external}
         })
         return {at:s.at,free:s.free,minimum:s.minimum,items,drive:parseDrive(s.drive),uploads:parseUploads(s.uploads)}

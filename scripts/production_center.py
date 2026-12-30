@@ -154,9 +154,10 @@ def state(api, c, s, row, now):
     return 'waiting' if late < 0 else 'due' if late <= 7200 else 'review'
 
 
-def external_rows(api, now):
+def external_rows(api, now, *, display=False):
     for series,(uid,start,publish) in EXTERNAL.items():
         status = 'external'
+        times = []
         try:
             doc = tomllib.loads((Path.home()/'.codex/automations'/uid/'automation.toml').read_text(encoding='utf-8-sig'))
             if doc['status'] != 'ACTIVE':
@@ -164,8 +165,16 @@ def external_rows(api, now):
             parts = dict(pair.split('=',1) for pair in doc['rrule'].removeprefix('RRULE:').split(';'))
             if parts['FREQ'] != 'DAILY':
                 raise ValueError()
-            start = f"{int(parts['BYHOUR']):02}:{int(parts['BYMINUTE']):02}"
-        except (KeyError,ValueError,OSError):
+            # The maintenance guards must keep treating multi-slot schedules as busy.
+            # Expand them only in the read-only view sent to the web dashboard.
+            hours = parts['BYHOUR'].split(',') if display else [parts['BYHOUR']]
+            minute = int(parts['BYMINUTE'])
+            slots = sorted(set(int(h) for h in hours))
+            if not (0 <= slots[0] <= slots[-1] <= 23 and 0 <= minute < 60):
+                raise ValueError()
+            times = [f'{h:02}:{minute:02}' for h in slots]
+            start = times[0]
+        except (KeyError,ValueError,OSError,TypeError,AttributeError):
             status = 'unknown'
         day = now.date()
         if series == 'travel':
@@ -173,7 +182,8 @@ def external_rows(api, now):
             if status == 'external' and (api.HOME.parents[1]/'Productions/GyeolsimTravel-Daily/history'/f'{day}.json').is_file():
                 status = 'record'
         yield dict(id=series,day=str(day),start=start,status=status,
-                   publish=f'{day}T{publish}:00+09:00' if publish else None, external=True)
+                   publish=f'{day}T{publish}:00+09:00' if publish else None, external=True,
+                   **({'starts': times} if display and len(times) > 1 else {}))
 
 
 def snapshot(api, configs, now):
@@ -222,6 +232,9 @@ def push(api, configs, now):
         payload['uploads'] = upload_cleanup.tick(api,payload['items'],now)
     except Exception as exc:
         print('업로드 파일 정리 보류:',type(exc).__name__,file=sys.stderr)
+    # Keep this after drive_guard and upload_cleanup. No scheduling decisions use it.
+    displayed = {row['id']: row for row in external_rows(api, now, display=True)}
+    payload['items'] = [displayed.get(row['id'], row) for row in payload['items']]
     api.remote('POST',params={'on_conflict':'key'},json={
         'key':PREFIX+'snapshot','value':json.dumps(payload,separators=(',',':')),
         'updated_at':now.isoformat()})

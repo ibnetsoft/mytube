@@ -118,7 +118,7 @@ export default function ProductionCenter({request,schedules}:{request:typeof fet
                 </select></div>
             <div className="divide-y divide-white/10">
                 {queue.filter(visible).map(i=><article className="grid grid-cols-2 items-center gap-3 py-4 md:grid-cols-[1fr_2fr_1fr_1.5fr]" key={i.id}>
-                    <span className="tabular-nums text-slate-300">{i.day.slice(5)} <b className="text-white">{i.start}</b></span>
+                    <span className="tabular-nums text-slate-300">{i.day.slice(5)} <b className="text-white">{i.starts?.join(' / ')||i.start}</b></span>
                     <strong>{names[i.id]}</strong>
                     <div><Badge status={i.status}/></div>
                     <div className="text-xs text-slate-300">{i.publish?(i.status==='registered'?'예약 기록 ':'공개 목표 ')+stamp(i.publish):i.status==='off'?'—':i.status==='registered'?'등록 기록 있음':'검수 후 공개'}</div>

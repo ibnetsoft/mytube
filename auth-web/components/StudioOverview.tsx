@@ -81,7 +81,7 @@ export default function StudioOverview({headers,go,work,delegated,projects,open,
         {pc&&<p>제작 PC 기록 · {stamp(pc.at)}</p>}
         {entries.slice().sort((a,b)=>a.start.localeCompare(b.start)).map(i=><div className={ui.row} key={i.id}>
             {covers.get(i.id)?<img alt="" src={covers.get(i.id)}/>:<i><CalendarDays size={19}/></i>}
-            <span><b>{chat?.series.find(s=>s.id===i.id)?.name||names[i.id]}</b><small>{i.day.slice(5).replace('-','월 ')}일 · {i.start} {i.publish?(i.status==='registered'?' · 예약 기록 ':' · 공개 목표 ')+stamp(Date.parse(i.publish)):''}</small></span>
+            <span><b>{chat?.series.find(s=>s.id===i.id)?.name||names[i.id]}</b><small>{i.day.slice(5).replace('-','월 ')}일 · {i.starts?.join(' / ')||i.start} {i.publish?(i.status==='registered'?' · 예약 기록 ':' · 공개 목표 ')+stamp(Date.parse(i.publish)):''}</small></span>
             <em data-tone={important.includes(i.status)?'warn':i.status==='registered'?'ok':i.status==='working'?'live':''}>{labels[i.status]}</em>
         </div>)}
         {jobs.length>0&&<p>최근 웹 제작 회차</p>}

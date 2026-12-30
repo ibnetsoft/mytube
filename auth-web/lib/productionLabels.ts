@@ -8,7 +8,7 @@ export const labels = {
     unknown:'연결 확인', external:'별도 예약', record:'기록 있음'
 }
 export type Phase = keyof typeof labels
-export type Entry = {id:string, day:string, start:string, publish:string|null, status:Phase,
+export type Entry = {id:string, day:string, start:string, starts?:string[], publish:string|null, status:Phase,
     previous?:string|null, ready?:string[], until?:number|null, external?:boolean}
 export type Cleanup = {scanned:number,eligible:number,removed:number,count:number,skipped:number,partial:boolean}
 export type DriveStatus = {
