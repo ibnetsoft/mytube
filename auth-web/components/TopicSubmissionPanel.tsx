@@ -37,7 +37,7 @@ const imageStyles = [
 
 type Item = { id: string; title: string; status: string; review_note: string; created_at: string; job_status: string | null; ae_scene_delivery: 'gcs'; content_type?: 'shopping_shorts'; product_url?: string; job_stage?: string | null; job_error?: string | null }
 const statuses: Record<string, string> = { pending: '승인 대기', approved: '승인됨', rejected: '반려', queued: '실행 대기', running: '대본 작성 중', failed: '작성 실패', interrupted: '작업 중단', awaiting_approval: '대본 검토 대기', approved_pending_repair: '대본 승인됨', completed: '대본 작업 완료' }
-export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = false, onWorkspace }: { onWorkspace?:()=>void; tools?:boolean; headers: Record<string, string>; locale?: string }) {
+export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = false, onWorkspace, onCatalog }: { onCatalog?:()=>void; onWorkspace?:()=>void; tools?:boolean; headers: Record<string, string>; locale?: string }) {
     const ui = (text: string) => topicUiText(locale, text)
     const [items, setItems] = useState<Item[]>([])
     const [categories, setCategories] = useState<{ id: number; name: string }[]>([])
@@ -50,6 +50,8 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
     const [selectedCategory, setSelectedCategory] = useState<VideoCategory | null>(null)
     const [selection,setSelection] = useState<CategorySelection | undefined>()
     const [catalogError, setCatalogError] = useState('')
+    const [catalogPending,setCatalogPending]=useState(true)
+    const [catalogAttempt,setCatalogAttempt]=useState(0)
     const catalogHeaders = JSON.stringify(headers)
     useEffect(() => {
         const controller = new AbortController()
@@ -67,9 +69,13 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
                 if(c) chooseCategory(c)
             } else if(requested==='news_longform'||requested==='political_shorts'){setVideoMode(requested);setShowSettings(true)}
         }
-        loadCatalog().catch(() => { if (!controller.signal.aborted) setCatalogError('추가 카테고리를 불러오지 못했습니다. 페이지를 새로 고쳐 주세요.') })
+        setCatalogPending(true)
+        setCatalogError('')
+        loadCatalog().catch(() => {
+            if (!controller.signal.aborted) setCatalogError('추가 카테고리와 예약 상태를 확인하지 못했습니다. 기본 카테고리만 표시합니다.')
+        }).finally(()=>{if(!controller.signal.aborted)setCatalogPending(false)})
         return () => controller.abort()
-    }, [catalogHeaders])
+    }, [catalogHeaders,catalogAttempt])
     const webtoon = selectedCategory?.format === 'longform' && ['롱폼웹툰','무협 웹툰'].includes(selectedCategory.name)
     function chooseCategory(category: VideoCategory) {
         setSelection(category.form ? { name:category.name,format:category.format,revision:category.revision,style:category.form.styles[0],length:category.form.lengths[0],answers:category.form.fields.map(()=>'') } : undefined)
@@ -135,11 +141,11 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
         } catch (e) { setImages([]); setError(e instanceof Error ? e.message : '이미지 읽기 실패') }
         finally { setReading(false) }
     }
-    if(!showSettings) return <VideoCatalog items={catalog} choose={chooseCategory} error={catalogError} notice={notice}/>
+    if(!showSettings) return <VideoCatalog pending={catalogPending} retry={()=>setCatalogAttempt(v=>v+1)} items={catalogError?defaultVideoCategories:catalog} choose={chooseCategory} error={catalogError} notice={notice}/>
     const review = selectedCategory && workflow(selectedCategory)==='review'
     const japanese=selectedCategory?.name==='일본 중장년 반전극'
     return <section lang={locale} className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-8 select-text">
-        <button type="button" className="text-sm text-teal-200" onClick={()=>{setShowSettings(false);setSelectedCategory(null);setSelection(undefined)}}>← 카테고리 목록</button>
+        <button type="button" className="text-sm text-teal-200" onClick={()=>{if(onCatalog)return onCatalog();setShowSettings(false);setSelectedCategory(null);setSelection(undefined)}}>← 카테고리 목록</button>
         <div><h1 className="text-2xl font-semibold">{selectedCategory?selectedCategory.name:videoMode==='travel_longform'?'여행롱폼':news?'뉴스 URL 롱폼':political?'정치 뉴스 쇼츠':foreign?'해외 영상 쇼츠 재편집':ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{videoMode==='travel_longform'?'숙소 주소 하나로 주변을 여행하고 하루를 마무리하는 브이로그를 만듭니다.':review?'작품 제목으로 한국어 리뷰 영상을 완성하거나 직접 편집하세요.':news?'뉴스 기사 URL로 가로형 롱폼 영상을 자동 제작합니다.':political?'공식 자료와 허용된 공공영상·자체 그래픽으로 정치 뉴스 쇼츠를 제작합니다.':foreign?'채널·영상 URL과 출력 언어를 선택해 원본 영상으로 쇼츠를 재편집합니다.':ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-red-300">{ui(error)}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-500/10 p-3 text-emerald-300">{notice}</p>}

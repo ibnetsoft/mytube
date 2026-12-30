@@ -34,16 +34,18 @@ test('missing saved status never borrows completion from an editor or submitted 
 })
 
 const page = fs.readFileSync(path.join(__dirname, '../app/std/page.tsx'), 'utf8')
-const marker = page.indexOf('        if (!topicProjectOpen || !token) return')
+const marker = page.indexOf('        if (!projectListVisible || !token) return')
+assert.ok(marker >= 0)
 const start = page.lastIndexOf('    useEffect(() => {', marker)
-const end = page.indexOf('    useEffect(() => {', marker)
+const end = page.indexOf('    const projectTitleCandidates', marker)
+assert.ok(start >= 0 && end > marker)
 const effect = ts.transpileModule(page.slice(start, end), { compilerOptions: { target: 9 } }).outputText
 const flush = () => new Promise(resolve => setImmediate(resolve))
 function refresh() {
     const events = [], headers = { Authorization: 'Bearer test', 'x-impersonate-email': 'owner@example.test' }
     let respond, cleanup
     const fetch = async (url, options) => { assert.equal(url, '/api/std/projects'); assert.equal(options.headers, headers); assert.equal(options.cache, 'no-store'); return new Promise(resolve => { respond = resolve }) }
-    const context = { useEffect: callback => { cleanup = callback() }, topicProjectOpen: true, token: 'test', authedJsonHeaders: headers, projectsRefreshKey: 0,
+    const context = { useEffect: callback => { cleanup = callback() }, projectListVisible: true, token: 'test', authedJsonHeaders: headers, projectsRefreshKey: 0,
         window: { setTimeout: () => 1, clearTimeout() {} }, AbortController, fetch,
         projectListScopeRef:{current:'owner'},projectListGenerationRef:{current:0},forceProjectListRefreshRef:{current:false},
         fetchSharedProjectList:(url,headers)=>fetch(url,{headers,cache:'no-store'}), acceptProjectList:value=>events.push(['rows',value]), setProjects: value => events.push(['rows', value]), setProjectsRefreshing: value => events.push(['loading', value]), setProjectsLoadError: value => events.push(['error', value]) }

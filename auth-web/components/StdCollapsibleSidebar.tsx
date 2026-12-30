@@ -32,7 +32,7 @@ export default function StdCollapsibleSidebar({ children, locale }: { children: 
 
     return (
         <div className={`relative hidden h-full shrink-0 bg-[#161a22] transition-[width] duration-150 motion-reduce:transition-none md:flex ${collapsed ? 'w-4' : 'w-56'}`}>
-            <aside id={sidebarId} className={`h-full w-56 min-w-0 shrink-0 flex-col border-r border-white/10 bg-[#161a22] ${collapsed ? 'hidden' : 'flex'}`}>
+            <aside id={sidebarId} className={`h-full w-56 min-w-0 shrink-0 flex-col border-r border-white/10 bg-[#152d29] ${collapsed ? 'hidden' : 'flex'}`}>
                 {children}
             </aside>
             <button

@@ -132,7 +132,7 @@ export function StdAiChatProvider({children}:{children:React.ReactNode}) {
         return () => { if(registration.current===source){registration.current=null;setHasFooter(false)} }
     })
     return <ChatController.Provider value={{...control,register}}>{children}
-        {ready&&pathname!=='/std/ai-chat'&&<div className={'fixed bottom-4 right-4 z-[100] rounded-lg bg-slate-950 p-1 shadow-xl'+(pathname==='/std'&&hasFooter?' md:hidden':'')}><StdAiChatButton locale={locale} open={control.open} onClick={control.openChat}/>{control.blocked&&<p role="alert" className="max-w-52 p-2 text-xs text-amber-200">{chatUiText(locale,'팝업을 허용하고 다시 눌러 주세요.')}</p>}</div>}
+        {ready&&pathname!=='/std/ai-chat'&&<div data-floating-studio-chat="" className={'fixed bottom-4 right-4 z-[100] rounded-lg bg-slate-950 p-1 shadow-xl'+(pathname==='/std'&&hasFooter?' md:hidden':'')}><StdAiChatButton locale={locale} open={control.open} onClick={control.openChat}/>{control.blocked&&<p role="alert" className="max-w-52 p-2 text-xs text-amber-200">{chatUiText(locale,'팝업을 허용하고 다시 눌러 주세요.')}</p>}</div>}
     </ChatController.Provider>
 }
 

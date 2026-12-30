@@ -1,4 +1,7 @@
 'use client'
+import {StudioNav,ToolsHome,initialSetting,groups,sectionFor,type Destination,type Setting} from '@/components/StudioFrame'
+import StudioOverview from '@/components/StudioOverview'
+import studio from '@/components/StudioFrame.module.css'
 import { stdRenderDisplay } from '@/lib/stdRenderVersion'
 import { StdSceneAeEditor, StdSceneRendererChoice, useStdSceneAe } from '@/components/StdSceneAeEditor'
 import { mergeSceneDirectionState } from '@/lib/stdSceneDirectionSync'
@@ -1087,8 +1090,8 @@ export default function StdPortalPage() {
     const [topicLengthFilter, setTopicLengthFilter] = useState('')
 
     // 3. 네비게이션: 유저앱 사이드바 및 스텝퍼와 100% 동일
-    type StdNavKey = 'script_worker' | 'travel_longform' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
-    const STD_NAV_KEYS: StdNavKey[] = ['script_worker', 'travel_longform', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
+    type StdNavKey = 'overview' | 'work' | 'tools' | 'script_worker' | 'travel_longform' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
+    const STD_NAV_KEYS: StdNavKey[] = ['overview','work','tools','script_worker', 'travel_longform', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
     const showManualDirection = false
     const normalizeStdNav = (value: string | null | undefined): StdNavKey | null => {
         if (value === 'subtitle_gen' || value === 'subtitle_vrew' || value === 'tts') return showManualDirection ? 'subtitle_vrew' : 'topics'
@@ -1110,22 +1113,40 @@ export default function StdPortalPage() {
         onBusy: setSubtitleNavigationBusy,
     }), [])
     const [currentNav, setCurrentNavRaw] = useState<StdNavKey>(() => {
-        if (typeof window === 'undefined') return 'topic_submissions'
+        if (typeof window === 'undefined') return 'overview'
         const params = new URLSearchParams(window.location.search)
         return (params.has('social_oauth') ? 'settings' : normalizeStdNav(params.get('tab') || params.get('page')))
             || (params.has('projectId') ? normalizeStdNav(localStorage.getItem('std_current_nav')) || 'topics' : null)
-            || 'topic_submissions'
+            || (params.has('video_mode') || params.has('autopilot_job') ? 'topic_submissions' : 'overview')
     })
-    const [catalogTools,setCatalogTools]=useState(false)
+    const [catalogTools,setCatalogTools]=useState(()=>typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('tool')==='manual')
+    const projectListVisible=topicProjectOpen||currentNav==='work'
+    const overviewOpen=currentNav==='overview'||currentNav==='work'
+    const workspaceMain=useRef<HTMLElement>(null)
     const [catalogVisit,setCatalogVisit]=useState(0)
     const catalogOpen=currentNav==='topic_submissions'||currentNav==='travel_shorts'||currentNav==='travel_longform'
-    function visitCatalog(tools:boolean){
-        const url=new URL(window.location.href)
-        url.searchParams.delete('video_mode')
-        url.searchParams.delete('autopilot_job')
-        url.searchParams.set('tab','topic_submissions')
-        window.history.replaceState(null,'',url)
-        setCatalogTools(tools);setCatalogVisit(v=>v+1);setCurrentNav('topic_submissions')
+    const workspaceOpen=catalogOpen||overviewOpen||currentNav==='tools'||currentNav==='settings'
+    function goStudio(to:Destination){
+        if(to==='chat'){openAiChat();return}
+        void guardedNavigation(()=>{
+            const url=new URL(window.location.href)
+            for(const key of ['video_mode','autopilot_job','tool','settings_tab','series','social_oauth'])url.searchParams.delete(key)
+            const sub=to==='schedule'?(isImpersonating?'fortune':'daily_series'):to==='channels'?'publishing':to==='account'?'basic':to==='suppliers'?'suppliers':null
+            if(sub)setSettingsSubTab(sub)
+            if(to==='manual'||to==='create'){
+                setCatalogVisit(v=>v+1)
+                setCatalogTools(to==='manual')
+                if(to==='manual')url.searchParams.set('tool','manual')
+            }
+            const next:StdNavKey=sub?'settings':to==='work'||to==='overview'||to==='tools'||to==='template'?to:
+                to==='worker'?'script_worker':to==='editor'?'topics':'topic_submissions'
+            url.searchParams.set('tab',next)
+            if(sub)url.searchParams.set('settings_tab',sub)
+            window.history.replaceState(null,'',url)
+            setCurrentNavRaw(next)
+            setMobileMenuOpen(false)
+            workspaceMain.current?.scrollTo(0,0)
+        })
     }
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
     const [mobileSubtitlePanelOpen, setMobileSubtitlePanelOpen] = useState(false)
@@ -1425,7 +1446,20 @@ export default function StdPortalPage() {
     const renderedVideoUrl = latestPlayableRender?.url || ''
     const { progress: renderProgress, logs: renderLogList } = stdRenderDisplay(renderVersions)
 
-    const [settingsSubTab, setSettingsSubTab] = useState<'basic' | 'publishing' | 'daily_series' | 'fortune' | 'scripture' | 'english_fortune' | 'suppliers' | 'orgchart' | 'history' | 'withdrawal' | 'support' | 'announcements'>(() => typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='scripture'?'scripture':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='daily_series'?'daily_series':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='english_fortune'?'english_fortune':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='fortune'?'fortune':typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('settings_tab')==='suppliers'?'suppliers':typeof window!=='undefined'&&(new URLSearchParams(window.location.search).has('social_oauth')||new URLSearchParams(window.location.search).get('settings_tab')==='publishing')?'publishing':'basic')
+    const [settingsSubTab, setSettingsSubTab] = useState<Setting>(initialSetting)
+    const settingsGroup=sectionFor(settingsSubTab)
+    const settingTitle={account:'설정',schedule:'자동 제작',channels:'채널 관리',tools:'상품 수집 · 공급처'}[settingsGroup]
+    useEffect(()=>{
+        if(!workspaceOpen)return
+        workspaceMain.current?.scrollTo(0,0)
+        if(currentNav!=='settings')return
+        const url=new URL(window.location.href)
+        url.searchParams.set('settings_tab',settingsSubTab)
+        if(settingsSubTab!=='publishing')url.searchParams.delete('social_oauth')
+        if(settingsSubTab!=='daily_series')url.searchParams.delete('series')
+        window.history.replaceState(null,'',url)
+    },[currentNav,settingsSubTab,workspaceOpen])
+
     const [settingName, setSettingName] = useState('김호')
     const [settingNationality, setSettingNationality] = useState('대한민국')
     const [settingPhone, setSettingPhone] = useState('010-0000-0000')
@@ -1990,7 +2024,7 @@ export default function StdPortalPage() {
     }
 
     useEffect(() => {
-        if (!topicProjectOpen || !token) return
+        if (!projectListVisible || !token) return
         let active = true
         const scope = projectListScopeRef.current
         const generation = projectListGenerationRef.current
@@ -2009,7 +2043,7 @@ export default function StdPortalPage() {
                 if (active) setProjectsRefreshing(false)
             })
         return () => { active = false }
-    }, [topicProjectOpen, token, authedJsonHeaders, projectsRefreshKey])
+    }, [projectListVisible, token, authedJsonHeaders, projectsRefreshKey])
 
     const projectTitleCandidates: any[] = [...(topicProjectOpen ? projects : []), ...(selectedProject?.project ? [selectedProject.project] : [])]
     const missingProjectTitles = [...new Map(projectTitleCandidates.filter(project => project?.id && project?.title)
@@ -2031,7 +2065,11 @@ export default function StdPortalPage() {
         },
     })
 
-    const openProjectList = () => { setProjectsRefreshing(true); setTopicProjectOpen(true) }
+    const openProjectList = () => {
+        if(projectListVisible)refreshProjectList()
+        setProjectsRefreshing(true)
+        setTopicProjectOpen(true)
+    }
     const refreshProjectList = () => {
         forceProjectListRefreshRef.current = true
         projectListGenerationRef.current++
@@ -2041,7 +2079,7 @@ export default function StdPortalPage() {
     useEffect(()=>{const registered=()=>{forceProjectListRefreshRef.current=true;projectListGenerationRef.current++;setProjectsRefreshKey(value=>value+1)};window.addEventListener('std:project-registered',registered);return()=>window.removeEventListener('std:project-registered',registered)},[])
 
     useEffect(() => {
-        if (!topicProjectOpen || !token || projectsRefreshing) return
+        if (!projectListVisible || !token || projectsRefreshing) return
         let lastRefresh = 0
         const refreshVisibleList = () => {
             if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 1000) return
@@ -2056,7 +2094,7 @@ export default function StdPortalPage() {
             window.removeEventListener('focus', refreshVisibleList)
             document.removeEventListener('visibilitychange', refreshVisibleList)
         }
-    }, [topicProjectOpen, token, projectsRefreshing])
+    }, [projectListVisible, token, projectsRefreshing])
 
     const authedUploadHeaders = useMemo<Record<string, string>>(() => {
         const headers: Record<string, string> = {
@@ -5845,6 +5883,10 @@ export default function StdPortalPage() {
         await guardedNavigation(async () => { opened = await openProjectAfterSave(projectId, overrideToken, overrideImpEmail, forceRefresh) })
         return opened
     }
+    async function selectListedProject(id:string){
+        setTopicProjectOpen(false)
+        if(await openProject(id) && workspaceOpen)setCurrentNav('topics')
+    }
     const openProjectAfterSave = async (projectId: string, overrideToken?: string, overrideImpEmail?: string, forceRefresh = false): Promise<SelectedProjectPayload | null> => {
         const requestedProjectId = String(projectId || '').trim()
         if (!requestedProjectId) return null
@@ -9228,7 +9270,7 @@ export default function StdPortalPage() {
                     onClick={() => setTopicProjectOpen(false)}
                 >
                     <div
-                        className="bg-[#161a22] border border-white/10 rounded-2xl w-full max-w-7xl max-h-[92dvh] sm:max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+                        className={studio.projectDialog+" bg-[#161a22] border border-white/10 rounded-2xl w-full max-w-7xl max-h-[92dvh] sm:max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"}
                         onClick={e => e.stopPropagation()}
                     >
                         {/* 팝업 헤더 */}
@@ -9322,7 +9364,7 @@ export default function StdPortalPage() {
                                         <article key={p.id} className="rounded-xl border border-gray-700 bg-[#1c2027] p-3">
                                             <div className="flex items-start gap-3">
                                                 <input type="checkbox" aria-label={`${p.title} 선택`} disabled={deletingProjects} checked={checkedProjectIds.includes(String(p.id))} onChange={e => setCheckedProjectIds(prev => e.target.checked ? [...prev, String(p.id)] : prev.filter(id => id !== String(p.id)))} className="mt-1 h-5 w-5 shrink-0 rounded bg-[#14181f] border-gray-600" />
-                                                <button type="button" onClick={() => { openProject(p.id); setTopicProjectOpen(false) }} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                                                <button type="button" onClick={() => { void selectListedProject(p.id) }} className="flex min-w-0 flex-1 items-start gap-3 text-left">
                                                     <span className="relative flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#14181f] text-gray-600">
                                                         <ImageIcon className="h-5 w-5" />
                                                         {thumbnail && <img key={thumbnailCandidates.join('|')} src={thumbnail} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" onError={event => advanceProjectListThumbnail(event.currentTarget, thumbnailCandidates)} />}
@@ -9390,8 +9432,7 @@ export default function StdPortalPage() {
                                                 <tr
                                                     key={p.id || idx}
                                                     onClick={() => {
-                                                        openProject(p.id)
-                                                        setTopicProjectOpen(false)
+                                                        void selectListedProject(p.id)
                                                     }}
                                                     className={`transition cursor-pointer group ${
                                                         isRenderSuccessHighlighted
@@ -9596,7 +9637,7 @@ export default function StdPortalPage() {
                 </div>
             )}
             {/* 모바일 상단 네비게이션 헤더 (md 미만 모바일 전용) */}
-            <div className={`${catalogOpen?'hidden':'md:hidden flex'} items-center justify-between px-3 py-2 bg-[#161a22] border-b border-white/10 shrink-0 z-30 shadow-md`}>
+            <div className={`${workspaceOpen?'hidden':'md:hidden flex'} items-center justify-between px-3 py-2 bg-[#161a22] border-b border-white/10 shrink-0 z-30 shadow-md`}>
                 <div className="flex items-center gap-2 min-w-0">
                     <button
                         type="button"
@@ -9725,6 +9766,7 @@ export default function StdPortalPage() {
 
                             {sidebarProgress}
                     <nav className="std-sidebar-hidden-scrollbar flex-1 px-2 py-1 space-y-0 overflow-y-auto text-xs">
+                        <button className={studio.back} onClick={()=>goStudio('overview')}>← 대시보드</button>
                                 {[
                                     ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
                             { id: 'topic_submissions', label: currentLocale==='ko'?'새 영상':t('nav_topic_submissions') },
@@ -9740,7 +9782,7 @@ export default function StdPortalPage() {
                                         <button
                                             key={item.id}
                                             onClick={() => {
-                                                setCurrentNav(item.id as any)
+                                                item.id==='settings'?goStudio('account'):item.id==='topic_submissions'?goStudio('create'):setCurrentNav(item.id as any)
                                                 setMobileMenuOpen(false)
                                             }}
                                             className={`w-full flex items-center justify-between px-3 py-1 rounded text-left transition-all font-medium ${
@@ -9767,15 +9809,9 @@ export default function StdPortalPage() {
                 )}
 
                 {/* 데스크톱 좌측 고정 사이드바 (md 이상에서만 표시) */}
-                {catalogOpen ? <aside aria-label="제작 공간" className="fixed bottom-0 left-0 right-0 z-30 flex shrink-0 items-center justify-around bg-[#152d29] px-2 py-2 text-[#ebf3e9] md:static md:w-[207px] md:flex-col md:items-stretch md:justify-start md:px-4 md:py-7">
-                    <b className="mb-12 hidden items-center gap-2 px-2 text-2xl tracking-tight md:flex"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#dbf685] text-sm text-[#17382d]">▶</span>AIR Studio</b>
-                    {([{label:'새 영상',icon:'＋',click:()=>visitCatalog(false),active:!catalogTools},
-                       {label:'내 작업',icon:'▤',click:openProjectList},
-                       {label:'AI 채팅',icon:'◌',click:()=>openAiChat()},
-                       {label:'제작 도구',icon:'☷',click:()=>visitCatalog(true),active:catalogTools}]).map(item=>
-                        <button key={item.label} type="button" onClick={item.click} className={`flex flex-col items-center gap-1 rounded-lg px-3 py-2 text-xs md:mb-1 md:flex-row md:gap-3 md:py-3 md:text-sm ${item.active?'bg-[#dbed9a] font-bold text-[#18342b]':'hover:bg-white/10'} ${item.label==='제작 도구'?'md:mt-auto':''}`}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
-                    <button onClick={()=>setCurrentNav('settings')} className="hidden px-4 pt-3 text-left text-xs text-[#c5d4cb] md:block">계정 설정</button>
-                </aside> : <StdCollapsibleSidebar locale={currentLocale}>
+                {workspaceOpen ? <StudioNav go={goStudio} account={sidebarAccount}
+                    active={currentNav==='settings'?settingsGroup:currentNav==='overview'||currentNav==='work'?currentNav:
+                        currentNav==='tools'||catalogTools?'tools':'create'}/> : <StdCollapsibleSidebar locale={currentLocale}>
                     <div className="p-3 border-b border-white/10">{sidebarAccount}</div>
                     <div className="p-3 border-b border-white/5 space-y-2 text-[11px]">
                         <div className="flex items-center justify-between text-gray-400">
@@ -9834,6 +9870,7 @@ export default function StdPortalPage() {
 
                     {sidebarProgress}
                     <nav className="std-sidebar-hidden-scrollbar flex-1 px-2 py-1 space-y-0 overflow-y-auto text-xs">
+                        <button className={studio.back} onClick={()=>goStudio('overview')}>← 대시보드</button>
                         {[
                             ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
                             { id: 'topic_submissions', label: currentLocale==='ko'?'새 영상':t('nav_topic_submissions') },
@@ -9848,7 +9885,7 @@ export default function StdPortalPage() {
                             return (
                                 <button
                                     key={item.id}
-                                    onClick={() => setCurrentNav(item.id as any)}
+                                    onClick={() => item.id==='settings'?goStudio('account'):item.id==='topic_submissions'?goStudio('create'):setCurrentNav(item.id as any)}
                                     className={`w-full flex items-center justify-between px-3 py-1 rounded text-left transition-all font-medium ${
                                         active
                                             ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30 font-bold shadow-sm'
@@ -9871,8 +9908,8 @@ export default function StdPortalPage() {
                 </StdCollapsibleSidebar>}
 
                 {/* 우측 메인 작업 화면 (모바일 패딩 및 너비 최적화) */}
-                <main className={`min-w-0 flex-1 flex flex-col bg-[#14181f] space-y-3 sm:space-y-6 ${
-                    catalogOpen ? 'overflow-y-auto pb-20 md:pb-0' : currentNav === 'subtitle_vrew'
+                <main ref={workspaceMain} className={`${workspaceOpen?studio.main:''} min-w-0 flex-1 flex flex-col bg-[#14181f] space-y-3 sm:space-y-6 ${
+                    workspaceOpen ? 'overflow-y-auto' : currentNav === 'subtitle_vrew'
                         ? 'px-2 pb-2 pt-0.5 sm:px-5 sm:pb-5 sm:pt-[5px] md:px-6 md:pb-6 md:pt-1.5 overflow-y-auto lg:pb-0 lg:overflow-hidden'
                         : 'p-2 sm:p-5 md:p-6 overflow-y-auto'
                 }`}>
@@ -12331,7 +12368,14 @@ export default function StdPortalPage() {
 
                     {/* [주제 탐색 탭 (유저앱 topic.html 100% 동일 구현 + 상세 모달 + 프로젝트 자동 연동)] */}
                     {currentNav === 'script_worker' && (canUseScriptWorker(user?.email) && !isImpersonating) && <StdScriptWorkerPanel headers={authedJsonHeaders} onToken={setToken} onSignIn={signOut} />}
-                    {catalogOpen && <TopicSubmissionPanel key={JSON.stringify([catalogVisit, user.email, isImpersonating, impersonateEmail])} tools={catalogTools} onWorkspace={()=>setCurrentNav('topics')} headers={authedJsonHeaders} locale={currentLocale} />}
+                    {overviewOpen && <StudioOverview key={JSON.stringify([user.email,isImpersonating,impersonateEmail])}
+                        go={goStudio} work={currentNav==='work'} headers={authedJsonHeaders} delegated={isImpersonating}
+                        projectError={projectsLoadError||''} open={openProjectList}
+                        goProject={async id=>{if(await openProject(id))setCurrentNav('topics')}}
+                        projects={projects.map(p=>({id:p.id,title:p.title||'제목 없음',date:formatProjectListDate(p.updated_at),
+                            complete:getListedProjectStepStatus(p).allDone}))}/>}
+                    {currentNav==='tools' && <ToolsHome go={goStudio} worker={canUseScriptWorker(user?.email)&&!isImpersonating}/>}
+                    {catalogOpen && <TopicSubmissionPanel key={JSON.stringify([catalogVisit, user.email, isImpersonating, impersonateEmail])} tools={catalogTools} onCatalog={()=>goStudio('create')} onWorkspace={()=>setCurrentNav('topics')} headers={authedJsonHeaders} locale={currentLocale} />}
                     {currentNav === 'topics' && (
                         <div className="space-y-6 max-w-7xl mx-auto w-full pb-10">
                             {SHOW_TOPIC_TREND_PANEL && (
@@ -14134,32 +14178,17 @@ export default function StdPortalPage() {
                     )}
 
                     {currentNav === 'settings' && (
-                        <div className="space-y-4 max-w-5xl mx-auto w-full flex flex-col h-full">
-                            {/* 1. 상단 타이틀 및 액션 바 */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#1c2027] p-3 rounded-xl border border-white/10 shadow-sm shrink-0">
-                                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                                    <span>{ui("⚙️ 세팅")}</span>
-                                </h2>
-                                {settingsSubTab === 'daily_series' || settingsSubTab === 'publishing' || settingsSubTab === 'fortune' || settingsSubTab === 'scripture' || settingsSubTab === 'english_fortune' || settingsSubTab === 'suppliers' ? <span className="text-xs text-gray-400">각 설정 화면에서 저장하세요.</span> : <div className="flex items-center gap-2">
-                                    <label className="flex items-center gap-1.5 text-xs text-gray-400 bg-[#202632] px-2.5 py-1.5 rounded-lg border border-white/5 cursor-pointer">
-                                        <input type="checkbox" defaultChecked className="rounded bg-black border-gray-600 w-3.5 h-3.5" />
-                                        <span>{ui("새로고침")}</span>
-                                    </label>
-                                    <button
-                                        onClick={saveProfileSettings}
-                                        disabled={loading}
-                                        className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg text-xs font-bold text-white shadow-md flex items-center gap-1.5 transition-all"
-                                    >
-                                        <span>💾</span> {ui("변경사항 저장")}
-                                    </button>
-                                </div>}
-                            </div>
-
-                            {/* 2. 6개 서브 탭 네비게이션 */}
-                            <div className="border-b border-white/10 shrink-0">
-                                <div className="flex flex-wrap gap-x-1 sm:flex-nowrap sm:space-x-2 sm:overflow-x-auto">
+                        <div className={studio.settings}>
+                            <header className={studio.head}>
+                                <h1>{settingTitle}</h1>
+                                {settingsSubTab==='basic'&&<button type="button" onClick={saveProfileSettings}
+                                    disabled={loading} className={studio.primary}>{ui("변경사항 저장")}</button>}
+                                {settingsGroup==='tools'&&<button onClick={()=>goStudio('tools')}>제작 도구로 돌아가기</button>}
+                            </header>
+                            <div className={studio.subnav}>
+                                <div>
                                     {[
-                                        { id: 'basic', label: ui("■■ 기본 설정") },
+                                        { id: 'basic', label: ui("기본 설정") },
                                         ...(!isImpersonating ? [{ id: 'daily_series', label: '자동 제작 예약' }] : []),
                                         { id: 'fortune', label: '띠별 운세 · 매일 게시' },
                                         { id: 'scripture', label: '영어 말씀 · 매일 게시' },
@@ -14167,28 +14196,27 @@ export default function StdPortalPage() {
                                         { id: 'publishing', label: '채널 · 자동 게시' },
                                         { id: 'suppliers', label: '상품 수집 · 공급처' },
                                         { id: 'orgchart', label: ui("조직도") },
-                                        { id: 'history', label: ui("수당 내역 (History)") },
-                                        { id: 'withdrawal', label: ui("지갑 / 출금 (Wallet)") },
-                                        { id: 'support', label: ui("💬 문의하기") },
-                                        { id: 'announcements', label: ui("📢 공지사항") },
-                                    ].map(tab => (
+                                        { id: 'history', label: ui("수당 내역") },
+                                        { id: 'withdrawal', label: ui("지갑 / 출금") },
+                                        { id: 'support', label: ui("문의하기") },
+                                        { id: 'announcements', label: ui("공지사항") },
+                                    ].filter(tab=>groups[settingsGroup].length>1 && groups[settingsGroup].includes(tab.id)).map(tab => (
                                         <button
                                             key={tab.id}
-                                            onClick={() => setSettingsSubTab(tab.id as any)}
-                                            className={`px-2 sm:px-4 py-2 text-xs font-bold transition-all border-b-2 whitespace-nowrap ${
-                                                settingsSubTab === tab.id
-                                                    ? 'border-blue-500 text-blue-400 bg-blue-500/10 rounded-t-lg'
-                                                    : 'border-transparent text-gray-400 hover:text-gray-200 hover:bg-white/5'
-                                            }`}
-                                        >
-                                            {tab.label}
-                                        </button>
+                                            onClick={() => setSettingsSubTab(tab.id as Setting)}
+                                            aria-pressed={settingsSubTab===tab.id}
+                                        >{tab.label}</button>
                                     ))}
                                 </div>
                             </div>
 
                             {/* 3. 탭별 메인 컨텐츠 영역 */}
-                            <div className="space-y-4 overflow-y-auto pb-10">
+                            <div className="space-y-4 pb-10">
+                                {settingsSubTab==='basic'&&<label className={studio.locale}>언어
+                                    <select value={currentLocale} onChange={e=>setCurrentLocale(e.target.value as typeof currentLocale)}>
+                                        <option value="ko">한국어</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="th">ภาษาไทย</option>
+                                    </select>
+                                </label>}
                                 {/* [탭 1: 기본 설정] */}
                                 {settingsSubTab === 'basic' && (
                                     <div className="space-y-5">
