@@ -25,7 +25,7 @@ export function workflow(c: VideoCategory) {
     if (id==='screen-review') return 'review'
     if (id==='defense') return 'news'
     if (id==='amazon') return 'shopping'
-    if (id==='travel') return 'travel'
+    if (id==='travel') return c.format==='longform'?'travel_longform':'travel'
     return 'topic'
 }
 export function styleLabels(c: VideoCategory): Record<string,string> {

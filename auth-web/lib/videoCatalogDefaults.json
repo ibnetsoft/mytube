@@ -203,6 +203,17 @@
     }
   },
   {
+    "name": "여행롱폼",
+    "format": "longform",
+    "asset": "travel",
+    "summary": "숙소 URL로 주변 여행지와 하루 코스를 담은 브이로그",
+    "form": {
+      "styles": ["natural_lifestyle"],
+      "lengths": [4],
+      "fields": []
+    }
+  },
+  {
     "name": "여행상품 쇼츠",
     "format": "shorts",
     "asset": "travel",

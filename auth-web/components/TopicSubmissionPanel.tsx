@@ -9,6 +9,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import TopicYoutubeExplorer from './TopicYoutubeExplorer'
 import ShoppingShortsPlanner from './ShoppingShortsPlanner'
+import TravelLongformStudio from './TravelLongformStudio'
 import TravelShortsStudio from './TravelShortsStudio'
 import ShoppingShortsStudio from './ShoppingShortsStudio'
 import ForeignShortsStudio from './ForeignShortsStudio'
@@ -43,7 +44,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
     const [images, setImages] = useState<{ name: string; data: string }[]>([])
     const [nonverbal, setNonverbal] = useState(false)
     const [documentary, setDocumentary] = useState(false)
-    const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'travel_shorts' | 'shopping_shorts' | 'foreign_shorts' | 'political_shorts' | 'news_longform'>('longform')
+    const [videoMode, setVideoMode] = useState<'longform' | 'shorts' | 'travel_longform' | 'travel_shorts' | 'shopping_shorts' | 'foreign_shorts' | 'political_shorts' | 'news_longform'>('longform')
     const [showSettings,setShowSettings]=useState(tools)
     const [catalog, setCatalog] = useState(defaultVideoCategories)
     const [selectedCategory, setSelectedCategory] = useState<VideoCategory | null>(null)
@@ -59,8 +60,9 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
             if (controller.signal.aborted) return
             setCatalog(data.categories); setCatalogError('')
             const query=new URLSearchParams(window.location.search)
-            const requested=query.get('video_mode') ?? (query.get('tab')==='travel_shorts'?'travel_shorts':query.has('autopilot_job')?'shopping_shorts':'')
-            if(requested==='screen_review'||requested==='travel_shorts'||requested==='shopping_shorts'){
+            const requested=query.get('video_mode') ?? (query.get('tab')==='travel_longform'?'travel_longform':query.get('tab')==='travel_shorts'?'travel_shorts':query.has('autopilot_job')?'shopping_shorts':'')
+            if(requested==='travel_longform'){const c=data.categories.find((c:VideoCategory)=>workflow(c)==='travel_longform');if(c)chooseCategory(c);else{setVideoMode(requested);setShowSettings(true)}}
+            else if(requested==='screen_review'||requested==='travel_shorts'||requested==='shopping_shorts'){
                 const c=data.categories.find((c:VideoCategory)=>workflow(c)===(requested==='screen_review'?'review':requested==='travel_shorts'?'travel':'shopping'))
                 if(c) chooseCategory(c)
             } else if(requested==='news_longform'||requested==='political_shorts'){setVideoMode(requested);setShowSettings(true)}
@@ -73,12 +75,13 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
         setSelection(category.form ? { name:category.name,format:category.format,revision:category.revision,style:category.form.styles[0],length:category.form.lengths[0],answers:category.form.fields.map(()=>'') } : undefined)
         setShowSettings(true); setError('');setNotice('');setSelectedCategory(category)
         setResourceId(''); setNonverbal(false); setDocumentary(false); setImages([])
-        if (workflow(category)==='travel') setVideoMode('travel_shorts')
+        if (workflow(category)==='travel_longform'){setSelection(undefined);setVideoMode('travel_longform')}
+        else if (workflow(category)==='travel') setVideoMode('travel_shorts')
         else if (workflow(category)==='shopping') setVideoMode('shopping_shorts')
         else if(workflow(category)==='news')setVideoMode('news_longform')
         else setVideoMode(category.format)
     }
-    const shorts = !['longform','news_longform'].includes(videoMode)
+    const shorts = !['longform','news_longform','travel_longform'].includes(videoMode)
     const shopping = videoMode === 'shopping_shorts'
     const foreign = videoMode === 'foreign_shorts'
     const political = videoMode === 'political_shorts'
@@ -137,7 +140,7 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
     const japanese=selectedCategory?.name==='일본 중장년 반전극'
     return <section lang={locale} className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-8 select-text">
         <button type="button" className="text-sm text-teal-200" onClick={()=>{setShowSettings(false);setSelectedCategory(null);setSelection(undefined)}}>← 카테고리 목록</button>
-        <div><h1 className="text-2xl font-semibold">{selectedCategory?selectedCategory.name:news?'뉴스 URL 롱폼':political?'정치 뉴스 쇼츠':foreign?'해외 영상 쇼츠 재편집':ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{review?'작품 제목으로 한국어 리뷰 영상을 완성하거나 직접 편집하세요.':news?'뉴스 기사 URL로 가로형 롱폼 영상을 자동 제작합니다.':political?'공식 자료와 허용된 공공영상·자체 그래픽으로 정치 뉴스 쇼츠를 제작합니다.':foreign?'채널·영상 URL과 출력 언어를 선택해 원본 영상으로 쇼츠를 재편집합니다.':ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
+        <div><h1 className="text-2xl font-semibold">{selectedCategory?selectedCategory.name:videoMode==='travel_longform'?'여행롱폼':news?'뉴스 URL 롱폼':political?'정치 뉴스 쇼츠':foreign?'해외 영상 쇼츠 재편집':ui(shopping?'쇼핑 쇼츠':'토픽 등록')}</h1><p className="mt-2 text-gray-400">{videoMode==='travel_longform'?'숙소 주소 하나로 주변을 여행하고 하루를 마무리하는 브이로그를 만듭니다.':review?'작품 제목으로 한국어 리뷰 영상을 완성하거나 직접 편집하세요.':news?'뉴스 기사 URL로 가로형 롱폼 영상을 자동 제작합니다.':political?'공식 자료와 허용된 공공영상·자체 그래픽으로 정치 뉴스 쇼츠를 제작합니다.':foreign?'채널·영상 URL과 출력 언어를 선택해 원본 영상으로 쇼츠를 재편집합니다.':ui(shopping?'상품 URL과 제작 설정을 확인하고 시작하면 최종 MP4까지 자동 제작합니다.':'이야기와 참고 자료를 등록하세요. 검토·승인 후 대본 작성을 시작합니다.')}</p></div>
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-red-300">{ui(error)}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-500/10 p-3 text-emerald-300">{notice}</p>}
         {!selectedCategory && <>
@@ -146,10 +149,10 @@ export default function TopicSubmissionPanel({ headers, locale = 'ko', tools = f
             <div><h2 className="font-semibold">2D 밈 애니메이션</h2><p className="mt-1 text-sm text-gray-400">캐릭터 연기·표정·자막을 음악 박자에 맞춰 편집하고 영상 파일로 출력합니다.</p></div>
             <Link href="/std/meme-animation" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-slate-950">밈 애니메이션 만들기 ↗</Link>
         </div>
-        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>{ setSelection(undefined); setSelectedCategory(null); setVideoMode(e.target.value as typeof videoMode) }} className={input}><option value="news_longform">뉴스 URL 롱폼 자동 제작 · 16:9</option><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option><option value="travel_shorts">여행쇼츠 · 9:16</option><option value="foreign_shorts">해외 영상 쇼츠 재편집 · 한국어/일본어</option><option value="political_shorts">정치 뉴스 쇼츠 · 공공영상/자체 그래픽</option></select></label>
+        <label className="block rounded-xl border border-white/10 bg-[#191e27] p-4">{ui('영상 모드·비율')}<select aria-label="토픽 영상 모드" value={videoMode} onChange={e=>{ setSelection(undefined); setSelectedCategory(null); setVideoMode(e.target.value as typeof videoMode) }} className={input}><option value="travel_longform">여행롱폼 · 16:9</option><option value="news_longform">뉴스 URL 롱폼 자동 제작 · 16:9</option><option value="longform">{ui('롱폼')} · 16:9</option><option value="shorts">{ui('쇼츠')} · 9:16</option><option value="shopping_shorts">{ui('쇼핑 쇼츠')} · 9:16</option><option value="travel_shorts">여행쇼츠 · 9:16</option><option value="foreign_shorts">해외 영상 쇼츠 재편집 · 한국어/일본어</option><option value="political_shorts">정치 뉴스 쇼츠 · 공공영상/자체 그래픽</option></select></label>
         </>}
         {selection && selectedCategory?.form && <VideoCategoryInputs category={selectedCategory} selection={selection} onChange={setSelection}/>}
-        {review && selection ? <ScreenReviewStudio headers={headers} selection={selection}/>:videoMode==='travel_shorts'?<TravelShortsStudio selection={selection} headers={headers}/>:news?<NewsLongformStudio headers={headers} selection={selection}/>:political?<PoliticalShortsStudio headers={headers}/>:foreign?<ForeignShortsStudio headers={headers}/>:shopping?<ShoppingShortsStudio selection={selection} headers={headers} locale={locale}/>:<><TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
+        {videoMode==='travel_longform'?<TravelLongformStudio headers={headers}/>:review && selection ? <ScreenReviewStudio headers={headers} selection={selection}/>:videoMode==='travel_shorts'?<TravelShortsStudio selection={selection} headers={headers}/>:news?<NewsLongformStudio headers={headers} selection={selection}/>:political?<PoliticalShortsStudio headers={headers}/>:foreign?<ForeignShortsStudio headers={headers}/>:shopping?<ShoppingShortsStudio selection={selection} headers={headers} locale={locale}/>:<><TopicYoutubeExplorer locale={locale} headers={headers} disabled={busy} onSelect={video => {
             const form = topicForm.current
             const url = form?.elements.namedItem('youtube_url') as HTMLInputElement | null
             const title = form?.elements.namedItem('title') as HTMLInputElement | null

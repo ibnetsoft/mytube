@@ -1,0 +1,41 @@
+import { requireStdUser } from '@/lib/stdWeb'
+import { commerceBody } from '@/lib/stdCommerceIntegration'
+import { commerceSameOrigin } from '@/lib/commerceRequestOrigin'
+import { TripQueue } from '@/lib/travelLongform'
+import { ProductReadError } from '@/lib/shoppingProductSource'
+import { SocialError } from '@/lib/socialPublishing'
+
+export const dynamic = 'force-dynamic'
+const respond = (data: unknown, status = 200) =>
+  Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } })
+async function handle(req: Request) {
+  const q = new URL(req.url).searchParams
+  if (
+    q.has('impersonate') ||
+    q.has('email') ||
+    !commerceSameOrigin(req) ||
+    req.headers.get('x-impersonate-email') ||
+    req.headers.get('authorization')?.startsWith('Bearer air_commerce_')
+  )
+    return respond({ error: '본인 계정으로 진행하세요.' }, 403)
+  const auth = await requireStdUser(req)
+  if (!auth.ok) return auth.response
+  const owner = auth.requester.email.toLowerCase(),
+    queue = new TripQueue()
+  try {
+    if (req.method === 'GET') return respond({ items: await queue.list(owner) })
+    const b = await commerceBody(req)
+    if (b.action === 'start') return respond({ id: await queue.start(owner, b) }, 201)
+    if (b.action === 'cancel') {
+      await queue.cancel(owner, b.id)
+      return respond({ ok: true })
+    }
+    if (b.action === 'link') return respond({ url: await queue.link(owner, b.id, b.file) })
+    return respond({ error: '요청을 확인하세요.' }, 400)
+  } catch (e) {
+    if (e instanceof SocialError) return respond({ error: e.message }, e.status)
+    if (e instanceof ProductReadError) return respond({ error: e.message }, 400)
+    return respond({ error: '제작 상태를 확인하지 못했습니다. 잠시 후 다시 시도하세요.' }, 503)
+  }
+}
+export { handle as GET, handle as POST }

@@ -99,7 +99,9 @@ export function parseTravelPage(raw:Buffer,url:string) {
     }
     if(amenities.length)facts.push('편의 시설 · '+[...new Set(amenities)].slice(0,12).join(', '))
     const reviews=evaluateTravelReviews(p?.aggregateRating,list(p?.review),tourReviews)
-    return {...source,name,reviews,description:facts.join('\n').slice(0,4000),images:[...images.values()]}
+    const lat=Number(p?.geo?.latitude),lon=Number(p?.geo?.longitude)
+    const geo=Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180&&lat!==0&&lon!==0?{lat,lon}:undefined
+    return {...source,name,reviews,place,geo,description:facts.join('\n').slice(0,4000),images:[...images.values()]}
 }
 
 export async function readTravelProduct(url:string,read=fetchPublicProduct) {

@@ -1087,8 +1087,8 @@ export default function StdPortalPage() {
     const [topicLengthFilter, setTopicLengthFilter] = useState('')
 
     // 3. 네비게이션: 유저앱 사이드바 및 스텝퍼와 100% 동일
-    type StdNavKey = 'script_worker' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
-    const STD_NAV_KEYS: StdNavKey[] = ['script_worker', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
+    type StdNavKey = 'script_worker' | 'travel_longform' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
+    const STD_NAV_KEYS: StdNavKey[] = ['script_worker', 'travel_longform', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
     const showManualDirection = false
     const normalizeStdNav = (value: string | null | undefined): StdNavKey | null => {
         if (value === 'subtitle_gen' || value === 'subtitle_vrew' || value === 'tts') return showManualDirection ? 'subtitle_vrew' : 'topics'
@@ -1118,7 +1118,7 @@ export default function StdPortalPage() {
     })
     const [catalogTools,setCatalogTools]=useState(false)
     const [catalogVisit,setCatalogVisit]=useState(0)
-    const catalogOpen=currentNav==='topic_submissions'||currentNav==='travel_shorts'
+    const catalogOpen=currentNav==='topic_submissions'||currentNav==='travel_shorts'||currentNav==='travel_longform'
     function visitCatalog(tools:boolean){
         const url=new URL(window.location.href)
         url.searchParams.delete('video_mode')

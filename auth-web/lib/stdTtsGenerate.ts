@@ -228,7 +228,7 @@ async function inspectElevenLabsKey(apiKey: string, keySlot: number): Promise<El
     return result
 }
 
-async function selectUsableElevenLabsKeys(apiKeys: string[], requiredChunkChars: number) {
+export async function selectUsableElevenLabsKeys(apiKeys: string[], requiredChunkChars: number) {
     const inspections = await Promise.all(apiKeys.map((apiKey, index) => inspectElevenLabsKey(apiKey, index + 1)))
     const minRequired = Math.max(1, Math.min(MAX_CHARS_PER_REQUEST, requiredChunkChars || MAX_CHARS_PER_REQUEST))
     const candidates = inspections
@@ -280,7 +280,7 @@ async function recordStdTtsFailure(input: {
     } catch {}
 }
 
-async function generateSingleElevenLabsChunk(input: {
+export async function generateSingleElevenLabsChunk(input: {
     apiKeys: Array<string | ElevenLabsKeyCandidate>
     voiceId: string
     modelId: string
