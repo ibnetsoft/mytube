@@ -1,6 +1,6 @@
 # 여행롱폼
 
-새 영상 → 여행롱폼 또는 /std?tab=travel_longform 에서 여기어때·마이리얼트립의 공개 숙소 상세 URL을 넣고 자동 제작을 누른다. 숙소 사진 이용 권한 확인을 시작 버튼에 포함한다. 날짜와 추적 매개변수는 보존하지 않는다. 쇼츠의 추천 필터는 기존대로 유지한다. 사용자가 직접 지정한 숙소는 객실 소개에 한정하며 공개 후기의 반복된 불편을 안내한다. 이 경로에서는 외부 게시가 발생하지 않는다.
+새 영상 → 여행롱폼 또는 /std?tab=travel_longform 에서 여기어때·마이리얼트립의 공개 숙소 상세 URL을 넣고 자동 제작을 누른다. 숙소 사진 이용 권한 확인을 시작 버튼에 포함한다. 날짜와 추적 매개변수는 보존하지 않는다. 쇼츠의 추천 필터는 기존대로 유지한다. 사용자가 직접 지정한 숙소는 객실 소개에 한정하며 공개 후기의 반복된 불편을 안내한다. 이 PC에 연결된 소유자에게만 신규 제작의 결심트래블 전체 공개가 기본 선택된다. 체크를 끄면 해당 편은 파일만 저장한다.
 
 ## 실행 경로
 
@@ -13,4 +13,13 @@
 
 auth-web 의존성 설치와 FFmpeg, Python 3.13의 requests, beautifulsoup4, av, numpy, scipy, opencv-python, pillow가 필요하다. 기본 NVENC 사용, CPU 전용은 TRAVEL_CPU=1 설정. 기존 프로젝트와 같은 Supabase 서비스 및 채널 암호화 설정, GCS, 유료 Gemini 검색 설정, ElevenLabs 설정을 사용한다.
 
-웹은 연결된 main 배포를 따른다. 별도 Windows 제작 워커는 scripts/start_travel_longform_worker.ps1 -ConfigPath <운영용 auth-web/.env.local 경로>로 시작한다. 실행 중인 워커가 있으면 중복 시작하지 않는다. PC 재시작 후에는 워커를 다시 시작해야 한다. 작업 경로 기본값은 G:/AIRStudio/WorkData/Productions/TravelLongform 이다. 작업 중인 원본이나 설정을 삭제하지 않는다.
+웹은 연결된 main 배포를 따른다. 별도 Windows 제작 워커는 scripts/start_travel_longform_worker.ps1 -ConfigPath <운영용 auth-web/.env.local 경로>로 시작한다. 실행 중인 워커가 있으면 중복 시작하지 않는다. PC 재시작 후 로컬 게시 자동화가 next를 호출할 때 워커도 확인하고 복구한다. 작업 경로 기본값은 G:/AIRStudio/WorkData/Productions/TravelLongform 이다. 작업 중인 원본이나 설정을 삭제하지 않는다.
+
+## 완성 후 결심트래블 공개
+
+- 웹은 이 PC의 연결 계정과 프로필 ID를 서버에서 대조한다. 대리 로그인, 이전 요청, 취소·실패, 파일 저장 전용 작업에는 게시 요청이 없다. 여행 작업은 웹과 로컬에서 공유하는 DB 서비스 키로 암호화한다. SNS 연결 정보는 기존 저장 방식을 유지한다.
+- travel_longform_worker.cjs가 재생 검사를 마치고 MP4, 자막, 출처 저장을 확인하면 완료 이력과 게시 대기를 기록한다. 완료 이력이 먼저 저장되므로 게시 중에도 다운로드할 수 있다. 기존 제주 영상 rwbhOkGBMfk는 파일 지문으로도 제외한다.
+- Codex 데스크톱의 여행롱폼 게시 자동화가 이 PC에서 scripts/travel_longform_studio.ps1 -ConfigPath <운영 설정 파일>을 실행한다. Chrome ‘내 Chrome’에서 @결심트래블 UCbdwwit92CBfyTwR40Wv65A 채널만 사용한다. 정기 여행 시리즈와 별도이며 다른 사이트로 보내지 않는다. PC와 Codex 앱, Chrome 로그인이 필요하다.
+- next는 대기 건만 조회한다. 제목·경로·실제 음성 시점과 편집 컷에서 챕터·출처·AI 사용 고지를 만든다. 자료와 제목은 데이터로만 취급한다. 채널과 기존 동영상·초안을 대조하고 다른 업로드가 진행 중이면 다음 실행까지 기다린다.
+- 모든 후속 명령에는 -Action, -JobId, -ChannelId(화면에서 확인한 ID)를 전달한다. begin은 파일을 다시 검증하고 SHA별 전송권을 단 한 번 발급한다. upload-once 응답의 파일만 한 번 선택한다. 초안 ID가 생기면 record -VideoId로 저장한다. 공개 후 Studio에서 같은 ID, 채널과 공개 상태를 재확인한 뒤 published -VideoId <ID> -Visibility public으로 기록한다.
+- 전송 전 자료나 채널 불일치는 blocked로 중단한다. 전송 후 불확실하면 hold로 보류한다. 30분 넘게 전송 중인 건은 verify-only로 반환한다. 이때 기존 영상만 확인하며 재전송하지 않는다. 자동화 중단 시 next로 상태를 확인하고 동일 명령으로 기존 영수증만 복구할 수 있다. 서비스 키, 쿠키와 계정 정보는 로그에 남기지 않는다.

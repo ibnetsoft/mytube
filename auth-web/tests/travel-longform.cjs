@@ -88,3 +88,116 @@ test('final state and idempotency never expose owner or lease', async () => {
   await assert.rejects(q.link('b', job.id, 'travel.mp4'))
   await assert.rejects(q.link('a', job.id, '../log'))
 })
+
+test('travel public delivery is owner-only and cannot be smuggled in with other fields', async () => {
+  const q = fake()
+  await assert.rejects(q.start('guest', { ...body, autoPublish: true }, 'guest'))
+  await q.start('guest', { ...body, delivery: { status: 'public' }, channel: 'fake' })
+  const job = await q.claim()
+  assert.equal(job.autoPublish, false)
+  await q.finish(job)
+  assert.equal((await q.list('guest'))[0].delivery, undefined)
+})
+test('only fresh opted-in finals reach Studio once, with pinned owner, channel and receipt', async (t) => {
+  const fs = require('node:fs'),
+    path = require('node:path')
+  const { travelChannel, travelOwner, pendingTravel, finishedTravel } = load('lib/travelLongform.ts')
+  const hashes = load('lib/socialPublishingStore.ts')
+  const hash = hashes.socialHash
+  t.mock.method(hashes, 'socialHash', (s) =>
+    s === 'owner'
+      ? travelOwner
+      : s === 'verified'
+        ? '34951f346b5375445ec4d108e099205825ceeb8aac7aee4dabead7a94a80fe0c'
+        : hash(s),
+  )
+  const { TravelPublisher } = require('../../scripts/travel_longform_publish.cjs')
+  const q = fake(),
+    pub = new TravelPublisher(q.store, q, 'memory')
+  await assert.rejects(q.start('owner', { ...body, autoPublish: true }, 'bad'))
+  const fixture = {
+    'final.json': {
+      title: '어디로 갈까요?',
+      route: ['계곡', '바다'],
+      scenes: ['계곡', '계곡', '계곡', '계곡', '바다', '숙소'].map((place) => ({
+        place,
+        parts: ['오늘은 어디로?'],
+      })),
+    },
+    'timeline.json': { frames: 6000, lines: [0, 10, 20, 30, 50, 90].map((s) => ({ start: s * 48000 })) },
+    'hotel.json': { name: '숨겨야 할 숙소' },
+    'cuts.json': [
+      [0, 'a'],
+      [30, 'b'],
+      [45, 'room'],
+      [100, null],
+    ],
+    'available.json': {
+      rooms: ['room'],
+      stops: [
+        {
+          assets: ['a', 'b'].map((file) => ({
+            file,
+            title: file,
+            license: 'CC BY 4.0',
+            author: '작가',
+            url: 'https://commons.wikimedia.org/wiki/' + file,
+          })),
+        },
+      ],
+    },
+  }
+  const read = fs.readFileSync
+  t.mock.method(fs, 'readFileSync', (f, ...args) =>
+    typeof f === 'string' && f.startsWith('memory')
+      ? f.endsWith('travel.mp4')
+        ? Buffer.from('video')
+        : JSON.stringify(fixture[path.basename(f)])
+      : read(f, ...args),
+  )
+  async function complete(autoPublish, sha = hash('video'), err) {
+    const id = crypto.randomUUID()
+    await q.start('owner', { ...body, id, autoPublish }, 'verified')
+    const j = await q.claim()
+    await q.finish({ ...j, delivery: { sha } }, err)
+    return id
+  }
+  await complete(false)
+  await complete(undefined)
+  await complete(true, hash('failed'), 'cancelled')
+  assert.equal((await pub.run()).action, 'idle')
+  const id = await complete(true)
+  const data = await pub.run()
+  assert.equal(data.id, id)
+  assert.match(data.description, /0:30 계곡/)
+  assert.match(data.description, /creativecommons/)
+  assert.doesNotMatch(data.description, /숨겨야/)
+  await assert.rejects(pub.run('begin', id, 'wrong'))
+  const claims = await Promise.allSettled([
+    pub.run('begin', id, travelChannel),
+    pub.run('begin', id, travelChannel),
+  ])
+  assert.equal(claims.filter((r) => r.value?.action === 'upload-once').length, 1)
+  const vid = 'example0001'
+  await assert.rejects(pub.run('published', id, travelChannel, vid, 'public'))
+  await pub.run('record', id, travelChannel, vid)
+  await assert.rejects(pub.run('published', id, travelChannel, vid, 'private'))
+  await assert.rejects(pub.run('published', id, travelChannel, 'example0002', 'public'))
+  await pub.run('hold', id, travelChannel)
+  await assert.rejects(pub.run('begin', id, travelChannel))
+  await pub.run('published', id, travelChannel, vid, 'public')
+  assert.equal(await q.store.get(pendingTravel + id), undefined)
+  const same = await complete(true)
+  assert.equal((await pub.run()).action, 'idle')
+  assert.equal((await q.store.get(finishedTravel + same)).data.delivery.videoId, vid)
+  const changed = await complete(true, hash('changed'))
+  await assert.rejects(pub.run('begin', changed, travelChannel))
+  assert.equal((await q.store.get(finishedTravel + changed)).data.delivery.status, 'blocked')
+  const pilot = await complete(true, '635b61dd66498c4511528b55e827c86b20e11e7b5e9e44290a78abb344ddfa90')
+  await assert.rejects(pub.run('begin', pilot, travelChannel))
+  assert.equal((await pub.run()).action, 'idle')
+  assert.equal((await q.store.get(finishedTravel + pilot)).data.delivery.videoId, 'rwbhOkGBMfk')
+  const card = (await q.list('owner')).find((x) => x.id === id)
+  assert.equal(card.delivery.videoId, vid)
+  assert.ok(!card.delivery.sha && !card.token && !card.owner)
+})

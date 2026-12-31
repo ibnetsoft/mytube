@@ -4,7 +4,43 @@ import { travelUrl } from './travelSource'
 import { createGcsSignedReadUrl } from './gcsStorage'
 import { supabaseAdmin } from './supabaseAdmin'
 
+import { protectYoutubeCredentials, readYoutubeCredentials } from './stdYoutubeChannelOAuth'
+
+// The render PC and web share the DB service key, not the social account vault.
+export class TripStore extends SocialStore {
+  pack(key: string, data: any) {
+    if (!key.startsWith(prefix) || !process.env.SUPABASE_SERVICE_ROLE_KEY) throw Error('Travel store unavailable')
+    return JSON.stringify({
+      trip: 1,
+      private: protectYoutubeCredentials({ key, data }, process.env.SUPABASE_SERVICE_ROLE_KEY),
+    })
+  }
+  unpack(row: SocialRow) {
+    const value = JSON.parse(row.value)
+    if (value.trip !== 1) return super.unpack(row)
+    const v = readYoutubeCredentials(value.private, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+    if (!row.key.startsWith(prefix) || v.key !== row.key) throw Error('Travel record mismatch')
+    return v.data
+  }
+}
+export const travelChannel = 'UCbdwwit92CBfyTwR40Wv65A'
+export const travelOwner = 'd732632551587b3e8f9c627bc82cab2638d40035f9b880f86a12068d669b6671'
+export function canPublishTravel(owner: string, profileId: string) {
+  return (
+    socialHash(owner) === travelOwner &&
+    socialHash(profileId) === '34951f346b5375445ec4d108e099205825ceeb8aac7aee4dabead7a94a80fe0c'
+  )
+}
+export type TripDelivery = {
+  channel: string
+  status: 'queued' | 'sending' | 'review' | 'public' | 'blocked'
+  videoId?: string
+  sha?: string
+}
 const prefix = 'air_trip_v1:'
+export const pendingTravel = prefix + 'youtube:' + travelOwner + ':'
+export const deliveredTravel = prefix + 'receipt:' + travelChannel + ':'
+export const finishedTravel = prefix + 'done:' + travelOwner + ':'
 const active = (owner: string) => prefix + 'active:' + socialHash(owner)
 const history = (owner: string) => prefix + 'done:' + socialHash(owner) + ':'
 const limitMs = 150000
@@ -23,14 +59,16 @@ export type TripJob = {
   complete?: boolean
   stops?: string[]
   duration?: number
+  autoPublish?: boolean
+  delivery?: TripDelivery
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 export class TripQueue {
   constructor(
-    private store = new SocialStore(),
+    private store = new TripStore(),
     private db: any = supabaseAdmin,
   ) {}
-  private async rows(key: string, oldest = false): Promise<SocialRow[]> {
+  async rows(key: string, oldest = false): Promise<SocialRow[]> {
     const r = await this.db
       .from('global_settings')
       .select('key,value,updated_at')
@@ -42,7 +80,9 @@ export class TripQueue {
     if (r.error) throw new SocialError('여행롱폼 목록 조회 실패', 503)
     return r.data || []
   }
-  async start(owner: string, b: any) {
+  async start(owner: string, b: any, profileId = '') {
+    const allowed = canPublishTravel(owner, profileId)
+    if (b.autoPublish === true && !allowed) throw new SocialError('이 계정에는 게시 권한이 없습니다.', 403)
     const { kind, url } = travelUrl(b.url)
     if (kind !== '숙소' || typeof b.id !== 'string' || !uuid.test(b.id) || b.rights !== true)
       throw new SocialError('사진 사용 권한과 숙소 URL을 확인하세요.')
@@ -54,6 +94,7 @@ export class TripQueue {
       stage: '제작 대기',
       created: new Date().toISOString(),
       attempts: 0,
+      autoPublish: allowed && b.autoPublish === true,
     }
     const key = active(owner)
     if (!(await this.store.insert(key, job))) {
@@ -69,7 +110,10 @@ export class TripQueue {
     const jobs = [...(current ? [current] : []), ...rows].map((r) => this.store.unpack(r) as TripJob)
     return jobs
       .filter((j, i) => j.owner === owner && jobs.findIndex((o) => o.id === j.id) === i)
-      .map(({ owner: _, token, attempts, ...job }) => job)
+      .map(({ owner: _, token, attempts, delivery, ...job }) => ({
+        ...job,
+        delivery: delivery && { channel: delivery.channel, status: delivery.status, videoId: delivery.videoId },
+      }))
   }
   async link(owner: string, id: string, file: (typeof files)[number]) {
     if (typeof id !== 'string' || !uuid.test(id) || !files.includes(file))
@@ -83,11 +127,31 @@ export class TripQueue {
   private async archive(row: SocialRow) {
     const j = this.store.unpack(row) as TripJob
     if (!j.complete || active(j.owner) !== row.key) throw new Error('Invalid job')
-    await this.store.insert(history(j.owner) + j.id, j)
+    const inserted = await this.store.insert(history(j.owner) + j.id, j)
+    if (
+      j.delivery?.status === 'queued' &&
+      j.delivery.channel === travelChannel &&
+      j.autoPublish &&
+      socialHash(j.owner) === travelOwner &&
+      !j.error &&
+      j.token
+    ) {
+      const saved: TripJob = inserted ? j : this.store.unpack((await this.store.get(history(j.owner) + j.id))!)
+      if (saved.token === j.token && saved.delivery?.status === 'queued')
+        await this.store.insert(pendingTravel + j.id, { id: j.id })
+    }
     await this.store.remove(row)
   }
   async finish(j: TripJob, error?: string) {
-    const row = await this.update({ ...j, error, complete: true, stage: error ? '중지됨' : '완성' })
+    const delivery: TripDelivery | undefined =
+      !error && j.autoPublish && socialHash(j.owner) === travelOwner
+        ? {
+            channel: travelChannel,
+            status: j.delivery?.sha && /^[a-f0-9]{64}$/.test(j.delivery.sha) ? 'queued' : 'blocked',
+            sha: j.delivery?.sha,
+          }
+        : undefined
+    const row = await this.update({ ...j, delivery, error, complete: true, stage: error ? '중지됨' : '완성' })
     await this.archive(row)
   }
   async cancel(owner: string, id: string) {

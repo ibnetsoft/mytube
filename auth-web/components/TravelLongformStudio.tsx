@@ -8,6 +8,8 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
   const [url, setUrl] = useState(''),
     [jobs, setJobs] = useState<Card[]>([]),
     [error, setError] = useState('')
+  const [canPublish, setCanPublish] = useState<boolean | null>(null)
+  const [publish, setPublish] = useState(true)
   const [busy, setBusy] = useState(false),
     [preview, setPreview] = useState({ id: '', url: '' })
   const last = useRef(0),
@@ -30,7 +32,10 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
     const n = ++last.current
     try {
       const data = await api()
-      if (n === last.current) setJobs(data.items)
+      if (n === last.current) {
+        setJobs(data.items)
+        setCanPublish(data.canPublish === true)
+      }
     } catch (e) {
       if (n === last.current) setError((e as Error).message)
     }
@@ -44,7 +49,14 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       last.current++
     }
   }, [refresh, active])
-  async function act(body: { action: string; id: string; file?: string; url?: string; rights?: boolean }) {
+  async function act(body: {
+    action: string
+    id: string
+    file?: string
+    url?: string
+    rights?: boolean
+    autoPublish?: boolean
+  }) {
     setBusy(true)
     setError('')
     try {
@@ -52,7 +64,10 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       if (body.file === 'travel.mp4') setPreview({ id: body.id, url: data.url })
       else if (body.file) window.location.assign(data.url)
       else {
-        if (body.action === 'start') setUrl('')
+        if (body.action === 'start') {
+          setUrl('')
+          setPublish(true)
+        }
         await refresh()
       }
     } catch (e) {
@@ -67,7 +82,14 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
         className="space-y-4 rounded-2xl border border-teal-400/25 bg-[#142a30] p-5"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!busy && !active) void act({ action: 'start', id: crypto.randomUUID(), url, rights: true })
+          if (!busy && !active && canPublish !== null)
+            void act({
+              action: 'start',
+              id: crypto.randomUUID(),
+              url,
+              rights: true,
+              autoPublish: canPublish && publish,
+            })
         }}
       >
         <label className="block font-bold" htmlFor="trip-url">
@@ -85,10 +107,10 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
             className="min-w-0 flex-1 basis-72 rounded-lg border border-white/20 bg-black/30 px-3 py-3"
           />
           <button
-            disabled={active || busy || !url.trim()}
+            disabled={canPublish === null || active || busy || !url.trim()}
             className="rounded-lg bg-teal-300 px-5 py-3 font-bold text-slate-950 disabled:opacity-50"
           >
-            {active ? '제작 진행 중' : '여행롱폼 자동 제작'}
+            {active ? '제작 진행 중' : canPublish && publish ? '제작 후 자동 공개' : '여행롱폼 자동 제작'}
           </button>
         </div>
         <p className="text-sm text-teal-100">
@@ -97,9 +119,23 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
         <p className="text-sm text-slate-300">
           약 4분 · 가로 16:9 · 한국어 여성 AI 내레이션 · 자막과 배경음악 · MP4 저장
         </p>
+        {canPublish && (
+          <label className="flex items-center gap-2 text-sm font-bold text-teal-100">
+            <input
+              type="checkbox"
+              checked={publish}
+              disabled={busy || active}
+              onChange={(e) => setPublish(e.target.checked)}
+            />
+            완성 후 결심트래블 유튜브 채널에 자동으로 전체 공개
+          </label>
+        )}
         <p className="text-xs leading-5 text-slate-400">
           제작을 누르면 숙소 사진 사용 권한이 있음을 확인하고 검색 및 유료 음성 생성을 시작합니다. 여행지 자료가
-          부족하면 중지합니다. 유튜브에 자동으로 게시하지 않습니다.
+          부족하면 중지합니다.{' '}
+          {canPublish && publish
+            ? '공개 사용 권한이 있는 자료만 사용하세요. 제작 PC에서 채널을 확인한 뒤 게시합니다.'
+            : '완성 파일만 저장합니다.'}
         </p>
       </form>
       {error && (
@@ -121,6 +157,30 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
           <p role="status" className="text-teal-200">
             {j.stage} {j.duration ? Math.round(j.duration) + '초' : ''}
           </p>
+          {j.autoPublish && !j.complete && <p>완성 후 결심트래블에 전체 공개 예정</p>}
+          {j.delivery && (
+            <p className="text-sm text-teal-100">
+              결심트래블 ·{' '}
+              {j.delivery.status === 'public' && j.delivery.videoId ? (
+                <a
+                  className="underline"
+                  href={'https://youtu.be/' + j.delivery.videoId}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  전체 공개 완료 · 유튜브에서 보기
+                </a>
+              ) : j.delivery.status === 'queued' ? (
+                '공개 업로드 대기'
+              ) : j.delivery.status === 'sending' ? (
+                '업로드 및 공개 확인 중'
+              ) : j.delivery.status === 'review' ? (
+                '공개 여부 확인 필요 · 중복 업로드 보류'
+              ) : (
+                '자동 게시 중지 · 파일과 채널 연결을 확인하세요.'
+              )}
+            </p>
+          )}
           {j.stops && <p>{j.stops.join(' → ')}</p>}
           {j.error ? (
             <p className="text-amber-200">{j.error}</p>

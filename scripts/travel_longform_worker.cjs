@@ -6,7 +6,7 @@ const path = require('node:path'),
 const { setTimeout: wait } = require('node:timers/promises')
 const { lib, req, read, discover, expand } = require('./travel_longform_content.cjs')
 const { plan, polish, verify, voice } = require('./travel_longform_plan.cjs')
-const { TripQueue, travelPath, files } = lib('travelLongform')
+const { TripQueue, travelPath, files, travelChannel, travelOwner } = lib('travelLongform')
 const { uploadGcsBuffer, getGcsObjectMetadata } = lib('gcsStorage')
 const root = path.resolve(__dirname, '..')
 const home = process.env.TRAVEL_HOME || 'G:/AIRStudio/WorkData/Productions/TravelLongform'
@@ -83,6 +83,7 @@ async function work(j) {
     await py('travel_movie')
     j.duration = read('timeline.json').frames / 24
     await stage('완성 파일 저장', '완성본을 저장하지 못했습니다.')
+    let sha
     for (const file of files) {
       await tick()
       const objectPath = travelPath(j.owner, j.id, j.token) + file
@@ -95,9 +96,16 @@ async function work(j) {
       await uploadGcsBuffer({ objectPath, buffer, contentType })
       const meta = await getGcsObjectMetadata({ objectPath })
       if (!buffer.length || buffer.length !== meta.size) throw Error('upload')
+      if (
+        file === 'travel.mp4' &&
+        j.autoPublish &&
+        lib('socialPublishingStore').socialHash(j.owner) === travelOwner
+      )
+        sha = lib('socialPublishingStore').socialHash(buffer)
     }
     clearInterval(timer)
     await serial
+    if (sha) j.delivery = { channel: travelChannel, status: 'queued', sha }
     await queue.finish(j)
   } catch (e) {
     clearInterval(timer)

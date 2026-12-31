@@ -1,7 +1,7 @@
 import { requireStdUser } from '@/lib/stdWeb'
 import { commerceBody } from '@/lib/stdCommerceIntegration'
 import { commerceSameOrigin } from '@/lib/commerceRequestOrigin'
-import { TripQueue } from '@/lib/travelLongform'
+import { TripQueue, canPublishTravel } from '@/lib/travelLongform'
 import { ProductReadError } from '@/lib/shoppingProductSource'
 import { SocialError } from '@/lib/socialPublishing'
 
@@ -21,11 +21,14 @@ async function handle(req: Request) {
   const auth = await requireStdUser(req)
   if (!auth.ok) return auth.response
   const owner = auth.requester.email.toLowerCase(),
+    profileId =
+      auth.requester.authenticatedEmail?.toLowerCase() === owner ? String(auth.requester.user.id || '') : '',
     queue = new TripQueue()
   try {
-    if (req.method === 'GET') return respond({ items: await queue.list(owner) })
+    if (req.method === 'GET')
+      return respond({ items: await queue.list(owner), canPublish: canPublishTravel(owner, profileId) })
     const b = await commerceBody(req)
-    if (b.action === 'start') return respond({ id: await queue.start(owner, b) }, 201)
+    if (b.action === 'start') return respond({ id: await queue.start(owner, b, profileId) }, 201)
     if (b.action === 'cancel') {
       await queue.cancel(owner, b.id)
       return respond({ ok: true })
