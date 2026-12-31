@@ -11,6 +11,25 @@ const { uploadGcsBuffer, getGcsObjectMetadata } = lib('gcsStorage')
 const root = path.resolve(__dirname, '..')
 const home = process.env.TRAVEL_HOME || 'G:/AIRStudio/WorkData/Productions/TravelLongform'
 const queue = new TripQueue()
+const { TravelApi } = require('./travel_longform_api.cjs')
+const delivery = new TravelApi()
+let publishing = false
+let pending = false
+async function publish() {
+  pending = true
+  if (publishing) return
+  publishing = true
+  try {
+    while (pending) {
+      pending = false
+      await delivery.tick()
+    }
+  } catch (e) {
+    console.error('Travel API worker', e.name)
+  } finally {
+    publishing = false
+  }
+}
 async function work(j) {
   const cwd = process.cwd(),
     dir = path.resolve(home, lib('socialPublishingStore').socialHash(j.owner), j.id, j.token)
@@ -107,6 +126,7 @@ async function work(j) {
     await serial
     if (sha) j.delivery = { channel: travelChannel, status: 'queued', sha }
     await queue.finish(j)
+    if (sha) void publish()
   } catch (e) {
     clearInterval(timer)
     console.error(j.id, j.stage, e.name, e.status || '')
@@ -118,6 +138,8 @@ async function work(j) {
   }
 }
 async function main() {
+  void publish()
+  setInterval(publish, 20000)
   for (;;) {
     try {
       const job = await queue.claim()

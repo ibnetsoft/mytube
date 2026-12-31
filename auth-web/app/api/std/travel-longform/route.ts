@@ -1,6 +1,7 @@
 import { requireStdUser } from '@/lib/stdWeb'
 import { commerceBody } from '@/lib/stdCommerceIntegration'
 import { commerceSameOrigin } from '@/lib/commerceRequestOrigin'
+import { TravelGoogle, travelAccount, travelPlatform } from '@/lib/travelGoogle'
 import { TripQueue, canPublishTravel } from '@/lib/travelLongform'
 import { ProductReadError } from '@/lib/shoppingProductSource'
 import { SocialError } from '@/lib/socialPublishing'
@@ -23,15 +24,24 @@ async function handle(req: Request) {
   const owner = auth.requester.email.toLowerCase(),
     profileId =
       auth.requester.authenticatedEmail?.toLowerCase() === owner ? String(auth.requester.user.id || '') : '',
-    queue = new TripQueue()
+    queue = new TripQueue(),
+    google = new TravelGoogle()
   try {
     if (req.method === 'GET')
       return respond({
         items: await queue.list(owner),
+        connections: canPublishTravel(owner, profileId) ? await google.status() : undefined,
         blogId: await queue.blogger(owner, profileId),
         canPublish: canPublishTravel(owner, profileId),
       })
     const b = await commerceBody(req)
+    if (b.action === 'connect' || b.action === 'disconnect') {
+      travelAccount(owner, profileId)
+      const provider = travelPlatform(b.provider)
+      if (b.action === 'connect') return await google.begin(req, provider, owner, profileId)
+      await google.clear(provider)
+      return respond({ ok: true })
+    }
     if (b.action === 'blogger')
       return respond({ blogId: await queue.connectBlog(owner, profileId, b.enabled, b.previous) })
     if (b.action === 'start') return respond({ id: await queue.start(owner, b, profileId) }, 201)

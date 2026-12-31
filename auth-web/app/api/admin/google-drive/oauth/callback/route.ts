@@ -34,6 +34,10 @@ function hasValidState(state: string, clientSecret: string): boolean {
 export async function GET(req: Request) {
     const url = new URL(req.url)
     const receivedState = String(url.searchParams.get('state') || '')
+    if (receivedState.startsWith('trip_v1.')) {
+        const { TravelGoogle } = await import('@/lib/travelGoogle')
+        return new TravelGoogle().finish(req)
+    }
     if (receivedState.startsWith('fortune_en.')) return (await import('@/lib/englishFortuneOAuth')).completeEnglishFortuneOAuth(req)
     if (receivedState.startsWith('social_yt.')) return completeSocialYoutubeOAuth(req)
     const config = await getGoogleDriveConfig()

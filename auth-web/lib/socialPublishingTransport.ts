@@ -1,7 +1,7 @@
 import {FACEBOOK_GRAPH,FACEBOOK_VERSION,socialRequest,SocialRemoteError,type SocialAccount,type SocialApp} from './socialPublishingOAuth'
 import {socialFail,type SocialSettings,type SocialSource} from './socialPublishing'
 export type SocialRemote={intent?:string;session_url?:string;offset?:number;container_id?:string;post_id?:string;publish_id?:string;phase?:string;permalink?:string;detail?:string;attempted_at?:number;resume_status?:number;resume_location?:boolean;verified_channel_id?:string;verified_privacy?:string;verified_processing?:string;verified_at?:string}
-export type SocialPost={publishAt?:string;channel:string;settings:SocialSettings;source:SocialSource;content:{title:string;body:string;caption:string};remote:SocialRemote;tiktok?:any;read_only?:boolean}
+export type SocialPost={koreanTravel?:boolean;publishAt?:string;channel:string;settings:SocialSettings;source:SocialSource;content:{title:string;body:string;caption:string};remote:SocialRemote;tiktok?:any;read_only?:boolean}
 const remoteId=(id:unknown)=>{if(typeof id!=='string'||!/^[A-Za-z0-9_-]{3,128}$/.test(id))throw new SocialRemoteError('provider_missing_id',true);return id}
 export class SocialTransport {
     constructor(private readonly fetcher:typeof fetch=fetch){}
@@ -123,7 +123,7 @@ export class SocialTransport {
         if(!r.session_url){if(r.intent)throw new SocialRemoteError('youtube_session_result_uncertain',true)
             if(post.read_only){await save({...r,detail:'프로젝트 또는 게시 설정이 바뀌어 새 업로드를 중지했습니다.'},'cancelled');return}
             await save({...r,intent:'youtube_session',attempted_at:Date.now()},'uploading')
-            const response=await this.raw('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-Upload-Content-Length':String(total),'X-Upload-Content-Type':'video/mp4'},body:JSON.stringify({snippet:{title:post.content.title,description:post.content.body,categoryId:'22'},status:{privacyStatus:post.settings.privacy,...(post.publishAt?{publishAt:post.publishAt}:{}),selfDeclaredMadeForKids:post.settings.made_for_kids,containsSyntheticMedia:post.settings.synthetic_media}})},'session')
+            const response=await this.raw('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-Upload-Content-Length':String(total),'X-Upload-Content-Type':'video/mp4'},body:JSON.stringify({snippet:{title:post.content.title,description:post.content.body,...(post.koreanTravel?{categoryId:'19',defaultLanguage:'ko',defaultAudioLanguage:'ko'}:{categoryId:'22'})},status:{privacyStatus:post.settings.privacy,...(post.publishAt?{publishAt:post.publishAt}:{}),selfDeclaredMadeForKids:post.settings.made_for_kids,containsSyntheticMedia:post.settings.synthetic_media}})},'session')
             if(!response.ok)throw new SocialRemoteError('youtube_session_'+response.status,response.status>=500||response.status===429)
             const url=response.headers.get('location');if(!url)throw new SocialRemoteError('youtube_session_missing',true)
             await save({...r,session_url:this.session(url),phase:'upload',offset:0,intent:undefined},'uploading');return

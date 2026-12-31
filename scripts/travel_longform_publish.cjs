@@ -1,5 +1,5 @@
 'use strict'
-// Local YouTube Studio bridge. The web cannot submit files, channel IDs or receipts.
+// Publication state transitions are internal to the API worker.
 const fs = require('node:fs')
 const path = require('node:path')
 const { blogger } = require('./travel_longform_blogger.cjs')
@@ -106,8 +106,10 @@ class TravelPublisher {
   async run(action = 'next', id, channel, videoId, visibility, postId, url) {
     const store = this.store
     if (action === 'next') {
+      const only = id
       for (const marker of await this.queue.rows(pendingTravel, true)) {
         const { id } = store.unpack(marker)
+        if (only && only !== id) continue
         check(marker.key === pendingTravel + id)
         const { row, j } = await this.load(id)
         const d = j.delivery
@@ -204,11 +206,3 @@ class TravelPublisher {
   }
 }
 module.exports = { brief, TravelPublisher }
-if (require.main === module)
-  new TravelPublisher()
-    .run(...process.argv.slice(2))
-    .then((result) => console.log(JSON.stringify(result)))
-    .catch(() => {
-      console.error('여행롱폼 게시 확인 실패 · 업로드를 시작하거나 반복하지 마세요.')
-      process.exitCode = 1
-    })

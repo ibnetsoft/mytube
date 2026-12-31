@@ -128,7 +128,7 @@ async function blogger(pub, job, action = 'blog-next', observedId, observedVideo
   verify(j.blog.draft?.videoId === videoId)
   if (action === 'blog-begin') {
     verify(j.blog.status === 'ready' && (await connected()) && (await store.get(pendingTravel + j.id)))
-    // The immutable claim prevents parallel browser sessions creating two posts.
+    // The immutable claim prevents parallel workers creating two posts.
     verify(await store.insert(receipt, { id: j.id }))
     await save({ status: 'sending' })
     return { ...common, action: 'write-once', ...j.blog.draft }
