@@ -12,11 +12,11 @@ export type Section=(typeof entries)[number][0]
 export type Destination=Section|'editor'|'template'|'worker'|'suppliers'|'manual'
 export const groups={
     schedule:['daily_series','fortune','scripture','english_fortune'],
-    channels:['publishing'],
+    channels:['publishing','travel_google'],
     tools:['suppliers'],
     account:['basic','orgchart','history','withdrawal','support','announcements']
 }
-export type Setting='daily_series'|'fortune'|'scripture'|'english_fortune'|'publishing'|'suppliers'|'basic'|'orgchart'|'history'|'withdrawal'|'support'|'announcements'
+export type Setting='daily_series'|'fortune'|'scripture'|'english_fortune'|'publishing'|'travel_google'|'suppliers'|'basic'|'orgchart'|'history'|'withdrawal'|'support'|'announcements'
 export function initialSetting():Setting {
     if(typeof window==='undefined')return 'basic'
     const q=new URLSearchParams(window.location.search)

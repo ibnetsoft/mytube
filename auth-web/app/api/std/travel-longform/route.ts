@@ -35,6 +35,12 @@ async function handle(req: Request) {
         canPublish: canPublishTravel(owner, profileId),
       })
     const b = await commerceBody(req)
+    if (['googleSettings', 'googleSave', 'googleVerify'].includes(b.action)) {
+      travelAccount(owner, profileId)
+      if (b.action === 'googleSettings') return respond(await google.settings())
+      if (b.action === 'googleSave') return respond(await google.configure(b))
+      return respond(await google.verify(travelPlatform(b.provider), b.kind))
+    }
     if (b.action === 'connect' || b.action === 'disconnect') {
       travelAccount(owner, profileId)
       const provider = travelPlatform(b.provider)

@@ -233,3 +233,61 @@ for (const mode of ['normal', 'lost-response', 'private'])
     assert.equal(rows.has(pendingTravel + id), false)
     assert.doesNotMatch(JSON.stringify(await q.list('owner')), /test-refresh|upload_id|test-access|iframe/)
   })
+
+test('manual public keys stay server-side, validated before replacement and separate from grants', async (t) => {
+  const { store } = fixture(t)
+  const key = 'AIza' + 'A'.repeat(35)
+  const seen = []
+  const google = new TravelGoogle(
+    store,
+    async (url, options) => {
+      seen.push(url)
+      assert.ok(!url.includes(key))
+      assert.equal(options.redirect, 'error')
+      if (options.headers['X-Goog-Api-Key'] !== key)
+        return Response.json({ error: { code: 403 } }, { status: 403 })
+      return Response.json(url.includes('/channels?') ? { items: [{ id: cid }] } : { id: bid, url: origin + '/' })
+    },
+    async () => null,
+  )
+  const update = (provider, revision, apiKey) => google.configure({ provider, revision, apiKey, mode: 'save' })
+  await assert.rejects(update('youtube', '', 'bad'))
+  assert.equal(seen.length, 0)
+  const state = await update('youtube', '', key)
+  assert.equal(state.youtube, 'manual')
+  assert.equal(JSON.stringify(state).includes(key), false)
+  await assert.rejects(update('blogger', '', key), /설정이 변경/)
+  await assert.rejects(update('youtube', state.revision, key.replace('A'.repeat(35), 'B'.repeat(35))), /거부/)
+  const both = await update('blogger', state.revision, key)
+  assert.equal(both.blogger, 'manual')
+  assert.equal(both.app, 'none')
+  await google.verify('youtube', 'public')
+  await google.verify('blogger', 'public')
+  await assert.rejects(google.verify('youtube', 'publish'))
+  assert.deepEqual(both.connections, { youtube: false, blogger: false })
+  const reset = await google.configure({ provider: 'youtube', mode: 'reset', revision: both.revision })
+  assert.notEqual(reset.youtube, 'manual')
+  assert.equal(reset.blogger, 'manual')
+})
+test('manual OAuth credentials take effect during consent and refresh, cannot override connected app', async (t) => {
+  const { google, request, grant } = fixture(t)
+  const args = {
+    mode: 'save',
+    provider: 'app',
+    revision: '',
+    clientId: '123456-testapp.apps.googleusercontent.com',
+    clientSecret: 'secret-mock-app-only',
+  }
+  await assert.rejects(google.configure({ ...args, clientSecret: '' }))
+  const settings = await google.configure(args)
+  assert.equal(settings.app, 'manual')
+  assert.equal(settings.project, '123456')
+  assert.ok(!JSON.stringify(settings).includes(args.clientSecret))
+  const begin = await google.begin(request, 'youtube', 'owner', 'profile')
+  assert.equal(new URL((await begin.json()).url).searchParams.get('client_id'), args.clientId)
+  assert.equal(await grant('youtube'), 'connected')
+  assert.deepEqual(await google.verify('youtube', 'publish'), { ok: true })
+  await assert.rejects(google.configure({ ...args, mode: 'reset', revision: settings.revision }), /연결/)
+  await google.clear('youtube')
+  assert.equal((await google.configure({ ...args, mode: 'reset', revision: settings.revision })).app, 'server')
+})

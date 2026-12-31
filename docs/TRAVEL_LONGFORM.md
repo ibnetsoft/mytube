@@ -17,7 +17,13 @@ auth-web 의존성 설치와 FFmpeg, Python 3.13의 requests, beautifulsoup4, av
 
 ## Google API 연결
 
-여행롱폼 전용 Google 앱 연결은 기존 운영 앱의 클라이언트 ID와 시크릿, 등록된 /api/admin/google-drive/oauth/callback 경로를 사용한다. 기존 Drive 권한, 다른 채널과 정기 시리즈의 토큰은 사용하지 않는다. 운영 앱 프로젝트에서 YouTube Data API v3와 Blogger API v3를 사용할 수 있어야 한다.
+[채널 관리 → 여행롱폼 API](https://studio.airing.work/std?tab=settings&settings_tab=travel_google)에서 계정 연결 상태와 조회 키를 확인한다. 결심트래블 소유자 계정만 설정을 조회하거나 수정할 수 있다. 여행롱폼 제작 화면의 ‘API 설정 및 연결 검사’에서도 같은 설정을 연다.
+
+- 공개 조회 키는 선택 사항이다. 운영 서버의 YOUTUBE_API_KEY 및 BLOGGER_API_KEY보다 수동 키가 우선한다. 수동 입력 후 대상 채널 또는 블로그 조회에 성공해야 저장된다. 수동 키를 해제하면 서버 기본값으로 돌아간다. 이 키로 동영상이나 글을 게시할 수 없다.
+- Google OAuth 앱을 별도로 지정하려면 웹 애플리케이션의 클라이언트 ID와 보안 비밀번호를 함께 입력한다. 여행롱폼의 두 게시 연결이 해제된 경우에만 교체할 수 있다. 저장 시 형식을 검사하고 계정 연결 시 Google에서 인증을 확인한다. 수동 설정은 여행롱폼 전용 암호화 레코드로 저장하며 저장된 비밀값을 브라우저로 반환하지 않는다.
+- 현재 키 검사는 공개 정보만 읽는다. 게시 권한 검사는 Google 인증을 갱신하고 대상 채널 또는 글 작성 권한을 확인한다. 두 검사 모두 영상과 글을 새로 올리지 않는다.
+
+여행롱폼 전용 Google 앱 연결은 기본적으로 기존 운영 앱의 클라이언트 ID와 시크릿, 등록된 /api/admin/google-drive/oauth/callback 경로를 사용한다. 기존 Drive 권한, 다른 채널과 정기 시리즈의 토큰은 사용하지 않는다. 운영 앱 프로젝트에서 YouTube Data API v3와 Blogger API v3를 사용할 수 있어야 한다.
 
 1. 연결된 본인 계정으로 [여행롱폼](https://studio.airing.work/std?tab=travel_longform)을 연다.
 2. YouTube API 연결에서 결심트래블 채널을 선택해 업로드와 읽기 권한을 승인한다. 채널 ID UCbdwwit92CBfyTwR40Wv65A 하나만 허용한다.

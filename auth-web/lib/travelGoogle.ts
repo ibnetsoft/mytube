@@ -16,6 +16,8 @@ type Platform = 'youtube' | 'blogger'
 const targets = { youtube: travelChannel, blogger: travelBlogId }
 const scopes = { youtube: SOCIAL_SCOPES.youtube, blogger: ['https://www.googleapis.com/auth/blogger'] }
 const base = 'air_trip_v1:oauth:' + travelOwner + ':'
+const configKey = base + 'settings'
+type Config = { app?: { client_id: string; client_secret: string }; youtube?: string; blogger?: string }
 const callback = '/api/admin/google-drive/oauth/callback'
 const tokenUrl = 'https://oauth2.googleapis.com/token'
 const nonce = () => randomBytes(32).toString('base64url')
@@ -44,10 +46,100 @@ export class TravelGoogle {
     private fetcher: typeof fetch = fetch,
     private managed = socialGoogleApp,
   ) {}
-  private async app() {
-    const app = await this.managed()
+  private async config() {
+    const row = await this.store.get(configKey)
+    return { row, data: (row ? this.store.unpack(row) : {}) as Config }
+  }
+  private async app(data?: Config) {
+    const app = (data ?? (await this.config()).data).app || (await this.managed())
     if (!app) throw new SocialError('운영 Google OAuth 앱 설정이 필요합니다.', 503)
     return app
+  }
+  private key(data: Config, p: Platform) {
+    return data[p] || (p === 'youtube' ? process.env.YOUTUBE_API_KEY : process.env.BLOGGER_API_KEY)?.trim() || ''
+  }
+  async settings() {
+    const { row, data } = await this.config()
+    const app = await this.app(data).catch(() => null)
+    const source = (p: Platform) => (data[p] ? 'manual' : this.key(data, p) ? 'server' : 'none')
+    return {
+      revision: row?.updated_at || '',
+      app: data.app ? 'manual' : app ? 'server' : 'none',
+      project: app?.client_id.match(/^\d+(?=-)/)?.[0] || '',
+      youtube: source('youtube'),
+      blogger: source('blogger'),
+      connections: await this.status(),
+      redirect: socialOrigin() + callback,
+    }
+  }
+  private async checkKey(p: Platform, value: string) {
+    if (!value) throw new SocialError('저장된 조회 키가 없습니다.')
+    const url =
+      p === 'youtube'
+        ? 'https://www.googleapis.com/youtube/v3/channels?part=snippet&fields=items(id,snippet/title)&id=' +
+          travelChannel
+        : 'https://www.googleapis.com/blogger/v3/blogs/' + travelBlogId + '?fields=id,name,url'
+    try {
+      const data = await socialRequest(url, { headers: { 'X-Goog-Api-Key': value } }, this.fetcher)
+      if (
+        p === 'youtube'
+          ? data.items?.[0]?.id === travelChannel
+          : data.id === travelBlogId && new URL(data.url).hostname === new URL(travelBlogOrigin).hostname
+      )
+        return
+    } catch (e) {
+      if (e instanceof SocialRemoteError && e.code === 'provider_403')
+        throw new SocialError('Google에서 조회를 거부했습니다. API 사용 설정과 키 제한을 확인하세요.')
+    }
+    throw new SocialError('결심트래블 조회에 실패했습니다. 키와 API 사용 설정을 확인하세요.')
+  }
+  async configure(body: Record<string, unknown>) {
+    const { row, data } = await this.config()
+    if (body.revision !== (row?.updated_at || ''))
+      throw new SocialError('설정이 변경됐습니다. 새로고침 후 다시 시도하세요.', 409)
+    const next = { ...data }
+    const reset = body.mode === 'reset'
+    if (!reset && body.mode !== 'save') throw new SocialError('설정 동작을 확인하세요.')
+    if (body.provider === 'app') {
+      if ((await this.status()).youtube || (await this.status()).blogger)
+        throw new SocialError('게시 권한이 연결되어 있습니다. 앱 교체 전 두 연결을 해제하세요.', 409)
+      if (reset) {
+        if (!(await this.managed())) throw new SocialError('기본 Google 앱이 없습니다.')
+        delete next.app
+      } else {
+        const id = typeof body.clientId === 'string' ? body.clientId.trim() : ''
+        const secret = typeof body.clientSecret === 'string' ? body.clientSecret.trim() : ''
+        if (
+          !/^\d{5,24}-[a-zA-Z0-9_-]{5,128}\.apps\.googleusercontent\.com$/.test(id) ||
+          !/^[\w.-]{12,256}$/.test(secret)
+        )
+          throw new SocialError('웹 애플리케이션용 클라이언트 ID와 보안 비밀번호 형식을 확인하세요.')
+        next.app = { client_id: id, client_secret: secret }
+      }
+    } else {
+      const p = travelPlatform(body.provider)
+      if (reset) delete next[p]
+      else {
+        const key = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
+        if (!/^AIza[\w-]{35}$/.test(key)) throw new SocialError('Google API 키 형식을 확인하세요.')
+        await this.checkKey(p, key)
+        next[p] = key
+      }
+    }
+    if (!(row ? await this.store.cas(row, next) : await this.store.insert(configKey, next)))
+      throw new SocialError('설정이 변경됐습니다. 다시 확인하세요.', 409)
+    return this.settings()
+  }
+  async verify(p: Platform, kind: unknown) {
+    if (kind === 'public') await this.checkKey(p, this.key((await this.config()).data, p))
+    else if (kind === 'publish') {
+      try {
+        await this.access(p, false)
+      } catch {
+        throw new SocialError('게시 권한을 확인할 수 없습니다. 결심트래블 계정으로 다시 연결해 주세요.', 409)
+      }
+    } else throw new SocialError('검사 항목을 확인하세요.')
+    return { ok: true }
   }
   async status() {
     const state = async (p: Platform) => {
@@ -75,6 +167,7 @@ export class TravelGoogle {
       p,
       origin,
       client: app.client_id,
+      appFingerprint: socialHash(app),
       revision: current?.updated_at || '',
       state: socialHash(state),
       verifier,
@@ -154,7 +247,7 @@ export class TravelGoogle {
       if (u.searchParams.has('error') || !code) throw Error()
       result = 'failed'
       const app = await this.app()
-      if (app.client_id !== v.client) throw Error()
+      if (app.client_id !== v.client || v.appFingerprint !== socialHash(app)) throw Error()
       const token = await socialRequest(
         tokenUrl,
         {
@@ -206,7 +299,7 @@ export class TravelGoogle {
       },
     })
   }
-  async access(p: Platform) {
+  async access(p: Platform, markInvalid = true) {
     const key = base + p,
       row = await this.store.get(key),
       grant = row && this.store.unpack(row)
@@ -228,6 +321,7 @@ export class TravelGoogle {
       return { id: targets[p], access_token: token.access_token, revision: row.updated_at }
     } catch (e) {
       if (
+        markInvalid &&
         e instanceof SocialRemoteError &&
         [
           'provider_invalid_grant',

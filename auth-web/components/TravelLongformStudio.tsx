@@ -193,7 +193,12 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       </form>
       {canPublish && (
         <section className="space-y-3 rounded-xl border border-teal-400/25 p-4">
-          <h2 className="font-bold">결심트래블 자동 게시 · Google API</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold">결심트래블 자동 게시 · Google API</h2>
+            <a className="text-sm text-teal-200 underline" href="/std?tab=settings&settings_tab=travel_google">
+              API 설정 및 연결 검사
+            </a>
+          </div>
           <p className="text-sm text-slate-300">
             유튜브는 결심트래블 채널을, Blogger는 해당 블로그의 작성자 계정을 선택하세요. 연결 후에는 브라우저를
             닫아도 게시됩니다.

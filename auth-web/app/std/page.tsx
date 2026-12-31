@@ -86,6 +86,7 @@ import { StdAiChatButton, useStdAiChat } from '@/components/StdAiChat'
 import SocialPublishingPanel from '@/components/SocialPublishingPanel'
 import DailySeriesAdmin from '@/components/DailySeriesAdmin'
 import DailyFortunePanel from '@/components/DailyFortunePanel'
+import TravelGoogleSettings from '@/components/TravelGoogleSettings'
 import EnglishFortunePanel from '@/components/EnglishFortunePanel'
 import DailyScripturePanel from '@/components/DailyScripturePanel'
 import Ali1688ConnectionPanel from '@/components/Ali1688ConnectionPanel'
@@ -14194,6 +14195,7 @@ export default function StdPortalPage() {
                                         { id: 'scripture', label: '영어 말씀 · 매일 게시' },
                                         { id: 'english_fortune', label: '영어 타로·별자리' },
                                         { id: 'publishing', label: '채널 · 자동 게시' },
+                                        { id: 'travel_google', label: '여행롱폼 API' },
                                         { id: 'suppliers', label: '상품 수집 · 공급처' },
                                         { id: 'orgchart', label: ui("조직도") },
                                         { id: 'history', label: ui("수당 내역") },
@@ -14511,6 +14513,7 @@ export default function StdPortalPage() {
                                     </div>
                                 )}
 
+                                {settingsSubTab === 'travel_google' && !isImpersonating && <TravelGoogleSettings key={user?.email} headers={authedJsonHeaders}/>}
                                 {settingsSubTab === 'publishing' && <SocialPublishingPanel headers={authedJsonHeaders} projectId={selectedProject?.project?.id}/>}
                                 {settingsSubTab === 'daily_series' && !isImpersonating && <DailySeriesAdmin key={user.email} endpoint="/api/std/daily-series" headers={authedJsonHeaders} editable/>}
                                 {settingsSubTab === 'fortune' && <DailyFortunePanel key={`fortune-${user?.email||''}`} headers={authedJsonHeaders}/>}
