@@ -2,6 +2,7 @@
 // Local YouTube Studio bridge. The web cannot submit files, channel IDs or receipts.
 const fs = require('node:fs')
 const path = require('node:path')
+const { blogger } = require('./travel_longform_blogger.cjs')
 const { lib } = require('./travel_longform_content.cjs')
 const { TripQueue, TripStore, travelOwner, travelChannel, finishedTravel, pendingTravel, deliveredTravel } =
   lib('travelLongform')
@@ -102,7 +103,7 @@ class TravelPublisher {
     )
     return { row, j }
   }
-  async run(action = 'next', id, channel, videoId, visibility) {
+  async run(action = 'next', id, channel, videoId, visibility, postId, url) {
     const store = this.store
     if (action === 'next') {
       for (const marker of await this.queue.rows(pendingTravel, true)) {
@@ -110,6 +111,11 @@ class TravelPublisher {
         check(marker.key === pendingTravel + id)
         const { row, j } = await this.load(id)
         const d = j.delivery
+        if (d.status === 'public' && j.blog) {
+          const result = await blogger(this, { row, j })
+          if (result) return result
+          continue
+        }
         if (['public', 'review', 'blocked'].includes(d.status)) {
           await store.remove(marker)
           continue
@@ -145,6 +151,8 @@ class TravelPublisher {
     check(channel === travelChannel)
     const { row, j } = await this.load(id),
       d = j.delivery
+    if (action.startsWith('blog-'))
+      return (await blogger(this, { row, j }, action, visibility, videoId, postId, url)) || { action: 'idle' }
     const save = async (patch) => check(await store.cas(row, { ...j, delivery: { ...d, ...patch } }))
     const key = deliveredTravel + d.sha
     if (action === 'begin') {
@@ -189,6 +197,7 @@ class TravelPublisher {
     }
     check(action === 'published' && visibility === 'public' && d.videoId === videoId)
     await save({ status: 'public', verifiedAt: new Date().toISOString() })
+    if (j.blog) return { status: 'public', url: 'https://youtu.be/' + videoId, blogPending: true }
     const marker = await store.get(pendingTravel + id)
     if (marker) await store.remove(marker)
     return { status: 'public', url: 'https://youtu.be/' + videoId }

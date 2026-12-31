@@ -26,8 +26,14 @@ async function handle(req: Request) {
     queue = new TripQueue()
   try {
     if (req.method === 'GET')
-      return respond({ items: await queue.list(owner), canPublish: canPublishTravel(owner, profileId) })
+      return respond({
+        items: await queue.list(owner),
+        blogId: await queue.blogger(owner, profileId),
+        canPublish: canPublishTravel(owner, profileId),
+      })
     const b = await commerceBody(req)
+    if (b.action === 'blogger')
+      return respond({ blogId: await queue.connectBlog(owner, profileId, b.enabled, b.previous) })
     if (b.action === 'start') return respond({ id: await queue.start(owner, b, profileId) }, 201)
     if (b.action === 'cancel') {
       await queue.cancel(owner, b.id)

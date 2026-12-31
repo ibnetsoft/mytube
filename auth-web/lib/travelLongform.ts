@@ -31,6 +31,17 @@ export function canPublishTravel(owner: string, profileId: string) {
     socialHash(profileId) === '34951f346b5375445ec4d108e099205825ceeb8aac7aee4dabead7a94a80fe0c'
   )
 }
+export type TravelBlog = {
+  blogId: string
+  status: 'waiting' | 'writing' | 'ready' | 'sending' | 'review' | 'public' | 'blocked'
+  url?: string
+  postId?: string
+  origin?: string
+  draft?: { title: string; html: string; labels: string[]; videoId: string }
+}
+export const travelBlogSetting = 'air_trip_v1:blogger:' + travelOwner
+export const travelBlogId = '8987526875352567547'
+export const travelBlogOrigin = 'https://gyulsimtravel.blogspot.com'
 export type TripDelivery = {
   channel: string
   status: 'queued' | 'sending' | 'review' | 'public' | 'blocked'
@@ -60,6 +71,7 @@ export type TripJob = {
   stops?: string[]
   duration?: number
   autoPublish?: boolean
+  blog?: TravelBlog
   delivery?: TripDelivery
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -80,9 +92,28 @@ export class TripQueue {
     if (r.error) throw new SocialError('여행롱폼 목록 조회 실패', 503)
     return r.data || []
   }
+  async blogger(owner: string, profileId: string) {
+    if (!canPublishTravel(owner, profileId)) return ''
+    const row = await this.store.get(travelBlogSetting)
+    return row && this.store.unpack(row).blogId === travelBlogId ? travelBlogId : ''
+  }
+  async connectBlog(owner: string, profileId: string, enabled: boolean, previous: string) {
+    if (!canPublishTravel(owner, profileId)) throw new SocialError('본인 계정으로만 설정할 수 있습니다.', 403)
+    if (typeof enabled !== 'boolean') throw new SocialError('블로그 연결 상태를 선택하세요.')
+    const blogId = enabled ? travelBlogId : ''
+    const row = await this.store.get(travelBlogSetting)
+    if (
+      (row ? this.store.unpack(row).blogId : '') !== previous ||
+      !(row ? await this.store.cas(row, { blogId }) : await this.store.insert(travelBlogSetting, { blogId }))
+    )
+      throw new SocialError('블로그 설정이 변경됐습니다. 새로고침해 주세요.', 409)
+    return blogId
+  }
   async start(owner: string, b: any, profileId = '') {
     const allowed = canPublishTravel(owner, profileId)
     if (b.autoPublish === true && !allowed) throw new SocialError('이 계정에는 게시 권한이 없습니다.', 403)
+    if (b.blogId && (!allowed || b.autoPublish !== true || b.blogId !== (await this.blogger(owner, profileId))))
+      throw new SocialError('연결한 블로그와 유튜브 공개 설정을 확인하세요.', 409)
     const { kind, url } = travelUrl(b.url)
     if (kind !== '숙소' || typeof b.id !== 'string' || !uuid.test(b.id) || b.rights !== true)
       throw new SocialError('사진 사용 권한과 숙소 URL을 확인하세요.')
@@ -94,6 +125,7 @@ export class TripQueue {
       stage: '제작 대기',
       created: new Date().toISOString(),
       attempts: 0,
+      blog: b.blogId ? { blogId: b.blogId, status: 'waiting' } : undefined,
       autoPublish: allowed && b.autoPublish === true,
     }
     const key = active(owner)
@@ -110,8 +142,13 @@ export class TripQueue {
     const jobs = [...(current ? [current] : []), ...rows].map((r) => this.store.unpack(r) as TripJob)
     return jobs
       .filter((j, i) => j.owner === owner && jobs.findIndex((o) => o.id === j.id) === i)
-      .map(({ owner: _, token, attempts, delivery, ...job }) => ({
+      .map(({ owner: _, token, attempts, delivery, blog, ...job }) => ({
         ...job,
+        blog: blog && {
+          blogId: blog.blogId,
+          status: blog.status,
+          url: blog.status === 'public' ? blog.url : undefined,
+        },
         delivery: delivery && { channel: delivery.channel, status: delivery.status, videoId: delivery.videoId },
       }))
   }

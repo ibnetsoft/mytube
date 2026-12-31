@@ -197,7 +197,95 @@ test('only fresh opted-in finals reach Studio once, with pinned owner, channel a
   await assert.rejects(pub.run('begin', pilot, travelChannel))
   assert.equal((await pub.run()).action, 'idle')
   assert.equal((await q.store.get(finishedTravel + pilot)).data.delivery.videoId, 'rwbhOkGBMfk')
+  const { travelBlogId: bid, travelBlogOrigin: origin } = load('lib/travelLongform.ts')
+  await assert.rejects(q.connectBlog('guest', 'verified', true, ''))
+  await assert.rejects(q.connectBlog('owner', 'bad', true, ''))
+  assert.equal(await q.connectBlog('owner', 'verified', true, ''), bid)
+  await assert.rejects(q.connectBlog('owner', 'verified', false, ''))
+  await assert.rejects(q.start('owner', { ...body, autoPublish: false, blogId: bid }, 'verified'))
+  await assert.rejects(q.start('owner', { ...body, autoPublish: true, blogId: 'wrong' }, 'verified'))
+  const blogJob = crypto.randomUUID()
+  await q.start('owner', { ...body, id: blogJob, autoPublish: true, blogId: bid }, 'verified')
+  const bj = await q.claim()
+  await q.finish({ ...bj, delivery: { sha: hash('second') } })
+  const blogVideo = 'second00001',
+    post = '123456789',
+    link = origin + '/2026/12/blog-post.html'
+  const call = (action, b = bid, p = post, u = link) =>
+    pub.run('blog-' + action, blogJob, travelChannel, blogVideo, b, p, u)
+  await assert.rejects(call('begin'))
+  const r = await q.store.get(finishedTravel + blogJob)
+  await q.store.cas(r, { ...r.data, delivery: { ...r.data.delivery, status: 'public', videoId: blogVideo } })
+  t.mock.method(require('../../scripts/travel_longform_article.cjs'), 'article', async (dir, videoId) => ({
+    title: '새 코스',
+    html: '<p>테스트</p>',
+    videoId,
+  }))
+  assert.equal((await pub.run()).action, 'check-blog')
+  await assert.rejects(call('begin', 'wrong'))
+  await assert.rejects(pub.run('blog-begin', blogJob, travelChannel, vid, bid))
+  const attempts = await Promise.allSettled([call('begin'), call('begin')])
+  assert.equal(attempts.filter((x) => x.value?.action === 'write-once').length, 1)
+  await call('record')
+  await assert.rejects(call('record', bid, '99999999'))
+  await assert.rejects(call('published', bid, post, 'https://evil.example/2026/12/test.html'))
+  let html = 'wrong'
+  t.mock.method(global, 'fetch', async () => new Response(html))
+  await assert.rejects(call('published'))
+  await call('hold')
+  await assert.rejects(call('begin'))
+  html =
+    'blogger.com/feeds/' +
+    bid +
+    '/posts/default post-body-' +
+    post +
+    ' <iframe src="https://www.youtube.com/embed/' +
+    blogVideo +
+    '"></iframe>'
+  assert.equal((await call('published')).url, link)
+  const got = (await q.list('owner')).find((x) => x.id === blogJob)
+  assert.equal(got.blog.url, link)
+  assert.ok(!got.blog.draft && !got.blog.postId)
+  assert.equal((await pub.run()).action, 'idle')
+  await assert.rejects(call('begin'))
+  assert.equal(await q.connectBlog('owner', 'verified', false, bid), '')
   const card = (await q.list('owner')).find((x) => x.id === id)
   assert.equal(card.delivery.videoId, vid)
   assert.ok(!card.delivery.sha && !card.token && !card.owner)
+})
+
+test('Blogger article binds the public ID, timed chapters and room cautions and excludes unsafe copy', () => {
+  const { renderArticle } = require('../../scripts/travel_longform_article.cjs')
+  const source = {
+    route: ['계곡', '바다'],
+    visits: [
+      { name: '계곡', sec: 21 },
+      { name: '바다', sec: 83 },
+      { name: '숙소', sec: 146 },
+    ],
+    omit: '호텔위드제주',
+    concerns: ['주차'],
+  }
+  const copy = {
+    headline: '어느 장면을 고를까요?',
+    intro: '바다와 계곡 중 한 장만 남긴다면? '.repeat(4),
+    sections: source.visits.map(() => ({
+      heading: '사진 한 컷',
+      body: '계곡과 바다가 이어집니다. '.repeat(7),
+      tip: '사진을 세로로 찍고 가로 사진과 비교해 보세요.',
+    })),
+    closing: '여러분은 하루의 마지막에 어떤 사진을 남기고 싶으세요?',
+  }
+  const draft = renderArticle(source, copy, 'abcdefghijk')
+  assert.match(draft.html, /embed\/abcdefghijk/)
+  assert.match(draft.html, /1:23 영상에서/)
+  assert.match(draft.html, /주차/)
+  for (const headline of [
+    '예약은 여기어때',
+    '호텔 위드 제주',
+    '<script>alert(1)</script>',
+    'https://evil.example',
+  ])
+    assert.throws(() => renderArticle(source, { ...copy, headline }, 'abcdefghijk'))
+  assert.throws(() => renderArticle(source, copy, 'wrong'))
 })

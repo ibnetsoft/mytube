@@ -9,6 +9,8 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
     [jobs, setJobs] = useState<Card[]>([]),
     [error, setError] = useState('')
   const [canPublish, setCanPublish] = useState<boolean | null>(null)
+  const [blogId, setBlogId] = useState('')
+  const [blog, setBlog] = useState(true)
   const [publish, setPublish] = useState(true)
   const [busy, setBusy] = useState(false),
     [preview, setPreview] = useState({ id: '', url: '' })
@@ -34,6 +36,7 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       const data = await api()
       if (n === last.current) {
         setJobs(data.items)
+        setBlogId(data.blogId || '')
         setCanPublish(data.canPublish === true)
       }
     } catch (e) {
@@ -55,6 +58,9 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
     file?: string
     url?: string
     rights?: boolean
+    blogId?: string
+    previous?: string
+    enabled?: boolean
     autoPublish?: boolean
   }) {
     setBusy(true)
@@ -64,9 +70,14 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       if (body.file === 'travel.mp4') setPreview({ id: body.id, url: data.url })
       else if (body.file) window.location.assign(data.url)
       else {
+        if (body.action === 'blogger') {
+          setBlogId(data.blogId)
+          setBlog(true)
+        }
         if (body.action === 'start') {
           setUrl('')
           setPublish(true)
+          setBlog(true)
         }
         await refresh()
       }
@@ -89,6 +100,7 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
               url,
               rights: true,
               autoPublish: canPublish && publish,
+              blogId: canPublish && publish && blog ? blogId : '',
             })
         }}
       >
@@ -130,6 +142,17 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
             완성 후 결심트래블 유튜브 채널에 자동으로 전체 공개
           </label>
         )}
+        {canPublish && blogId && (
+          <label className="flex items-center gap-2 text-sm font-bold text-teal-100">
+            <input
+              type="checkbox"
+              checked={publish && blog}
+              disabled={busy || active || !publish}
+              onChange={(e) => setBlog(e.target.checked)}
+            />
+            유튜브 공개 후 결심트래블 블로그에 여행 글과 영상 함께 게시
+          </label>
+        )}
         <p className="text-xs leading-5 text-slate-400">
           제작을 누르면 숙소 사진 사용 권한이 있음을 확인하고 검색 및 유료 음성 생성을 시작합니다. 여행지 자료가
           부족하면 중지합니다.{' '}
@@ -138,6 +161,42 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
             : '완성 파일만 저장합니다.'}
         </p>
       </form>
+      {canPublish && (
+        <details className="rounded-xl border border-white/15 p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-teal-100">
+            Google Blogger · 결심트래블 {blogId ? '연결됨' : '연결하기'}
+          </summary>
+          <div className="mt-3 space-y-3 text-sm">
+            <p>
+              여행 코스와 촬영 팁, 숙소 정보에 유튜브 영상과 장면별 바로가기를 넣습니다. 제작 PC에서 Blogger에
+              로그인되어 있어야 합니다.
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <a className="underline" target="_blank" rel="noreferrer" href="https://gyulsimtravel.blogspot.com/">
+                블로그 보기
+              </a>
+              {blogId && (
+                <a
+                  className="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={'https://www.blogger.com/blog/posts/' + blogId}
+                >
+                  글 관리
+                </a>
+              )}
+              <button
+                type="button"
+                className="rounded-lg border border-teal-200/40 px-3 py-2 text-teal-100"
+                disabled={busy}
+                onClick={() => void act({ action: 'blogger', id: '', enabled: !blogId, previous: blogId })}
+              >
+                {blogId ? '자동 게시 연결 해제' : '결심트래블 자동 게시 연결'}
+              </button>
+            </div>
+          </div>
+        </details>
+      )}
       {error && (
         <p role="alert" className="text-rose-300">
           {error}
@@ -178,6 +237,28 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
                 '공개 여부 확인 필요 · 중복 업로드 보류'
               ) : (
                 '자동 게시 중지 · 파일과 채널 연결을 확인하세요.'
+              )}
+            </p>
+          )}
+          {j.blog && !j.error && (
+            <p className="text-sm text-teal-100">
+              Google Blogger ·{' '}
+              {j.blog.status === 'public' && j.blog.url ? (
+                <a className="underline" target="_blank" rel="noreferrer" href={j.blog.url}>
+                  공개 완료 · 여행 글 보기
+                </a>
+              ) : j.delivery && ['blocked', 'review'].includes(j.delivery.status) ? (
+                '유튜브 공개 확인 전까지 보류'
+              ) : (
+                {
+                  waiting: '유튜브 공개 후 여행 글 작성 예정',
+                  writing: '여행 글 작성 중',
+                  ready: '여행 글 게시 대기',
+                  sending: '게시 확인 중',
+                  review: '중복 방지를 위해 게시 결과 확인 필요',
+                  blocked: '글 작성 또는 블로그 연결 확인 필요',
+                  public: '공개 확인 중',
+                }[j.blog.status]
               )}
             </p>
           )}
