@@ -474,3 +474,54 @@ test('Facebook Reel persists phases, uses Page credentials, and reconciles a los
     assert.equal(post.remote.permalink,'https://www.facebook.com/reel/45678')
  }
 })
+
+test('shopping ops binds the reviewed final to the selected account, blocks generic reuse and schedules private upload',async()=>{
+ const f=fixture(),s={...source(),auto_publish_disabled:true}
+ f.reader.resolve=async()=>s
+ await configure(f)
+ const preview=await f.service.shoppingPreview(principal,project,asset,s.sha256,f.account.id,{title:'정리함',body:'제휴 고지'})
+ await assert.rejects(f.service.start(principal,{confirmed:true,preview_id:preview.preview_id}))
+ await assert.rejects(f.service.shoppingPreview(principal,project,asset,'wrong',f.account.id,{}))
+ await assert.rejects(f.service.shoppingPreview(principal,project,asset,s.sha256,'wrong',{}))
+ await assert.rejects(f.service.shoppingStart(principal,preview,'ops-id',new Date().toISOString()))
+ const at=new Date(Date.now()+7200000).toISOString()
+ const post=await f.service.shoppingStart(principal,preview,'ops-id',at)
+ const saved=f.store.unpack(await f.store.get(key(owner,'jobs',post.id)))
+ assert.equal(saved.settings.privacy,'private')
+ assert.equal(saved.publishAt,at)
+ assert.equal(saved.due_at,Date.parse(at)-3600000)
+ assert.equal(f.sends(),0)
+ const guard=mod('lib/shoppingOpsGuard.ts',{'./socialPublishingStore':storeModule})
+ assert.equal(await guard.shoppingTransferAllowed(f.store,owner,saved),false)
+ const product={id:'1',name:'QA',model:'QA',url:'https://example.org',rights:'receipt',expires:'2099-01-01',stock:'in_stock',checked:Date.now(),link:'https://example.org/1',facts:'QA'}
+ const board={channels:[{id:'qa',active:true,account:f.account.id}],products:[product],jobs:[{product,id:'ops-id',state:'publishing',post:post.id,approved:Date.now(),sha:s.sha256,channel:{id:'qa',account:f.account.id},at}]}
+ const row=await f.store.insert(key(owner,'shoppingops'),{board})
+ assert.equal(await guard.shoppingTransferAllowed(f.store,owner,saved),true)
+ await f.store.cas(row,{board:{...board,paused:true}})
+ assert.equal(await guard.shoppingTransferAllowed(f.store,owner,saved),false)
+})
+
+test('shopping schedule sends publishAt only with the approved private upload and rejects mismatched readback',async()=>{
+ const at=new Date(Date.now()+7200000).toISOString(),a={id:'UC_fixture_account',access_token:'test'}
+ const p={channel:'youtube',settings:model.socialDefaults('youtube'),source:source(),content:{title:'검수본',body:'제휴 고지'},remote:{},publishAt:at}
+ let status,observed=at
+ const transport=new SocialTransport(async(url,req)=>{
+  if(req.method==='POST'){
+   status=JSON.parse(req.body).status
+   return new Response(null,{headers:{location:'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=fixture'}})
+  }
+  if(req.headers['Content-Range']==='bytes */1000')return new Response(null,{status:308})
+  if(req.method==='PUT')return Response.json({id:'fixtureVideo'})
+  return Response.json({items:[{id:'fixtureVideo',snippet:{channelId:a.id},status:{uploadStatus:'processed',privacyStatus:'private',publishAt:observed}}]})
+ })
+ const step=()=>transport.step(p,a,{},'',async(remote,state)=>Object.assign(p,{remote,state}),async(s,e)=>Buffer.alloc(e-s+1))
+ await step()
+ assert.equal(status.privacyStatus,'private')
+ assert.equal(status.publishAt,at)
+ await step()
+ observed=new Date(Date.now()+86400000).toISOString()
+ await assert.rejects(step(),e=>e.code==='youtube_schedule_mismatch')
+ observed=at
+ await step()
+ assert.equal(p.state,'completed')
+})

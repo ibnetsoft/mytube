@@ -4,7 +4,7 @@ import {LayoutDashboard,Clapperboard,FolderOpen,CalendarClock,Radio,SlidersHoriz
 import ui from './StudioFrame.module.css'
 
 const entries = [
-    ['overview','대시보드',LayoutDashboard], ['create','새 영상',Clapperboard], ['work','내 작업',FolderOpen],
+    ['overview','대시보드',LayoutDashboard], ['create','새 영상',Clapperboard], ['shopping_ops','쇼핑쇼츠',ShoppingBag], ['work','내 작업',FolderOpen],
     ['schedule','자동 제작',CalendarClock], ['channels','채널 관리',Radio], ['tools','제작 도구',SlidersHorizontal],
     ['chat','AI 채팅',MessagesSquare], ['account','설정',Settings2],
 ] as const

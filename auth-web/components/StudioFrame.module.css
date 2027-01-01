@@ -7,8 +7,8 @@
 .menu{display:none}
 .rail nav{margin:40px 0;display:grid;gap:4px}
 .rail nav button{gap:13px;padding:13px 14px;border-radius:9px;font-size:14px;letter-spacing:-.03em;font-weight:500;color:#dbe7e2;line-height:1.4}
-.rail nav button:nth-child(4),.rail nav button:nth-child(8){margin-top:17px;position:relative}
-.rail nav button:nth-child(4):before,.rail nav button:nth-child(8):before{content:'';position:absolute;top:-11px;height:1px;left:8px;right:8px;background:#ffffff1c}
+.rail nav button:nth-child(5),.rail nav button:nth-child(9){margin-top:17px;position:relative}
+.rail nav button:nth-child(5):before,.rail nav button:nth-child(9):before{content:'';position:absolute;top:-11px;height:1px;left:8px;right:8px;background:#ffffff1c}
 .rail nav button:hover,.back:hover{background:#ffffff14}
 .rail nav button[aria-current]{background:var(--lime);color:#142f29;font-weight:700}
 .account{border-top:1px solid #ffffff1c;margin-top:auto;padding:19px 8px 0}

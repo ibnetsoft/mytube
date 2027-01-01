@@ -171,6 +171,36 @@ export class SocialPublishingService {
         if(!(row?await this.store.cas(row,next):await this.store.insert(key,next)))socialFail('프로젝트 게시 설정이 변경됐습니다.',409)
         return next
     }
+    // This preview is bound to one reviewed shopping final. It cannot be submitted
+    // through the generic start or batch endpoint.
+    async shoppingPreview(p:Principal,project:string,asset:string,sha:string,accountId:string,edit:{title:string;body:string}){
+        const owner=this.owner(p),source=await this.source.resolve(owner,project)
+        if(source.publication_workflow_id||source.travel_channel||!source.auto_publish_disabled||source.asset_id!==asset||source.sha256!==sha)
+            socialFail('최종본과 제작 범위를 확인하세요.',409)
+        const state=await this.state(p)
+        const item:any=[...state.channels,...state.additional].find((x:any)=>x.id==='youtube'&&x.account?.id===accountId)
+        if(!item?.settings?.enabled||!item.settings.rights_confirmed||item.settings.promotion==='paid')socialFail('채널 관리에서 사용 설정과 권리 확인을 완료하세요. 유료 협찬은 Studio에서 확인하세요.')
+        await this.source.bytes(source)
+        const batch=randomBytes(24).toString('base64url')
+        const view=await this.preview(p,{channel:'youtube',slot:item.slot,account_id:accountId,settings_revision:item.revision,account_revision:item.account.revision,edit},source,batch)
+        return {...view,batch}
+    }
+    async shoppingStart(p:Principal,view:any,opsId:string,publishAt?:string){
+        const owner=this.owner(p)
+        const v=await this.checkStart(p,{confirmed:true,preview_id:view.preview_id},view.batch)
+        if(v.channel!=='youtube'||!v.batchId||v.account.id!==view.account.id||v.source.sha256!==view.source.sha256)
+            socialFail('승인한 영상과 계정을 확인하세요.',409)
+        await this.source.verify(owner,v.source)
+        if(publishAt){
+            if(!(Date.parse(publishAt)>Date.now()+1800000))socialFail('예약까지 30분 이상 필요합니다.')
+            v.publishAt=publishAt
+        }
+        v.settings={...v.settings,privacy:publishAt?'private':view.privacy,delay_minutes:0}
+        v.opsId=opsId
+        const job=await this.enqueue(owner,v,'queued',undefined,true)
+        if(job.opsId!==opsId||job.publishAt!==publishAt||job.settings.privacy!==v.settings.privacy||socialHash(job.content)!==socialHash(v.content))socialFail('이미 접수한 작업입니다. 채널 관리에서 게시 이력을 확인하세요.',409)
+        return this.publicJob(job)
+    }
     async previewBatch(p:Principal,b:any){
         const owner=this.owner(p)
         if(!['instagram','selected'].includes(b.mode)||!Array.isArray(b.targets)||!b.targets.length||b.targets.length>50)
@@ -231,7 +261,7 @@ export class SocialPublishingService {
         const retry=explicit&&old&&['failed','cancelled'].includes(old.state)&&!Object.values(old.remote||{}).some(Boolean)
         const adopt=explicit&&old?.automatic&&old.state==='queued'&&!Object.values(old.remote||{}).some(Boolean)&&!(old.lease_until>Date.now())
         if(old&&old.state!=='awaiting_confirmation'&&!retry&&!adopt){if(!stopped.includes(old.state))await this.pointer(owner,id);return old}
-        const job={id,owner,automatic:!explicit&&!v.source.publication_workflow_id,channel:v.channel,slot:v.slot,source:v.source,content:v.content,settings:v.settings,settings_revision:v.settings_revision,account:v.account,created_at:old?.created_at||new Date().toISOString(),state,revision:(old?.revision||0)+1,daily_day:v.daily_day,due_at:v.daily_day?Date.now():Date.now()+v.settings.delay_minutes*60000,remote:{},tiktok_consent:v.tiktok_consent,tiktok:tiktok?{privacy_level:tiktok.privacy_level,commercial_disclosure:tiktok.commercial_disclosure===true,confirmed:tiktok.confirmed===true,disable_comment:tiktok.disable_comment===true,disable_duet:tiktok.disable_duet===true,disable_stitch:tiktok.disable_stitch===true,brand_content_toggle:tiktok.brand_content_toggle===true,brand_organic_toggle:tiktok.brand_organic_toggle===true,is_aigc:tiktok.is_aigc===true}:undefined,attempts:0,detail:v.auto_error|| (state==='manual_ready'?'게시용 초안을 준비했습니다. 편집기에서 등록을 마치세요.':state==='awaiting_confirmation'?'TikTok 영상·공개 범위·업로드 동의를 확인하세요.':'저장된 설정으로 게시를 기다립니다.')}
+        const job={id,owner,...(v.opsId?{opsId:v.opsId,publishAt:v.publishAt}:{}),automatic:!explicit&&!v.source.publication_workflow_id,channel:v.channel,slot:v.slot,source:v.source,content:v.content,settings:v.settings,settings_revision:v.settings_revision,account:v.account,created_at:old?.created_at||new Date().toISOString(),state,revision:(old?.revision||0)+1,daily_day:v.daily_day,due_at:v.opsId?Math.max(Date.now()+15000,v.publishAt?Date.parse(v.publishAt)-3600000:0):v.daily_day?Date.now():Date.now()+v.settings.delay_minutes*60000,remote:{},tiktok_consent:v.tiktok_consent,tiktok:tiktok?{privacy_level:tiktok.privacy_level,commercial_disclosure:tiktok.commercial_disclosure===true,confirmed:tiktok.confirmed===true,disable_comment:tiktok.disable_comment===true,disable_duet:tiktok.disable_duet===true,disable_stitch:tiktok.disable_stitch===true,brand_content_toggle:tiktok.brand_content_toggle===true,brand_organic_toggle:tiktok.brand_organic_toggle===true,is_aigc:tiktok.is_aigc===true}:undefined,attempts:0,detail:v.auto_error|| (state==='manual_ready'?'게시용 초안을 준비했습니다. 편집기에서 등록을 마치세요.':state==='awaiting_confirmation'?'TikTok 영상·공개 범위·업로드 동의를 확인하세요.':'저장된 설정으로 게시를 기다립니다.')}
         // Durable pointer first: if the subsequent insert fails cron can retire this dangling pointer safely.
         if(state==='queued')await this.pointer(owner,id)
         const saved=oldRow?await this.store.cas(oldRow,job):await this.store.insert(key,job)
@@ -268,6 +298,10 @@ export class SocialPublishingService {
         const save=async(remote:SocialRemote,state:string,detail?:string)=>{const next={...v,remote,state,detail:detail||remote.detail||({uploading:'플랫폼에 영상 전달 중',processing:'플랫폼의 동영상 처리 상태 확인 중',publishing:'플랫폼 게시 결과 확인 중',completed:'플랫폼 게시 결과를 확인했습니다.'} as any)[state]||v.detail,revision:v.revision+1};const saved=await this.store.cas(row,next);if(!saved)socialFail('게시 작업 버전이 변경됐습니다.',409);row=saved;v=next}
         try{
             const sent=!!(v.remote.intent||v.remote.container_id||v.remote.publish_id||v.remote.session_url||v.remote.post_id)
+            if(v.opsId&&!sent){
+                const {shoppingTransferAllowed}=await import('./shoppingOpsGuard')
+                if(!await shoppingTransferAllowed(this.store,owner,v))socialFail('쇼핑쇼츠 승인·재고·예약 시간이 바뀌어 전송을 중지했습니다.',409)
+            }
             if(!sent&&v.automatic&&await this.automaticBlocked(owner,v.source,v.created_at)){
                 v={...v,state:'cancelled',revision:v.revision+1,lease_until:0,lease:null,detail:'영상별 선택 게시로 자동 전송을 취소했습니다.'}
                 await this.store.cas(row,v)
@@ -294,6 +328,10 @@ export class SocialPublishingService {
             if(!v.media_url&&v.channel!=='youtube'&&!(v.channel==='threads'&&v.settings.threads_text_only)){const url=await this.source.capability(owner,v.id,v.source,socialOrigin());const next={...v,media_url:url};const saved=await this.store.cas(row,next);if(!saved)socialFail('미디어 전달 상태가 변경됐습니다.',409);row=saved;v=next}
             const previous=socialHash(v.remote||{}),hadPost=!!v.remote?.post_id
             let allowed=!sent||await this.source.transmissionAllowed(owner,v.source.project_id)
+            if(v.opsId&&sent&&!v.remote.post_id){
+                const {shoppingTransferAllowed}=await import('./shoppingOpsGuard')
+                allowed=allowed&&await shoppingTransferAllowed(this.store,owner,v)
+            }
             if(v.source.publication_workflow_id){const r=await this.store.get(socialKey(owner,'commercereleases',v.source.publication_workflow_id)),release=r?this.store.unpack(r):null;allowed=allowed&&!!release&&!release.revoked&&release.asset_id===v.source.asset_id&&release.sha256===v.source.sha256}
             await this.transport.step({...v,read_only:!allowed||!settings.settings.enabled||settings.revision!==v.settings_revision} as SocialPost,a,app,v.media_url||'',save,(s,e)=>this.source.range(v.source,s,e))
             const advancing=v.channel==='youtube'&&previous!==socialHash(v.remote||{})&&(v.state==='uploading'||!hadPost&&!!v.remote?.post_id)

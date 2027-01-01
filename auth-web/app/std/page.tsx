@@ -64,6 +64,7 @@ import StdHorizontalWebtoonMode from '@/components/StdHorizontalWebtoonMode'
 import { isNonverbalProject } from '@/lib/stdNonverbal'
 import StdScriptWorkerPanel from '@/components/StdScriptWorkerPanel'
 import { canUseScriptWorker } from '@/lib/stdScriptWorkerEntitlement'
+import ShoppingOpsPanel from '@/components/ShoppingOpsPanel'
 import TopicSubmissionPanel from '@/components/TopicSubmissionPanel'
 import { isComicProject, isWebtoonVideoProject, comicSettingsForProject, comicSettingsWithUploadedVideo } from '@/lib/stdComic'
 import { sceneVideoGeneration, videoPromptWithRatio, videoRatioLabels } from '@/lib/stdVideoGeneration'
@@ -1091,8 +1092,8 @@ export default function StdPortalPage() {
     const [topicLengthFilter, setTopicLengthFilter] = useState('')
 
     // 3. 네비게이션: 유저앱 사이드바 및 스텝퍼와 100% 동일
-    type StdNavKey = 'overview' | 'work' | 'tools' | 'script_worker' | 'travel_longform' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
-    const STD_NAV_KEYS: StdNavKey[] = ['overview','work','tools','script_worker', 'travel_longform', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
+    type StdNavKey = 'shopping_ops' | 'overview' | 'work' | 'tools' | 'script_worker' | 'travel_longform' | 'travel_shorts' | 'topic_submissions' | 'topics' | 'script_plan' | 'script_gen' | 'image_gen' | 'subtitle_vrew' | 'tts' | 'thumbnail' | 'music_missions' | 'projects' | 'template' | 'render' | 'settings'
+    const STD_NAV_KEYS: StdNavKey[] = ['shopping_ops','overview','work','tools','script_worker', 'travel_longform', 'travel_shorts', 'topic_submissions', 'topics', 'script_plan', 'script_gen', 'image_gen', 'subtitle_vrew', 'tts', 'thumbnail', 'music_missions', 'projects', 'template', 'render', 'settings']
     const showManualDirection = false
     const normalizeStdNav = (value: string | null | undefined): StdNavKey | null => {
         if (value === 'subtitle_gen' || value === 'subtitle_vrew' || value === 'tts') return showManualDirection ? 'subtitle_vrew' : 'topics'
@@ -1126,7 +1127,7 @@ export default function StdPortalPage() {
     const workspaceMain=useRef<HTMLElement>(null)
     const [catalogVisit,setCatalogVisit]=useState(0)
     const catalogOpen=currentNav==='topic_submissions'||currentNav==='travel_shorts'||currentNav==='travel_longform'
-    const workspaceOpen=catalogOpen||overviewOpen||currentNav==='tools'||currentNav==='settings'
+    const workspaceOpen=currentNav==='shopping_ops'||catalogOpen||overviewOpen||currentNav==='tools'||currentNav==='settings'
     function goStudio(to:Destination){
         if(to==='chat'){openAiChat();return}
         void guardedNavigation(()=>{
@@ -1139,7 +1140,7 @@ export default function StdPortalPage() {
                 setCatalogTools(to==='manual')
                 if(to==='manual')url.searchParams.set('tool','manual')
             }
-            const next:StdNavKey=sub?'settings':to==='work'||to==='overview'||to==='tools'||to==='template'?to:
+            const next:StdNavKey=sub?'settings':to==='work'||to==='overview'||to==='shopping_ops'||to==='tools'||to==='template'?to:
                 to==='worker'?'script_worker':to==='editor'?'topics':'topic_submissions'
             url.searchParams.set('tab',next)
             if(sub)url.searchParams.set('settings_tab',sub)
@@ -9770,6 +9771,7 @@ export default function StdPortalPage() {
                         <button className={studio.back} onClick={()=>goStudio('overview')}>← 대시보드</button>
                                 {[
                                     ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
+                            { id: 'shopping_ops', label: '쇼핑쇼츠' },
                             { id: 'topic_submissions', label: currentLocale==='ko'?'새 영상':t('nav_topic_submissions') },
                                     { id: 'topics', label: t('nav_topics') },
                                     { id: 'image_gen', label: t('nav_image') },
@@ -9811,7 +9813,7 @@ export default function StdPortalPage() {
 
                 {/* 데스크톱 좌측 고정 사이드바 (md 이상에서만 표시) */}
                 {workspaceOpen ? <StudioNav go={goStudio} account={sidebarAccount}
-                    active={currentNav==='settings'?settingsGroup:currentNav==='overview'||currentNav==='work'?currentNav:
+                    active={currentNav==='shopping_ops'?'shopping_ops':currentNav==='settings'?settingsGroup:currentNav==='overview'||currentNav==='work'?currentNav:
                         currentNav==='tools'||catalogTools?'tools':'create'}/> : <StdCollapsibleSidebar locale={currentLocale}>
                     <div className="p-3 border-b border-white/10">{sidebarAccount}</div>
                     <div className="p-3 border-b border-white/5 space-y-2 text-[11px]">
@@ -9874,6 +9876,7 @@ export default function StdPortalPage() {
                         <button className={studio.back} onClick={()=>goStudio('overview')}>← 대시보드</button>
                         {[
                             ...((canUseScriptWorker(user?.email) && !isImpersonating) ? [{ id: 'script_worker', label: '대본워커' }] : []),
+                            { id: 'shopping_ops', label: '쇼핑쇼츠' },
                             { id: 'topic_submissions', label: currentLocale==='ko'?'새 영상':t('nav_topic_submissions') },
                             { id: 'topics', label: t('nav_topics') },
                             { id: 'image_gen', label: t('nav_image') },
@@ -12376,6 +12379,7 @@ export default function StdPortalPage() {
                         projects={projects.map(p=>({id:p.id,title:p.title||'제목 없음',date:formatProjectListDate(p.updated_at),
                             complete:getListedProjectStepStatus(p).allDone}))}/>}
                     {currentNav==='tools' && <ToolsHome go={goStudio} worker={canUseScriptWorker(user?.email)&&!isImpersonating}/>}
+                    {currentNav==='shopping_ops' && <ShoppingOpsPanel headers={authedJsonHeaders} key={JSON.stringify([user.email,isImpersonating,impersonateEmail])} connect={()=>goStudio('channels')} />}
                     {catalogOpen && <TopicSubmissionPanel key={JSON.stringify([catalogVisit, user.email, isImpersonating, impersonateEmail])} tools={catalogTools} onCatalog={()=>goStudio('create')} onWorkspace={()=>setCurrentNav('topics')} headers={authedJsonHeaders} locale={currentLocale} />}
                     {currentNav === 'topics' && (
                         <div className="space-y-6 max-w-7xl mx-auto w-full pb-10">
