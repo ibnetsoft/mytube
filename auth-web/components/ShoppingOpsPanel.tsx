@@ -1,7 +1,8 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
 import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus} from 'lucide-react'
-import {blocked,day,defaults,disclosure,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {validSource,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {PartnerSettings,PartnerFinder,PartnerReport,PartnerLink} from './ShoppingCoupang'
 import styles from './ShoppingOpsPanel.module.css'
 
 const tabs=[['제작 편성',CalendarClock],['상품 발굴',PackageSearch],['제작 · 검수',Film],['예약 · 게시',CheckCircle2],['정산',Wallet],['운영 설정',Settings2]] as const
@@ -59,7 +60,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
     const b=board,d=draft!
     if(!b||!d)return <section className={styles.ops}><h1>쇼핑쇼츠</h1><p role="status">{msg||'운영 정보를 불러오는 중입니다.'}</p>{msg&&<button onClick={()=>send('')}>다시 연결</button>}</section>
     const active=b.channels.filter(c=>c.active)
-    const picks=plan(b.channels,b.products,b.jobs,date),selectedJobs=picks.filter(x=>selected.includes([x.channel.id,x.product.id,x.at].join('|')))
+    const picks=plan(b.channels,b.products.filter(p=>validSource(b,p)),b.jobs,date),selectedJobs=picks.filter(x=>selected.includes([x.channel.id,x.product.id,x.at].join('|')))
     const jobs=b.jobs.slice().reverse(),review=jobs.filter(j=>j.state==='review'),count=active.reduce((s,c)=>s+times(c.slots).length,0)
     const dailyCost=jobs.filter(j=>j.state!=='cancelled'&&day(j.created)===day()).reduce((s,j)=>s+j.cost,0)
     const toggle=(a:string[],s:string)=>a.includes(s)?a.filter(k=>k!==s):[...a,s]
@@ -107,16 +108,17 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
             <details><summary>최근 처리 기록</summary>{b.log.map((v,i)=><p key={i}>{stamp(v.slice(0,24))} {v.slice(25)}</p>)}</details>
         </>}
         {tab===1&&<>
-            <div className={styles.row}><h2>상품 후보 {b.products.length}개</h2><div className={styles.actions}><button onClick={()=>download('products.csv','\ufeff'+headersCsv.join(',')+'\r\n')}>CSV 양식</button>{file('products')}<button className={styles.primary} disabled={b.paused} onClick={()=>send('discover')}>지금 발굴</button></div></div>
+            <PartnerFinder b={b} send={send} setup={()=>go(5)}/>
+            <div className={styles.row}><h2>상품 후보 {b.products.length}개</h2><div className={styles.actions}><button onClick={()=>download('products.csv','\ufeff'+headersCsv.join(',')+'\r\n')}>CSV 양식</button>{file('products')}<button className={styles.primary} disabled={b.paused} onClick={()=>send('discover')}>판매자 · 네이버 발굴</button></div></div>
             <p>{b.notice||'운영 설정에서 판매자 피드를 연결하거나 직접 등록하세요.'} · 네이버 검색 {naver?'연결됨':'키 미설정'}</p>
-            <form onSubmit={e=>{e.preventDefault();void send('products',{items:[product]},()=>change(sample))}}>
-            <div className={styles.grid}>{Object.entries(fields).map(([k,title])=><label key={k}>{title}<input required={['id','name','category','url'].includes(k)} value={product[k]} type={k==='expires'?'date':['commission','demand'].includes(k)?'number':['url','link'].includes(k)?'url':'text'} onChange={e=>change({...product,[k]:e.target.type==='number'?+e.target.value:e.target.value})}/></label>)}
+            <form id="shopping-ops-product" onSubmit={e=>{e.preventDefault();void send('products',{items:[product]},()=>change(sample))}}>
+            <div className={styles.grid}>{Object.entries(fields).map(([k,title])=><label key={k}>{title}<input readOnly={!!product.cp&&['id','url','link'].includes(k)} required={['id','name','category','url'].includes(k)} value={product[k]} type={k==='expires'?'date':['commission','demand'].includes(k)?'number':['url','link'].includes(k)?'url':'text'} onChange={e=>change({...product,[k]:e.target.type==='number'?+e.target.value:e.target.value})}/></label>)}
             <label>재고<select value={product.stock} onChange={e=>change({...product,stock:e.target.value})}><option value="unknown">미확인</option><option value="in_stock">판매 중</option><option value="out_of_stock">품절</option></select></label></div>
             <label>확인된 사양 및 근거<textarea value={product.facts} onChange={e=>change({...product,facts:e.target.value})}/></label>
             <p>같은 번호로 저장하면 재고 확인 시각과 상품 정보가 갱신됩니다. 사용권에는 상업적 편집·게시가 허용된 자료의 증빙만 입력하세요.</p>
             <div className={styles.actions}><button type="button" onClick={()=>change(sample)}>입력 초기화</button><button className={styles.primary}>재고 확인 · 상품 저장</button></div></form>
-            {b.products.map(p=><article key={p.id}><div className={styles.row}><div><small>{p.id} · {p.source} · {p.category}</small><h3><a href={p.url} target="_blank" rel="noreferrer">{p.name} ↗</a></h3><p>{blocked(p)||'최고 적합도 '+Math.max(0,...active.map(c=>rank(c,p,b.products,[])))+'점'} · {p.model}</p></div>
-            <div className={styles.actions}><button onClick={e=>{change(p);e.currentTarget.closest('fieldset')?.querySelector('form')?.scrollIntoView()}}>수정</button><button onClick={()=>{if(confirm('후보에서 삭제할까요?'))void send('remove',{id:p.id})}}>삭제</button></div></div></article>)}
+            {b.products.slice().sort((x,y)=>y.checked-x.checked).map(p=><article key={p.id}><div className={styles.row}><div><small>{p.id} · {p.cp?'쿠팡 파트너스':p.source} · {p.category}</small><h3><a href={p.url} target="_blank" rel="noreferrer">{p.name} ↗</a></h3><p>{!validSource(b,p)?'연결 재확인':blocked(p)||'최고 적합도 '+Math.max(0,...active.map(c=>rank(c,p,b.products,[])))+'점'} · {p.model}</p><PartnerLink p={p} b={b}/></div>
+            <div className={styles.actions}><button onClick={e=>{change(p);e.currentTarget.closest('fieldset')?.querySelector('#shopping-ops-product')?.scrollIntoView()}}>수정</button><button onClick={()=>{if(confirm('후보에서 삭제할까요?'))void send('remove',{id:p.id})}}>삭제</button></div></div></article>)}
         </>}
         {(tab===2||tab===3)&&<>
         <div className={styles.row}><h2>{tab===2?'제작 및 최종본 확인':'YouTube 전송 내역'}</h2><button onClick={()=>send('tick')}>진행 상태 동기화</button></div>
@@ -129,6 +131,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         {jobs.filter(j=>!!j.post===(tab===3)).map(j=><JobCard key={j.id+'-'+j.preview?.preview_id} {...{b,j,send,approved}} toggle={id=>approve(toggle(approved,id))} clear={()=>approve([])}/>)}
         </>}
         {tab===4&&<>
+        <PartnerReport b={b} send={send} setup={()=>go(5)}/>
         <div className={styles.row}><h2>채널별 확정 정산</h2><div className={styles.actions}><button onClick={()=>download('settlements.csv','\ufeffref,job,amount\r\n')}>정산 양식</button>{file('receipts')}</div></div>
         <p>ref는 제휴사 정산 행 번호, job은 아래 영상 작업 ID, amount는 확정 수수료(원)입니다. 반품은 음수로 등록합니다. 같은 번호를 재등록하면 금액을 수정합니다.</p>
         {Array.from(new Set([...b.channels.map(c=>c.id),...jobs.map(j=>j.channel.id)])).map(id=>{
@@ -138,6 +141,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
             {rows.map(j=><p key={j.id}>{j.product.name}　<code>{j.id}</code>　{won(receipts.filter(r=>r.job===j.id).reduce((s,v)=>s+v.amount,0))}</p>)}</article>
         })}</>}
         {tab===5&&<>
+        <PartnerSettings b={b} send={send}/>
         <div className={styles.row}><h2>채널과 제작 기준</h2><div className={styles.actions}>{file('config')}<button onClick={()=>download('channels.json',JSON.stringify({channels:d.channels,unit:d.unit},null,2))}>JSON 저장</button>
         <button disabled={d.channels.length>=50} onClick={()=>edit({...d,channels:[...d.channels,{...defaults()[0],id:'C'+crypto.randomUUID().slice(0,8),name:'새 채널 '+(d.channels.length+1),category:'',keywords:'',angle:'구매 전 확인 사항'}]})}><Plus size={15}/>채널 추가</button></div></div>
         <details><summary>네이버 쇼핑 검색 · {naver?'연결됨':'연결하기'}</summary>
@@ -165,7 +169,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
 }
 function JobCard({b,j,send,approved,toggle,clear}:{b:Board;j:Job;send:Send;approved:string[];toggle:(s:string)=>void;clear:()=>void}){
     const v=j.preview,p=j.product
-    const [title,setTitle]=useState<string>(v?.content.title||p.name),[body,setBody]=useState<string>(v?.content.body||disclosure+'\n프로필 상품번호 '+p.id+' · '+p.name)
+    const [title,setTitle]=useState<string>(v?.content.title||p.name),[body,setBody]=useState<string>(v?.content.body||noticeFor(p)+'\n프로필 상품번호 '+p.id+' · '+p.name)
     const [privacy,scope]=useState<string>(v?.privacy||'private'),[at,time]=useState(local(j.at))
     const issue=current(b,j),same=v&&v.content.title===title&&v.content.body===body&&v.privacy===privacy&&at===local(j.at)
     const control=(cmd:string)=>send('control',{cmd,id:j.id},clear)

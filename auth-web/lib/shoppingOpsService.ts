@@ -4,7 +4,8 @@ import {SocialStore,socialHash,socialKey} from './socialPublishingStore'
 import {SocialPublishingService} from './socialPublishingService'
 import {startShoppingProduction,controlShoppingProduction} from './stdShoppingProduction'
 import {fetchPublicProduct,publicProductUrl} from './shoppingProductSource'
-import {blank,OpsError,ensure,amount,channels,str,offer,merge,day,reserve,production,current,disclosure,https,type Board,type Job,type Offer} from './shoppingOps'
+import {scheduled,runCoupang,autoCoupang,preserveCoupang} from './shoppingCoupang'
+import {blank,OpsError,ensure,amount,channels,str,offer,merge,day,reserve,production,current,noticeFor,https,type Board,type Job,type Offer} from './shoppingOps'
 const store=new SocialStore()
 const key=(owner:string)=>socialKey(owner,'shoppingops')
 const pointer=(owner:string)=>'air_shopping_ops_v1:'+socialHash(owner)
@@ -116,6 +117,7 @@ async function sync(b:Board,owner:string){
 async function advance(b:Board,owner:string){
     await sync(b,owner)
     if(b.paused)return
+    await autoCoupang(b,store,owner)
     if(b.daily&&day(b.lastScan)!==day()&&new Date(Date.now()+32400000).getUTCHours()>=6)await discover(b,owner)
     if(b.jobs.some(j=>j.state==='running'))return
     const j=b.jobs.find(x=>x.state==='queued')
@@ -144,7 +146,7 @@ async function review(b:Board,owner:string,j:Job,input:any){
     j.at=new Date(at).toISOString()
     ensure(!current(b,j),current(b,j))
     const title=str(input.title,100,true),body=str(input.body,5000,true)
-    ensure(body.includes(disclosure)&&body.includes(j.product.id),'제휴 고지와 상품번호를 본문에 남겨 주세요.')
+    ensure(body.includes(noticeFor(j.product))&&body.includes(j.product.id),'제휴 고지와 상품번호를 본문에 남겨 주세요.')
     const v=await social.shoppingPreview({owner},j.project,j.asset,j.sha,c.account,{title,body})
     j.channel.account=c.account
     j.preview={slot:v.slot,preview_id:v.preview_id,batch:v.batch,source:v.source,account:v.account,content:v.content,expires_at:v.expires_at,settings:v.settings,privacy}
@@ -177,7 +179,10 @@ export async function writeOps(owner:string,input:any,cron=false){
     const action=cron?'tick':input.action
     try{
         const selected=(id:string)=>{const j=b.jobs.find(x=>x.id===id);ensure(j,'내 작업을 확인하세요.');return j}
-        if(action==='naver'){
+        if(typeof action==='string'&&action.startsWith('cp')){
+            await runCoupang(b,store,owner,input)
+            log(b,action==='cpRemove'?'쿠팡 파트너스 연결 해제':b.cp?.message||'쿠팡 파트너스 처리')
+        }else if(action==='naver'){
             const name=socialKey(owner,'shoppingnaver'),old=await store.get(name)
             if(input.remove===true){
                 if(old)await store.remove(old)
@@ -205,6 +210,7 @@ export async function writeOps(owner:string,input:any,cron=false){
             ensure(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=300,'상품은 한 번에 1~300개를 등록하세요.')
             const rows=input.items.map((x:any)=>offer(x,'manual'))
             for(const v of rows){publicProductUrl(v.url);if(v.link)publicProductUrl(v.link)}
+            preserveCoupang(b,rows)
             merge(b,rows);log(b,'상품 '+rows.length+'건 저장')
         }else if(action==='remove'){
             ensure(!b.jobs.some(j=>j.product.id===input.id&&!['cancelled','sent','publish_cancelled','publish_failed'].includes(j.state)),'진행 중인 상품입니다.')
@@ -254,7 +260,7 @@ export async function writeOps(owner:string,input:any,cron=false){
             ensure(map.size<=5000,'정산 내역을 정리하세요.')
             b.receipts=[...map.values()];log(b,'정산 '+input.items.length+'건 반영')
         }else if(action!=='tick')throw new OpsError('작업을 확인하세요.')
-        const needs=b.daily||b.jobs.some(pending)
+        const needs=scheduled(b)||b.daily||b.jobs.some(pending)
         const ptr=pointer(owner)
         if(needs&&!cron){const existing=await store.get(ptr);if(existing)await store.cas(existing,{owner});else await store.insert(ptr,{owner})}
         if(action==='reserve')await commit(Date.now()+310000)
@@ -262,6 +268,12 @@ export async function writeOps(owner:string,input:any,cron=false){
         await commit()
         return {board:b,...(action==='naver'?{naver:!!(await access(owner)).appId}:{}),version:data.version+(before!==socialHash(b)?1:0)}
     }catch(e){
+        if(e instanceof OpsError&&e.status===429&&b.cp&&String(action).startsWith('cp')){
+            b.cp.cooldown=Date.now()+86400000
+            b.cp.message='쿠팡 한도 응답으로 24시간 호출 중지'
+            await commit()
+            throw e
+        }
         const fresh=store.unpack(row!)
         await store.cas(row!,{...fresh,lease:0})
         throw e
@@ -279,7 +291,7 @@ export async function runOps(){
             const {owner}=store.unpack(row)
             ensure(row.key===pointer(owner),'계정 확인 실패')
             const next=await writeOps(owner,{},true)
-            if(!next.board.daily&&!next.board.jobs.some(pending))await store.remove(row)
+            if(!scheduled(next.board)&&!next.board.daily&&!next.board.jobs.some(pending))await store.remove(row)
             else await store.cas(row,{owner})
             processed++
         }catch{failed++}

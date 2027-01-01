@@ -1,16 +1,25 @@
 
 export type Job=Pick & {id:string;state:string;cost:number;created:number;detail:string;run?:string;revision?:number;project?:string;asset?:string;sha?:string;notes?:string[];preview?:any;post?:string;remote?:string;publication?:string;approved?:number}
 export type Receipt={ref:string;job:string;amount:number}
-export type Board={channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
+export type CoupangRow={date:string;trackingCode:string;subId:string;click:number;order:number;cancel:number;gmv:number;commission:number}
+export type CoupangProduct={productId:string;channel:string;connection:string;subId:string;price?:number;rank?:number;rocket?:boolean;vendorName?:string}
+export type CoupangState={connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:{start:string;end:string;updated:number;rows:CoupangRow[]};reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
+export type Board={cp?:CoupangState;channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
 export function blank():Board{return {channels:defaults(),feed:'',daily:false,unit:1500,budget:15000,paused:false,products:[],jobs:[],receipts:[],lastScan:0,notice:'',log:[]}}
+export function validSource(b:Board,p:Offer){
+    if(!p.cp)return true
+    const meta=p.cp
+    return meta.connection===b.cp?.connection&&(b.cp.bindings.find(x=>x.channel===meta.channel)?.subId||'')===meta.subId
+}
 export function current(b:Board,j:Job){
     const p=b.products.find(x=>x.id===j.product.id)
     if(!p||['name','model','url','link','facts','rights','expires'].some(k=>p[k as keyof Offer]!==j.product[k as keyof Offer]))return '상품 또는 증빙 변경'
+    if(j.product.cp&&(!p.cp||!validSource(b,p)||p.cp.channel!==j.channel.id||p.cp.subId!==j.product.cp.subId||p.cp.connection!==j.product.cp.connection))return '쿠팡 계정 또는 채널 연결 변경'
     return blocked(p,Date.parse(j.at))
 }
 export function reserve(b:Board,date:string,ids:string[],uuid:()=>string,now=Date.now()){
     ensure(/^\d{4}-\d\d-\d\d$/.test(date)&&date>=day(now)&&date<=day(now+7*86400000),'오늘부터 7일 이내의 편성일을 선택하세요.')
-    const choices=plan(b.channels,b.products,b.jobs,date,now).filter(x=>ids.includes(x.channel.id+'|'+x.product.id+'|'+x.at))
+    const choices=plan(b.channels,b.products.filter(p=>validSource(b,p)),b.jobs,date,now).filter(x=>ids.includes(x.channel.id+'|'+x.product.id+'|'+x.at))
     ensure(choices.length&&choices.length===ids.length,'편성이 변경되었습니다. 새로고침 후 다시 선택하세요.',409)
     const spent=b.jobs.filter(j=>day(j.created)===day(now)&&j.state!=='cancelled').reduce((a,j)=>a+j.cost,0)
     ensure(spent+choices.length*b.unit<=b.budget,'오늘의 예상 제작비 한도를 초과합니다.')
@@ -30,7 +39,7 @@ export function merge(b:Board,rows:Offer[]){
 }
 
 export type Channel={id:string;name:string;category:string;keywords:string;angle:string;tone:string;seconds:number;slots:string;format:string;look:string;account:string;active:boolean}
-export type Offer={id:string;model:string;name:string;category:string;url:string;link:string;stock:string;rights:string;facts:string;expires:string;demand:number;commission:number;checked:number;source:string}
+export type Offer={cp?:CoupangProduct;id:string;model:string;name:string;category:string;url:string;link:string;stock:string;rights:string;facts:string;expires:string;demand:number;commission:number;checked:number;source:string}
 export const formats={problem_solution:'문제 해결',feature_focus:'기능 분석',purchase_check:'구매 체크'}
 export const looks={natural_lifestyle:'내추럴 라이프스타일',futuristic_tech:'테크',clean_studio:'스튜디오',minimal_premium:'미니멀',bold_colorful:'컬러풀'}
 export const disclosure='이 영상의 제휴 링크를 통해 구매하면 일정액의 수수료를 받을 수 있습니다.'
@@ -87,8 +96,9 @@ export function blocked(p:Offer,at=Date.now(),now=Date.now()){
     return ''
 }
 export function rank(c:Channel,p:Offer,all:Offer[],history:Offer[]){
+    if(p.cp&&p.cp.channel!==c.id)return 0
     const direct=c.keywords.split(',').some(k=>norm(k)&&norm(p.name+' '+p.category).includes(norm(k)))
-    const fit=direct?30:c.category.split(/[·,]/).some(k=>norm(k)&&norm(p.category).includes(norm(k)))?15:0
+    const fit=direct||p.cp?.channel===c.id?30:c.category.split(/[·,]/).some(k=>norm(k)&&norm(p.category).includes(norm(k)))?15:0
     const similar=all.filter(x=>x.category===p.category&&x.commission)
     const income=p.commission&&similar.length>1?similar.filter(x=>x.commission<=p.commission).length/similar.length:0.5
     const unique=history.some(x=>norm(x.name)===norm(p.name))?0:15
@@ -111,16 +121,19 @@ export function plan(cs:Channel[],ps:Offer[],jobs:Job[],date:string,now=Date.now
             for(const {p,score} of items)pool.push({channel:c,product:p,at,score})
         }
         for(const x of pool.sort((a,b)=>b.score-a.score||a.product.id.localeCompare(b.product.id))){
-            if(used.has(norm(x.product.model))||urls.has(x.product.url)||result.some(r=>r.channel.id===x.channel.id&&r.at===x.at))continue
+            if((x.product.cp&&[...history,...result.map(y=>y.product)].some(y=>y.cp?.productId===x.product.cp?.productId))||used.has(norm(x.product.model))||urls.has(x.product.url)||result.some(r=>r.channel.id===x.channel.id&&r.at===x.at))continue
             used.add(norm(x.product.model));urls.add(x.product.url);result.push(x)
         }
     }
     return result
 }
+export function noticeFor(p:Offer){
+    return p.cp?'이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.':disclosure
+}
 export function production(x:Pick,id:string){
     const {channel:c,product:p}=x
     return {id,locale:'ko',confirmed:true,title:p.name,settings:{contract:'shopping_video_settings/v1',product_url:p.url,audience:c.category,
-        selling_points:c.angle+' · '+c.tone+' · 한국어, 한국, 현재. 장면마다 다른 상품 세부를 설명하고 근거 없는 실측·후기·시연을 만들지 마세요. 첫 장면에 다음 고지를 표시하세요. '+disclosure+' 마지막에 프로필 상품번호 '+p.id+' 안내.',
+        selling_points:c.angle+' · '+c.tone+' · 한국어, 한국, 현재. 장면마다 다른 상품 세부를 설명하고 근거 없는 실측·후기·시연을 만들지 마세요. 첫 장면에 다음 고지를 표시하세요. '+noticeFor(p)+' 마지막에 프로필 상품번호 '+p.id+' 안내.',
         product_details:[p.name,p.model,p.facts].join('\n'),look:c.look,format:c.format,visual_style:'product_closeup',length_mode:'fixed',target_seconds:c.seconds,
         source_video_policy:'images_only',source_strategy:'product_originals',video_scene_count:0,paid_voice_review:false,music:'none',publication_scope:'save_only'}}
 }

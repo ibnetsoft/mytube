@@ -20,7 +20,23 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
    if(u.pathname.endsWith('/projects'))body.projects=[]
    if(u.pathname.endsWith('/topics'))body.topics=[]
    if(u.pathname.endsWith('/shopping-ops')){
-    if(r.method()==='POST')writes.push(r.postDataJSON())
+    if(r.method()==='POST'){
+      const input=r.postDataJSON()
+      writes.push(input.action)
+      if(input.action==='cpConnect'){
+        assert.equal(input.secretKey,'not-a-secret')
+        board.cp={connection:'fixture',autoReport:true,autoSearch:false,bindings:[],report:{start:'2026-12-01',end:'2026-12-30',updated:Date.now(),
+        rows:[{date:'20261215',subId:'home',trackingCode:'AFTEST',click:100,order:3,cancel:1,gmv:72000,commission:2160},{date:'20261214',subId:'',trackingCode:'AFTEST',click:12,order:0,cancel:1,gmv:-10000,commission:-300}]}}
+      }else if(input.action==='cpConfig'){
+        board.cp.bindings=input.bindings;board.cp.autoSearch=input.autoSearch
+      }else if(input.action==='cpSearch'){
+        board.products.unshift({...board.products[0],id:'CP0000001',link:'https://link.coupang.com/a/fixture',source:'coupang',checked:Date.now(),cp:{connection:'fixture',channel:input.channel,subId:'home',rank:2,price:15400,productId:'123'}})
+      }else if(input.action==='cpLinks'){
+        board.cp.message='제휴 링크 1개 준비 완료'
+      }else if(input.action==='cpReport'){
+        board.cp.report.updated=Date.now()
+      }
+    }
     body={board,accounts:[],version:0}
    }
    return route.fulfill({json:body})
@@ -50,6 +66,35 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
   await page.locator('[aria-controls="studio-menu"]').click()
   await page.locator('#studio-menu').getByRole('button',{name:'쇼핑쇼츠',exact:true}).click()
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
-  console.log('PASS shopping operations navigation, six tabs, desktop and mobile, no writes')
+  await action('운영 설정')
+  await panel.locator('input[name="accessKey"]').fill('test-key')
+  await panel.locator('input[name="secretKey"]').fill('not-a-secret')
+  await panel.getByText('본인 계정의 최근', {exact:false}).locator('input').check()
+  await action('키 검증 · 파트너스 연결')
+  await panel.locator('input[name="sub-C01"]').fill('home')
+  await panel.locator('input[name="search"]').check()
+  await panel.getByText('입력한 ID가', {exact:false}).locator('input').check()
+  await action('쿠팡 설정 저장')
+  await action('상품 발굴')
+  await panel.getByText('subId · home',{exact:true}).waitFor()
+  await action('상품 검색 · 링크 발급')
+  await panel.getByLabel('발급된 제휴 링크').waitFor()
+  await check('cp-mobile')
+  await panel.getByText('상품 주소로 제휴 링크 만들기').click()
+  await panel.getByLabel('원본 주소 · 한 줄').fill('https://www.coupang.com/vp/products/123')
+  await action('일괄 발급 · 후보 저장')
+  await panel.getByText('제휴 링크 1개 준비 완료').waitFor()
+  await action('정산')
+  await panel.getByText('1,860원',{exact:true}).waitFor()
+  await panel.getByLabel('보고서 필터').selectOption('home')
+  await panel.getByText('2,160원',{exact:true}).waitFor()
+  await check('cp-report-mobile')
+  await page.setViewportSize({width:1420,height:900})
+  await action('실적 동기화 · 최대 31일')
+  await panel.getByText('1,860원',{exact:true}).waitFor()
+  await check('cp-report-desktop')
+  assert.deepEqual(writes,['cpConnect','cpConfig','cpSearch','cpLinks','cpReport'])
+  assert.deepEqual(errors,[])
+  console.log('PASS shopping operations and Coupang, desktop and mobile, fixture calls only')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
