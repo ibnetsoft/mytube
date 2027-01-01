@@ -1,10 +1,12 @@
 
-export type Job=Pick & {listing?:{video:string;published:number};lastCheck?:number;id:string;state:string;cost:number;created:number;detail:string;run?:string;revision?:number;project?:string;asset?:string;sha?:string;notes?:string[];preview?:any;post?:string;remote?:string;publication?:string;approved?:number}
+export type Job=Pick & {listing?:{video:string;published:number;checked?:number};lastCheck?:number;id:string;state:string;cost:number;created:number;detail:string;run?:string;revision?:number;project?:string;asset?:string;sha?:string;notes?:string[];preview?:any;post?:string;remote?:string;publication?:string;approved?:number}
 export type Receipt={ref:string;job:string;amount:number}
 export type CoupangRow={date:string;trackingCode:string;subId:string;click:number;order:number;cancel:number;gmv:number;commission:number}
 export type CoupangProduct={productId:string;channel:string;connection:string;subId:string;price?:number;rank?:number;rocket?:boolean;vendorName?:string}
 export type CoupangState={connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:{start:string;end:string;updated:number;rows:CoupangRow[]};reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
-export type ShopProfile={id:string;token:string;account:string;disabled?:boolean;hidden:string[]}
+export type ShopVideo={video:string;published:number;checked:number;state:string;title?:string;product?:string;identity?:string;method:string}
+export type ShopHistory={videos:ShopVideo[];cursor?:string;playlist?:string;scanned:number;finished?:number;attempt?:number;error?:string;lastCheck?:number;limited?:boolean}
+export type ShopProfile={history?:ShopHistory;id:string;token:string;account:string;disabled?:boolean;hidden:string[]}
 export type Board={directory?:string;profiles?:ShopProfile[];cp?:CoupangState;channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
 export function blank():Board{return {channels:defaults(),feed:'',daily:false,unit:1500,budget:15000,paused:false,products:[],jobs:[],receipts:[],lastScan:0,notice:'',log:[]}}
 export function validSource(b:Board,p:Offer){
@@ -140,22 +142,33 @@ export function production(x:Pick,id:string){
         source_video_policy:'images_only',source_strategy:'product_originals',video_scene_count:0,paid_voice_review:false,music:'none',publication_scope:'save_only'}}
 }
 
+export const checkLifetime=86400000
+export function productIdentity(p:Offer){
+    return JSON.stringify([p.cp?.connection,p.cp?.channel,p.cp?.subId,p.cp?.productId,p.url,p.link,p.model,p.name])
+}
+export function availableForProfile(b:Board,page:ShopProfile,p:Offer,now=Date.now()){
+    return !!page.account&&p.cp?.channel===page.id&&validSource(b,p)&&p.stock==='in_stock'&&!!p.rights&&!!p.facts&&
+        !!p.expires&&p.expires>=day(now)&&/^https:\/\/(link\.coupang\.com|coupa\.ng)\/[^/\s]/.test(p.link)
+}
 export type ShopItem={id:string;name:string;link:string;video:string;published:number}
 export function profileItems(b:Board,page:ShopProfile,now=Date.now()){
     const products=new Map(b.products.map(p=>[p.id,p]))
     const items=new Map<string,ShopItem>()
+    function add(p:Offer,listing:{video:string;published:number;checked?:number}){
+        if(!availableForProfile(b,page,p,now)||!/^[\w-]{11}$/.test(listing.video)||!(listing.published<=now)||
+            (listing.checked??listing.published)+checkLifetime<=now)return
+        if((items.get(p.id)?.published||0)<listing.published)
+            items.set(p.id,{id:p.id,name:p.name,link:p.link,video:listing.video,published:listing.published})
+    }
     for(const j of b.jobs){
-        const p=products.get(j.product.id),m=p?.cp,original=j.product.cp
-        if(!j.listing||j.state!=='sent'||!j.approved||j.publication!=='verified_public'||!page.account||
-            j.channel.id!==page.id||j.channel.account!==page.account||!p||!m||!original||
-            m.channel!==page.id||original.channel!==page.id||m.connection!==original.connection||
-            m.subId!==original.subId||m.productId!==original.productId||!validSource(b,p)||
-            p.url!==j.product.url||p.link!==j.product.link||p.name!==j.product.name||p.model!==j.product.model||
-            p.stock!=='in_stock'||!p.rights||!p.facts||!p.expires||p.expires<day(now)||
-            !/^https:\/\/(link\.coupang\.com|coupa\.ng)\/[^/\s]/.test(p.link)||
-            !/^[\w-]{11}$/.test(j.listing.video)||!(j.listing.published<=now))continue
-        if((items.get(p.id)?.published||0)<j.listing.published)
-            items.set(p.id,{id:p.id,name:p.name,link:p.link,video:j.listing.video,published:j.listing.published})
+        const p=products.get(j.product.id)
+        if(j.listing&&j.state==='sent'&&j.approved&&j.publication==='verified_public'&&
+            j.channel.id===page.id&&j.channel.account===page.account&&p&&productIdentity(p)===productIdentity(j.product))
+            add(p,j.listing)
+    }
+    for(const v of page.history?.videos||[]){
+        const p=v.product&&products.get(v.product)
+        if(p&&v.state==='public'&&v.identity===productIdentity(p))add(p,v)
     }
     return Array.from(items.values()).sort((x,y)=>y.published-x.published)
 }

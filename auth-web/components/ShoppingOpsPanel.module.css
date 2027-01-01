@@ -29,3 +29,8 @@
 @media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.review{grid-template-columns:1fr}.stats strong{font-size:18px}.ops nav button{padding:8px}.stats>div{padding:12px}.ops{padding:14px}.ops article{padding:14px}}
 
 .stats>div:first-child{background:#173f33;border-color:#173f33}.stats>div:first-child span{color:#dfebde}.stats>div:first-child strong{color:#e0f5a0}.slot:has(input:checked){box-shadow:inset 0 0 0 1px #97bd70;background:#f1fad8}.ops button.primary:hover:not(:disabled){background:#0c4430}.ops :focus-visible{outline:2px solid #4d8c73;outline-offset:2px}
+.history{margin:14px 0;padding:14px;background:#f4f7ef;border-radius:12px;min-width:0}
+.history label{margin:10px 0;min-width:0}
+.history select{max-width:100%}
+.ops .history details{padding:12px}
+.history summary{color:#185c45;font-weight:600;font-size:13px}

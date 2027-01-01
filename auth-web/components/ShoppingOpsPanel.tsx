@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
 import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus,Store,Copy,ExternalLink} from 'lucide-react'
-import {profileItems,validSource,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {availableForProfile,profileItems,validSource,type ShopProfile,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
 import {PartnerSettings,PartnerFinder,PartnerReport,PartnerLink} from './ShoppingCoupang'
 import styles from './ShoppingOpsPanel.module.css'
 
@@ -177,7 +177,7 @@ function JobCard({b,j,send,approved,toggle,clear}:{b:Board;j:Job;send:Send;appro
     const issue=current(b,j),same=v&&v.content.title===title&&v.content.body===body&&v.privacy===privacy&&at===local(j.at)
     const control=(cmd:string)=>send('control',{cmd,id:j.id},clear)
     return <article><div className={styles.row}><div><small>{j.channel.name}　{stamp(j.at)} KST</small><h3>{p.name} · {p.id}</h3></div>
-    <strong>{labels[j.state]} {j.publication==='verified_public'?'· 공개 확인':j.state==='sent'&&v?.privacy==='schedule'?'· 예약 접수 확인':''}</strong></div>
+    <strong>{labels[j.state]} {j.publication==='verified_public'?'· 공개 확인':j.publication?.startsWith('verified_')?'· 공개 제외':j.state==='sent'&&v?.privacy==='schedule'?'· 예약 접수 확인':''}</strong></div>
     <p>{j.detail}</p>{!!j.post&&<p>{v?.account.name} · {vis[v?.privacy]} · {v?.content.title}</p>}
     <div className={styles.actions}>
     {j.project&&<a href={'/std?tab=render&projectId='+encodeURIComponent(j.project)}>제작 프로젝트 ↗</a>}
@@ -212,7 +212,7 @@ function ProfilePages({b,send}:{b:Board;send:Send}){
         <article>
             <h3>채널마다 처음 한 번만 연결하세요</h3>
             <p>아래 주소를 복사해 <a target="_blank" rel="noopener noreferrer" href="https://studio.youtube.com/">YouTube Studio ↗</a>의 맞춤설정 → 프로필 → 링크에 추가하고 게시하세요. <a target="_blank" rel="noopener noreferrer" href="https://partners.coupang.com/">쿠팡 파트너스 ↗</a>에도 활동 사이트를 등록하세요.</p>
-            <p>쇼핑쇼츠에서 쿠팡 상품 영상을 승인하면 공개 확인 후 상품번호와 발급된 제휴 링크가 표시됩니다. 예약 대기·비공개·일부 공개 영상은 제외됩니다. 영상 공개 후 YouTube에서 삭제하거나 비공개로 바꾸면 여기서 상품도 숨겨 주세요.</p>
+            <p>쇼핑쇼츠에서 쿠팡 상품 영상을 승인하면 공개 확인 후 상품번호와 발급된 제휴 링크가 표시됩니다. 예약 대기·비공개·일부 공개 영상은 제외됩니다. 기존 쇼츠도 채널별로 조회합니다. 삭제·비공개·일부 공개로 바뀐 영상은 다음 확인 때 제외합니다.</p>
         </article>
         {!b.profiles?.length&&<p>처리가 끝나면 새로고침해 주세요.</p>}
         {b.profiles?.map(page=>{
@@ -230,6 +230,7 @@ function ProfilePages({b,send}:{b:Board;send:Send}){
                     <button onClick={()=>toggle(!page.disabled)}>{page.disabled?'페이지 다시 공개':'페이지 숨기기'}</button>
                     {message.id===page.id&&<span role="status">{message.text}</span>}
                 </div>
+                {page.account&&<ProfileHistory {...{b,page,send}}/>}
                 {items.length===0?<p>노출 가능한 상품이 없습니다. 공개 상태와 재고, 사용 기한, 쿠팡 연결을 확인하세요.</p>:
                 <details><summary>등록 상품 {items.length}개 · 숨김 {items.length-visible}개</summary>
                     {items.map(item=>{
@@ -245,4 +246,42 @@ function ProfilePages({b,send}:{b:Board;send:Send}){
             </article>
         })}
     </>
+}
+
+function ProfileHistory({b,page,send}:{b:Board;page:ShopProfile;send:Send}){
+    const h=page.history,rows=h?.videos||[]
+    const products=b.products.filter(x=>availableForProfile(b,page,x))
+    const [video,pick]=useState(''),[product,select]=useState(''),[confirmed,confirm]=useState(false)
+    const list=rows.filter(v=>v.state==='public'),review=list.filter(v=>!v.product)
+    const removed=rows.filter(v=>v.product&&v.state!=='public').length
+    const choose=(value:string)=>{
+        pick(value);select(list.find(v=>v.video===value)?.product||'');confirm(false)
+    }
+    const videoId=/^[\w-]{11}$/.test(video)?video:''
+    return <div className={styles.history}>
+        <div className={styles.row}>
+            <h3>기존 쇼츠 연결</h3>
+            <button onClick={()=>send('profileScan',{channel:page.id})}><RefreshCw size={14}/>{h?.cursor?'다음 50개 조회':'기존 쇼츠 동기화'}</button>
+        </div>
+        <p>{h?.scanned||0}편 조회{h?.cursor?' · 이어서 조회 중':h?.finished?' · 목록 확인 완료':''} · 외부 영상 연결 {list.length-review.length}편 · 검토 {review.length}편 · 공개 제외 {removed}편</p>
+        <p>{h?.lastCheck?'최근 상태 확인 '+stamp(new Date(h.lastCheck).toISOString())+' KST':'채널에 쿠팡 상품이 있으면 자동으로 조회합니다.'} · 승인한 영상은 게시 기록을 우선합니다.</p>
+        {h?.error&&<p role="alert">{h.error} 24시간 동안 확인하지 못한 상품은 다시 확인할 때까지 숨깁니다.</p>}
+        {h?.limited&&<p>최근 연결 500편과 검토 후보 50편까지 보관합니다. 목록에 없는 쇼츠는 영상 ID를 입력하세요.</p>}
+        <details><summary>영상 검토 및 직접 연결{review.length?' · '+review.length+'편 확인 필요':''}</summary>
+            <p>상품번호·쿠팡 링크·상품명으로 하나의 상품을 확인할 수 있을 때 자동 연결합니다. 사용권과 재고 등 상품 조건을 충족해야 페이지에 표시됩니다.</p>
+            <label>기존 영상 선택<select value={list.some(x=>x.video===video)?video:''} onChange={e=>choose(e.target.value)}>
+                <option value="">영상 선택 또는 아래에 ID 입력</option>
+                {[...review,...list.filter(x=>x.product)].map(v=><option key={v.video} value={v.video}>[{v.method}] {v.title||v.video} {v.product||''}</option>)}
+            </select></label>
+            <label>쇼츠 영상 ID<input maxLength={11} placeholder="11자리 YouTube ID" value={video} onChange={e=>choose(e.target.value.trim())}/></label>
+            {videoId&&<a href={'https://www.youtube.com/shorts/'+videoId} target="_blank" rel="noopener noreferrer">쇼츠 확인 ↗</a>}
+            <label>연결할 쿠팡 상품<select value={product} onChange={e=>{select(e.target.value);confirm(false)}}>
+                <option value="">상품 선택</option>
+                {products.map(p=><option value={p.id} key={p.id}>{p.id} · {p.name}</option>)}
+            </select></label>
+            {!products.length&&<p>상품 발굴에서 해당 채널의 쿠팡 상품, 재고, 사용권과 기한을 먼저 확인하세요.</p>}
+            <label><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/>공개 쇼츠의 상품과 옵션, 제휴 고지, 사용권을 확인했습니다.</label>
+            <button disabled={!confirmed||!videoId||!product} onClick={()=>send('profileBind',{channel:page.id,video:videoId,product,confirmed},()=>choose(''))}>상품 연결 저장</button>
+        </details>
+    </div>
 }

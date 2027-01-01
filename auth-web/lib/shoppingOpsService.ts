@@ -6,11 +6,21 @@ import {startShoppingProduction,controlShoppingProduction} from './stdShoppingPr
 import {fetchPublicProduct,publicProductUrl} from './shoppingProductSource'
 import {scheduled,runCoupang,autoCoupang,preserveCoupang} from './shoppingCoupang'
 import {blank,OpsError,ensure,amount,channels,str,offer,merge,day,reserve,production,current,noticeFor,https,type Board,type Job,type Offer} from './shoppingOps'
+import {trackProfiles,refreshProfiles,bindHistory} from './shoppingHistory'
 import {prepareProfiles,recordPublic,changeVisibility} from './shoppingProfiles'
 const store=new SocialStore()
 const key=(owner:string)=>socialKey(owner,'shoppingops')
 const pointer=(owner:string)=>'air_shopping_ops_v1:'+socialHash(owner)
 const social=new SocialPublishingService()
+function youtubeAccess(owner:string){
+    return async(id:string)=>{
+        const primary=await store.get(socialKey(owner,'accounts','youtube'))
+        const slot=primary&&store.unpack(primary).id===id?'':id
+        const a=await social.oauth.access(owner,'youtube',undefined,slot)
+        ensure(a.id===id&&a.provider==='youtube'&&a.access_token,'연결된 YouTube 계정을 확인하세요.')
+        return a.access_token
+    }
+}
 async function access(owner:string){
     const row=await store.get(socialKey(owner,'shoppingnaver'))
     if(row)return store.unpack(row) as {appId:string;secret:string}
@@ -37,6 +47,8 @@ export async function readOps(owner:string){
         }
     }
     const board:Board=data.board,{appId,secret}=await access(owner)
+    // Restore scheduling for existing boards whose upload queue has already drained.
+    if(trackProfiles(board)&&!await store.get(pointer(owner)))await store.insert(pointer(owner),{owner})
     return {board,version:data.version,accounts:await targets(owner).catch(()=>null),naver:!!(appId&&secret)}
 }
 async function discover(b:Board,owner:string){
@@ -75,7 +87,7 @@ async function discover(b:Board,owner:string){
     log(b,b.notice)
 }
 function pending(j:Job){
-    return ['queued','running','publishing'].includes(j.state)||(j.state==='sent'&&j.preview?.privacy==='schedule'&&j.publication!=='verified_public'&&Date.now()<Date.parse(j.at)+86400000)
+    return ['queued','running','publishing'].includes(j.state)||(j.state==='sent'&&j.preview?.privacy==='schedule'&&!j.listing&&j.publication!=='verified_public'&&Date.now()<Date.parse(j.at)+86400000)
 }
 async function verifyScheduled(b:Board,owner:string){
     const waiting=b.jobs.filter(j=>pending(j)&&j.state==='sent'&&Date.now()>=Date.parse(j.at)&&Date.now()-(j.lastCheck||0)>=300000)
@@ -132,7 +144,6 @@ async function sync(b:Board,owner:string){
     }
 }
 async function advance(b:Board,owner:string){
-    await sync(b,owner)
     if(b.paused)return
     await autoCoupang(b,store,owner)
     if(b.daily&&day(b.lastScan)!==day()&&new Date(Date.now()+32400000).getUTCHours()>=6)await discover(b,owner)
@@ -196,7 +207,11 @@ export async function writeOps(owner:string,input:any,cron=false){
     const action=cron?'tick':input.action
     try{
         const selected=(id:string)=>{const j=b.jobs.find(x=>x.id===id);ensure(j,'내 작업을 확인하세요.');return j}
-        if(action==='profileVisibility'){
+        if(action==='profileScan'){
+            await refreshProfiles(b,youtubeAccess(owner),str(input.channel,32,true))
+        }else if(action==='profileBind'){
+            await bindHistory(b,youtubeAccess(owner),input)
+        }else if(action==='profileVisibility'){
             changeVisibility(b,input.channel,input.product,input.hidden)
             log(b,input.channel+' '+(input.product||'페이지')+(input.hidden?' 숨김':' 표시'))
         }else if(typeof action==='string'&&action.startsWith('cp')){
@@ -281,11 +296,18 @@ export async function writeOps(owner:string,input:any,cron=false){
             b.receipts=[...map.values()];log(b,'정산 '+input.items.length+'건 반영')
         }else if(action!=='tick')throw new OpsError('작업을 확인하세요.')
         if(action==='config'||!b.directory)await prepareProfiles(store,k,b)
-        const needs=scheduled(b)||b.daily||b.jobs.some(pending)
+        const needs=scheduled(b)||b.daily||b.jobs.some(pending)||trackProfiles(b)
         const ptr=pointer(owner)
         if(needs&&!cron){const existing=await store.get(ptr);if(existing)await store.cas(existing,{owner});else await store.insert(ptr,{owner})}
         if(action==='reserve')await commit(Date.now()+310000)
-        if(action==='tick'||action==='reserve')await advance(b,owner)
+        if(action==='tick'||action==='reserve'){
+            if(action==='tick'&&trackProfiles(b)){
+                await refreshProfiles(b,youtubeAccess(owner))
+                if(before!==socialHash(b))await commit(Date.now()+310000)
+            }
+            await sync(b,owner)
+            await advance(b,owner)
+        }
         await commit()
         return {board:b,...(action==='naver'?{naver:!!(await access(owner)).appId}:{}),version:data.version+(before!==socialHash(b)?1:0)}
     }catch(e){
@@ -312,7 +334,7 @@ export async function runOps(){
             const {owner}=store.unpack(row)
             ensure(row.key===pointer(owner),'계정 확인 실패')
             const next=await writeOps(owner,{},true)
-            if(!scheduled(next.board)&&!next.board.daily&&!next.board.jobs.some(pending))await store.remove(row)
+            if(!scheduled(next.board)&&!next.board.daily&&!next.board.jobs.some(pending)&&!trackProfiles(next.board))await store.remove(row)
             else await store.cas(row,{owner})
             processed++
         }catch{failed++}

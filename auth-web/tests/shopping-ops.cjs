@@ -57,7 +57,7 @@ test('owner-scoped board runs approved picks serially and never publishes on ren
  }
  const db={from(table){return {select(){return this},eq(){return this},in(){return {data:runs}},maybeSingle(){assert.equal(table,'std_project_assets');return {data:{notes:['QA']}}}}}}
  const mocks={
-  './shoppingProfiles':load('lib/shoppingProfiles.ts'),'./shoppingCoupang':{scheduled:()=>false,autoCoupang:async()=>{},preserveCoupang:()=>{}},'./shoppingOps':ops,'./supabaseAdmin':{supabaseAdmin:db},'./socialPublishingStore':{SocialStore:MemoryStore,socialKey:(o,k)=>o+':'+k,socialHash:JSON.stringify},
+  './shoppingHistory':load('lib/shoppingHistory.ts'),'./shoppingProfiles':load('lib/shoppingProfiles.ts'),'./shoppingCoupang':{scheduled:()=>false,autoCoupang:async()=>{},preserveCoupang:()=>{}},'./shoppingOps':ops,'./supabaseAdmin':{supabaseAdmin:db},'./socialPublishingStore':{SocialStore:MemoryStore,socialKey:(o,k)=>o+':'+k,socialHash:JSON.stringify},
   './shoppingProductSource':{publicProductUrl:ops.https},
   './stdShoppingProduction':{startShoppingProduction:async(owner,b)=>{
    const row={plan_id:b.id,id:'run-'+b.id,state:'working',revision:1};runs.push(row);return row}},

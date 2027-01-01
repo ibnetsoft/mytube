@@ -5,6 +5,7 @@ const base='http://127.0.0.1:34731',dir=process.env.AIR_QA
 const board=ops.blank()
 board.directory='1'.repeat(24)
 board.profiles=board.channels.map((c,i)=>({id:c.id,account:'',hidden:[],token:String(i+1).repeat(24)}))
+board.profiles[0].account=board.channels[0].account='channel-A'
 board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.split(',')[0],category:c.category,model:'MODEL'+i,stock:'in_stock',link:'https://shop.invalid/item/'+i,url:'https://shop.invalid/product/'+i,expires:'2099-12-31',rights:'제품 사진 상업적 사용 허가',facts:'판매자 제공 크기 표기 자료'},'fixture'))
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
@@ -25,7 +26,15 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
     if(r.method()==='POST'){
       const input=r.postDataJSON()
       writes.push(input.action)
-      if(input.action==='profileVisibility'){
+      if(input.action==='profileScan'){
+        assert.equal(input.channel,'C01')
+        board.profiles[0].history={videos:[{video:'abcdefg1234',state:'public',title:'싱크대 선반 활용법',method:'상품 미확인'}],scanned:34,lastCheck:Date.now(),finished:Date.now()}
+      }else if(input.action==='profileBind'){
+        assert.equal(input.confirmed,true)
+        assert.equal(input.product,'CP0000001')
+        assert.equal(input.video,'abcdefg1234')
+        Object.assign(board.profiles[0].history.videos[0],{product:input.product,identity:ops.productIdentity(board.products[0]),published:Date.now(),checked:Date.now(),method:'직접 확인'})
+      }else if(input.action==='profileVisibility'){
         require('./load-ts-module.cjs')('lib/shoppingProfiles.ts').changeVisibility(board,input.channel,input.product,input.hidden)
       }else if(input.action==='cpConnect'){
         assert.equal(input.secretKey,'not-a-secret')
@@ -111,6 +120,18 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
   await check('profiles-desktop')
   await page.setViewportSize({width:390,height:844})
   await check('profiles-mobile')
+  await action('기존 쇼츠 동기화')
+  await panel.getByText('영상 검토 및 직접 연결',{exact:false}).click()
+  await panel.getByLabel('기존 영상 선택').selectOption('abcdefg1234')
+  await panel.getByLabel('연결할 쿠팡 상품').selectOption('CP0000001')
+  await panel.getByText('공개 쇼츠의 상품과',{exact:false}).locator('input').check()
+  await panel.getByText('상품 연결 저장').scrollIntoViewIfNeeded()
+  await check('history-mobile')
+  await action('상품 연결 저장')
+  await panel.getByText('공개 상품 1개',{exact:true}).waitFor()
+  await page.setViewportSize({width:1420,height:900})
+  await check('history-desktop')
+  await page.setViewportSize({width:390,height:844})
   const view={name:'살림 한 칸',items:['싱크대 틈새 선반','다용도 수납 정리함','컵 세척 브러시'].map((name,i)=>({
     id:'CP00TEST'+i,video:'a123456789'+i,link:'https://link.coupang.com/a/fixture'+i+'?t=1&subId=home',published:Date.now()-i*86400000,name
   }))}

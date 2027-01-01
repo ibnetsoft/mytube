@@ -62,5 +62,5 @@ export function recordPublic(j:Job,post:any,video?:any){
     const published=Date.parse(video?.snippet?.publishedAt||r.verified_at)
     if(!(published>0&&published<=Date.now()+60000))return
     j.publication='verified_public'
-    j.listing={video:r.post_id,published}
+    j.listing={video:r.post_id,published,checked:Date.now()}
 }
