@@ -3,6 +3,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
 const ops=require('./load-ts-module.cjs')('lib/shoppingOps.ts')
 const base='http://127.0.0.1:34731',dir=process.env.AIR_QA
 const board=ops.blank()
+board.directory='1'.repeat(24)
+board.profiles=board.channels.map((c,i)=>({id:c.id,account:'',hidden:[],token:String(i+1).repeat(24)}))
 board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.split(',')[0],category:c.category,model:'MODEL'+i,stock:'in_stock',link:'https://shop.invalid/item/'+i,url:'https://shop.invalid/product/'+i,expires:'2099-12-31',rights:'제품 사진 상업적 사용 허가',facts:'판매자 제공 크기 표기 자료'},'fixture'))
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
@@ -23,7 +25,9 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
     if(r.method()==='POST'){
       const input=r.postDataJSON()
       writes.push(input.action)
-      if(input.action==='cpConnect'){
+      if(input.action==='profileVisibility'){
+        require('./load-ts-module.cjs')('lib/shoppingProfiles.ts').changeVisibility(board,input.channel,input.product,input.hidden)
+      }else if(input.action==='cpConnect'){
         assert.equal(input.secretKey,'not-a-secret')
         board.cp={connection:'fixture',autoReport:true,autoSearch:false,bindings:[],report:{start:'2026-12-01',end:'2026-12-30',updated:Date.now(),
         rows:[{date:'20261215',subId:'home',trackingCode:'AFTEST',click:100,order:3,cancel:1,gmv:72000,commission:2160},{date:'20261214',subId:'',trackingCode:'AFTEST',click:12,order:0,cancel:1,gmv:-10000,commission:-300}]}}
@@ -94,6 +98,42 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
   await panel.getByText('1,860원',{exact:true}).waitFor()
   await check('cp-report-desktop')
   assert.deepEqual(writes,['cpConnect','cpConfig','cpSearch','cpLinks','cpReport'])
+  assert.deepEqual(errors,[])
+  await action('프로필 페이지')
+  const address=panel.getByLabel('살림 한 칸 상품 페이지 주소')
+  assert.equal(await address.inputValue(),base+'/shop/'+'1'.repeat(48))
+  assert.equal(await panel.getByText('페이지 열기',{exact:true}).count(),3)
+  await panel.getByText('페이지 숨기기',{exact:true}).first().click()
+  await panel.getByText('페이지 다시 공개',{exact:true}).waitFor()
+  assert.equal(await panel.getByText('페이지 열기',{exact:true}).count(),2)
+  await action('페이지 다시 공개')
+  await panel.getByText('페이지 열기',{exact:true}).nth(2).waitFor()
+  await check('profiles-desktop')
+  await page.setViewportSize({width:390,height:844})
+  await check('profiles-mobile')
+  const view={name:'살림 한 칸',items:['싱크대 틈새 선반','다용도 수납 정리함','컵 세척 브러시'].map((name,i)=>({
+    id:'CP00TEST'+i,video:'a123456789'+i,link:'https://link.coupang.com/a/fixture'+i+'?t=1&subId=home',published:Date.now()-i*86400000,name
+  }))}
+  const url=await address.inputValue()
+  await page.route(url,async route=>{
+    const res=require('./load-ts-module.cjs')('lib/shopPage.ts').shopResponse(view)
+    return route.fulfill({body:await res.text(),headers:Object.fromEntries(res.headers)})
+  })
+  await page.goto(url)
+  const search=page.getByRole('searchbox')
+  await search.waitFor()
+  await check('shop-mobile')
+  await search.fill('cp00test1')
+  const card=page.locator('article:visible')
+  assert.equal(await card.count(),1)
+  assert.equal(await card.locator('a').last().getAttribute('href'),view.items[1].link)
+  await search.fill('틈새선반')
+  assert.equal(await card.count(),1)
+  await search.fill('없음')
+  await page.getByText('일치하는 상품이 없습니다.',{exact:false}).waitFor()
+  await search.clear()
+  await page.setViewportSize({width:1420,height:900})
+  await check('shop-desktop')
   assert.deepEqual(errors,[])
   console.log('PASS shopping operations and Coupang, desktop and mobile, fixture calls only')
  }finally{await browser.close()}

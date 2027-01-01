@@ -6,6 +6,7 @@ import {startShoppingProduction,controlShoppingProduction} from './stdShoppingPr
 import {fetchPublicProduct,publicProductUrl} from './shoppingProductSource'
 import {scheduled,runCoupang,autoCoupang,preserveCoupang} from './shoppingCoupang'
 import {blank,OpsError,ensure,amount,channels,str,offer,merge,day,reserve,production,current,noticeFor,https,type Board,type Job,type Offer} from './shoppingOps'
+import {prepareProfiles,recordPublic,changeVisibility} from './shoppingProfiles'
 const store=new SocialStore()
 const key=(owner:string)=>socialKey(owner,'shoppingops')
 const pointer=(owner:string)=>'air_shopping_ops_v1:'+socialHash(owner)
@@ -22,7 +23,19 @@ async function targets(owner:string){
     return [...s.channels,...s.additional].filter((x:any)=>x.id==='youtube'&&x.account).map((x:any)=>({id:x.account.id,name:x.account.name,enabled:!!x.settings.enabled}))
 }
 export async function readOps(owner:string){
-    const row=await store.get(key(owner)),data=row?store.unpack(row):{board:blank(),version:0}
+    const k=key(owner)
+    let row=await store.get(k)
+    if(!row)row=await store.insert(k,{board:blank(),version:0,lease:0})||await store.get(k)
+    ensure(row,'운영 정보를 새로고침하세요.',409)
+    let data=store.unpack(row)
+    if(!data.board.directory&&!(data.lease>Date.now())){
+        await prepareProfiles(store,k,data.board)
+        if(!await store.cas(row,data)){
+            const latest=await store.get(k)
+            ensure(latest,'운영 정보를 새로고침하세요.',409)
+            data=store.unpack(latest)
+        }
+    }
     const board:Board=data.board,{appId,secret}=await access(owner)
     return {board,version:data.version,accounts:await targets(owner).catch(()=>null),naver:!!(appId&&secret)}
 }
@@ -62,23 +75,27 @@ async function discover(b:Board,owner:string){
     log(b,b.notice)
 }
 function pending(j:Job){
-    return ['queued','running','publishing'].includes(j.state)||(j.state==='sent'&&j.preview?.privacy==='schedule'&&!j.publication?.startsWith('verified_')&&Date.now()<Date.parse(j.at)+86400000)
+    return ['queued','running','publishing'].includes(j.state)||(j.state==='sent'&&j.preview?.privacy==='schedule'&&j.publication!=='verified_public'&&Date.now()<Date.parse(j.at)+86400000)
 }
 async function verifyScheduled(b:Board,owner:string){
-    const waiting=b.jobs.filter(j=>pending(j)&&j.state==='sent'&&Date.now()>=Date.parse(j.at)+900000).slice(0,5)
+    const waiting=b.jobs.filter(j=>pending(j)&&j.state==='sent'&&Date.now()>=Date.parse(j.at)&&Date.now()-(j.lastCheck||0)>=300000)
+        .sort((a,b)=>(a.lastCheck||0)-(b.lastCheck||0)).slice(0,5)
     for(const j of waiting){
+        j.lastCheck=Date.now()
         try{
             const account=await social.oauth.access(owner,'youtube',undefined,j.preview.slot)
             ensure(account.id===j.channel.account,'채널 변경')
             const row=await store.get(socialKey(owner,'jobs',j.post!))
-            const id=row&&store.unpack(row)?.remote?.post_id
+            const post=row&&store.unpack(row),id=post?.remote?.post_id
             ensure(id,'영상 번호 없음')
             const r=await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id='+encodeURIComponent(id),{
                 headers:{Authorization:'Bearer '+account.access_token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)})
             const video=(await r.json())?.items?.[0]
             ensure(r.ok&&video?.id===id&&video.snippet?.channelId===account.id,'영상 확인 불가')
-            j.publication='verified_'+video.status.privacyStatus
-            j.detail=video.status.privacyStatus==='public'?'예약 시각 이후 공개 상태를 확인했습니다.':'예약 이후에도 공개되지 않았습니다. YouTube Studio를 확인하세요.'
+            const live=video.status.privacyStatus==='public'&&video.status.uploadStatus==='processed'
+            j.publication=live?'verified_public':'waiting_public'
+            if(live)recordPublic(j,post,video)
+            j.detail=live?'예약 시각 이후 공개 상태를 확인했습니다.':'예약 이후에도 공개되지 않았습니다. YouTube Studio를 확인하세요.'
         }catch{j.detail='예약 이후 공개 여부 조회 실패 · YouTube Studio에서 확인하세요.'}
     }
 }
@@ -107,9 +124,9 @@ async function sync(b:Board,owner:string){
         for(const j of posting){
             const row=rows.find(x=>x.key===socialKey(owner,'jobs',j.post!))
             if(!row)continue
-            const v=social.publicJob(store.unpack(row))
+            const post=store.unpack(row),v=social.publicJob(post)
             j.publication=v.state;j.detail=v.detail;j.revision=v.revision;j.remote=v.remote.permalink
-            if(v.state==='completed')j.state='sent'
+            if(v.state==='completed'){j.state='sent';recordPublic(j,post)}
             if(['cancelled','failed'].includes(v.state))j.state='publish_'+v.state
         }
     }
@@ -179,7 +196,10 @@ export async function writeOps(owner:string,input:any,cron=false){
     const action=cron?'tick':input.action
     try{
         const selected=(id:string)=>{const j=b.jobs.find(x=>x.id===id);ensure(j,'내 작업을 확인하세요.');return j}
-        if(typeof action==='string'&&action.startsWith('cp')){
+        if(action==='profileVisibility'){
+            changeVisibility(b,input.channel,input.product,input.hidden)
+            log(b,input.channel+' '+(input.product||'페이지')+(input.hidden?' 숨김':' 표시'))
+        }else if(typeof action==='string'&&action.startsWith('cp')){
             await runCoupang(b,store,owner,input)
             log(b,action==='cpRemove'?'쿠팡 파트너스 연결 해제':b.cp?.message||'쿠팡 파트너스 처리')
         }else if(action==='naver'){
@@ -260,6 +280,7 @@ export async function writeOps(owner:string,input:any,cron=false){
             ensure(map.size<=5000,'정산 내역을 정리하세요.')
             b.receipts=[...map.values()];log(b,'정산 '+input.items.length+'건 반영')
         }else if(action!=='tick')throw new OpsError('작업을 확인하세요.')
+        if(action==='config'||!b.directory)await prepareProfiles(store,k,b)
         const needs=scheduled(b)||b.daily||b.jobs.some(pending)
         const ptr=pointer(owner)
         if(needs&&!cron){const existing=await store.get(ptr);if(existing)await store.cas(existing,{owner});else await store.insert(ptr,{owner})}

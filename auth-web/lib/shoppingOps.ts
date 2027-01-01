@@ -1,10 +1,11 @@
 
-export type Job=Pick & {id:string;state:string;cost:number;created:number;detail:string;run?:string;revision?:number;project?:string;asset?:string;sha?:string;notes?:string[];preview?:any;post?:string;remote?:string;publication?:string;approved?:number}
+export type Job=Pick & {listing?:{video:string;published:number};lastCheck?:number;id:string;state:string;cost:number;created:number;detail:string;run?:string;revision?:number;project?:string;asset?:string;sha?:string;notes?:string[];preview?:any;post?:string;remote?:string;publication?:string;approved?:number}
 export type Receipt={ref:string;job:string;amount:number}
 export type CoupangRow={date:string;trackingCode:string;subId:string;click:number;order:number;cancel:number;gmv:number;commission:number}
 export type CoupangProduct={productId:string;channel:string;connection:string;subId:string;price?:number;rank?:number;rocket?:boolean;vendorName?:string}
 export type CoupangState={connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:{start:string;end:string;updated:number;rows:CoupangRow[]};reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
-export type Board={cp?:CoupangState;channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
+export type ShopProfile={id:string;token:string;account:string;disabled?:boolean;hidden:string[]}
+export type Board={directory?:string;profiles?:ShopProfile[];cp?:CoupangState;channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
 export function blank():Board{return {channels:defaults(),feed:'',daily:false,unit:1500,budget:15000,paused:false,products:[],jobs:[],receipts:[],lastScan:0,notice:'',log:[]}}
 export function validSource(b:Board,p:Offer){
     if(!p.cp)return true
@@ -127,8 +128,9 @@ export function plan(cs:Channel[],ps:Offer[],jobs:Job[],date:string,now=Date.now
     }
     return result
 }
+export const coupangDisclosure='이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.'
 export function noticeFor(p:Offer){
-    return p.cp?'이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.':disclosure
+    return p.cp?coupangDisclosure:disclosure
 }
 export function production(x:Pick,id:string){
     const {channel:c,product:p}=x
@@ -136,4 +138,24 @@ export function production(x:Pick,id:string){
         selling_points:c.angle+' · '+c.tone+' · 한국어, 한국, 현재. 장면마다 다른 상품 세부를 설명하고 근거 없는 실측·후기·시연을 만들지 마세요. 첫 장면에 다음 고지를 표시하세요. '+noticeFor(p)+' 마지막에 프로필 상품번호 '+p.id+' 안내.',
         product_details:[p.name,p.model,p.facts].join('\n'),look:c.look,format:c.format,visual_style:'product_closeup',length_mode:'fixed',target_seconds:c.seconds,
         source_video_policy:'images_only',source_strategy:'product_originals',video_scene_count:0,paid_voice_review:false,music:'none',publication_scope:'save_only'}}
+}
+
+export type ShopItem={id:string;name:string;link:string;video:string;published:number}
+export function profileItems(b:Board,page:ShopProfile,now=Date.now()){
+    const products=new Map(b.products.map(p=>[p.id,p]))
+    const items=new Map<string,ShopItem>()
+    for(const j of b.jobs){
+        const p=products.get(j.product.id),m=p?.cp,original=j.product.cp
+        if(!j.listing||j.state!=='sent'||!j.approved||j.publication!=='verified_public'||!page.account||
+            j.channel.id!==page.id||j.channel.account!==page.account||!p||!m||!original||
+            m.channel!==page.id||original.channel!==page.id||m.connection!==original.connection||
+            m.subId!==original.subId||m.productId!==original.productId||!validSource(b,p)||
+            p.url!==j.product.url||p.link!==j.product.link||p.name!==j.product.name||p.model!==j.product.model||
+            p.stock!=='in_stock'||!p.rights||!p.facts||!p.expires||p.expires<day(now)||
+            !/^https:\/\/(link\.coupang\.com|coupa\.ng)\/[^/\s]/.test(p.link)||
+            !/^[\w-]{11}$/.test(j.listing.video)||!(j.listing.published<=now))continue
+        if((items.get(p.id)?.published||0)<j.listing.published)
+            items.set(p.id,{id:p.id,name:p.name,link:p.link,video:j.listing.video,published:j.listing.published})
+    }
+    return Array.from(items.values()).sort((x,y)=>y.published-x.published)
 }

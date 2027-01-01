@@ -1,11 +1,11 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
-import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus} from 'lucide-react'
-import {validSource,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus,Store,Copy,ExternalLink} from 'lucide-react'
+import {profileItems,validSource,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
 import {PartnerSettings,PartnerFinder,PartnerReport,PartnerLink} from './ShoppingCoupang'
 import styles from './ShoppingOpsPanel.module.css'
 
-const tabs=[['제작 편성',CalendarClock],['상품 발굴',PackageSearch],['제작 · 검수',Film],['예약 · 게시',CheckCircle2],['정산',Wallet],['운영 설정',Settings2]] as const
+const tabs=[['제작 편성',CalendarClock],['상품 발굴',PackageSearch],['제작 · 검수',Film],['예약 · 게시',CheckCircle2],['프로필 페이지',Store],['정산',Wallet],['운영 설정',Settings2]] as const
 const labels:Record<string,string>={queued:'제작 대기',hold:'보류',running:'제작 중',waiting_input:'입력 필요',failed:'제작 오류',review:'검수 대기',publishing:'게시 대기',sent:'업로드 확인',publish_cancelled:'전송 취소',publish_failed:'게시 확인 필요',cancelled:'제작 취소'}
 const vis:Record<string,string>={private:'비공개',unlisted:'일부 공개',public:'즉시 공개',schedule:'예약 공개'}
 const won=(n:number)=>n.toLocaleString('ko-KR')+'원'
@@ -90,7 +90,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         {tab===0&&<>
             <div className={styles.row}><h2>제작할 상품 선택</h2><div className={styles.actions}><label>편성일 · 한국 시간<input aria-label="편성일" type="date" min={day()} max={day(Date.now()+604800000)} value={date} onChange={e=>{if(e.target.value){setDate(e.target.value);select([])}}}/></label><button onClick={()=>go(1)}>상품 관리 →</button></div></div>
             <p>사용권·재고·제휴 링크를 확인한 후보 중 70점 이상을 추천합니다. 같은 모델은 30일 동안 한 채널에만 배정합니다.</p>
-            {!active.length&&<button onClick={()=>go(5)}>운영 설정에서 채널 활성화</button>}
+            {!active.length&&<button onClick={()=>go(6)}>운영 설정에서 채널 활성화</button>}
             <div className={styles.cards}>{active.map(c=><article key={c.id}><small>{c.id}　{c.category}</small><h3>{c.name}</h3><p>{c.seconds}초 · {(formats as any)[c.format]} · {(looks as any)[c.look]}</p>
             <p>{c.angle} · {c.tone}</p>
             {times(c.slots).map(t=>{
@@ -108,7 +108,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
             <details><summary>최근 처리 기록</summary>{b.log.map((v,i)=><p key={i}>{stamp(v.slice(0,24))} {v.slice(25)}</p>)}</details>
         </>}
         {tab===1&&<>
-            <PartnerFinder b={b} send={send} setup={()=>go(5)}/>
+            <PartnerFinder b={b} send={send} setup={()=>go(6)}/>
             <div className={styles.row}><h2>상품 후보 {b.products.length}개</h2><div className={styles.actions}><button onClick={()=>download('products.csv','\ufeff'+headersCsv.join(',')+'\r\n')}>CSV 양식</button>{file('products')}<button className={styles.primary} disabled={b.paused} onClick={()=>send('discover')}>판매자 · 네이버 발굴</button></div></div>
             <p>{b.notice||'운영 설정에서 판매자 피드를 연결하거나 직접 등록하세요.'} · 네이버 검색 {naver?'연결됨':'키 미설정'}</p>
             <form id="shopping-ops-product" onSubmit={e=>{e.preventDefault();void send('products',{items:[product]},()=>change(sample))}}>
@@ -123,6 +123,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         {(tab===2||tab===3)&&<>
         <div className={styles.row}><h2>{tab===2?'제작 및 최종본 확인':'YouTube 전송 내역'}</h2><button onClick={()=>send('tick')}>진행 상태 동기화</button></div>
         <p>서버가 5분 간격으로 대기열을 확인합니다. 예약은 공개 약 1시간 전부터 전송하며 30분 미만으로 남으면 신규 전송을 멈춥니다. 전송 후 예약 변경은 YouTube Studio에서 확인하세요.</p>
+        <p>쿠팡 파트너스 상품은 공개 또는 예약 공개가 확인되면 해당 채널의 프로필 페이지에 자동 등록됩니다. 비공개·일부 공개 영상은 제외됩니다.</p>
         {tab===2&&<div className={styles.row}><p>미리보기는 10분 동안 유효합니다. 광고 표시, 권리, 구매 링크, 영상과 채널을 확인한 건만 선택하세요.</p>
         <button disabled={!approved.length||b.paused} className={styles.primary} onClick={()=>{
             if(confirm('선택한 '+approved.length+'건을 표시된 채널, 문구, 공개 범위와 시각으로 YouTube에 실제 전송할까요?'))void send('publish',{confirmed:true,items:approved.map(preview=>({preview,id:review.find(j=>j.preview?.preview_id===preview)?.id}))},next=>{approve([]);if(!next.jobs.some(j=>j.state==='review'&&approved.includes(j.preview?.preview_id)))setTab(3)})
@@ -130,8 +131,9 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         {!jobs.some(j=>!!j.post===(tab===3))&&<article>아직 내역이 없습니다.</article>}
         {jobs.filter(j=>!!j.post===(tab===3)).map(j=><JobCard key={j.id+'-'+j.preview?.preview_id} {...{b,j,send,approved}} toggle={id=>approve(toggle(approved,id))} clear={()=>approve([])}/>)}
         </>}
-        {tab===4&&<>
-        <PartnerReport b={b} send={send} setup={()=>go(5)}/>
+        {tab===4&&<ProfilePages b={b} send={send}/>}
+        {tab===5&&<>
+        <PartnerReport b={b} send={send} setup={()=>go(6)}/>
         <div className={styles.row}><h2>채널별 확정 정산</h2><div className={styles.actions}><button onClick={()=>download('settlements.csv','\ufeffref,job,amount\r\n')}>정산 양식</button>{file('receipts')}</div></div>
         <p>ref는 제휴사 정산 행 번호, job은 아래 영상 작업 ID, amount는 확정 수수료(원)입니다. 반품은 음수로 등록합니다. 같은 번호를 재등록하면 금액을 수정합니다.</p>
         {Array.from(new Set([...b.channels.map(c=>c.id),...jobs.map(j=>j.channel.id)])).map(id=>{
@@ -140,8 +142,9 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
             return <article key={id}><div className={styles.row}><h3>{b.channels.find(c=>c.id===id)?.name||id}</h3><strong>{receipts.length?'예상 제작비 차감 후 '+won(actual-cost):'정산 대기'}</strong></div><p>제작 요청 {rows.length}편 · 예상 비용 {won(cost)} · 정산 {receipts.length}건 · 확정 수수료 {won(actual)}</p>
             {rows.map(j=><p key={j.id}>{j.product.name}　<code>{j.id}</code>　{won(receipts.filter(r=>r.job===j.id).reduce((s,v)=>s+v.amount,0))}</p>)}</article>
         })}</>}
-        {tab===5&&<>
+        {tab===6&&<>
         <PartnerSettings b={b} send={send}/>
+        <p>채널을 저장하면 프로필 페이지 주소가 생성됩니다. 연결된 YouTube 계정을 해제하거나 교체하면 기존 주소가 닫히고 새 주소가 발급됩니다.</p>
         <div className={styles.row}><h2>채널과 제작 기준</h2><div className={styles.actions}>{file('config')}<button onClick={()=>download('channels.json',JSON.stringify({channels:d.channels,unit:d.unit},null,2))}>JSON 저장</button>
         <button disabled={d.channels.length>=50} onClick={()=>edit({...d,channels:[...d.channels,{...defaults()[0],id:'C'+crypto.randomUUID().slice(0,8),name:'새 채널 '+(d.channels.length+1),category:'',keywords:'',angle:'구매 전 확인 사항'}]})}><Plus size={15}/>채널 추가</button></div></div>
         <details><summary>네이버 쇼핑 검색 · {naver?'연결됨':'연결하기'}</summary>
@@ -196,4 +199,50 @@ function JobCard({b,j,send,approved,toggle,clear}:{b:Board;j:Job;send:Send;appro
         </div>
     </div>}
     </article>
+}
+
+function ProfilePages({b,send}:{b:Board;send:Send}){
+    const [message,report]=useState({id:'',text:''})
+    async function copy(id:string,url:string){
+        try{await navigator.clipboard.writeText(url);report({id,text:'주소를 복사했습니다.'})}
+        catch{report({id,text:'주소를 선택해서 직접 복사하세요.'})}
+    }
+    return <>
+        <div className={styles.row}><h2>채널별 상품 페이지</h2><button onClick={()=>send('tick')}><RefreshCw size={14}/>진행 상태 동기화</button></div>
+        <article>
+            <h3>채널마다 처음 한 번만 연결하세요</h3>
+            <p>아래 주소를 복사해 <a target="_blank" rel="noopener noreferrer" href="https://studio.youtube.com/">YouTube Studio ↗</a>의 맞춤설정 → 프로필 → 링크에 추가하고 게시하세요. <a target="_blank" rel="noopener noreferrer" href="https://partners.coupang.com/">쿠팡 파트너스 ↗</a>에도 활동 사이트를 등록하세요.</p>
+            <p>쇼핑쇼츠에서 쿠팡 상품 영상을 승인하면 공개 확인 후 상품번호와 발급된 제휴 링크가 표시됩니다. 예약 대기·비공개·일부 공개 영상은 제외됩니다. 영상 공개 후 YouTube에서 삭제하거나 비공개로 바꾸면 여기서 상품도 숨겨 주세요.</p>
+        </article>
+        {!b.profiles?.length&&<p>처리가 끝나면 새로고침해 주세요.</p>}
+        {b.profiles?.map(page=>{
+            const c=b.channels.find(x=>x.id===page.id)!
+            const url=window.location.origin+'/shop/'+b.directory+page.token
+            const items=profileItems(b,page),visible=items.filter(x=>!page.hidden.includes(x.id)).length
+            const toggle=(hidden:boolean,product?:string)=>send('profileVisibility',{channel:page.id,hidden,product})
+            return <article key={page.token}>
+                <div className={styles.row}><div><small>{c.id} · {page.account?'YouTube 연결':'계정 지정 전'}</small><h3>{c.name}</h3></div>
+                <strong>{page.disabled?'페이지 숨김':'공개 상품 '+visible+'개'}</strong></div>
+                <input aria-label={c.name+' 상품 페이지 주소'} readOnly value={url} onFocus={e=>e.target.select()}/>
+                <div className={styles.actions}>
+                    <button className={styles.primary} onClick={()=>copy(page.id,url)}><Copy size={15}/>주소 복사</button>
+                    {!page.disabled&&<a target="_blank" rel="noopener noreferrer" href={url}>페이지 열기 <ExternalLink size={14}/></a>}
+                    <button onClick={()=>toggle(!page.disabled)}>{page.disabled?'페이지 다시 공개':'페이지 숨기기'}</button>
+                    {message.id===page.id&&<span role="status">{message.text}</span>}
+                </div>
+                {items.length===0?<p>노출 가능한 상품이 없습니다. 공개 상태와 재고, 사용 기한, 쿠팡 연결을 확인하세요.</p>:
+                <details><summary>등록 상품 {items.length}개 · 숨김 {items.length-visible}개</summary>
+                    {items.map(item=>{
+                        const hidden=page.hidden.includes(item.id)
+                        return <div key={item.id} className={styles.row}>
+                            <div><small>{item.id} · {day(item.published)}</small><h3>{item.name}</h3></div>
+                            <div className={styles.actions}><a target="_blank" rel="noopener noreferrer" href={'https://www.youtube.com/shorts/'+item.video}>영상 ↗</a>
+                            <a target="_blank" rel="noopener noreferrer sponsored nofollow" href={item.link}>제휴 링크 ↗</a>
+                            <button onClick={()=>toggle(!hidden,item.id)}>{hidden?'상품 다시 표시':'상품 숨기기'}</button></div>
+                        </div>
+                    })}
+                </details>}
+            </article>
+        })}
+    </>
 }
