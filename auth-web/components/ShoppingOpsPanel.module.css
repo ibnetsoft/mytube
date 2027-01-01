@@ -34,3 +34,14 @@
 .history select{max-width:100%}
 .ops .history details{padding:12px}
 .history summary{color:#185c45;font-weight:600;font-size:13px}
+.ops .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));align-items:end;gap:12px;border:0;padding:0}
+.tableWrap{overflow-x:auto}
+.metrics{border-collapse:collapse;white-space:nowrap;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+.metrics th,.metrics td{padding:12px 10px;text-align:right;border-bottom:1px solid #dde5dc}
+.metrics thead{background:#eef4e9;color:#405a4e}
+.metrics th:first-child{position:sticky;left:0;text-align:left;background:white;max-width:155px;white-space:normal}
+.metricRow{padding:14px 0;border-bottom:1px solid #dfe7dc}
+.metricRow:last-child{border:0;padding-bottom:0}
+.metricRow progress{display:block;appearance:none;background:#eff3eb;width:100%;height:7px;border:0;border-radius:6px;overflow:hidden;margin-top:8px}
+.metricRow progress::-webkit-progress-bar{background:#eff3eb}
+.metricRow progress::-webkit-progress-value{background:#24735a;border-radius:6px}

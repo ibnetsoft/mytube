@@ -1,13 +1,13 @@
 import {randomUUID,createHash} from 'node:crypto'
 import {client,type Access} from './coupangPartners'
 import {socialKey,type SocialStore} from './socialPublishingStore'
-import {ensure,OpsError,day,str,offer,merge,type Board,type Channel,type CoupangState,type Offer} from './shoppingOps'
+import {ensure,OpsError,day,str,offer,merge,profileItems,rememberBindings,type VideoTag,type Board,type Channel,type CoupangState,type Offer} from './shoppingOps'
 
 type Stored=Access & {connection:string}
 const key=(owner:string)=>socialKey(owner,'shoppingcoupang')
 const assigned=(c:CoupangState,id:string)=>c.bindings.find(x=>x.channel===id)?.subId||''
 const describe=(e:unknown)=>e instanceof OpsError?e.message:'쿠팡 연결 상태를 확인하세요.'
-export const scheduled=(b:Board)=>!!(b.cp?.autoReport||b.cp?.autoSearch)
+export const scheduled=(b:Board)=>!!(b.cp?.autoReport||b.cp?.autoSearch||b.cp?.videoTags?.some(t=>!t.video))
 function period(now:number){
     return {start:day(now-30*86400000),end:day(now-86400000)}
 }
@@ -78,10 +78,15 @@ export async function runCoupang(b:Board,store:SocialStore,owner:string,input:an
     ensure(c,'운영 설정에서 쿠팡 파트너스를 연결하세요.')
     if(action==='cpConfig'){
         ensure(input.confirmed===true&&Array.isArray(input.bindings),'등록된 채널 ID인지 확인하세요.')
+        rememberBindings(b)
         const seen=new Set<string>()
         const bindings=b.channels.map(ch=>{
             const subId=str(input.bindings.find((x:any)=>x.channel===ch.id)?.subId??'',200)
             ensure(!subId||!seen.has(subId),'쿠팡 채널 ID는 채널별로 다르게 입력하세요.')
+            ensure(!subId||!c.videoTags?.some(x=>x.subId===subId),'영상 전용 ID는 채널 ID로 재사용할 수 없습니다.')
+            const prior=c.priorIds?.find(t=>t.subId===subId)
+            ensure(!subId||(!c.bindings.some(t=>t.subId===subId&&t.channel!==ch.id)&&
+                (!prior||prior.channel===ch.id&&prior.page===b.profiles?.find(p=>p.id===ch.id)?.token)),'다른 채널에서 사용한 ID는 재사용할 수 없습니다.')
             if(subId)seen.add(subId)
             return {channel:ch.id,subId}
         })
@@ -97,6 +102,24 @@ export async function runCoupang(b:Board,store:SocialStore,owner:string,input:an
         const rows=await cp.report(start,end)
         c.report={start,end,updated:now,rows};c.attempt=now;c.reportError=''
         c.message='쿠팡 수수료 보고서 동기화 완료'
+        return
+    }
+    if(action==='cpVideoIds'){
+        const page=b.profiles?.find(p=>p.id===input.channel&&p.account)
+        ensure(page&&input.confirmed===true,'채널과 쿠팡에 등록된 미사용 ID를 확인하세요.')
+        const ids=str(input.ids,5000,true).split(/[\s,]+/).filter(Boolean)
+        const used=new Set([...(c.priorIds||[]).map(x=>x.subId),...c.bindings.map(x=>x.subId),...(c.videoTags||[]).map(x=>x.subId),
+            ...(c.report?.rows||[]).map(x=>x.subId),...b.products.map(p=>p.cp?.subId)].filter(Boolean))
+        ensure(ids.length>0&&ids.length<=50&&new Set(ids).size===ids.length&&ids.every(id=>id.length<=200&&!used.has(id)&&id!=='*'),'중복과 사용 이력을 확인하고 새 ID 1~50개를 입력하세요.')
+        ensure((c.videoTags?.length||0)+ids.length<=2000,'영상 전용 ID 보관 한도를 초과했습니다.')
+        const tags=ids.map(subId=>({channel:page.id,page:page.token,subId}))
+        if(input.video){
+            ensure(ids.length===1,'영상을 지정할 때는 전용 ID 하나만 입력하세요.')
+            await issueVideoLink(b,cp,tags[0],now,str(input.video,11,true))
+        }
+        c.videoTags=[...(c.videoTags||[]),...tags]
+        c.tagError=''
+        c.message='영상 전용 ID '+ids.length+'개 등록'
         return
     }
     const ch=b.channels.find(x=>x.id===input.channel&&x.active)
@@ -132,6 +155,17 @@ export async function autoCoupang(b:Board,store:SocialStore,owner:string,now=Dat
             c.report={start,end,updated:now,rows};c.reportError=''
         }catch(e){c.reportError=fail(e)}
     }
+    if(c.videoTags?.length&&(c.cooldown||0)<=now&&now-(c.lastLink||0)>=5000){
+        for(const tag of c.videoTags){
+            if(tag.video||!targetFor(b,tag))continue
+            try{await issueVideoLink(b,await api(store,owner,c),tag,now);c.tagError=''}
+            catch(e){
+                c.tagError=tag.subId+' · '+fail(e);c.lastLink=now
+                c.videoTags=[...c.videoTags.filter(t=>t!==tag),tag]
+            }
+            break
+        }
+    }
     if(!c.autoSearch||minute<360||day(c.lastSearch||0)===day(now)||(c.cooldown||0)>now)return
     c.lastSearch=now
     const active=b.channels.filter(x=>x.active),batch=active.length>30?Array.from({length:30},(_,i)=>active[(Math.floor(now/86400000)*30+i)%active.length]):active
@@ -151,4 +185,21 @@ export async function autoCoupang(b:Board,store:SocialStore,owner:string,now=Dat
         }
     }catch(e){problem=fail(e)}
     c.message='자동 발굴 '+done+'개 채널 · '+total+'개 상품'+(problem?' · '+problem:'')
+}
+
+function targetFor(b:Board,tag:VideoTag,video?:string){
+    const page=b.profiles?.find(p=>p.id===tag.channel&&p.token===tag.page&&!p.disabled)
+    if(!page)return
+    const used=new Set(b.cp?.videoTags?.filter(t=>t.video&&t.page===tag.page).map(t=>t.video+'|'+t.product))
+    return profileItems(b,page).find(x=>(!video||x.video===video)&&!used.has(x.video+'|'+x.id)&&!page.hidden.includes(x.id))
+}
+async function issueVideoLink(b:Board,cp:ReturnType<typeof client>,tag:VideoTag,now:number,video?:string){
+    const c=b.cp!,item=targetFor(b,tag,video)
+    ensure(item,'이미 전용 ID가 있거나 현재 공개되지 않은 영상입니다.')
+    ensure(now-(c.lastLink||0)>=5000,'링크 요청은 5초 간격으로 실행하세요.')
+    const p=b.products.find(x=>x.id===item.id)!
+    const [issued]=await cp.links([p.url],tag.subId)
+    ensure(issued.url===p.url&&issued.id===p.cp?.productId&&issued.link!==p.link&&!c.videoTags?.some(t=>t.link===issued.link),'전용 링크의 상품 또는 중복 여부를 확인하세요.')
+    Object.assign(tag,{video:item.video,product:p.id,link:issued.link,since:now})
+    c.lastLink=now
 }

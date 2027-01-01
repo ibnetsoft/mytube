@@ -112,3 +112,46 @@ test('automatic jobs run once per Korean day, preserve last good snapshot after 
  b.paused=true
  const n=calls.length;await out.autoCoupang(b,store,'test',at+2*86400000);assert.equal(calls.length,n)
 })
+
+for(const automatic of [true,false])test('dedicated profile links preserve channel and approved products, auto='+automatic,async()=>{
+ const {board:b,calls,execute,out,store}=setup()
+ await execute('cpConnect',{...keys,confirmed:true})
+ await execute('cpConfig',{confirmed:true,bindings:[{channel:'C01',subId:'home'}]})
+ await execute('cpSearch',{channel:'C01',keyword:'선반'})
+ const p=b.products[0],ch=b.channels[0]
+ Object.assign(p,{rights:'proof',facts:'facts',expires:'2099-01-01'})
+ ch.account='youtube'
+ b.profiles=[{id:ch.id,token:'page',account:ch.account,hidden:[]}]
+ const video='abc12345678'
+ b.jobs=[{approved:1,channel:ch,product:structuredClone(p),state:'sent',publication:'verified_public',listing:{video,published:Date.now()}}]
+ const input={channel:ch.id,ids:'dedicated',confirmed:true,...(automatic?{}:{video})}
+ await assert.rejects(execute('cpVideoIds',{...input,ids:'home'}))
+ await assert.rejects(execute('cpVideoIds',{...input,ids:'Z1'}))
+ await assert.rejects(execute('cpVideoIds',{...input,confirmed:false}))
+ await execute('cpVideoIds',input)
+ if(automatic){
+  assert.equal(out.scheduled(b),true)
+  await out.autoCoupang(b,store,'test')
+ }
+ assert.equal(ops.profileItems(b,b.profiles[0])[0].link,'https://coupa.ng/qa')
+ assert.equal(b.cp.videoTags[0].video,video)
+ assert.equal(p.link,result.productUrl)
+ assert.equal(calls.at(-1)[2],'dedicated')
+ await assert.rejects(execute('cpVideoIds',input))
+ await assert.rejects(execute('cpConfig',{confirmed:true,bindings:[{channel:'C01',subId:'dedicated'}]}))
+ await out.autoCoupang(b,store,'test',Date.now()+60000)
+ assert.equal(calls.filter(x=>x[0]==='links').length,1)
+})
+
+test('shared channel IDs cannot be swapped across profiles before or after a reconfiguration',async()=>{
+ const {board:b,execute}=setup()
+ await execute('cpConnect',{...keys,confirmed:true})
+ b.profiles=b.channels.map(c=>({id:c.id,token:'token-'+c.id,account:'yt-'+c.id,hidden:[]}))
+ const bind=(channel,subId)=>execute('cpConfig',{confirmed:true,bindings:[{channel,subId}]})
+ await bind('C01','home')
+ await assert.rejects(bind('C02','home'))
+ await bind('C01','new-home')
+ await assert.rejects(bind('C02','home'))
+ await bind('C01','home')
+ assert.equal(b.cp.bindings[0].subId,'home')
+})

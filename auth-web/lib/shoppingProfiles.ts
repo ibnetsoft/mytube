@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto'
 import type {SocialStore} from './socialPublishingStore'
-import {ensure,profileItems,type Board,type Job} from './shoppingOps'
+import {ensure,profileItems,rememberBindings,type Board,type Job} from './shoppingOps'
 
 const indexKey=(prefix:string)=>'air_shop_directory_v1:'+prefix
 const token=()=>randomBytes(12).toString('hex')
@@ -12,10 +12,16 @@ export async function prepareProfiles(store:SocialStore,boardKey:string,b:Board)
         ensure(await store.insert(indexKey(prefix),{boardKey}),'상품 페이지 생성에 실패했습니다. 다시 시도하세요.',503)
         b.directory=prefix
     }
+    rememberBindings(b)
+    const previous=b.profiles||[]
     b.profiles=b.channels.map(c=>{
         const page=b.profiles?.find(p=>p.id===c.id)
         if(page&&(!page.account||page.account===c.account))return {...page,account:c.account}
         return {id:c.id,token:token(),account:c.account,hidden:[]}
+    })
+    if(b.cp)b.cp.bindings=b.cp.bindings.filter(x=>{
+        const old=previous.find(p=>p.id===x.channel)
+        return b.profiles?.some(p=>p.id===x.channel&&(!old||p.token===old.token))
     })
 }
 

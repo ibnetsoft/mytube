@@ -3,7 +3,17 @@ export type Job=Pick & {listing?:{video:string;published:number;checked?:number}
 export type Receipt={ref:string;job:string;amount:number}
 export type CoupangRow={date:string;trackingCode:string;subId:string;click:number;order:number;cancel:number;gmv:number;commission:number}
 export type CoupangProduct={productId:string;channel:string;connection:string;subId:string;price?:number;rank?:number;rocket?:boolean;vendorName?:string}
-export type CoupangState={connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:{start:string;end:string;updated:number;rows:CoupangRow[]};reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
+export type VideoTag={channel:string;page:string;subId:string;video?:string;product?:string;link?:string;since?:number}
+export type CoupangState={videoTags?:VideoTag[];priorIds?:{channel:string;page:string;subId:string}[];tagError?:string;connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:{start:string;end:string;updated:number;rows:CoupangRow[]};reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
+export function rememberBindings(b:Board){
+    const c=b.cp
+    if(!c)return
+    const prior=c.priorIds??=[]
+    for(const binding of c.bindings){
+        const page=b.profiles?.find(p=>p.id===binding.channel)
+        if(page&&binding.subId&&!prior.some(x=>x.subId===binding.subId))prior.push({...binding,page:page.token})
+    }
+}
 export type ShopVideo={video:string;published:number;checked:number;state:string;title?:string;product?:string;identity?:string;method:string}
 export type ShopHistory={videos:ShopVideo[];cursor?:string;playlist?:string;scanned:number;finished?:number;attempt?:number;error?:string;lastCheck?:number;limited?:boolean}
 export type ShopProfile={history?:ShopHistory;id:string;token:string;account:string;disabled?:boolean;hidden:string[]}
@@ -169,6 +179,11 @@ export function profileItems(b:Board,page:ShopProfile,now=Date.now()){
     for(const v of page.history?.videos||[]){
         const p=v.product&&products.get(v.product)
         if(p&&v.state==='public'&&v.identity===productIdentity(p))add(p,v)
+    }
+    for(const tag of b.cp?.videoTags||[]){
+        if(tag.page!==page.token||tag.channel!==page.id||!tag.link||!tag.product)continue
+        const item=items.get(tag.product)
+        if(item&&item.video===tag.video&&/^https:\/\/(link\.coupang\.com|coupa\.ng)\/[^/\s]/.test(tag.link))item.link=tag.link
     }
     return Array.from(items.values()).sort((x,y)=>y.published-x.published)
 }

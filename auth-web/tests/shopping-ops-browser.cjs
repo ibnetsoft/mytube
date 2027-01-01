@@ -23,10 +23,20 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
    if(u.pathname.endsWith('/projects'))body.projects=[]
    if(u.pathname.endsWith('/topics'))body.topics=[]
    if(u.pathname.endsWith('/shopping-ops')){
+    if(u.searchParams.get('stats')==='1')return route.fulfill({json:{
+     views:141,visitors:97,clicks:46,channels:[{channel:'C01',visitors:97,views:141,clicks:46}],
+     items:[{channel:'C01',product:'CP0000001',video:'abcdefg1234',clicks:46}]}})
     if(r.method()==='POST'){
       const input=r.postDataJSON()
       writes.push(input.action)
-      if(input.action==='profileScan'){
+      if(input.action==='cpVideoIds'){
+        assert.equal(input.ids,'vid01')
+        assert.equal(input.video,'abcdefg1234')
+        assert.equal(input.confirmed,true)
+        board.cp.videoTags=[{page:board.profiles[0].token,channel:'C01',subId:'vid01',video:input.video,product:'CP0000001',link:'https://coupa.ng/test',since:Date.now()-86400000}]
+        board.cp.message='전용 링크 적용'
+        board.cp.report={start:ops.day(Date.now()-7*86400000),end:ops.day(),updated:Date.now(),rows:[{date:ops.day().replaceAll('-',''),trackingCode:'AF1',subId:'vid01',click:40,order:4,cancel:1,gmv:90000,commission:2700}]}
+      }else if(input.action==='profileScan'){
         assert.equal(input.channel,'C01')
         board.profiles[0].history={videos:[{video:'abcdefg1234',state:'public',title:'싱크대 선반 활용법',method:'상품 미확인'}],scanned:34,lastCheck:Date.now(),finished:Date.now()}
       }else if(input.action==='profileBind'){
@@ -131,6 +141,24 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
   await panel.getByText('공개 상품 1개',{exact:true}).waitFor()
   await page.setViewportSize({width:1420,height:900})
   await check('history-desktop')
+  await page.setViewportSize({width:390,height:844})
+  await action('성과 분석')
+  await panel.getByRole('cell',{name:'97',exact:true}).waitFor()
+  await panel.locator('select[name=video]').selectOption('abcdefg1234')
+  await panel.getByLabel('전용 ID 목록').fill('vid01')
+  await panel.getByText('등록된 새 ID이며',{exact:false}).locator('input').check()
+  await action('전용 ID 등록')
+  await panel.getByText('전환율 10%',{exact:false}).waitFor()
+  await panel.getByText('영상별 전환과 수익').scrollIntoViewIfNeeded()
+  await check('stats-video-mobile')
+  await panel.getByText('방문과 구매 전환').scrollIntoViewIfNeeded()
+  await check('stats-mobile')
+  await page.setViewportSize({width:1420,height:1050})
+  await panel.getByLabel('분석 채널').selectOption('C01')
+  await action('통계 조회')
+  await panel.getByRole('cell',{name:'97',exact:true}).waitFor()
+  await check('stats-desktop')
+  await action('프로필 페이지')
   await page.setViewportSize({width:390,height:844})
   const view={name:'살림 한 칸',items:['싱크대 틈새 선반','다용도 수납 정리함','컵 세척 브러시'].map((name,i)=>({
     id:'CP00TEST'+i,video:'a123456789'+i,link:'https://link.coupang.com/a/fixture'+i+'?t=1&subId=home',published:Date.now()-i*86400000,name

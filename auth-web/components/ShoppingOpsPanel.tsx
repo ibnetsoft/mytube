@@ -1,11 +1,12 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
-import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus,Store,Copy,ExternalLink} from 'lucide-react'
+import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus,Store,ChartColumn,Copy,ExternalLink} from 'lucide-react'
 import {availableForProfile,profileItems,validSource,type ShopProfile,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {ShoppingAnalytics} from './ShoppingAnalytics'
 import {PartnerSettings,PartnerFinder,PartnerReport,PartnerLink} from './ShoppingCoupang'
 import styles from './ShoppingOpsPanel.module.css'
 
-const tabs=[['제작 편성',CalendarClock],['상품 발굴',PackageSearch],['제작 · 검수',Film],['예약 · 게시',CheckCircle2],['프로필 페이지',Store],['정산',Wallet],['운영 설정',Settings2]] as const
+const tabs=[['제작 편성',CalendarClock],['상품 발굴',PackageSearch],['제작 · 검수',Film],['예약 · 게시',CheckCircle2],['프로필 페이지',Store],['정산',Wallet],['운영 설정',Settings2],['성과 분석',ChartColumn]] as const
 const labels:Record<string,string>={queued:'제작 대기',hold:'보류',running:'제작 중',waiting_input:'입력 필요',failed:'제작 오류',review:'검수 대기',publishing:'게시 대기',sent:'업로드 확인',publish_cancelled:'전송 취소',publish_failed:'게시 확인 필요',cancelled:'제작 취소'}
 const vis:Record<string,string>={private:'비공개',unlisted:'일부 공개',public:'즉시 공개',schedule:'예약 공개'}
 const won=(n:number)=>n.toLocaleString('ko-KR')+'원'
@@ -50,7 +51,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
             if(!action||action==='config')edit(data.board)
             if(action==='naver')setNaver(data.naver)
             if(!action){setAccounts(data.accounts);setNaver(data.naver)}
-            if(action)note(action==='discover'?data.board.notice:action==='publish'?'영상별 접수 결과와 게시 대기열을 확인하세요.':action==='reserve'?'선택한 제작을 접수했습니다.':'처리했습니다.')
+            if(action)note(action==='cpVideoIds'?data.board.cp?.message:action==='discover'?data.board.notice:action==='publish'?'영상별 접수 결과와 게시 대기열을 확인하세요.':action==='reserve'?'선택한 제작을 접수했습니다.':'처리했습니다.')
             done?.(data.board)
         }catch(e:any){note(e.message||'요청 실패. 새로고침해 주세요.')}
         finally{working.current=false;wait(false)}
@@ -131,6 +132,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         {!jobs.some(j=>!!j.post===(tab===3))&&<article>아직 내역이 없습니다.</article>}
         {jobs.filter(j=>!!j.post===(tab===3)).map(j=><JobCard key={j.id+'-'+j.preview?.preview_id} {...{b,j,send,approved}} toggle={id=>approve(toggle(approved,id))} clear={()=>approve([])}/>)}
         </>}
+        {tab===7&&<ShoppingAnalytics {...{b,send,headers}}/>}
         {tab===4&&<ProfilePages b={b} send={send}/>}
         {tab===5&&<>
         <PartnerReport b={b} send={send} setup={()=>go(6)}/>

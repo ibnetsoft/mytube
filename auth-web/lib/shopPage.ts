@@ -1,3 +1,4 @@
+import type {Tickets} from './shopTraffic'
 import {randomBytes} from 'node:crypto'
 import {coupangDisclosure,day,type ShopItem} from './shoppingOps'
 
@@ -34,21 +35,21 @@ p{padding:30px 12px;color:#536b60}
 const icon=(d:string,w=20)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${d}</svg>`
 
 // Standalone public HTML keeps the private studio shell, session and analytics off this page.
-export function shopResponse(view:{name:string;items:ShopItem[]}|null,error=false){
+export function shopResponse(view:{name:string;items:ShopItem[]}|null,error=false,t?:Tickets){
     const nonce=randomBytes(16).toString('base64')
     const headers={
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
         'X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
-        'Content-Security-Policy':`default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
+        'Content-Security-Policy':`default-src 'none'; connect-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
     }
     const title=view?escapeText(view.name):'상품 페이지'
     const head=`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · 쇼츠 상품</title><style nonce="${nonce}">${css}</style></head><body><main>`
     if(!view)return new Response(head+'<p>'+(error?'잠시 후 다시 시도해 주세요.':'페이지를 찾을 수 없습니다.')+'</p></main></body></html>',{headers,status:error?503:404})
-    const cards=view.items.map(p=>`<article>
+    const cards=view.items.map((p,index)=>`<article>
         <div class="meta"><code>${escapeText(p.id)}</code><time>${day(p.published).replaceAll('-','. ')}</time></div>
         <h2>${escapeText(p.name)}</h2>
         <nav><a target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/shorts/${escapeText(p.video)}">${icon('<path d="M6 4l13 8-13 8Z"/>',17)}쇼츠 보기</a>
-        <a target="_blank" rel="sponsored nofollow noopener noreferrer" href="${escapeText(p.link)}">쿠팡에서 보기 ${icon('<path d="M6 18 18 6M7 6h11v11"/>',17)}</a></nav>
+        <a data-event="${t?.clicks[index]||''}" data-video="${escapeText(p.video)}" target="_blank" rel="sponsored nofollow noopener noreferrer" href="${escapeText(p.link)}">쿠팡에서 보기 ${icon('<path d="M6 18 18 6M7 6h11v11"/>',17)}</a></nav>
     </article>`).join('')
     return new Response(head+`<header><div class="logo">${icon('<path d="M4 7h16l1 14H3L4 7Zm5 2V6a3 3 0 0 1 6 0v3"/>',32)}</div>
     <div><small>쇼츠 속 상품</small><h1>${title}</h1></div></header>
@@ -70,5 +71,51 @@ export function shopResponse(view:{name:string;items:ShopItem[]}|null,error=fals
         document.querySelector('p').hidden=total>0
     })
     </script>`:'<p>아직 공개된 상품이 없습니다.</p>'}
-    <footer>가격과 재고는 쿠팡에서 확인해 주세요.</footer></main></body></html>`,{headers})
+    <footer>가격과 재고는 쿠팡에서 확인해 주세요.
+    ${t?`<details><summary>방문·클릭 통계 설정</summary>
+    <p>방문 수와 상품 클릭을 집계합니다. 임의 브라우저 번호는 31일, 서버 집계용 기록은 35일간 보관합니다. 통계를 꺼도 쇼핑할 수 있습니다.</p>
+    <button id="opt" type="button">통계 끄기</button></details>
+    <script nonce="${nonce}">
+    (()=>{
+        const opt=document.getElementById('opt')
+        const disabled=navigator.globalPrivacyControl||navigator.doNotTrack==='1'
+        const key='air_shop_visit_v1_'+location.pathname.split('/').pop().slice(0,24)
+        let off=disabled,visitor='',seq=0,seen=false
+        try{
+            off=off||localStorage.getItem('air_shop_off')==='1'
+            const old=JSON.parse(localStorage.getItem(key)||'null')
+            if(old&&Date.now()<old.until&&/^[a-f0-9]{32}$/.test(old.id))visitor=old.id
+        }catch{}
+        function render(){
+            opt.textContent=off?'통계 켜기':'통계 끄기'
+            if(disabled){opt.disabled=true;opt.textContent='브라우저 설정으로 통계 꺼짐'}
+        }
+        function record(data){
+            if(off)return
+            if(!visitor){
+                visitor=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
+                try{localStorage.setItem(key,JSON.stringify({id:visitor,until:Date.now()+31*86400000}))}catch{}
+            }
+            fetch(location.pathname,{method:'POST',referrerPolicy:'origin',credentials:'omit',keepalive:true,
+                headers:{'Content-Type':'application/json'},body:JSON.stringify({session:'${t.session}',visitor,...data})}).catch(()=>{})
+        }
+        function view(){
+            if(!off&&!seen&&document.visibilityState==='visible'){seen=true;record({seq:0,proof:'${t.view}'})}
+        }
+        opt.onclick=()=>{
+            off=!off
+            try{localStorage.setItem('air_shop_off',off?'1':'0');if(off)localStorage.removeItem(key)}catch{}
+            render();view()
+        }
+        render();view()
+        document.addEventListener('visibilitychange',view)
+        function click(e){
+            const a=e.target.closest('a[data-event]')
+            if(!e.isTrusted||!a||e.defaultPrevented||seq>=100||off)return
+            record({seq:++seq,product:a.closest('article').querySelector('code').textContent,video:a.dataset.video,proof:a.dataset.event})
+        }
+        document.addEventListener('click',click)
+        document.addEventListener('auxclick',e=>{if(e.button===1)click(e)})
+    })()
+    </script>`:''}</footer></main></body></html>`,{headers})
 }

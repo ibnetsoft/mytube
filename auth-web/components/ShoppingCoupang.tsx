@@ -89,7 +89,10 @@ export function PartnerReport({b,send,setup}:Props&{setup:()=>void}){
     if(!cp)return <article><div className={s.row}><h3>쿠팡 실적 자동 동기화</h3><button onClick={setup}>파트너스 연결</button></div></article>
     const list=r?.rows||[],keys=Array.from(new Set(list.map(x=>x.subId)))
     const label=(val:string)=>{
-        const id=cp.bindings.find(x=>val&&x.subId===val)?.channel
+        const tag=cp.videoTags?.find(t=>t.subId===val&&t.video)
+        if(tag)return (b.channels.find(c=>c.id===tag.channel)?.name||tag.channel)+' · '+tag.video+' · '+val
+        const id=cp.bindings.find(x=>val&&x.subId===val)?.channel||
+            cp.priorIds?.find(t=>t.subId===val&&b.profiles?.some(p=>p.id===t.channel&&p.token===t.page))?.channel
         const name=b.channels.find(c=>c.id===id)?.name
         return name?name+' · '+val:'미배정'+(val?' · '+val:'')
     }
@@ -115,6 +118,6 @@ export function PartnerReport({b,send,setup}:Props&{setup:()=>void}){
                 {group.sort((a,b)=>b.date.localeCompare(a.date)).map(x=><p key={x.date+x.trackingCode}>{x.date} · {x.trackingCode} · 클릭 {num(x.click)} · 주문 {num(x.order)} · 취소 {num(x.cancel)} · 결제 {num(x.gmv)}원 · 수수료 {num(x.commission)}원</p>)}
             </details>
         })}</>}
-        <p>동기화할 때마다 마지막 조회 결과를 교체합니다. 보관할 보고서는 먼저 저장하세요. 채널 이름은 현재 등록한 subId 기준입니다. 채널 ID가 없는 실적은 영상에 임의 배분하지 않습니다.</p>
+        <p>동기화할 때마다 마지막 조회 결과를 교체합니다. 보관할 보고서는 먼저 저장하세요. 채널 이름은 현재 채널에서 사용한 subId 기준입니다. 채널 ID가 없는 실적은 영상에 임의 배분하지 않습니다.</p>
     </article>
 }
