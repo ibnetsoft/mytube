@@ -55,6 +55,55 @@ test('supplier approvals stay encrypted on the existing order and cannot replay 
  const changed=await saved(f)
  await assert.rejects(f.svc.purchase(f.p,{...request,expected_revision:changed.revision,state:'sent'}))
 })
+test('scheduled poll collects international waybills without a second inbound or manual sync',async t=>{
+ const s=await warehouseFixture(t,{newOrder:true})
+ await s.svc.japanTick(s.pointer())
+ const before=await saved(s)
+ assert.equal(before.jp.forward.shipment,undefined)
+ const later=Date.now()+3600001
+ t.mock.method(Date,'now',()=>later)
+ for(let i=0;i<3;i++)await s.svc.japanTick(s.pointer())
+ const after=await saved(s)
+ assert.deepEqual(after.jp.forward.shipment.numbers,['JP1234567'])
+ assert.equal(s.posts.length,1)
+ assert.equal(s.calls.includes('dispatch'),false)
+})
+async function pendingClearance(t){
+ const s=await warehouseFixture(t)
+ s.remote.acknowledged=true
+ let r=await s.run('forwardSync',await s.run('inbound',s.row))
+ s.control.customs='PENDING'
+ r=await s.run('customs',r,{customs:{hbl:'HB123456',year:new Date().getFullYear()}})
+ const summary=await s.svc.preview(s.p,{account_id:s.account,id:r.id,input:{kind:'dispatch',carrier:'CJGLS',tracking:'123456789012',dispatch_at:new Date().toISOString()}})
+ assert.equal(summary.ready,true)
+ const preview_hash=summary.preview_hash
+ await assert.rejects(s.run('waitForCustoms',summary.item,{preview_hash}))
+ r=await s.run('waitForCustoms',summary.item,{preview_hash,domesticConfirmed:true})
+ assert.equal(r.jp.forward.release,'waiting')
+ assert.ok(!JSON.stringify(r).includes('123456789012'))
+ return {s,r}
+}
+test('approved domestic waybill only queues after current matching customs release and sends once',async t=>{
+ const {s,r}=await pendingClearance(t)
+ const waiting=await s.run('forwardSync',r)
+ assert.equal(waiting.action,null)
+ s.control.customs='HB123456'
+ const sent=await s.run('forwardSync',waiting)
+ assert.equal(sent.action.state,'queued')
+ assert.equal(sent.jp.forward.release,'queued')
+ const id=r.id,account_id=s.account
+ await s.svc.process(s.p,{id,account_id});await s.svc.process(s.p,{id,account_id})
+ assert.equal(s.calls.filter(x=>x==='dispatch').length,1)
+ assert.equal(s.remote.items[0].tracking,'123456789012')
+})
+for(const stop of ['claim','rescind'])test('stop pending customs dispatch on '+stop,async t=>{
+ const {s,r}=await pendingClearance(t)
+ s.control.customs='HB123456'
+ if(stop==='claim')s.remote.claim=true
+ const row=await s.run('forwardSync',stop==='claim'?r:await s.run('stopWaiting',r))
+ assert.equal(row.jp.forward.release,'stopped');assert.equal(row.action,null)
+ assert.equal(s.calls.includes('dispatch'),false)
+})
 const jpModel=load('lib/japanBuying.ts')
 const asin='B012345678', buyer={clientId:'client-id',clientSecret:'private-string',refreshToken:'refresh-fixture',email:'buyer@example.invalid',group:'group-id',fullName:'Japan warehouse',phoneNumber:'0312345678',postalCode:'1000001',stateOrRegion:'Tokyo',city:'Chiyoda',addressLine1:'test warehouse',addressLine2:'',easyKey:'EZFAKE'}
 const limits={asin,maxQty:3,minPayment:20000,unit:1800,tax:100,shipping:200}
@@ -76,6 +125,7 @@ function buyFixture(t){
     const u=new URL(url)
     requests.push(u.pathname)
     assert.equal(options.redirect,'error')
+    if(u.hostname==='api.openlogi.com'||u.hostname==='unipass.customs.go.kr')return switches.warehouse(u,options)
     if(u.hostname==='api.amazon.com')return Response.json({access_token:'mock-token'})
     if(u.hostname==='api.easypost.com'){
         const post=options.method==='POST'
@@ -167,4 +217,107 @@ test('rejections and partial responses cannot mark a full purchase',()=>{
  assert.equal(jpModel.parseBuyingResult(r,3).state,'partial')
  r.lineItems[0].acceptedItems=[]
  assert.equal(jpModel.parseBuyingResult(r,3).state,'rejected')
+})
+
+async function warehouseFixture(t,{newOrder=false,settings={}}={}){
+ const s=buyFixture(t),posts=[],control={received:2,shipment:{},customs:'HB123456'}
+ const forward={account:'TS001',warehouse:'TOK',token:'private-openlogi',customsKey:'private-customs',
+    auto:true,sameAddress:true,inspection:'BARCODE',days:2,items:[{asin,id:'TS001-I00001'}],...settings}
+ let record
+ s.switches.warehouse=(u,o)=>{
+   if(u.hostname==='unipass.customs.go.kr'){
+      assert.equal(u.searchParams.get('crkyCn'),forward.customsKey)
+      return new Response('<root><tCnt>1</tCnt><cargCsclPrgsInfoQryVo><hblNo>'+control.customs+'</hblNo><prgsStts>반출완료</prgsStts></cargCsclPrgsInfoQryVo></root>')
+   }
+   assert.equal(o.headers.Authorization,'Bearer '+forward.token)
+   assert.equal(o.headers['X-Api-Version'],'1.6')
+   if(o.method==='POST'){
+      assert.equal(u.pathname,'/api/warehousings')
+      const body=JSON.parse(o.body);posts.push(body)
+      record={...body,id:'TS001-W0001',status:'waiting'}
+      if(control.lose)throw Error('timeout')
+      return Response.json(record,{status:201})
+   }
+   if(u.pathname==='/api/warehousings')return Response.json({warehousings:record?[record]:[]})
+   if(u.pathname==='/api/warehousings/TS001-W0001')return Response.json({...record,items:[{...record.items[0],received:control.received}]})
+   assert.equal(u.pathname,'/api/shipments/TS001/'+record.identifier)
+   return Response.json({id:'TS001-S0001',identifier:record.identifier,items:record.items,warehouse:'TOK',status:'shipped',
+        international:true,country:'KR',tracking_code:'JP1234567',...control.shipment})
+ }
+ await s.connect()
+ const state=await s.act('forwardConnect',{forward,confirmed:true,safeguards:true,allowTracking:true,revision:1})
+ assert.doesNotMatch(JSON.stringify(state),/private-|customsKey|token/)
+ if(newOrder){await new Promise(r=>setTimeout(r,4));s.remote.placed_at=new Date().toISOString()}
+ const run=async(mode,row,extra={})=>(await s.act(mode,{...s.command(row),revision:2,...extra})).item
+ const bought=await run('buy',await saved(s))
+ const row=await run('sync',bought)
+ return {...s,control,run,posts,row}
+}
+test('OPENLOGI auto-books new paid orders only, once with two boxes and no recipient',async t=>{
+ const s=await warehouseFixture(t,{newOrder:true})
+ await s.svc.japanTick(s.pointer());await s.svc.japanTick(s.pointer())
+ assert.equal(s.posts.length,1)
+ assert.deepEqual(s.posts[0],{identifier:s.row.jp.buy.ref,items:[{id:'TS001-I00001',quantity:2}],
+    warehouse:'TOK',transport_mode:'HOME_DELIVERY',identity_type:'TRACKING_CODE',inspection_type:'BARCODE',
+    tracking_codes:['TBA0001','TBA0002'],arrival_date:new Date(Date.now()+57*3600000).toISOString().slice(0,10)})
+ const row=await saved(s)
+ assert.equal(row.jp.forward.receipt.id,'TS001-W0001')
+ await assert.rejects(s.run('inbound',row))
+ assert.equal(s.posts.length,1)
+})
+test('OPENLOGI timeout and concurrent submits reconcile with GET and never resubmit',async t=>{
+ const s=await warehouseFixture(t)
+ await s.svc.japanTick(s.pointer());assert.equal(s.posts.length,0)
+ s.control.lose=true
+ const r=await Promise.allSettled([s.run('inbound',s.row),s.run('inbound',s.row)])
+ const row=r.find(x=>x.status==='fulfilled').value
+ assert.equal(row.jp.forward.attempted,true);assert.equal(row.jp.forward.receipt,undefined)
+ const found=await s.run('forwardSync',row)
+ assert.equal(found.jp.forward.receipt.id,'TS001-W0001');assert.equal(s.posts.length,1)
+})
+test('OPENLOGI pauses changed orders and claims before transmission',async t=>{
+ const s=await warehouseFixture(t)
+ s.remote.claim=true
+ const r=await s.run('inbound',s.row)
+ assert.equal(r.jp.forward.hold,true);assert.equal(r.jp.forward.next,null)
+ assert.equal(s.posts.length,0)
+ s.remote.claim=false;s.remote.items[0].quantity=1
+ assert.equal((await s.run('inbound',r)).jp.forward.hold,true)
+ assert.equal(s.posts.length,0)
+})
+test('OPENLOGI separate transfer, partial receipt, conflicting and multiple international labels',async t=>{
+ const s=await warehouseFixture(t,{settings:{auto:false,sameAddress:false}})
+ await assert.rejects(s.run('inbound',s.row))
+ await assert.rejects(s.run('inbound',s.row,{numbers:['TBA0002']}))
+ let r=await s.run('inbound',s.row,{numbers:['JK123456']})
+ assert.deepEqual(s.posts[0].tracking_codes,['JK123456'])
+ s.control.received=1;r=await s.run('forwardSync',r)
+ assert.equal(s.requests.some(x=>x.includes('/api/shipments/')),false)
+ s.control.received=2
+ for(const shipment of [{identifier:'OTHER'},{country:'US'},{status:'waiting'},{tracking_code:'TBA0002'},
+   {items:[{id:'TS001-I00001',quantity:1}]},{international:false},{tracking_numbers:['XY12345']}]){
+   s.control.shipment=shipment;r=await s.run('forwardSync',r);assert.equal(r.jp.forward.shipment,undefined)
+ }
+ s.control.shipment={tracking_code:null,tracking_codes:['XY12345','XY23456']}
+ r=await s.run('forwardSync',r)
+ assert.deepEqual(r.jp.forward.shipment.numbers,['XY12345','XY23456'])
+ assert.equal(r.jp.parcel,undefined);assert.equal(s.calls.includes('dispatch'),false)
+})
+test('OPENLOGI collects a single waybill with opt-in tracking and verifies customs HBL',async t=>{
+ const s=await warehouseFixture(t,{settings:{carrier:'DHLExpress'}})
+ let r=await s.run('forwardSync',await s.run('inbound',s.row))
+ assert.equal(r.jp.parcel.number,'JP1234567')
+ r=await s.run('customs',r,{customs:{hbl:'HB123456',year:new Date().getFullYear()}})
+ assert.equal(r.jp.forward.customs.status,'반출완료')
+ s.control.customs='HB999999'
+ r=await s.run('forwardSync',r)
+ assert.ok(r.jp.forward.customs.error)
+ assert.equal(s.requests.filter(x=>x.endsWith('/trackers')).length,1)
+ assert.doesNotMatch(JSON.stringify(r),/private-|customsKey|token/)
+ assert.equal(s.calls.includes('dispatch'),false)
+ s.remote.claim=true
+ r=await s.run('forwardSync',r)
+ assert.equal(r.jp.forward.hold,true)
+ await s.act('forwardDisconnect',{revision:2,confirmed:true})
+ await assert.rejects(s.run('forwardSync',r,{revision:3}))
 })
