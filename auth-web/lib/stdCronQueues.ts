@@ -17,6 +17,13 @@ export async function runDomesticMarkets(){
     if(!rows.length)return{processed:[]}
     return(await import('./domesticMarketService')).processDomesticMarketQueue(rows)
 }
+export async function runDomeme(){
+    if(!process.env.DOMEME_API_KEY?.trim())return {state:'disabled'}
+    const [row]=await queue('domeme_watch_v1:',1)
+    if(!row)return {state:'idle'}
+    const {DomemeService}=await import('./domemeService')
+    return {state:await new DomemeService().scheduled(row)}
+}
 export async function runDomesticSync(){
     const first=await queue('domestic_sync_queue_v1:',1)
     const scan:Record<string,any[]>={'domestic_sync_queue_v1:':first}

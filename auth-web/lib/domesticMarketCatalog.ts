@@ -1,3 +1,4 @@
+import {domeIssues} from './domemeProduct'
 import {commercePublicUrl,type CommerceProduct} from './commerceCatalog'
 import {validatedCoupangIdentity,coupangIdentityIssues,type CoupangProductIdentity} from './coupangProductIdentity'
 
@@ -51,6 +52,7 @@ export function validatedDomesticListing(value:any):DomesticListing{
 export function domesticListingIssues(product:CommerceProduct,config:DomesticListing){
     const errors:string[]=[],required=(v:any,label:string)=>{if(v==null||v==='')errors.push(label+' 입력 필요')}
     required(config.title,'판매 상품명');required(config.category_id,'마켓 카테고리');required(config.manufacturer,'제조자');required(config.origin,'원산지');required(config.as_phone,'A/S 연락처');required(config.as_description,'A/S 안내');required(config.notice_type,'상품 고시 유형')
+    errors.push(...domeIssues(product))
     if(!config.sale_policy_confirmed)errors.push('새상품·일반 과세·국내 직접배송 판매 조건 확인 필요')
     if(!product.description)errors.push('상품 상세 설명 입력 필요');if(!product.assets.length)errors.push('원본 상품 사진 필요')
     if(product.facts.some(f=>f.field==='source_options_status'&&f.value!=='complete'))errors.push('원본 상품의 전체 SKU·옵션 목록을 확인해야 합니다. 공개되지 않은 옵션을 단일 상품으로 등록하지 않습니다.')
@@ -81,4 +83,6 @@ export function domesticListingIssues(product:CommerceProduct,config:DomesticLis
     if(config.market==='coupang'){errors.push(...coupangIdentityIssues(product,config.coupang));for(const v of product.variants){if(Number(v.price)%10)errors.push(v.sku+': 쿠팡 판매가는 10원 단위로 입력하세요.');if(v.stock!==null&&v.stock>99999)errors.push(v.sku+': 쿠팡 최초 등록 재고는 99999 이하로 입력하세요.')}}
     return[...new Set(errors)]
 }
-export function domesticDetailHtml(product:CommerceProduct){const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!)),facts=product.facts.filter(f=>['brand','material','model','specification','care'].includes(f.field));return '<section style="max-width:100%;margin:0 auto;line-height:1.7;overflow-wrap:anywhere"><h2>'+escape(product.name)+'</h2><p>'+escape(product.description).replace(/\r?\n/g,'<br>')+'</p>'+(facts.length?'<ul>'+facts.map(f=>'<li>'+escape(f.value)+'</li>').join('')+'</ul>':'')+product.assets.map(a=>{const names=a.role==='variant'?[...new Set(product.variants.filter(v=>a.variant_ids.includes(v.id)).map(v=>v.options.map(o=>o.value).join(' / ')))].filter(Boolean):[];return '<figure style="margin:0"><img style="display:block;max-width:100%;height:auto;margin:0 auto" src="'+escape(commercePublicUrl(a.url))+'" alt="'+escape(names.join(', ')||product.name)+'">'+(names.length?'<figcaption>'+escape(names.join(', '))+'</figcaption>':'')+'</figure>'}).join('')+'</section>'}
+export function domesticDetailHtml(product:CommerceProduct){const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!)),facts=product.facts.filter(f=>['brand','material','model','specification','care'].includes(f.field));const theme=product.facts.find(f=>f.field==='source_detail_theme')?.value
+    const header=theme==='warm'?' style="padding:30px 16px;text-align:center;background:#fcf2e7;color:#81371e"':theme==='forest'?' style="padding:30px 16px;text-align:center;background:#eef6f1;color:#16483e"':''
+    return '<section style="max-width:100%;margin:0 auto;line-height:1.7;overflow-wrap:anywhere"><h2'+header+'>'+escape(product.name)+'</h2><p>'+escape(product.description).replace(/\r?\n/g,'<br>')+'</p>'+(facts.length?'<ul>'+facts.map(f=>'<li>'+escape(f.value)+'</li>').join('')+'</ul>':'')+product.assets.map(a=>{const names=a.role==='variant'?[...new Set(product.variants.filter(v=>a.variant_ids.includes(v.id)).map(v=>v.options.map(o=>o.value).join(' / ')))].filter(Boolean):[];return '<figure style="margin:0"><img style="display:block;max-width:100%;height:auto;margin:0 auto" src="'+escape(commercePublicUrl(a.url))+'" alt="'+escape(names.join(', ')||product.name)+'">'+(names.length?'<figcaption>'+escape(names.join(', '))+'</figcaption>':'')+'</figure>'}).join('')+'</section>'}

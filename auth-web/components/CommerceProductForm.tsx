@@ -1,6 +1,7 @@
 'use client'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import Link from 'next/link'
+import {domesticDetailHtml} from '@/lib/domesticMarketCatalog'
 import {emptyCommerceDraft,commerceDraftProduct,commerceProductDraft,commercePhotoHeaders,sourcePhotoForVariant,type CommerceProductDraft} from '@/lib/commerceProductForm'
 import {defaultAssetSelection,inferApparelKind,inferApparelGender} from '@/lib/shoppingAssetLibrary'
 import {SHOPPING_LOOKS} from '@/lib/stdShoppingSettings'
@@ -24,6 +25,20 @@ export default function CommerceProductForm({connectionId,headers,editProductId,
     },[editProductId,api])
     const[sourceStrategy,setSourceStrategy]=useState<'product_originals'|'ai_tryon'>('product_originals')
     const options={audience,selling_points:points,format:'auto',visual_style:'auto',look,length_mode:'fixed',target_seconds:seconds,image_count:imageCount,source_strategy:sourceStrategy,assets,paid_voice_review:false,music:'none'}
+    const [suggestion,suggest]=useState<{headline:string;intro:string;key:string}|null>(null)
+    const copyKey=JSON.stringify([draft.external_id,draft.name,draft.specifications])
+    async function propose(){
+        await perform(async()=>{
+            const r=await fetch('/api/commerce/copy',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({connection_id:connectionId,title:draft.name,facts:draft.specifications})})
+            const data=await r.json()
+            if(!r.ok)throw Error(data.error||'문구 생성 실패')
+            if(alive.current)suggest({...data,key:copyKey})
+        })
+    }
+    const theme=draft.retained_facts?.find(f=>f.field==='source_detail_theme')?.value||'classic'
+    let detail=''
+    try{detail=domesticDetailHtml(commerceDraftProduct(draft))}catch{ /* incomplete form */ }
+    const domeCost=draft.retained_facts?.find(f=>f.field==='source_dome_costs')?.value
     const draftKey=JSON.stringify({draft,variant,options})
     const validPreview=preview?.draftKey===draftKey?preview:null
     const inference={name:draft.name,evidence:[{field:'category',value:draft.category},{field:'description',value:draft.description}]}
@@ -79,6 +94,13 @@ export default function CommerceProductForm({connectionId,headers,editProductId,
         <form onSubmit={e=>{e.preventDefault();void inspect()}} className="space-y-5">
             <fieldset disabled={busy} className="min-w-0 space-y-4">
                 <div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className={label}>상품 관리번호<input aria-label="상품 관리번호" required maxLength={160} value={draft.external_id} readOnly={!!saved} onChange={e=>change('external_id',e.target.value)} className={input}/></label><label className={label}>상품명<input aria-label="등록 상품명" required maxLength={300} value={draft.name} onChange={e=>change('name',e.target.value)} className={input}/></label><label className={label}>브랜드<input aria-label="등록 브랜드" maxLength={160} value={draft.brand} onChange={e=>change('brand',e.target.value)} className={input}/></label><label className={label}>상품 분류<input aria-label="등록 상품 분류" maxLength={200} placeholder="예: 의류 상의, 전자기기" value={draft.category} onChange={e=>change('category',e.target.value)} className={input}/></label></div>
+                <details className="text-sm"><summary className="cursor-pointer">AI 상세 문구 제안</summary><p className="my-2 text-xs text-gray-400">상품명과 확인된 규격·특징만 설정한 AI 서비스에 보냅니다. 제안 적용 시 제목과 소개를 교체합니다.</p>
+                    <button className="rounded-lg bg-teal-800 px-3 py-2" type="button" disabled={!draft.name.trim()||!draft.specifications.trim()} onClick={()=>void propose()}>문구 생성</button>
+                    {suggestion?.key===copyKey&&<div className="mt-2"><strong>{suggestion.headline}</strong><p>{suggestion.intro}</p><button type="button" className="underline" onClick={()=>{setDraft(old=>({...old,name:suggestion.headline,description:suggestion.intro}));suggest(null)}}>검토한 문구 적용</button></div>}
+                </details>
+                {domeCost&&<p className="text-sm text-teal-200">도매매 옵션 순서별 공급가(원) {domeCost} · 판매가는 마진을 반영해 별도로 입력하세요. {draft.retained_facts?.find(f=>f.field==='source_dome_hold')?.value}</p>}
+                <label className={label}>상세페이지 디자인<select className={input} value={theme} onChange={e=>change('retained_facts',[...(draft.retained_facts||[]).filter(f=>f.field!=='source_detail_theme'),{id:'source_detail_theme',field:'source_detail_theme',value:e.target.value,source:'seller_confirmed'}])}><option value="classic">기본</option><option value="forest">포레스트 · 그린</option><option value="warm">내추럴 · 베이지</option></select></label>
+                {detail&&<details><summary className="cursor-pointer text-sm">등록용 상세페이지 미리보기 · HTML 저장</summary><iframe title="상세페이지 미리보기" sandbox="" referrerPolicy="no-referrer" className="mt-3 h-96 w-full max-w-md rounded-lg bg-white" srcDoc={'<meta name="referrer" content="no-referrer">'+detail}/><a className="block text-sm text-sky-300 underline" download="product.html" href={'data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'+detail)}>현재 초안 HTML 저장</a><p className="text-xs">원본 사진 링크는 만료될 수 있습니다. 등록 시에는 기존 마켓 이미지 업로드 절차가 적용됩니다.</p></details>}
                 <label className={label}>상품 상세 설명<textarea aria-label="등록 상품 설명" required maxLength={12000} rows={4} value={draft.description} onChange={e=>change('description',e.target.value)} className={input}/></label>
                 <label className={label}>상품 정보 출처 URL <span className="text-xs text-gray-500">선택</span><input aria-label="상품 정보 출처 URL" type="url" maxLength={2048} value={draft.reference_url} onChange={e=>change('reference_url',e.target.value)} className={input}/></label>
                 <label className={label}>확인된 규격·특징 <span className="text-xs text-gray-500">한 줄에 하나씩</span><textarea aria-label="확인된 상품 규격" rows={3} maxLength={12000} value={draft.specifications} onChange={e=>change('specifications',e.target.value)} className={input}/></label>

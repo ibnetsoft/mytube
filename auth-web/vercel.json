@@ -6,6 +6,7 @@
     }
   },
   "crons": [
+    { "path": "/api/cron/domeme", "schedule": "* * * * *" },
     { "path": "/api/cron/shopping-ops", "schedule": "*/5 * * * *" },
     {
       "path": "/api/cron/channel-performance",

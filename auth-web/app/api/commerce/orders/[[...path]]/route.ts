@@ -9,6 +9,7 @@ async function handle(req:Request,{params}:{params:{path?:string[]}}){try{const 
     else if(req.method==='GET'&&path==='state')result=await service.state(p,b)
     else if(req.method==='GET'&&path==='list')result=await service.list(p,b)
     else if(req.method==='POST'&&path==='configure')result=await service.configure(p,b)
+    else if(req.method==='POST'&&path==='purchase')result=await service.purchase(p,b)
     else if(req.method==='POST'&&path==='collect')result=await service.collect(p,b)
     else if(req.method==='POST'&&path==='lookup')result=await service.lookup(p,b)
     else if(req.method==='POST'&&path==='stop')result=await service.stop(p,b)

@@ -1,6 +1,7 @@
 'use client'
 import {useState,useEffect,useCallback} from 'react'
 import Link from 'next/link'
+import DomemePanel from './DomemePanel'
 import CommerceProductForm from './CommerceProductForm'
 import DomesticMarketPanel from './DomesticMarketPanel'
 import CommerceExcelImportPanel from './CommerceExcelImportPanel'
@@ -29,6 +30,7 @@ export default function CommerceShoppingConnections({headers}:{headers:Record<st
     const state:Record<string,string>={queued:'제작 대기',dispatched:'제작 접수',running:'제작 중',failed:'현재 단계 확인 필요',waiting_input:'설정 확인 필요',completed:'MP4 제작 완료',cancelled:'취소됨',cancelling:'취소 확인 중'}
     return <details id="commerce-connections" className="rounded-2xl border border-white/10 p-5"><summary className="cursor-pointer font-semibold">국내 마켓 상품관리 · 쇼핑쇼츠</summary>
         <button type="button" disabled={busy} className="mt-4 rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold disabled:opacity-50" onClick={()=>{if(busy)return;setBusy(true);setError('');void(async()=>{try{const local=connections.find(c=>c.external_store_id==='air-domestic-catalog'&&!c.revoked_at&&Date.parse(c.expires_at)>Date.now());if(local){selectConnection(local.id);return}const data=await api('connections',{external_store_id:'air-domestic-catalog',label:'국내 판매 상품원장'});await refresh();selectConnection(data.connection.id)}catch(e){setError(e instanceof Error?e.message:'국내 상품원장 연결 실패')}finally{setBusy(false)}})()}}>국내 판매 상품관리 열기</button>
+        {selected&&<div className="mt-5"><DomemePanel key={'domeme-'+selected} connectionId={selected} headers={headers} onChanged={()=>setVersion(v=>v+1)}/></div>}
         {selected&&<div className="mt-5"><CommerceOperationsPanel key={'ops-'+selected} connectionId={selected} headers={headers} version={version} onEdit={edit} onMarket={(row,market)=>setMarketFocus({row,market,nonce:Date.now()})}/></div>}
         {selected&&<div className="mt-5"><CommerceOrdersPanel key={'orders-'+selected} headers={headers}/></div>}
         {selected&&<div className="mt-5"><DomesticMarketPanel key={selected} headers={headers} products={marketFocus&&!products.some(p=>p.id===marketFocus.row.id)?[marketFocus.row,...products]:products} focusSelection={marketFocus}/></div>}

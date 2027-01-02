@@ -17,3 +17,24 @@ export function shipmentInput(v:any):ShipmentInput{if(!v||!['ack','dispatch'].in
 export function shipmentIssues(s:OrderSnapshot,i:ShipmentInput){const errors=[...s.unsupported];if(s.claim)errors.push('취소·교환·반품·부분 취소/보류를 먼저 확인하세요.');if(!s.items.length||s.items.some(v=>v.quantity<1||v.cancelled||v.held))errors.push('전체 발송 가능한 실제 수량을 확인하세요.');if(i.kind==='ack'){if(s.market==='naver'?(s.status!=='PAYED'||s.acknowledged):s.status!=='ACCEPT')errors.push('결제 완료·발주 미확인 주문만 발주 확인할 수 있습니다.')}else{if(s.market==='naver'?(s.status!=='PAYED'||!s.acknowledged):s.status!=='INSTRUCT')errors.push('발주 확인·상품준비중 주문만 처음 송장을 등록할 수 있습니다.');if(s.items.some(v=>v.tracking))errors.push('기존 송장이 있습니다. 송장 수정은 판매자센터에서 확인하세요.');if(!s.receiver.name||!s.receiver.phone||!s.receiver.address1)errors.push('최신 수취인·연락처·배송지를 확인하세요.')}return errors}
 export function shipmentObserved(s:OrderSnapshot,i:ShipmentInput){if(i.kind==='ack')return s.acknowledged&&['PAYED','INSTRUCT','DEPARTURE','DELIVERING','DELIVERED','FINAL_DELIVERY','PURCHASE_DECIDED'].includes(s.status);return['DEPARTURE','DELIVERING','DELIVERED','FINAL_DELIVERY','PURCHASE_DECIDED'].includes(s.status)&&s.items.every(v=>v.tracking===i.tracking&&v.carrier===i.carrier)}
 export function publicOrder(s:OrderSnapshot){return{market:s.market,remote_id:s.remote_id,order_id:s.order_id,status:s.status,status_name:ORDER_STATUS[s.status]||s.status,placed_at:s.placed_at,acknowledged:s.acknowledged,claim:s.claim,unsupported:s.unsupported,items:s.items.map(({tracking,...i})=>({...i,tracking:tracking?'••••'+tracking.slice(-4):''})),receiver_mask:s.receiver.name?s.receiver.name.slice(0,1)+'**':''}}
+export const purchaseNames={approved:'발주 승인',sent:'전달 완료',accepted:'접수 확인',cancel_requested:'출고 중지 요청',canceled:'취소 확인',returning:'반품 접수',returned:'회수 완료',exchanging:'교환 접수',settled:'정산 완료'}
+export type PurchaseState=keyof typeof purchaseNames
+export type PurchaseRecord={state:PurchaseState;supplier:string;reference:string;gross:number;settlement:number;expenses:number;at:string}
+const transitions:Record<PurchaseState|'new',PurchaseState[]>={
+    new:['approved','canceled','settled'],approved:['sent','cancel_requested'],sent:['accepted','cancel_requested'],
+    accepted:['cancel_requested','returning','exchanging','settled'],cancel_requested:['canceled','returning','accepted'],
+    returning:['returned'],returned:['settled'],exchanging:['accepted','returning'],canceled:['settled'],settled:[]
+}
+export function purchaseOptions(prior?:PurchaseRecord){return transitions[prior?.state||'new']}
+export function nextPurchase(order:OrderSnapshot,prior:PurchaseRecord|undefined,b:any):PurchaseRecord{
+    const state=b.state as PurchaseState
+    if(!purchaseOptions(prior).includes(state)||b.confirmed!==true)throw Error('공급처 처리 순서와 확인 여부를 점검하세요.')
+    if(['approved','sent','accepted'].includes(state)&&(!['ACCEPT','INSTRUCT','PAYED'].includes(order.status)||order.claim||order.unsupported.length||!order.items.length||order.items.some(i=>i.cancelled||i.held||i.quantity<=0)))throw Error('변경·취소 주문과 발주 가능 수량을 확인하세요.')
+    if(state==='settled'&&!['CANCELED','CANCELED_BY_NOPAYMENT','DELIVERED','FINAL_DELIVERY','PURCHASE_DECIDED','RETURNED','EXCHANGED'].includes(order.status))throw Error('마켓 주문의 배송·취소·회수 결과를 먼저 확인하세요.')
+    if(state==='canceled'&&!['CANCELED','CANCELED_BY_NOPAYMENT'].includes(order.status))throw Error('마켓 취소 완료를 먼저 확인하세요.')
+    const supplier=prior?.supplier||String(b.supplier||'').trim(),reference=String(b.reference||prior?.reference||'').trim()
+    if(!supplier||supplier.length>100||reference.length>100||state==='accepted'&&!reference)throw Error('공급처와 접수번호를 확인하세요.')
+    const gross=prior?.gross??b.gross,settlement=state==='settled'?b.settlement:0,expenses=state==='settled'?b.expenses:0
+    if([gross,settlement,expenses].some(n=>!Number.isSafeInteger(n)||n<0||n>999999999))throw Error('주문금액·실정산액·실제 비용은 원 단위로 입력하세요.')
+    return {state,supplier,reference,gross,settlement,expenses,at:new Date().toISOString()}
+}

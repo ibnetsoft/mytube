@@ -1,3 +1,4 @@
+import {DOME,domeCosts,domeValue} from './domemeProduct'
 import {supabaseAdmin as db} from './supabaseAdmin'
 import {DomesticRecordStore,domesticPrefix,domesticHash} from './domesticMarketStore'
 import {commerceConnections,commerceConnection,commerceProduct,commerceProducts,saveCommerceProduct,commerceVideoPreview,requestCommerceVideo,commerceVideoStatus,controlCommerceVideo} from './stdCommerceIntegration'
@@ -38,11 +39,15 @@ export function autopilotRuntime(store=new DomesticRecordStore()){
             if(!id){const find=async()=>(await commerceConnections(p)).items.find((c:any)=>c.external_store_id==='air-domestic-catalog'&&!c.revoked_at&&Date.parse(c.expires_at)>Date.now());let c=await find();if(!c){try{c=(await commerceConnections(p,{external_store_id:'air-domestic-catalog',label:'국내 판매 상품원장'})).connection}catch(e){c=await find();if(!c)throw e}}id=c.id}
             await commerceConnection(p,id);const imported=await acquireCommerceProduct({owner:p.owner,url:j.url,connection_id:id,retry:j.source_retry||0},store),r=await db.from('std_commerce_products').select('id').eq('owner_email',p.owner).eq('connection_id',id).eq('external_id',imported.product.external_id).abortSignal(AbortSignal.timeout(10000)).maybeSingle();if(r.error)throw Error('공통 상품원장 조회 실패')
             const saved=r.data?await commerceProduct(p,r.data.id):await saveCommerceProduct(p,{connection_id:id,product:imported.product,expected_revision:0})
-            return{connection_id:id,product_id:saved.id,product_revision:saved.revision,title:imported.product.name,classification:imported.classification,source_receipt:imported.source_receipt,source_prices:imported.product.variants.map(v=>({variant_id:v.id,price:v.price,currency:v.currency})),source_issues:imported.issues}
+            return{connection_id:id,product_id:saved.id,product_revision:saved.revision,title:imported.product.name,classification:imported.classification,source_receipt:imported.source_receipt,source_prices:imported.product.variants.map((v,i)=>({variant_id:v.id,price:v.price||String(domeCosts(imported.product)[i]||''),currency:v.currency||(v.source_inventory?.adapter===DOME?'KRW':null)})),source_issues:imported.issues}
         },
         async prepare(p:any,j:any,profile:any,policy:any){
             await unchanged(p,j);let current=await commerceProduct(p,j.product_id);const issues:string[]=[],costs:any[]=[]
             try{costs.push(...sourceRegistrationCosts(current.product,j.source_prices,profile,policy))}catch(e:any){issues.push(e.message)}
+            if(j.source_receipt?.acquisition===DOME){
+                issues.push(...(j.source_issues||[]))
+                if(domeValue(current.product,'source_dome_modified')!==j.source_receipt.modified||JSON.stringify(current.product.variants.map((v:any)=>[v.id,v.source_inventory?.stock]))!==j.source_receipt.inventory||JSON.stringify(domeCosts(current.product))!==j.source_receipt.costs)issues.push('도매매 원본 변경 · 공급처 재고 동기화 후 다시 확인하세요.')
+            }
             if(j.source_receipt?.acquisition==='ali1688_official_api'){issues.push(...(j.source_issues||[]));if(!current.product.facts.some((f:any)=>f.field==='source_snapshot_sha'&&f.value===j.source_receipt.sha256))issues.push('1688 원본 옵션·재고가 저장 상품과 달라졌습니다. 기존 상품을 대조하고 갱신하세요. 중복 등록은 하지 않습니다.')}
             if(j.source_receipt?.acquisition==='ali1688_official_api'){
                 try{const allocated=allocate1688Inventory(current.product,profile.allocation_stock);if(domesticHash(allocated)!==domesticHash(current.product)){const saved=await saveCommerceProduct(p,{connection_id:current.connection_id,product:allocated,expected_revision:current.revision});current=await commerceProduct(p,saved.id)}}catch(e:any){issues.push(e.message)}
