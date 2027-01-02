@@ -35,3 +35,23 @@ test('Naver narrow PATCH/option PUT never sends full product content, imagery, o
 test('minimum recommended prices match a bounded brute-force check with three rounded fees',()=>{for(const rates of [['0.13','0.57','1.19'],['20.01','30.02','29.96'],['10','3','0']]){const p=product(),r={...rule(),price_source:'target_margin',commission_rate:rates[0],payment_rate:rates[1],other_rate:rates[2],target_margin_rate:'5',shipping_income:'0',shipping_cost:'0',packaging_cost:'0',fixed_fee:'0',max_price:'10000',costs:[{variant_id:'black-m',purchase_cost:'100'}]},q=pricing.quoteCommercePricing(p,r),rate=rates.map(x=>Number(x));let expected=null;for(let n=10;n<=10000;n+=10){const profit=n-100-rate.reduce((v,b)=>v+Math.ceil(n*b/100-1e-10),0);if(profit*10000>=n*500){expected=n;break}}assert.equal(q.rows[0].recommended_price,expected)}})
 test('lost start response before active pointer is recoverable without an orphaned update',async()=>{const s=fixture();await linked(s);const v=await s.svc.preview(s.p,s.base),cas=s.store.cas;let once=true;s.store.cas=async(row,value)=>{if(value.active_id&&once){once=false;return null}return cas(row,value)};await assert.rejects(s.svc.start(s.p,{confirmed:true,expected_preview_hash:v.preview_hash}),/설정/);const j=(await s.svc.start(s.p,{confirmed:true,expected_preview_hash:v.preview_hash})).job;assert.equal((await drain(s,j)).state,'completed');assert.equal(s.calls.filter(c=>c==='stock').length,1)})
 test('sync route denies integration-token and cross-origin mutations before service access',async()=>{let writes=0;const route=external=>mod('app/api/commerce/sync/[[...path]]/route.ts',{'@/lib/stdCommerceIntegration':{commercePrincipal:async()=>({owner:'owner@example.invalid',external}),commerceBody:r=>r.json()},'@/lib/commerceRequestOrigin':{commerceSameOrigin:r=>r.headers.get('origin')!=='https://other.invalid'},'@/lib/domesticSyncService':{DomesticSyncService:class{async configure(){writes++}}}});const url='https://studio.airing.work/api/commerce/sync/configure';assert.equal((await route(true).POST(new Request(url,{method:'POST',body:'{}'}),{params:{path:['configure']}})).status,403);assert.equal((await route(false).POST(new Request(url,{method:'POST',headers:{Origin:'https://other.invalid'},body:'{}'}),{params:{path:['configure']}})).status,403);assert.equal(writes,0)})
+test('Japan automatic updates preserve orders, reflect sold out and change only the linked Naver product',async()=>{
+ const s=fixture('naver')
+ s.current.product.external_id='amazon-jp-B000123456'
+ await linked(s);await drain(s,await enqueue(s))
+ const state=await s.svc.state(s.p,s.base)
+ await s.svc.configure(s.p,{...s.base,expected_revision:state.revision,expected_product_revision:1,pricing:state.pricing,enabled:true,confirmed:true})
+ await assert.rejects(s.svc.state(s.p,{...s.base,market:'coupang'}),/네이버/)
+ s.remote.rows[0].stock=1
+ async function run(stock,price){
+    s.current.revision++;s.current.sha256='revision-'+s.current.revision
+    Object.assign(s.current.product.variants[0],{stock,price})
+    const done=await drain(s,await s.svc.automatic(s.p,s.base));assert.equal(done.state,'completed')
+ }
+ await run(4,'22500');assert.equal(s.remote.rows[0].price,22500);assert.equal(s.remote.rows[0].stock,1)
+ await run(0,'22500');assert.equal(s.remote.rows[0].stock,0)
+ s.current.product.facts.push({field:'source_jp_restock',value:'allowed'})
+ await run(2,'22500');assert.equal(s.remote.rows[0].stock,2)
+ s.remote.status='SUSPENSION';s.remote.rows[0].stock=0
+ await run(3,'22500');assert.equal(s.remote.rows[0].stock,0)
+})

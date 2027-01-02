@@ -5,12 +5,14 @@ export function japanAccess(owner:string){
     const enabled=(process.env.AMAZON_JP_ALLOWED_OWNERS||'').split(',').some(s=>s.trim().toLowerCase()===owner.toLowerCase()&&!!owner)
     return{connected:enabled&&!!process.env.AMAZON_JP_RAINFOREST_KEY,translation:enabled&&!!process.env.AMAZON_JP_TRANSLATE_KEY}
 }
-async function reserve(owner:string,store:DomesticRecordStore){
-    const key=domesticPrefix(owner,'japan')+'usage',before=await store.get(key)
+async function reserve(owner:string,store:DomesticRecordStore,usage='usage',attempt=0){
+    const key=domesticPrefix(owner,'japan')+usage,before=await store.get(key)
     const day=new Date().toISOString().slice(0,10),old=before&&JSON.parse(before.value)
     const next={day,pages:(old?.day===day?old.pages:0)+1}
-    if(next.pages>100)throw Error('계정별 일일 조회 한도 100페이지에 도달했습니다. UTC 자정 이후 이어서 조회하세요.')
-    if(!(before?await store.cas(before,next):await store.insert(key,next)))throw Error('다른 조회가 진행 중입니다. 잠시 후 다시 시도하세요.')
+    if(next.pages>100)throw Error('계정별 일일 조회 한도 100회에 도달했습니다. UTC 자정 이후 이어서 조회하세요.')
+    if(before?await store.cas(before,next):await store.insert(key,next))return
+    if(attempt>=4)throw Error('다른 조회가 진행 중입니다. 잠시 후 다시 시도하세요.')
+    await reserve(owner,store,usage,attempt+1)
 }
 export async function collectJapan(owner:string,b:any,store=new DomesticRecordStore()){
     const {node,url}=japanCategory(b.url),rules=japanRules(b.rules),access=japanAccess(owner)
@@ -51,4 +53,21 @@ export async function japanRate(){
     const date=xml.match(/time=['"](\d{4}-\d\d-\d\d)/)?.[1]
     if(!date||!jpy||!krw||krw/jpy>100)throw Error('참고 환율을 가져오지 못했습니다. 직접 입력하세요.')
     return{date,fx:Number((krw/jpy).toFixed(4))}
+}
+export async function readJapanOffer(owner:string,asin:string,apiKey:string,store:DomesticRecordStore){
+    const {japanOffer}=await import('./japanInventory')
+    const get=async(type:string)=>{
+        await reserve(owner,store,'inventoryUsage')
+        try{
+            const params=new URLSearchParams({api_key:apiKey,type,amazon_domain:'amazon.co.jp',asin})
+            const res=await fetch('https://api.rainforestapi.com/request?'+params,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)})
+            if(res.ok)return await res.json()
+        }catch{}
+        throw Error('재고 조회 실패 · 수집 키, 지원 국가와 잔여 크레딧을 확인하세요.')
+    }
+    const data=await get('stock_estimation')
+    if(data?.request_info?.success===true&&data?.stock_estimation?.has_stock_estimation===false&&data.request_parameters?.asin===asin){
+        return japanOffer(await get('product'),asin)
+    }
+    return japanOffer(data,asin)
 }
