@@ -40,3 +40,28 @@ test('Excel API requires AIR ownership/session and same-origin mutations before 
 test('unready market preview cannot queue a single listing and makes no production calls',async()=>{const s=setup(),b=await stage(s,1);await start(s,b,[0]);const saved=await s.svc.process(s.p,b.id),review=await s.svc.marketPreview(s.p,b.id,{selected:[0],markets:['naver'],expected_revision:saved.revision});assert.equal(review.market_review.rows[0].ready,false);await assert.rejects(s.svc.marketStart(s.p,b.id,{selected:[0],expected_revision:review.revision,expected_preview_hash:review.market_review.preview_hash,confirmed:true}),/필수/);assert.equal(s.calls.length,0)})
 test('market review changes block queueing; successful queue acceptance is recorded separately',async()=>{const s=setup(),b=await stage(s,1);await start(s,b,[0]);const saved=await s.svc.process(s.p,b.id);let version=1;s.domestic.preview=async(pr,b)=>({product_id:b.product_id,product_revision:version,preview_hash:'source'+version,ready:true,targets:[],summary:{variants:[]}});let r=await s.svc.marketPreview(s.p,b.id,{selected:[0],markets:['naver'],expected_revision:saved.revision});version++;await assert.rejects(s.svc.marketStart(s.p,b.id,{selected:[0],expected_revision:r.revision,expected_preview_hash:r.market_review.preview_hash,confirmed:true}),/변경/);r=await s.svc.marketPreview(s.p,b.id,{selected:[0],markets:['naver'],expected_revision:r.revision});await s.svc.marketStart(s.p,b.id,{selected:[0],expected_revision:r.revision,expected_preview_hash:r.market_review.preview_hash,confirmed:true});r=await s.svc.process(s.p,b.id);assert.equal(r.state,'market_queued');assert.equal(r.items[0].market_jobs[0].state,'queued');assert.equal(r.items[0].market_jobs[0].external_id,null);assert.equal(s.calls.filter(c=>c[0]==='publish').length,1)})
 test('actual image bytes determine photo SHA, metadata and exact option bindings',async()=>{const sharp=require('sharp'),raw=await sharp({create:{width:300,height:500,channels:3,background:'#123456'}}).png().toBuffer(),sha=crypto.createHash('sha256').update(raw).digest('hex'),mod=moduleWith('lib/commerceImportService.ts',{'./supabaseAdmin':{},'./stdCommerceIntegration':{},'./domesticMarketService':{},'./domesticMarketStore':{domesticHash:hash},'./shoppingProductSource':{fetchPublicProduct:async()=>({raw,source:{final_url:'https://cdn.example.invalid/actual.png'}})}}),p=product('티셔츠'),item={external_id:p.external_id,product:p,photos:[{ref:'front',url:'https://cdn.example.invalid/front.png',sha256:null,variant_ids:['v'],role:'front'}]};const actual=await mod.prepareExcelProduct(item);assert.equal(actual.assets[0].sha256,sha);assert.deepEqual(actual.assets[0].variant_ids,['v']);item.photos[0].sha256='0'.repeat(64);await assert.rejects(mod.prepareExcelProduct(item),/해시/)} )
+test('Amazon Japan shares the batch queue, forbids updates and only publishes reviewed Naver rows',async()=>{
+ const {svc,p,connection,domestic,calls}=setup()
+ const {japanImport}=load('lib/japanImport.ts'),{japanDefaults}=load('lib/japanCategory.ts')
+ const {node,items}=japanImport({rights:true,confirmed:true,url:'https://amazon.co.jp/b?node=42',rules:{...japanDefaults,fx:10},
+    profile:{category_id:'',origin:'',manufacturer:'',as_phone:'',as_description:'',shipping:{},purchase_tax:'INCLUDED',notice_type:'ETC'},
+    rows:[{asin:'B000123456',title:'収納',ko:'수납함',image:'https://example.org/test.jpg',stock:2,yen:400,model:'',description:'',rating:4,reviews:10,brand:''}]})
+ const stage=()=>svc.stageItems(p,connection,{items,global_errors:[],file_sha256:hash(items)},node)
+ let v=await stage()
+ const confirm={expected_revision:v.revision,selected:[0],confirmed:true}
+ await assert.rejects(svc.start(p,v.id,{...confirm,update_existing:true}),/신규/)
+ await svc.start(p,v.id,confirm)
+ v=await svc.process(p,v.id)
+ assert.equal(v.items[0].state,'saved')
+ assert.match((await stage()).items[0].errors[0].message,/이미 수집/)
+ await assert.rejects(svc.marketPreview(p,v.id,{...confirm,expected_revision:v.revision,markets:['coupang']}),/네이버 전용/)
+ domestic.preview=async(_,b)=>({product_id:b.product_id,product_revision:1,preview_hash:'ready',ready:true,targets:[{market:'naver',issues:[]}],summary:{variants:[]}})
+ v=await svc.marketPreview(p,v.id,{...confirm,expected_revision:v.revision,markets:['naver']})
+ assert.equal(calls.filter(c=>c[0]==='publish').length,0)
+ const send={...confirm,expected_revision:v.revision,expected_preview_hash:v.market_review.preview_hash}
+ await assert.rejects(svc.marketStart(p,v.id,{...send,confirmed:false}))
+ await svc.marketStart(p,v.id,send)
+ v=await svc.process(p,v.id)
+ assert.equal(v.items[0].market_jobs[0].market,'naver')
+ assert.equal(calls.filter(c=>c[0]==='publish').length,1)
+})

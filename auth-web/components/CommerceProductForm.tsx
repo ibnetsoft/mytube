@@ -53,7 +53,9 @@ export default function CommerceProductForm({connectionId,headers,editProductId,
     }
     async function perform(work:()=>Promise<void>){if(inFlight.current)return;inFlight.current=true;setBusy(true);setError('');setNotice('');try{await work()}catch(e){if(alive.current)setError(e instanceof Error?e.message:'상품 요청을 확인하세요.')}finally{inFlight.current=false;if(alive.current)setBusy(false)}}
     async function importSource(){await perform(async()=>{
-        const url=sourceUrl.trim();if(capture.current.url!==url||Date.now()-capture.current.at>8*60000)capture.current={url,at:Date.now()}
+        const url=sourceUrl.trim()
+        if(/^https:\/\/(?:www\.|m\.)?amazon\.co\.jp\//i.test(url)&&/[?&](?:node|rh|bbn)=/.test(url)&&!url.includes('/dp/'))throw Error('일본 아마존 카테고리는 일괄 등록 위의 ‘일본 아마존 카테고리 수집’에서 입력하세요.')
+        if(capture.current.url!==url||Date.now()-capture.current.at>8*60000)capture.current={url,at:Date.now()}
         const deadline=Date.now()+150000
         while(alive.current){
             const r=await fetch('/api/commerce/import-url',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({connection_id:connectionId,url,capture_at:capture.current.at})}),data=await r.json();if(!r.ok)throw Error(data.error||'상품 URL을 확인하세요.')

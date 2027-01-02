@@ -36,15 +36,20 @@ export class CommerceImportService{
     private key(p:Principal,id:string){if(!commerceUuid(id))fail('엑셀 접수 ID를 확인하세요.');return domesticPrefix(p.owner,'imports')+id}
     private async batch(p:Principal,id:string){const row=await this.store.get(this.key(p,id));if(!row)fail('내 엑셀 접수를 찾지 못했습니다.',404);const value=decode(row);await this.catalog.connection(p,value.connection_id);return{row,value}}
     async stage(p:Principal,connectionId:string,buffer:Buffer){
-        await this.catalog.connection(p,connectionId);const parsed=await parseCommerceWorkbook(buffer),id=randomUUID(),items:any[]=[],own=await this.domestic.accounts(p)
+        await this.catalog.connection(p,connectionId);return this.stageItems(p,connectionId,await parseCommerceWorkbook(buffer))
+    }
+    async stageItems(p:Principal,connectionId:string,parsed:Pick<Awaited<ReturnType<typeof parseCommerceWorkbook>>,'items'|'file_sha256'|'global_errors'>,japanNode?:string){
+        if(japanNode)await this.catalog.connection(p,connectionId)
+        const id=randomUUID(),items:any[]=[],own=await this.domestic.accounts(p)
         for(let index=0;index<parsed.items.length;index++){
             const input=parsed.items[index],existing=input.errors.length?null:await this.catalog.find(p,connectionId,input.external_id),drafts=existing?(await this.domestic.listings(p,existing.id)).items:[]
+            if(japanNode&&existing)input.errors.push({sheet:'Amazon JP',row:index+1,field:'ASIN',message:'이미 수집한 상품입니다. 기존 상품은 유지합니다.'})
             for(const m of input.markets)if(m.account_id&&!own.items.some(a=>a.id===m.account_id&&a.market===m.market&&!a.revoked_at))input.errors.push({sheet:'마켓',row:input.source_rows[0].row,field:'판매자계정ID',message:'내 계정 목록의 해당 마켓 연결 ID를 입력하세요.'})
             const source={...input,expected_revision:existing?.revision||0,existing_product_id:existing?.id||null,listing_revisions:Object.fromEntries(drafts.map((d:any)=>[d.market,d.revision]))}
             await this.store.insert(domesticPrefix(p.owner,'importitems')+id+':'+index,source)
             items.push({index,external_id:input.external_id,name:input.product.name,sku_count:input.product.variants.length,photo_count:input.photos.length,classification:input.classification,errors:input.errors,warnings:input.warnings,existing_product_id:source.existing_product_id,expected_revision:source.expected_revision,markets:input.markets.map(m=>m.market),state:'review'})
         }
-        const value={id,contract:COMMERCE_EXCEL_VERSION,owner:p.owner,connection_id:connectionId,file_sha256:parsed.file_sha256,state:'review',revision:1,created_at:new Date().toISOString(),global_errors:parsed.global_errors,items,voice_generation:false,video_generation:false}
+        const value={id,...(japanNode?{japan_node:japanNode}:{}),contract:COMMERCE_EXCEL_VERSION,owner:p.owner,connection_id:connectionId,file_sha256:parsed.file_sha256,state:'review',revision:1,created_at:new Date().toISOString(),global_errors:parsed.global_errors,items,voice_generation:false,video_generation:false}
         if(!await this.store.insert(this.key(p,id),value))fail('엑셀 접수 저장 실패',503);return publicBatch(value)
     }
     async status(p:Principal,id:string){const{value}=await this.batch(p,id),cancel=await this.store.get(domesticPrefix(p.owner,'importcancel')+id);return{...publicBatch(value),cancel_requested:!!cancel}}
@@ -56,6 +61,7 @@ export class CommerceImportService{
         const indices=selected(b.selected,value.items.length),own=await this.domestic.accounts(p),default_accounts:Record<string,string>={}
         if(b.default_accounts!=null&&(typeof b.default_accounts!=='object'||Array.isArray(b.default_accounts)||Object.keys(b.default_accounts).length>4))fail('기본 마켓 계정을 확인하세요.')
         for(const[k,v]of Object.entries(b.default_accounts||{})){const market=domesticMarket(k);if(v&&!own.items.some(a=>a.id===v&&a.market===market&&!a.revoked_at))fail('내 계정의 기본 마켓 연결을 선택하세요.');if(v)default_accounts[market]=v as string}
+        if(value.japan_node&&(b.update_existing===true||Object.keys(default_accounts).some(k=>k!=='naver')))fail('일본 아마존은 네이버 신규 상품만 지원합니다.')
         const items=value.items.map((i:any)=>{
             if(!indices.includes(i.index))return i.state==='saved'?i:{...i,state:'skipped'}
             if(i.errors.length||i.state==='saved')fail('오류가 없고 아직 저장하지 않은 상품만 선택하세요.')
@@ -72,6 +78,7 @@ export class CommerceImportService{
     async marketPreview(p:Principal,id:string,b:any){
         const{row,value}=await this.batch(p,id);if(!['completed','completed_with_errors','market_review','market_queued','market_partial'].includes(value.state)||b.expected_revision!==value.revision)fail('상품원장 저장 완료 후 최신 접수에서 확인하세요.',409)
         const indices=selected(b.selected,value.items.length),markets=(b.markets||[]).map(domesticMarket);if(!markets.length||markets.length>4||new Set(markets).size!==markets.length)fail('등록할 마켓을 선택하세요.')
+        if(value.japan_node&&(markets.length!==1||markets[0]!=='naver'))fail('일본 아마존은 네이버 전용입니다.')
         const rows=[]
         for(const index of indices){const item=value.items[index];if(item.state!=='saved'||!item.result?.product_id)fail('상품원장에 저장된 행을 선택하세요.');const preview=await this.domestic.preview(p,{product_id:item.result.product_id,markets});rows.push({index,preview})}
         const preview_hash=domesticHash({batch:id,markets,rows}),review={rows,markets,preview_hash,created_at:new Date().toISOString()}

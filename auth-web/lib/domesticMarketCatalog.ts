@@ -36,24 +36,32 @@ export const SHIPPING_FIELDS:Record<DomesticMarket,{key:string;label:string;nume
     elevenst:[{key:'addrSeq',label:'출고지 코드'},{key:'rtngExchAddrSeq',label:'반품지 코드'},{key:'dlvCst',label:'배송비(원)',numeric:true}],
     gmarket:[{key:'shippingTemplateId',label:'ESM 출하지 템플릿 ID'},{key:'dispatchTemplateId',label:'G마켓 발송타입 템플릿 ID'},{key:'returnTemplateId',label:'반품지 템플릿 ID'}],
 }
-export type DomesticListing={contract:'domestic_listing/v1';market:DomesticMarket;title:string;category_id:string;manufacturer:string;origin:string;as_phone:string;as_description:string;notice_type:string;notices:{name:string;value:string}[];shipping:Record<string,string>;option_names:Record<string,string>;certification_required:boolean|null;sale_policy_confirmed:boolean;coupang?:CoupangProductIdentity}
+export const JP_TAX={INCLUDED:'관부가세 포함',EXCLUDED:'관부가세 미포함',NOT_APPLICABLE:'부과 대상 아님'}
+export const ETC_NAMES:Record<string,string>={itemName:'품명',modelName:'모델명',manufacturer:'제조자',customerServicePhoneNumber:'소비자 상담 전화번호'}
+export type DomesticListing={contract:'domestic_listing/v1';market:DomesticMarket;title:string;category_id:string;manufacturer:string;origin:string;as_phone:string;as_description:string;notice_type:string;notices:{name:string;value:string}[];shipping:Record<string,string>;option_names:Record<string,string>;certification_required:boolean|null;sale_policy_confirmed:boolean;purchase_tax?:keyof typeof JP_TAX;coupang?:CoupangProductIdentity}
 const text=(v:any,max:number)=>{if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v))throw Error('판매글 입력 길이와 형식을 확인하세요.');return v.trim()}
 export function emptyDomesticListing(market:DomesticMarket,title=''):DomesticListing{return{contract:'domestic_listing/v1',market,title,category_id:'',manufacturer:'',origin:'',as_phone:'',as_description:'',notice_type:market==='naver'?'WEAR':'',notices:[],shipping:{},option_names:{},certification_required:null,sale_policy_confirmed:false}}
 export function validatedDomesticListing(value:any):DomesticListing{
-    if(!value||typeof value!=='object'||Array.isArray(value)||value.contract!=='domestic_listing/v1'||typeof value.sale_policy_confirmed!=='boolean'||Object.keys(value).some(k=>!['contract','market','title','category_id','manufacturer','origin','as_phone','as_description','notice_type','notices','shipping','option_names','certification_required','sale_policy_confirmed','coupang'].includes(k)))throw Error('국내 판매글 설정을 확인하세요.')
+    if(!value||typeof value!=='object'||Array.isArray(value)||value.contract!=='domestic_listing/v1'||typeof value.sale_policy_confirmed!=='boolean'||Object.keys(value).some(k=>!['contract','market','title','category_id','manufacturer','origin','as_phone','as_description','notice_type','notices','shipping','option_names','certification_required','sale_policy_confirmed','purchase_tax','coupang'].includes(k)))throw Error('국내 판매글 설정을 확인하세요.')
     const market=domesticMarket(value.market),map=(v:any,keys?:string[])=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>32)throw Error('마켓 매핑을 확인하세요.');return Object.fromEntries(Object.entries(v).map(([k,x])=>{if(keys&&!keys.includes(k))throw Error('지원하는 배송 항목만 입력하세요.');return[text(k,100),text(x,500)]}))}
     if(!Array.isArray(value.notices)||value.notices.length>48||value.certification_required!==null&&typeof value.certification_required!=='boolean')throw Error('상품 고시·인증 정보를 확인하세요.')
     const notices=value.notices.map((n:any)=>{if(!n||Object.keys(n).some(k=>!['name','value'].includes(k)))throw Error('상품 고시 입력을 확인하세요.');return{name:text(n.name,100),value:text(n.value,1000)}})
     if(new Set(notices.map((n:any)=>n.name)).size!==notices.length)throw Error('중복된 상품 고시 항목입니다.')
     const category_id=text(value.category_id,40);if(category_id&&!/^\d+$/.test(category_id))throw Error('마켓 카테고리 번호를 확인하세요.')
+    if(value.purchase_tax!==undefined&&(market!=='naver'||typeof value.purchase_tax!=='string'||!Object.hasOwn(JP_TAX,value.purchase_tax)))throw Error('네이버 해외구매대행 관부가세 설정을 확인하세요.')
     if(value.coupang!==undefined&&market!=='coupang')throw Error('쿠팡 식별코드는 쿠팡 판매글에만 설정하세요.')
-    return{contract:'domestic_listing/v1',market,title:text(value.title,100),category_id,manufacturer:text(value.manufacturer,160),origin:text(value.origin,160),as_phone:text(value.as_phone,40),as_description:text(value.as_description,1000),notice_type:text(value.notice_type,100),notices,shipping:map(value.shipping,SHIPPING_FIELDS[market].map(f=>f.key)),option_names:map(value.option_names),certification_required:value.certification_required,sale_policy_confirmed:value.sale_policy_confirmed,...(value.coupang!==undefined?{coupang:validatedCoupangIdentity(value.coupang)}:{})}
+    return{contract:'domestic_listing/v1',market,title:text(value.title,100),category_id,manufacturer:text(value.manufacturer,160),origin:text(value.origin,160),as_phone:text(value.as_phone,40),as_description:text(value.as_description,1000),notice_type:text(value.notice_type,100),notices,shipping:map(value.shipping,SHIPPING_FIELDS[market].map(f=>f.key)),option_names:map(value.option_names),certification_required:value.certification_required,sale_policy_confirmed:value.sale_policy_confirmed,...(value.purchase_tax?{purchase_tax:value.purchase_tax}:{}),...(value.coupang!==undefined?{coupang:validatedCoupangIdentity(value.coupang)}:{})}
 }
 export function domesticListingIssues(product:CommerceProduct,config:DomesticListing){
     const errors:string[]=[],required=(v:any,label:string)=>{if(v==null||v==='')errors.push(label+' 입력 필요')}
     required(config.title,'판매 상품명');required(config.category_id,'마켓 카테고리');required(config.manufacturer,'제조자');required(config.origin,'원산지');required(config.as_phone,'A/S 연락처');required(config.as_description,'A/S 안내');required(config.notice_type,'상품 고시 유형')
     errors.push(...domeIssues(product))
-    if(!config.sale_policy_confirmed)errors.push('새상품·일반 과세·국내 직접배송 판매 조건 확인 필요')
+    if(!config.sale_policy_confirmed)errors.push(config.purchase_tax?'해외구매대행·해외 출고지·KC 면제 요건 확인 필요':'새상품·일반 과세·국내 직접배송 판매 조건 확인 필요')
+    if(product.external_id?.startsWith('amazon-jp-')||product.facts.some(f=>f.field==='source_jp_review')){
+        if(config.market!=='naver')errors.push('일본 아마존 수집 상품은 네이버 전용입니다.')
+        if(!config.purchase_tax)errors.push('일본 아마존 구매대행 관부가세 설정 필요')
+        if(!product.facts.some(f=>f.field==='source_jp_review'&&f.value==='confirmed'&&f.source==='seller_confirmed'))errors.push('일본 아마존 판매 권한과 단일 상품 확인 필요')
+    }
     if(!product.description)errors.push('상품 상세 설명 입력 필요');if(!product.assets.length)errors.push('원본 상품 사진 필요')
     if(product.facts.some(f=>f.field==='source_options_status'&&f.value!=='complete'))errors.push('원본 상품의 전체 SKU·옵션 목록을 확인해야 합니다. 공개되지 않은 옵션을 단일 상품으로 등록하지 않습니다.')
     if(product.facts.some(f=>f.field==='reference_url'&&/\.1688\.com\/offer\//i.test(f.value))){
@@ -68,8 +76,12 @@ export function domesticListingIssues(product:CommerceProduct,config:DomesticLis
     if(!config.notices.length||config.notices.some(n=>!n.name||!n.value))errors.push('상품군별 고시 항목·실제 값 필요')
     if(config.market==='naver'){
         if(product.facts.some(f=>/aliexpress\.com\/item\//i.test(f.value))&&!product.facts.some(f=>f.field==='source_options_status'&&f.value==='complete'))errors.push('AliExpress 원본의 전체 SKU 확인 필요: 이전 수동 조합은 공식 수집 결과와 대조한 뒤 등록하세요.')
-        if(config.notice_type!=='WEAR')errors.push('현재 네이버 자동 변환은 의류(WEAR) 고시만 지원합니다. 다른 상품군 고시 매핑 필요')
-        const names=['material','color','size','manufacturer','caution','packDateText','warrantyPolicy','afterServiceDirector'];for(const n of names)if(!config.notices.some(v=>v.name===n&&v.value))errors.push('네이버 의류 고시 '+n+' 필요')
+        if(!['WEAR','ETC'].includes(config.notice_type))errors.push('네이버 의류 또는 기타 재화에 해당하는 고시 유형을 선택하세요.')
+        if(config.notice_type==='ETC'){
+            const limits:Record<string,number>={itemName:50,modelName:50,manufacturer:200,customerServicePhoneNumber:30}
+            for(const n of config.notices)if(!Object.hasOwn(limits,n.name)||n.value.length>limits[n.name])errors.push('기타 재화 고시 항목과 길이 확인 필요 · '+n.name)
+        }
+        const names=config.notice_type==='ETC'?Object.keys(ETC_NAMES):['material','color','size','manufacturer','caution','packDateText','warrantyPolicy','afterServiceDirector'];for(const n of names)if(!config.notices.some(v=>v.name===n&&v.value))errors.push('네이버 고시 '+(ETC_NAMES[n]||n)+' 필요')
         if(product.variants.some(v=>v.options.length>3))errors.push('네이버 조합 옵션은 최대 3개 옵션축으로 구성하세요.')
         const axes=product.variants[0]?.options.map(o=>o.name)||[];if(product.variants.some(v=>v.options.map(o=>o.name).join('|')!==axes.join('|')))errors.push('모든 SKU의 옵션명·순서를 통일하세요.')
         if(new Set(product.variants.map(v=>JSON.stringify(v.options.map(o=>o.value)))).size!==product.variants.length)errors.push('네이버 옵션 조합이 중복됩니다. 실제 SKU와 옵션값을 확인하세요.')

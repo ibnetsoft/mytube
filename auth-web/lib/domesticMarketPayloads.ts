@@ -19,7 +19,8 @@ export function domesticPayload(product:CommerceProduct,c:DomesticListing,creden
                 claimDeliveryInfo:{returnDeliveryCompanyPriorityType:'PRIMARY',returnDeliveryFee:num('returnDeliveryFee'),exchangeDeliveryFee:num('exchangeDeliveryFee'),shippingAddressId:num('outboundLocationId'),returnAddressId:num('returnLocationId'),freeReturnInsuranceYn:false}},
             detailAttribute:{afterServiceInfo:{afterServiceTelephoneNumber:c.as_phone,afterServiceGuideContent:c.as_description},originAreaInfo:{originAreaCode:'04',content:c.origin},
                 naverShoppingSearchInfo:{manufacturerName:c.manufacturer,brandName:product.brand},sellerCodeInfo:{sellerManagementCode:product.external_id},
-                productInfoProvidedNotice:{productInfoProvidedNoticeType:'WEAR',wear},
+                ...(c.purchase_tax?{customsTaxType:c.purchase_tax,certificationTargetExcludeContent:{kcExemptionType:'OVERSEAS',kcCertifiedProductExclusionYn:'KC_EXEMPTION_OBJECT'}}:{}),
+                productInfoProvidedNotice:c.notice_type==='ETC'?{productInfoProvidedNoticeType:'ETC',etc:wear}:{productInfoProvidedNoticeType:'WEAR',wear},
                 ...(axes.length?{optionInfo:{useStockManagement:true,optionCombinationSortType:'CREATE',optionCombinationGroupNames:Object.fromEntries(axes.map((a,i)=>['optionGroupName'+(i+1),c.option_names[a]])),optionCombinations:combinations}}:{})}},
             smartstoreChannelProduct:{naverShoppingRegistration:true,channelProductDisplayStatusType:'ON'}}
     }
