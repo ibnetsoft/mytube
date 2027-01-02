@@ -1,7 +1,8 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
 import {CalendarClock,CheckCircle2,Film,PackageSearch,Settings2,Wallet,RefreshCw,Plus,Store,ChartColumn,Copy,ExternalLink} from 'lucide-react'
-import {availableForProfile,profileItems,validSource,type ShopProfile,blocked,day,defaults,noticeFor,formats,looks,plan,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {availableForProfile,profileItems,validSource,type ShopProfile,type Performance,blocked,day,defaults,noticeFor,formats,looks,rank,times,current,type Board,type Job,type Offer} from '@/lib/shoppingOps'
+import {nextPlan,pickId,planningReport,strategyFor,winners} from '@/lib/shoppingPlanner'
 import {ShoppingAnalytics} from './ShoppingAnalytics'
 import {PartnerSettings,PartnerFinder,PartnerReport,PartnerLink} from './ShoppingCoupang'
 import styles from './ShoppingOpsPanel.module.css'
@@ -61,7 +62,10 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
     const b=board,d=draft!
     if(!b||!d)return <section className={styles.ops}><h1>쇼핑쇼츠</h1><p role="status">{msg||'운영 정보를 불러오는 중입니다.'}</p>{msg&&<button onClick={()=>send('')}>다시 연결</button>}</section>
     const active=b.channels.filter(c=>c.active)
-    const picks=plan(b.channels,b.products.filter(p=>validSource(b,p)),b.jobs,date),selectedJobs=picks.filter(x=>selected.includes([x.channel.id,x.product.id,x.at].join('|')))
+    const strategy=strategyFor(b),picks=nextPlan(b,date,Date.now(),strategy)
+    const selectedJobs=picks.filter(x=>selected.includes(pickId(x)))
+    const best=winners(b,picks,picks.length),report=planningReport(b)
+    const standout=b.products.filter(p=>strategy.products.get(p.id)?.winner).sort((a,b)=>strategy.products.get(b.id)!.bonus-strategy.products.get(a.id)!.bonus)
     const jobs=b.jobs.slice().reverse(),review=jobs.filter(j=>j.state==='review'),count=active.reduce((s,c)=>s+times(c.slots).length,0)
     const dailyCost=jobs.filter(j=>j.state!=='cancelled'&&day(j.created)===day()).reduce((s,j)=>s+j.cost,0)
     const toggle=(a:string[],s:string)=>a.includes(s)?a.filter(k=>k!==s):[...a,s]
@@ -90,7 +94,25 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         <fieldset disabled={busy}>
         {tab===0&&<>
             <div className={styles.row}><h2>제작할 상품 선택</h2><div className={styles.actions}><label>편성일 · 한국 시간<input aria-label="편성일" type="date" min={day()} max={day(Date.now()+604800000)} value={date} onChange={e=>{if(e.target.value){setDate(e.target.value);select([])}}}/></label><button onClick={()=>go(1)}>상품 관리 →</button></div></div>
-            <p>사용권·재고·제휴 링크를 확인한 후보 중 70점 이상을 추천합니다. 같은 모델은 30일 동안 한 채널에만 배정합니다.</p>
+            <article>
+                <div className={styles.row}><h3>성과 우선 편성 · {best.length}편</h3><div className={styles.actions}>
+                    <button onClick={()=>go(7)}>성과 분석 열기</button>
+                    <button disabled={!best.length} onClick={()=>select(best.map(pickId))}>예산 내 우수 상품 선택</button>
+                </div></div>
+                <p>{report?'쿠팡 '+report.start+' ~ '+report.end+' · 전용 ID가 있는 상품 '+strategy.products.size+'개 비교':'최근 30일 실적이 없어 상품 적합도로 편성합니다. 쿠팡 실적 자동 갱신을 켜거나 어제까지 30일을 조회하세요.'}</p>
+                <p>전용 링크 클릭 20회·주문 2건 이상인 상품의 전환율과 클릭당 수수료를 채널 평균과 비교합니다. 취소와 음수 수수료도 반영합니다. 같은 모델은 30일간 다시 배정하지 않습니다.</p>
+                {standout.length>0&&<details><summary>우수 상품 {standout.length}개 · 배정 결과</summary>
+                    {standout.map(p=>{
+                        const pick=picks.find(x=>x.product.id===p.id),selected=best.some(x=>x.product.id===p.id)
+                        const why=pick?stamp(pick.at)+' KST'+(selected?'':' · 예산 또는 작업 한도 초과'):
+                            blocked(p,Date.parse(date+'T00:00:00+09:00'))||
+                            (b.jobs.some(j=>j.state!=='cancelled'&&j.product.cp?.productId===p.cp?.productId&&Date.parse(j.at)>Date.now()-30*86400000)?'30일 중복 방지':'채널 활성 상태·중복 모델·빈 시간 확인')
+                        return <div key={p.id} className={styles.metricRow}><strong>{b.channels.find(c=>c.id===p.cp?.channel)?.name} · {p.name}</strong>
+                            <p>{why}</p><Evidence data={strategy.products.get(p.id)!} preferred={pick?.preferred}/></div>
+                    })}
+                </details>}
+                <RecurringSettings {...{b,send}}/>
+            </article>
             {!active.length&&<button onClick={()=>go(6)}>운영 설정에서 채널 활성화</button>}
             <div className={styles.cards}>{active.map(c=><article key={c.id}><small>{c.id}　{c.category}</small><h3>{c.name}</h3><p>{c.seconds}초 · {(formats as any)[c.format]} · {(looks as any)[c.look]}</p>
             <p>{c.angle} · {c.tone}</p>
@@ -99,6 +121,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
                 if(!x)return <div className={styles.slot} key={t}>{t}　{j?j.product.name+' · '+labels[j.state]:'배정할 상품 없음'}</div>
                 const id=[c.id,x.product.id,x.at].join('|')
                 return <div key={id} className={styles.slot}><label><input type="checkbox" checked={selected.includes(id)} onChange={()=>select(toggle(selected,id))}/>{t} · {x.product.name} <strong>{x.score}점</strong></label>
+                {x.performance&&<Evidence data={x.performance} preferred={x.preferred}/>}
                 <a href={x.product.url} target="_blank" rel="noreferrer">{x.product.model} ↗</a><p>{x.product.facts}</p><p>{x.product.rights} · {x.product.expires}까지</p></div>
             })}</article>)}</div>
             {!picks.length&&<p>후보 {b.products.length}개 중 추가로 편성할 상품이 없습니다. 상품 발굴에서 재고와 증빙, 채널 검색어를 확인하세요.</p>}
@@ -132,7 +155,7 @@ export default function ShoppingOpsPanel({headers,connect}:{headers:Record<strin
         {!jobs.some(j=>!!j.post===(tab===3))&&<article>아직 내역이 없습니다.</article>}
         {jobs.filter(j=>!!j.post===(tab===3)).map(j=><JobCard key={j.id+'-'+j.preview?.preview_id} {...{b,j,send,approved}} toggle={id=>approve(toggle(approved,id))} clear={()=>approve([])}/>)}
         </>}
-        {tab===7&&<ShoppingAnalytics {...{b,send,headers}}/>}
+        {tab===7&&<><div className={styles.row}><p>최근 30일 실적으로 다음 편성을 정합니다. 분석 필터는 편성에 영향을 주지 않습니다.</p><button onClick={()=>go(0)}>성과 반영 편성 보기</button></div><ShoppingAnalytics {...{b,send,headers}}/></>}
         {tab===4&&<ProfilePages b={b} send={send}/>}
         {tab===5&&<>
         <PartnerReport b={b} send={send} setup={()=>go(6)}/>
@@ -180,6 +203,8 @@ function JobCard({b,j,send,approved,toggle,clear}:{b:Board;j:Job;send:Send;appro
     const control=(cmd:string)=>send('control',{cmd,id:j.id},clear)
     return <article><div className={styles.row}><div><small>{j.channel.name}　{stamp(j.at)} KST</small><h3>{p.name} · {p.id}</h3></div>
     <strong>{labels[j.state]} {j.publication==='verified_public'?'· 공개 확인':j.publication?.startsWith('verified_')?'· 공개 제외':j.state==='sent'&&v?.privacy==='schedule'?'· 예약 접수 확인':''}</strong></div>
+    {j.performance&&<Evidence data={j.performance} preferred={j.preferred}/>}
+    {j.automatic&&<small>승인된 반복 제작 · 최초 편성 {stamp(j.plannedAt||j.at)} KST</small>}
     <p>{j.detail}</p>{!!j.post&&<p>{v?.account.name} · {vis[v?.privacy]} · {v?.content.title}</p>}
     <div className={styles.actions}>
     {j.project&&<a href={'/std?tab=render&projectId='+encodeURIComponent(j.project)}>제작 프로젝트 ↗</a>}
@@ -192,6 +217,7 @@ function JobCard({b,j,send,approved,toggle,clear}:{b:Board;j:Job;send:Send;appro
         {j.notes?.map((n,i)=><p key={i}>{n}</p>)}{issue&&<p role="alert">{issue}</p>}
         <label>게시 제목<input maxLength={100} value={title} onChange={e=>{clear();setTitle(e.target.value)}}/></label>
         <label>설명<textarea value={body} maxLength={5000} onChange={e=>{clear();setBody(e.target.value)}}/></label>
+        {j.performance?.winner&&j.plannedAt&&<button disabled={Date.parse(j.plannedAt)<Date.now()+1800000} onClick={()=>{clear();scope('schedule');time(local(j.plannedAt!))}}>편성 시각 적용 · {stamp(j.plannedAt)} KST</button>}
         <div className={styles.grid}><label>공개 범위<select value={privacy} onChange={e=>{clear();scope(e.target.value)}}>{Object.entries(vis).map(([k,t])=><option key={k} value={k}>{t}</option>)}</select></label>
         {privacy==='schedule'&&<label>예약 시각 · KST<input type="datetime-local" value={at} onChange={e=>{clear();time(e.target.value)}}/></label>}</div>
         <button disabled={!!issue} onClick={()=>send('preview',{id:j.id,title,body,privacy,at},clear)}>게시 조건 검증 · 미리보기</button>
@@ -286,4 +312,36 @@ function ProfileHistory({b,page,send}:{b:Board;page:ShopProfile;send:Send}){
             <button disabled={!confirmed||!videoId||!product} onClick={()=>send('profileBind',{channel:page.id,video:videoId,product,confirmed},()=>choose(''))}>상품 연결 저장</button>
         </details>
     </div>
+}
+
+const pct=(orders:number,clicks:number)=>clicks?(orders*100/clicks).toFixed(1)+'%':'—'
+function Evidence({data:x,preferred}:{data:Performance;preferred?:boolean}){
+    return <div className={styles.signal}>
+        <strong>{x.winner?'성과 우수 · +'+x.bonus+'점':x.bonus<0?'성과 감점 · '+x.bonus+'점':x.click<20?'표본 수집 중':'일반 편성'}{preferred?' · 우수 시간대':''}</strong>
+        <p>영상 {x.videos}편 · 클릭 {x.click}회 · 주문 {x.order}건 · 취소 {x.cancel}건</p>
+        <p>전환 {pct(x.order,x.click)} · 수수료 {won(x.commission)} · 클릭당 {x.click?won(Math.round(x.commission/x.click)):'—'}</p>
+        <small>채널 전환 {pct(x.channelOrder,x.channelClick)} · 수수료 {won(x.channelCommission)}</small>
+    </div>
+}
+function RecurringSettings({b,send}:{b:Board;send:Send}){
+    const a=b.recurring,allowed=b.channels.filter(c=>c.active&&c.account)
+    return <details className={styles.recur}>
+        <summary>우수 상품 반복 제작 · {a?.enabled?'사용 중':'꺼짐'}</summary>
+        {a?.message&&<p role="status">{a.message}</p>}
+        {a?.enabled?<><p>{a.channels.map(c=>c.name).join(', ')} · 하루 최대 {a.limit}편 · 예상 한도 {won(a.unit*a.limit)}</p>
+            <button onClick={()=>send('performancePlan',{enabled:false})}>다음 회차부터 중지</button></>:
+        !b.cp?.autoReport||!allowed.length?<p>운영 설정에서 YouTube 계정과 쿠팡 파트너스를 연결하고 실적 자동 갱신을 켜세요.</p>:
+        <form onSubmit={e=>{
+            e.preventDefault()
+            const data=new FormData(e.currentTarget)
+            void send('performancePlan',{enabled:true,confirmed:data.get('approved')==='on',channels:data.getAll('channels'),limit:Number(data.get('limit'))})
+        }}>
+            <p>매일 15시 30분 이후 한국 시간 기준으로 다음 날의 빈 시간에 우수 상품만 편성합니다. 어제까지의 실적, 상품 정보, 재고, 사용권과 잔여 예산을 확인합니다. 적합한 상품이 없으면 건너뜁니다.</p>
+            {allowed.map(c=><label key={c.id}><input type="checkbox" name="channels" value={c.id}/>{c.name} · {c.slots} · {c.seconds}초 · {(formats as any)[c.format]} · {(looks as any)[c.look]} · {c.angle} · {c.tone}</label>)}
+            <label>하루 자동 제작 상한 (편)<input name="limit" type="number" defaultValue={1} min={1} max={50} required/></label>
+            <p>편당 예상 {won(b.unit)} · 수동 제작 포함 하루 한도 {won(b.budget)}. 현재 운영 설정과 아래 최종 제작 설정으로 대본부터 완성본까지 제작합니다. 제작 비용이 발생할 수 있습니다.</p>
+            <label><input type="checkbox" name="approved" required/>선택한 채널의 반복 제작을 승인합니다. 업로드는 완성본 검수 후 개별 승인합니다.</label>
+            <button disabled={b.paused} className={styles.primary}>반복 제작 승인 및 시작</button>
+        </form>}
+    </details>
 }

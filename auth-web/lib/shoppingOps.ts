@@ -3,8 +3,9 @@ export type Job=Pick & {listing?:{video:string;published:number;checked?:number}
 export type Receipt={ref:string;job:string;amount:number}
 export type CoupangRow={date:string;trackingCode:string;subId:string;click:number;order:number;cancel:number;gmv:number;commission:number}
 export type CoupangProduct={productId:string;channel:string;connection:string;subId:string;price?:number;rank?:number;rocket?:boolean;vendorName?:string}
-export type VideoTag={channel:string;page:string;subId:string;video?:string;product?:string;link?:string;since?:number}
-export type CoupangState={videoTags?:VideoTag[];priorIds?:{channel:string;page:string;subId:string}[];tagError?:string;connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:{start:string;end:string;updated:number;rows:CoupangRow[]};reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
+export type VideoTag={published?:number;channel:string;page:string;subId:string;video?:string;product?:string;link?:string;since?:number}
+export type PerformanceReport={start:string;end:string;updated:number;rows:CoupangRow[]}
+export type CoupangState={manualAttempt?:number;planning?:PerformanceReport;videoTags?:VideoTag[];priorIds?:{channel:string;page:string;subId:string}[];tagError?:string;connection:string;autoSearch:boolean;autoReport:boolean;bindings:{channel:string;subId:string}[];report?:PerformanceReport;reportError?:string;attempt?:number;lastSearch?:number;lastLink?:number;message?:string;cooldown?:number;searches?:number[]}
 export function rememberBindings(b:Board){
     const c=b.cp
     if(!c)return
@@ -17,7 +18,8 @@ export function rememberBindings(b:Board){
 export type ShopVideo={video:string;published:number;checked:number;state:string;title?:string;product?:string;identity?:string;method:string}
 export type ShopHistory={videos:ShopVideo[];cursor?:string;playlist?:string;scanned:number;finished?:number;attempt?:number;error?:string;lastCheck?:number;limited?:boolean}
 export type ShopProfile={history?:ShopHistory;id:string;token:string;account:string;disabled?:boolean;hidden:string[]}
-export type Board={directory?:string;profiles?:ShopProfile[];cp?:CoupangState;channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
+export type RecurringPlan={enabled:boolean;approved:number;channels:Channel[];connection:string;limit:number;unit:number;budget:number;last?:string;message?:string}
+export type Board={recurring?:RecurringPlan;directory?:string;profiles?:ShopProfile[];cp?:CoupangState;channels:Channel[];feed:string;daily:boolean;unit:number;budget:number;paused:boolean;products:Offer[];jobs:Job[];receipts:Receipt[];lastScan:number;notice:string;log:string[]}
 export function blank():Board{return {channels:defaults(),feed:'',daily:false,unit:1500,budget:15000,paused:false,products:[],jobs:[],receipts:[],lastScan:0,notice:'',log:[]}}
 export function validSource(b:Board,p:Offer){
     if(!p.cp)return true
@@ -30,14 +32,15 @@ export function current(b:Board,j:Job){
     if(j.product.cp&&(!p.cp||!validSource(b,p)||p.cp.channel!==j.channel.id||p.cp.subId!==j.product.cp.subId||p.cp.connection!==j.product.cp.connection))return '쿠팡 계정 또는 채널 연결 변경'
     return blocked(p,Date.parse(j.at))
 }
-export function reserve(b:Board,date:string,ids:string[],uuid:()=>string,now=Date.now()){
+export function reserve(b:Board,date:string,ids:string[],uuid:()=>string,now=Date.now(),strategy?:PlanStrategy){
     ensure(/^\d{4}-\d\d-\d\d$/.test(date)&&date>=day(now)&&date<=day(now+7*86400000),'오늘부터 7일 이내의 편성일을 선택하세요.')
-    const choices=plan(b.channels,b.products.filter(p=>validSource(b,p)),b.jobs,date,now).filter(x=>ids.includes(x.channel.id+'|'+x.product.id+'|'+x.at))
+    const choices=plan(b.channels,b.products.filter(p=>validSource(b,p)),b.jobs,date,now,strategy).filter(x=>ids.includes(x.channel.id+'|'+x.product.id+'|'+x.at))
     ensure(choices.length&&choices.length===ids.length,'편성이 변경되었습니다. 새로고침 후 다시 선택하세요.',409)
     const spent=b.jobs.filter(j=>day(j.created)===day(now)&&j.state!=='cancelled').reduce((a,j)=>a+j.cost,0)
     ensure(spent+choices.length*b.unit<=b.budget,'오늘의 예상 제작비 한도를 초과합니다.')
     ensure(b.jobs.length+choices.length<=500,'최근 작업 한도입니다. 이전 기록을 정리하세요.')
-    b.jobs.push(...choices.map(x=>({...x,id:uuid(),state:'queued',created:now,cost:b.unit,detail:'제작 시작 승인됨'})))
+    choices.sort((a,b)=>Number(!!b.performance?.winner)-Number(!!a.performance?.winner)||a.at.localeCompare(b.at))
+    b.jobs.push(...choices.map(x=>({...x,plannedAt:x.at,id:uuid(),state:'queued',created:now,cost:b.unit,detail:'제작 시작 승인됨'})))
 }
 export function merge(b:Board,rows:Offer[]){
     ensure(new Set(rows.map(x=>x.id)).size===rows.length,'상품 코드 중복을 확인하세요.')
@@ -117,24 +120,41 @@ export function rank(c:Channel,p:Offer,all:Offer[],history:Offer[]){
     const unique=history.some(x=>norm(x.name)===norm(p.name))?0:15
     return fit&&unique?Math.round(fit+p.demand*.2+(p.facts?14:0)+15*income+unique):0
 }
-export type Pick={channel:Channel;product:Offer;at:string;score:number}
-export function plan(cs:Channel[],ps:Offer[],jobs:Job[],date:string,now=Date.now()){
+export type Performance={click:number;order:number;cancel:number;commission:number;channelClick:number;channelOrder:number;channelCommission:number;videos:number;bonus:number;winner:boolean;start:string;end:string}
+export type PlanStrategy={products:Map<string,Performance>;hours:Map<string,Map<string,number>>;excluded:Set<string>}
+export type Pick={plannedAt?:string;channel:Channel;product:Offer;at:string;score:number;performance?:Performance;preferred?:boolean;automatic?:boolean}
+export function plan(cs:Channel[],ps:Offer[],jobs:Job[],date:string,now=Date.now(),strategy?:PlanStrategy){
     const recent=jobs.filter(j=>j.state!=='cancelled'&&Date.parse(j.at)>now-30*86400000)
     const history=recent.map(j=>j.product)
     const used=new Set(history.map(p=>norm(p.model))),urls=new Set(history.map(p=>p.url))
+    const usedProducts=new Set(history.map(p=>p.cp?.productId).filter(Boolean))
     const result:Pick[]=[]
     const candidates=ps.filter(p=>!blocked(p,Date.parse(date+'T00:00:00+09:00'),now))
-    const scores=cs.filter(c=>c.active).map(c=>({c,items:candidates.map(p=>({p,score:rank(c,p,candidates,history)})).filter(x=>x.score>=70)}))
+    const scores=cs.filter(c=>c.active).map(c=>{
+        const items=candidates.flatMap(p=>{
+            if(strategy?.excluded.has(p.id))return []
+            const base=rank(c,p,candidates,history)
+            if(!base||p.cp&&usedProducts.has(p.cp.productId)||used.has(norm(p.model))||urls.has(p.url))return []
+            const performance=p.cp?.channel===c.id?strategy?.products.get(p.id):undefined
+            const score=base+(performance?.bonus||0)
+            return score>=70?[{p,score,performance}]:[]
+        })
+        const hours=strategy?.hours.get(c.id)
+        const slots=times(c.slots)
+        if(hours&&items.some(i=>i.performance?.winner))slots.sort((a,b)=>(hours.get(b)||0)-(hours.get(a)||0))
+        return {c,items,slots,hours}
+    })
     for(let round=0;round<4;round++){
         const pool:Pick[]=[]
-        for(const {c,items} of scores){
-            const t=times(c.slots)[round];if(!t)continue
+        for(const {c,items,slots,hours} of scores){
+            const t=slots[round];if(!t)continue
             const at=new Date(date+'T'+t+':00+09:00').toISOString()
             if(Date.parse(at)<now+1800000||recent.some(j=>j.channel.id===c.id&&j.at===at))continue
-            for(const {p,score} of items)pool.push({channel:c,product:p,at,score})
+            for(const {p,score,performance} of items)pool.push({channel:c,product:p,at,score,performance,preferred:!!(performance?.winner&&hours?.get(t))})
         }
-        for(const x of pool.sort((a,b)=>b.score-a.score||a.product.id.localeCompare(b.product.id))){
-            if((x.product.cp&&[...history,...result.map(y=>y.product)].some(y=>y.cp?.productId===x.product.cp?.productId))||used.has(norm(x.product.model))||urls.has(x.product.url)||result.some(r=>r.channel.id===x.channel.id&&r.at===x.at))continue
+        for(const x of pool.sort((a,b)=>Number(!!b.performance?.winner)-Number(!!a.performance?.winner)||b.score-a.score||a.product.id.localeCompare(b.product.id))){
+            if((x.product.cp&&usedProducts.has(x.product.cp.productId))||used.has(norm(x.product.model))||urls.has(x.product.url)||result.some(r=>r.channel.id===x.channel.id&&r.at===x.at))continue
+            if(x.product.cp)usedProducts.add(x.product.cp.productId)
             used.add(norm(x.product.model));urls.add(x.product.url);result.push(x)
         }
     }

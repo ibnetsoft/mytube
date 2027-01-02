@@ -155,3 +155,17 @@ test('shared channel IDs cannot be swapped across profiles before or after a rec
  await bind('C01','home')
  assert.equal(b.cp.bindings[0].subId,'home')
 })
+
+test('manual report filters keep the last complete automatic planning window intact',async()=>{
+ const {board:b,execute}=setup()
+ await execute('cpConnect',{...keys,confirmed:true})
+ const original=structuredClone(b.cp.report)
+ b.cp.attempt=0
+ await execute('cpReport',{start:original.end,end:original.end})
+ assert.deepEqual(b.cp.planning,original)
+ assert.equal(b.cp.report.start,original.end)
+ b.cp.manualAttempt=0
+ await execute('cpReport',{start:original.start,end:original.end})
+ assert.equal(b.cp.planning,undefined)
+ assert.equal(b.cp.report.start,original.start)
+})

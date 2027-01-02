@@ -45,3 +45,8 @@
 .metricRow progress{display:block;appearance:none;background:var(--ui-raised,#eff3eb);width:100%;height:7px;border:0;border-radius:6px;overflow:hidden;margin-top:8px}
 .metricRow progress::-webkit-progress-bar{background:var(--ui-raised,#eff3eb)}
 .metricRow progress::-webkit-progress-value{background:#24735a;border-radius:6px}
+.ops .recur{margin-top:12px;padding:12px;background:var(--ui-raised,#f4f7ef)}
+.recur summary{font-weight:650;color:var(--ui-link,#185c45)}
+.recur form{margin-top:12px;display:grid;gap:10px}
+.signal{border-left:3px solid #73ad6b;padding:6px 10px;margin:12px 0;background:var(--ui-surface,#fff);border-radius:0 8px 8px 0}
+.ops .signal p{margin:3px 0;font-variant-numeric:tabular-nums}

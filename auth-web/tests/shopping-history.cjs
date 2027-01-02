@@ -181,7 +181,7 @@ scenario('opening an existing idle board schedules checks and cron keeps watchin
  await s.insert('accounts',{id:'other'})
  const db={from(){return {select(){return this},like(){return this},order(){return this},limit(){return {data:[rows.get(ptr)]}}}}}
  const mocks={
-  './shoppingHistory':h,'./shoppingProfiles':load('lib/shoppingProfiles.ts'),'./shoppingOps':ops,
+  './shoppingPlanner':load('lib/shoppingPlanner.ts'),'./shoppingHistory':h,'./shoppingProfiles':load('lib/shoppingProfiles.ts'),'./shoppingOps':ops,
   './shoppingCoupang':{scheduled:()=>false,autoCoupang:async()=>{}},
   './supabaseAdmin':{supabaseAdmin:db},'./stdShoppingProduction':{},'./shoppingProductSource':{},
   './socialPublishingStore':{SocialStore:Store,socialKey:(o,k)=>k,socialHash:JSON.stringify},

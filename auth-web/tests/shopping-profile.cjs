@@ -115,7 +115,7 @@ for(const scheduled of [false,true])test('posted job sync registers once '+(sche
   post.settings.privacy='private';post.remote.verified_privacy='private'
  }
  const mocks={
-  './shoppingHistory':load('lib/shoppingHistory.ts'),'./shoppingProfiles':load('lib/shoppingProfiles.ts'),'./shoppingOps':ops,
+  './shoppingPlanner':load('lib/shoppingPlanner.ts'),'./shoppingHistory':load('lib/shoppingHistory.ts'),'./shoppingProfiles':load('lib/shoppingProfiles.ts'),'./shoppingOps':ops,
   './shoppingCoupang':{scheduled:()=>false,autoCoupang:async()=>{}},
   './supabaseAdmin':{},'./stdShoppingProduction':{},'./shoppingProductSource':{},
   './socialPublishingStore':{SocialStore:class{constructor(){return store}},socialKey:(o,k)=>k==='jobs'?'post':key,socialHash:JSON.stringify},

@@ -29,12 +29,20 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
     if(r.method()==='POST'){
       const input=r.postDataJSON()
       writes.push(input.action)
-      if(input.action==='cpVideoIds'){
+      if(input.action==='reserve'){
+        const planner=require('./load-ts-module.cjs')('lib/shoppingPlanner.ts')
+        const now=Date.now()
+        ops.reserve(board,input.date,input.ids,()=> 'qa-job',now,planner.strategyFor(board,now))
+        Object.assign(board.jobs[0],{state:'review',project:'test',asset:'asset'})
+      }else if(input.action==='performancePlan'){
+        require('./load-ts-module.cjs')('lib/shoppingPlanner.ts').authorizePlan(board,input)
+      }else if(input.action==='cpVideoIds'){
         assert.equal(input.ids,'vid01')
         assert.equal(input.video,'abcdefg1234')
         assert.equal(input.confirmed,true)
         board.cp.videoTags=[{page:board.profiles[0].token,channel:'C01',subId:'vid01',video:input.video,product:'CP0000001',link:'https://coupa.ng/test',since:Date.now()-86400000}]
         board.cp.message='전용 링크 적용'
+        board.cp.planning={start:ops.day(Date.now()-30*86400000),end:ops.day(Date.now()-86400000),updated:Date.now(),rows:[{date:ops.day(Date.now()-86400000).replaceAll('-',''),trackingCode:'AF1',subId:'vid01',click:40,order:4,cancel:0,gmv:90000,commission:2700}]}
         board.cp.report={start:ops.day(Date.now()-7*86400000),end:ops.day(),updated:Date.now(),rows:[{date:ops.day().replaceAll('-',''),trackingCode:'AF1',subId:'vid01',click:40,order:4,cancel:1,gmv:90000,commission:2700}]}
       }else if(input.action==='profileScan'){
         assert.equal(input.channel,'C01')
@@ -158,6 +166,31 @@ board.products=board.channels.map((c,i)=>ops.offer({id:'P'+i,name:c.keywords.spl
   await action('통계 조회')
   await panel.getByRole('cell',{name:'97',exact:true}).waitFor()
   await check('stats-desktop')
+  await action('성과 반영 편성 보기')
+  await panel.getByText('성과 우선 편성 · 1편').waitFor()
+  await action('예산 내 우수 상품 선택')
+  assert.equal(await panel.locator('input:checked').count(),1)
+  await panel.getByText('성과 우선 편성 · 1편').scrollIntoViewIfNeeded()
+  await check('performance-desktop')
+  await page.setViewportSize({width:390,height:844})
+  await panel.getByText('우수 상품 반복 제작 · 꺼짐').click()
+  await panel.locator('input[name=channels]').first().check()
+  await panel.locator('input[name=approved]').check()
+  await panel.getByText('반복 제작 승인 및 시작').scrollIntoViewIfNeeded()
+  await check('performance-mobile')
+  await action('반복 제작 승인 및 시작')
+  await action('다음 회차부터 중지')
+  await panel.getByText('우수 상품 반복 제작 · 꺼짐').waitFor()
+  assert.deepEqual(writes.slice(-2),['performancePlan','performancePlan'])
+  assert.ok(!writes.includes('publish')&&!writes.includes('reserve'))
+  await panel.getByText('1편 설정 확인 · 제작 시작',{exact:false}).click()
+  const schedule=panel.getByText('편성 시각 적용 ·',{exact:false})
+  await schedule.click()
+  assert.equal(await panel.getByLabel('공개 범위').inputValue(),'schedule')
+  const at=await panel.getByLabel('예약 시각 · KST').inputValue()
+  assert.equal(at,ops.day(Date.now()+86400000)+'T12:10')
+  assert.ok(!writes.includes('publish'))
+  await check('performance-schedule')
   await action('프로필 페이지')
   await page.setViewportSize({width:390,height:844})
   const view={name:'살림 한 칸',items:['싱크대 틈새 선반','다용도 수납 정리함','컵 세척 브러시'].map((name,i)=>({

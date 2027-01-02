@@ -97,10 +97,14 @@ export async function runCoupang(b:Board,store:SocialStore,owner:string,input:an
     ensure(!b.paused,'신규 처리가 중지되어 있습니다.')
     const cp=await api(store,owner,c)
     if(action==='cpReport'){
-        ensure(now-(c.attempt||0)>=30000,'실적은 30초 간격으로 조회하세요.')
+        ensure(now-Math.max(c.manualAttempt||0,c.attempt||0)>=30000,'실적은 30초 간격으로 조회하세요.')
         const {start,end}=input
         const rows=await cp.report(start,end)
-        c.report={start,end,updated:now,rows};c.attempt=now;c.reportError=''
+        const previous=c.report
+        const dates=period(now)
+        if(start===dates.start&&end===dates.end){delete c.planning;c.attempt=now;c.reportError=''}
+        else if(previous&&Date.parse(previous.end)-Date.parse(previous.start)>=29*86400000&&previous.end<day(now)&&previous.end>=(c.planning?.end||''))c.planning=previous
+        c.report={start,end,updated:now,rows};c.manualAttempt=now
         c.message='쿠팡 수수료 보고서 동기화 완료'
         return
     }
@@ -152,7 +156,7 @@ export async function autoCoupang(b:Board,store:SocialStore,owner:string,now=Dat
         try{
             const cp=await api(store,owner,c),{start,end}=period(now)
             const rows=await cp.report(start,end)
-            c.report={start,end,updated:now,rows};c.reportError=''
+            c.report={start,end,updated:now,rows};delete c.planning;c.reportError=''
         }catch(e){c.reportError=fail(e)}
     }
     if(c.videoTags?.length&&(c.cooldown||0)<=now&&now-(c.lastLink||0)>=5000){
@@ -200,6 +204,6 @@ async function issueVideoLink(b:Board,cp:ReturnType<typeof client>,tag:VideoTag,
     const p=b.products.find(x=>x.id===item.id)!
     const [issued]=await cp.links([p.url],tag.subId)
     ensure(issued.url===p.url&&issued.id===p.cp?.productId&&issued.link!==p.link&&!c.videoTags?.some(t=>t.link===issued.link),'전용 링크의 상품 또는 중복 여부를 확인하세요.')
-    Object.assign(tag,{video:item.video,product:p.id,link:issued.link,since:now})
+    Object.assign(tag,{video:item.video,published:item.published,product:p.id,link:issued.link,since:now})
     c.lastLink=now
 }

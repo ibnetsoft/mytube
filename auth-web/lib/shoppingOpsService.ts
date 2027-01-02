@@ -6,6 +6,7 @@ import {startShoppingProduction,controlShoppingProduction} from './stdShoppingPr
 import {fetchPublicProduct,publicProductUrl} from './shoppingProductSource'
 import {scheduled,runCoupang,autoCoupang,preserveCoupang} from './shoppingCoupang'
 import {blank,OpsError,ensure,amount,channels,str,offer,merge,day,reserve,production,current,noticeFor,https,type Board,type Job,type Offer} from './shoppingOps'
+import {authorizePlan,queueTomorrow,strategyFor,validatePlan} from './shoppingPlanner'
 import {trackProfiles,refreshProfiles,bindHistory} from './shoppingHistory'
 import {prepareProfiles,recordPublic,changeVisibility} from './shoppingProfiles'
 const store=new SocialStore()
@@ -143,17 +144,23 @@ async function sync(b:Board,owner:string){
         }
     }
 }
-async function advance(b:Board,owner:string){
+async function advance(b:Board,owner:string,persist?:()=>Promise<void>){
     if(b.paused)return
     await autoCoupang(b,store,owner)
     if(b.daily&&day(b.lastScan)!==day()&&new Date(Date.now()+32400000).getUTCHours()>=6)await discover(b,owner)
+    if(persist&&queueTomorrow(b,randomUUID))await persist()
     if(b.jobs.some(j=>j.state==='running'))return
     const j=b.jobs.find(x=>x.state==='queued')
     if(!j)return
+    if(j.automatic&&(!b.channels.some(c=>c.id===j.channel.id&&c.active&&c.account===j.channel.account)||
+        b.profiles?.some(p=>p.id===j.channel.id&&(p.disabled||p.hidden.includes(j.product.id)))||Date.parse(j.at)<=Date.now()+1800000)){
+        j.state='hold';j.detail='자동 제작의 채널, 상품 노출 또는 남은 예약 시간을 확인하세요.';return
+    }
     const issue=current(b,j)
     if(issue){j.state='hold';j.detail=issue;return}
     try{
         publicProductUrl(j.product.url)
+        if(j.automatic)await youtubeAccess(owner)(j.channel.account)
         const result=await startShoppingProduction(owner,production(j,j.id))
         j.run=result.id;j.state='running';j.detail='제작 워커에 전달했습니다.'
         log(b,j.product.id+' 제작 접수')
@@ -207,7 +214,14 @@ export async function writeOps(owner:string,input:any,cron=false){
     const action=cron?'tick':input.action
     try{
         const selected=(id:string)=>{const j=b.jobs.find(x=>x.id===id);ensure(j,'내 작업을 확인하세요.');return j}
-        if(action==='profileScan'){
+        if(action==='performancePlan'){
+            authorizePlan(b,input)
+            if(b.recurring?.enabled){
+                const accounts=await targets(owner)
+                ensure(b.recurring.channels.every(c=>accounts.some(a=>a.id===c.account&&a.enabled)),'채널 관리에서 해당 YouTube 계정의 사용 설정을 확인하세요.')
+            }
+            log(b,b.recurring?.enabled?'성과 기반 반복 제작 승인 · 하루 최대 '+b.recurring.limit+'편':'성과 기반 반복 제작 중지')
+        }else if(action==='profileScan'){
             await refreshProfiles(b,youtubeAccess(owner),str(input.channel,32,true))
         }else if(action==='profileBind'){
             await bindHistory(b,youtubeAccess(owner),input)
@@ -255,7 +269,8 @@ export async function writeOps(owner:string,input:any,cron=false){
             await discover(b,owner)
         }else if(action==='reserve'){
             ensure(input.confirmed===true&&!b.paused&&Array.isArray(input.ids),'제작 설정 확인이 필요합니다.')
-            reserve(b,input.date,input.ids,randomUUID)
+            const now=Date.now()
+            reserve(b,input.date,input.ids,randomUUID,now,strategyFor(b,now))
             log(b,'제작 시작 승인 · '+input.ids.length+'편')
         }else if(action==='pause'){
             b.paused=input.paused===true;log(b,b.paused?'신규 처리 중지':'운영 재개')
@@ -296,6 +311,7 @@ export async function writeOps(owner:string,input:any,cron=false){
             b.receipts=[...map.values()];log(b,'정산 '+input.items.length+'건 반영')
         }else if(action!=='tick')throw new OpsError('작업을 확인하세요.')
         if(action==='config'||!b.directory)await prepareProfiles(store,k,b)
+        validatePlan(b)
         const needs=scheduled(b)||b.daily||b.jobs.some(pending)||trackProfiles(b)
         const ptr=pointer(owner)
         if(needs&&!cron){const existing=await store.get(ptr);if(existing)await store.cas(existing,{owner});else await store.insert(ptr,{owner})}
@@ -306,7 +322,7 @@ export async function writeOps(owner:string,input:any,cron=false){
                 if(before!==socialHash(b))await commit(Date.now()+310000)
             }
             await sync(b,owner)
-            await advance(b,owner)
+            await advance(b,owner,action==='tick'?()=>commit(Date.now()+310000):undefined)
         }
         await commit()
         return {board:b,...(action==='naver'?{naver:!!(await access(owner)).appId}:{}),version:data.version+(before!==socialHash(b)?1:0)}
