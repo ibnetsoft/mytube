@@ -38,6 +38,20 @@ export async function runDomesticSync(){
     if(!first.length){scan['domestic_sync_watch_v1:']=await queue('domestic_sync_watch_v1:',1);if(!scan['domestic_sync_watch_v1:'].length)return{processed:[]}}
     return(await import('./domesticSyncService')).processDomesticSyncQueue(scan)
 }
+export async function runJapanPurchases(){
+    const rows=await queue('jp_buy_watch_v1:',2)
+    if(!rows.length)return []
+    const {CommerceOrderService}=await import('./commerceOrderService')
+    const svc=new CommerceOrderService()
+    return Promise.all(rows.map(async row=>{
+        try{return await svc.japanTick(row)}
+        catch{
+            // Keep a disconnected account from blocking other stores in the rotation.
+            await db.from('global_settings').update({updated_at:new Date().toISOString()}).eq('key',row.key).eq('updated_at',row.updated_at).abortSignal(AbortSignal.timeout(10000))
+            return 'review'
+        }
+    }))
+}
 export async function runCommerceOrders(){
     const actions=await queue('commerce_order_action_v1:',1)
     const watches=actions.length?undefined:await queue('commerce_order_watch_v1:',1)

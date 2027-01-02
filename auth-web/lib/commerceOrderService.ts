@@ -1,3 +1,4 @@
+import {JapanBuyingFlow} from './japanBuyingFlow'
 import {randomUUID} from 'node:crypto'
 import {DomesticRecordStore,domesticPrefix,domesticHash,type DomesticStored} from './domesticMarketStore'
 import {DomesticMarketService} from './domesticMarketService'
@@ -26,7 +27,7 @@ export class CommerceOrderService{
     private async cas(p:Principal,account:string,row:DomesticStored,value:any){const r=await this.store.cas(row,this.wrap(p,account,{...value,revision:value.revision+1}));if(!r)fail('주문 자료가 변경됐습니다. 최신 상태를 확인하세요.',409);return r}
     private prefix(p:Principal,account:string){return domesticPrefix(p.owner,'orderrows')+account+':'}
     private async order(p:Principal,b:any){const a=await this.account(p,b.account_id);if(!/^[a-f0-9]{64}$/.test(b.id||''))fail('주문 관리번호를 확인하세요.');const row=await this.store.get(this.prefix(p,a.id)+b.id);if(!row)fail('내 주문을 찾지 못했습니다.',404);return{a,row,v:this.open(p,a.id,row)}}
-    private public(v:any){const d=v.data;return{id:v.id,revision:v.revision,observed_at:v.observed_at,...publicOrder(d.snapshot),purchase:d.purchase||null,action:d.action?{kind:d.action.input.kind,state:d.action.state,error:d.action.error||null,verified_at:d.action.verified_at||null}:null,history:(d.history||[]).slice(-10),private_expired:!!d.private_expired}}
+    private public(v:any){const d=v.data;return{id:v.id,revision:v.revision,observed_at:v.observed_at,...publicOrder(d.snapshot),...(d.jp?{jp:d.jp}:{}),purchase:d.purchase||null,action:d.action?{kind:d.action.input.kind,state:d.action.state,error:d.action.error||null,verified_at:d.action.verified_at||null}:null,history:(d.history||[]).slice(-10),private_expired:!!d.private_expired}}
     private async settings(p:Principal,account:string){const key=domesticPrefix(p.owner,'ordersettings')+account,row=await this.store.get(key);return{key,row,v:row?this.open(p,account,row):{revision:0,data:{enabled:false,collect:null,watermark:null,scan_after:'',next_at:null,error:null}}}}
     private async settingsSave(p:Principal,account:string,s:any,v:any){const value=this.wrap(p,account,{...v,revision:v.revision+1,lease_until:null});const row=s.row?await this.store.cas(s.row,value):await this.store.insert(s.key,value);if(!row)fail('주문 수집 설정이 변경됐습니다.',409);return row}
     private async watch(p:Principal,account:string){const key='commerce_order_watch_v1:'+domesticHash(p.owner+':'+account);const prior=await this.store.get(key),value={owner:p.owner,account_id:account,nonce:randomUUID()};if(prior)await this.store.cas(prior,value);else await this.store.insert(key,value)}
@@ -45,10 +46,31 @@ export class CommerceOrderService{
     }
     private observed(v:any,s:OrderSnapshot){if(v.data.snapshot.order_id!==s.order_id||v.data.snapshot.remote_id!==s.remote_id)fail('마켓 주문번호가 기존 주문과 다릅니다.',409);const action=v.data.action;if(action&&['sending','verifying','verify_unknown','needs_review'].includes(action.state)&&identity(s)===action.identity&&shipmentObserved(s,action.input)){action.state='completed';action.verified_at=at();action.error=null}return{...v,observed_at:at(),data:{...v.data,snapshot:this.redact(s),preview:null,action}}}
     async refresh(p:Principal,b:any,details=false){const o=await this.order(p,b);if(o.v.lease_until&&Date.parse(o.v.lease_until)>Date.now())fail('주문 전송 처리 중입니다. 잠시 후 조회하세요.',409);const access=await this.domestic.inventoryAccess(p,o.a.id,o.a.market),s=await this.transport.detail(o.a.market,access.values,o.v.data.snapshot.remote_id),next=this.observed(o.v,s),row=await this.cas(p,o.a.id,o.row,next),v=this.open(p,o.a.id,row);return{item:this.public(v),...(details?{snapshot:v.data.snapshot}:{})}}
+    private async japanFlow(p:Principal,account:string){
+        const a=await this.account(p,account)
+        if(a.market!=='naver')fail('네이버 판매점에서만 이용하세요.')
+        return new JapanBuyingFlow(this.store,p.owner,account,{
+            open:r=>this.open(p,account,r),wrap:v=>this.wrap(p,account,v),
+            order:id=>this.order(p,{id,account_id:account}),public:v=>this.public(v),
+            fresh:async id=>{
+                if(a.revoked_at||a.state!=='authenticated')fail('네이버 판매자 인증이 필요합니다.')
+                const access=await this.domestic.inventoryAccess(p,account,'naver')
+                return this.transport.detail('naver',access.values,id)
+            },
+            save:async(o,v)=>{const row=await this.cas(p,account,o.row,v);return{row,v:this.open(p,account,row)}}
+        })
+    }
+    async japan(p:Principal,b:any){return(await this.japanFlow(p,b.account_id)).action(b)}
+    async japanTick(row:DomesticStored){
+        const {owner,account}=decode(row)
+        if(!owner||!account||row.key!=='jp_buy_watch_v1:'+domesticHash([owner,account]))return 'invalid'
+        return(await this.japanFlow({owner,external:false},account)).scheduled(row)
+    }
     async purchase(p:Principal,b:any){
         const {a,row,v}=await this.order(p,b)
         if(v.revision!==b.expected_revision||v.lease_until&&Date.parse(v.lease_until)>Date.now()||v.data.action&&!done.includes(v.data.action.state))fail('주문 버전이 변경되었거나 마켓 처리 중입니다.',409)
         if(Date.now()-Date.parse(v.observed_at)>300000)fail('마켓 주문을 다시 조회한 뒤 기록하세요.',409)
+        if(v.data.jp?.buy&&['unknown','partial','rejected'].includes(v.data.jp.buy.state))fail('아마존 구매 결과를 먼저 확인하세요. 중복 발주하지 않습니다.',409)
         let purchase
         try{purchase=nextPurchase(v.data.snapshot,v.data.purchase,b)}catch(e:any){fail(e.message)}
         const purchaseHistory=[...(v.data.purchaseHistory||[]),purchase].slice(-30)

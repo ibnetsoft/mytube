@@ -1,3 +1,4 @@
+process.env.NEXT_PUBLIC_SUPABASE_URL='https://fixture.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='fixture-service-key-no-network'
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),crypto=require('node:crypto'),load=require('./load-ts-module.cjs')
 function mod(file,mocks={}){const out={},code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:1,target:9,esModuleInterop:true}}).outputText;new Function('exports','require',code)(out,id=>Object.hasOwn(mocks,id)?mocks[id]:id.startsWith('.')?load(path.join(path.dirname(file),id+'.ts')):require(id));return out}
 const model=load('lib/commerceOrders.ts'),hash=v=>crypto.createHash('sha256').update(typeof v==='string'?v:JSON.stringify(v)).digest('hex'),prefix=(o,k)=>`domestic_market_v1:${hash(o.toLowerCase())}:${k}:`,TransportError=class extends Error{constructor(code,uncertain=false){super(code);this.code=code;this.uncertain=uncertain}}
@@ -36,7 +37,7 @@ test('cancelled queued request cannot send and a stale preview cannot replace in
 test('a storage failure mid-page keeps checkpoint and already saved source orders; retry cannot duplicate',async()=>{const s=fixture(),b={account_id:s.account},other={...structuredClone(s.remote),remote_id:'2026122100000002'},key=prefix(s.p.owner,'orderrows')+s.account+':'+hash(other.remote_id);s.transport.page=async()=>({items:[structuredClone(s.remote),other],next:null});const insert=s.store.insert;let fail=true;s.store.insert=async(k,v)=>{if(k===key&&fail)throw Error('storage unavailable');return insert(k,v)};let r=await s.svc.collect(s.p,{...b,start:true,expected_revision:0,from:new Date(Date.now()-3600000).toISOString(),to:new Date().toISOString()});assert(r.collect.pending);assert.equal(r.collect.pages,0);assert.equal((await s.svc.list(s.p,b)).items.length,1);fail=false;r=await s.svc.collect(s.p,b);assert(!r.collect.pending);assert.equal((await s.svc.list(s.p,b)).items.length,2)})
 test('automatic Naver catch-up advances bounded daily windows rather than skipping multi-day downtime',async()=>{const s=fixture(),b={account_id:s.account};await s.svc.configure(s.p,{...b,expected_revision:0,enabled:true,confirmed:true});const key=prefix(s.p.owner,'ordersettings')+s.account,row=await s.store.get(key),v=JSON.parse(row.value),priv=encryption.readYoutubeCredentials(v.private,process.env.DOMESTIC_MARKET_ENCRYPTION_KEY);priv.data.watermark=new Date(Date.now()-3*86400000).toISOString();v.private=encryption.protectYoutubeCredentials(priv,process.env.DOMESTIC_MARKET_ENCRYPTION_KEY);await s.store.cas(row,v);let captured;s.transport.page=async(m,c,cursor)=>{captured=cursor;return{items:[],next:null}};await s.svc.tick(s.p,b);assert(Date.parse(captured.from)<Date.now()-2*86400000);assert(Date.parse(captured.to)-Date.parse(captured.from)<=86400000)})
 test('privacy sweep expires stale recipient data even with automatic API reads disabled',async()=>{const s=fixture(),a=await saved(s),key=prefix(s.p.owner,'orderrows')+s.account+':'+a.id,row=await s.store.get(key),v=JSON.parse(row.value);v.observed_at=new Date(Date.now()-31*86400000).toISOString();await s.store.cas(row,v);const before=s.calls.length,result=await s.svc.tick(s.p,{account_id:s.account});assert.equal(s.calls.length,before);assert.equal(result.state,'retention');const stored=encryption.readYoutubeCredentials(JSON.parse((await s.store.get(key)).value).private,process.env.DOMESTIC_MARKET_ENCRYPTION_KEY);assert.equal(stored.data.snapshot.receiver.phone,'');assert.equal(stored.data.snapshot.receiver.address1,'')})
-test('order coordinator requires its existing cron bearer secret before reading any records',async()=>{let called=0;const cron=mod('app/api/cron/commerce-orders/route.ts',{'@/lib/stdCronQueues':{runCommerceOrders:async()=>{called++;return{processed:[]}}}});process.env.CRON_SECRET='fixture-cron';assert.equal((await cron.GET(new Request('https://studio.airing.work/api/cron/commerce-orders'))).status,401);assert.equal(called,0);assert.equal((await cron.GET(new Request('https://studio.airing.work/api/cron/commerce-orders',{headers:{authorization:'Bearer fixture-cron'}}))).status,200);assert.equal(called,1)})
+test('order coordinator requires its existing cron bearer secret before reading any records',async()=>{let called=0;const cron=mod('app/api/cron/commerce-orders/route.ts',{'@/lib/stdCronQueues':{runJapanPurchases:async()=>{called++;return[]},runCommerceOrders:async()=>{called++;return{processed:[]}}}});process.env.CRON_SECRET='fixture-cron';assert.equal((await cron.GET(new Request('https://studio.airing.work/api/cron/commerce-orders'))).status,401);assert.equal(called,0);assert.equal((await cron.GET(new Request('https://studio.airing.work/api/cron/commerce-orders',{headers:{authorization:'Bearer fixture-cron'}}))).status,200);assert.equal(called,2)})
 test('confirmed shipment queue has priority over collection pages or collection backoff',async()=>{const prefixes=[];const db={from:()=>{let prefix='',mutation=false;const q={select:()=>q,like:(col,value)=>{prefix=value;prefixes.push(value);return q},order:()=>q,limit:()=>q,delete:()=>{mutation=true;return q},update:()=>{mutation=true;return q},eq:()=>q,abortSignal:async()=>({error:null,data:mutation?[]:[{key:'commerce_order_action_v1:test',value:JSON.stringify({owner:'owner@example.invalid',account_id:'a',id:'b'})}]})};return q}},module=mod('lib/commerceOrderService.ts',{'./supabaseAdmin':{supabaseAdmin:db},'./domesticMarketStore':{DomesticRecordStore:class{}},'./domesticMarketService':{DomesticMarketService:class{}},'./domesticMarketTransport':{DomesticTransportError:TransportError},'./commerceOrderTransport':{CommerceOrderTransport:class{}},'./stdYoutubeChannelOAuth':encryption});module.CommerceOrderService.prototype.process=async()=>({item:{action:{state:'completed'}}});const r=await module.processCommerceOrderQueue();assert.equal(r.processed[0].state,'completed');assert.deepEqual(prefixes,['commerce_order_action_v1:%'])})
 test('order pagination rejects malformed cross-scope cursors and stale preview cannot be replayed',async()=>{const s=fixture(),a=await saved(s);for(const cursor of ['not-json',Buffer.from(JSON.stringify({at:new Date().toISOString(),id:'other_owner'})).toString('base64url'),Buffer.from(JSON.stringify({at:'now),owner.eq.other',id:'a'.repeat(64)})).toString('base64url')])await assert.rejects(s.svc.list(s.p,{account_id:s.account,after:cursor}),/페이지/);const q=await s.svc.preview(s.p,{account_id:s.account,id:a.id,input:{kind:'ack'}});await s.svc.refresh(s.p,{account_id:s.account,id:a.id});await assert.rejects(s.svc.start(s.p,{account_id:s.account,id:a.id,expected_revision:q.item.revision,preview_hash:q.preview_hash,confirmed:true}),/최신/);assert.equal(s.calls.filter(c=>c==='ack').length,0)})
 test('order API rejects external integration tokens/cross-origin mutation and redacts remote error bodies',async()=>{let calls=0;const route=external=>mod('app/api/commerce/orders/[[...path]]/route.ts',{'@/lib/stdCommerceIntegration':{commercePrincipal:async()=>({owner:'owner@example.invalid',external}),commerceBody:r=>r.json()},'@/lib/commerceRequestOrigin':{commerceSameOrigin:r=>r.headers.get('origin')!=='https://other.invalid'},'@/lib/commerceOrderService':{CommerceOrderService:class{async accounts(){calls++;return{items:[]}}}}});assert.equal((await route(true).GET(new Request('https://studio.airing.work/api/commerce/orders/accounts'),{params:{path:['accounts']}})).status,403);assert.equal((await route(false).POST(new Request('https://studio.airing.work/api/commerce/orders/start',{method:'POST',headers:{origin:'https://other.invalid'},body:'{}'}),{params:{path:['start']}})).status,403);assert.equal(calls,0)})
@@ -53,4 +54,117 @@ test('supplier approvals stay encrypted on the existing order and cannot replay 
  f.remote.claim=true
  const changed=await saved(f)
  await assert.rejects(f.svc.purchase(f.p,{...request,expected_revision:changed.revision,state:'sent'}))
+})
+const jpModel=load('lib/japanBuying.ts')
+const asin='B012345678', buyer={clientId:'client-id',clientSecret:'private-string',refreshToken:'refresh-fixture',email:'buyer@example.invalid',group:'group-id',fullName:'Japan warehouse',phoneNumber:'0312345678',postalCode:'1000001',stateOrRegion:'Tokyo',city:'Chiyoda',addressLine1:'test warehouse',addressLine2:'',easyKey:'EZFAKE'}
+const limits={asin,maxQty:3,minPayment:20000,unit:1800,tax:100,shipping:200}
+function amazonResult(groups=1){
+ const artifacts=[{acceptanceArtifactType:'OrderIdentifier',identifier:'123-1234567-7654321'}]
+ const acceptanceArtifacts=[{acceptanceArtifactType:'Charge',category:'SUBTOTAL',amount:{currencyCode:'JPY',amount:3500}}]
+ for(let i=1;i<=groups;i++){
+    const identifier='ship-'+i,ref={packageReferenceType:'CarrierTrackingNumber',value:'TBA000'+i}
+    artifacts.push({acceptanceArtifactType:'ShipmentGroup',identifier,quantity:2/groups,packageReferences:[ref]})
+    acceptanceArtifacts.push({acceptanceArtifactType:'Shipment',identifier,packages:[{packageReference:ref,packageAttributes:[{packageAttributeType:'PackageTrackingAttribute',packageId:String(i),carrierName:'test'}]}]})
+ }
+ return {lineItems:[{externalId:'1',acceptedItems:[{quantity:2,artifacts}],rejectedItems:[]}],acceptanceArtifacts,rejectionArtifacts:[]}
+}
+function buyFixture(t){
+ const s=fixture(),requests=[],posted=[],switches={lose:false}
+ s.remote.gross=45000;s.remote.jpEligible=true;s.remote.items[0].sku='amazon-jp-'+asin;s.remote.items[0].option=''
+ const act=(mode,extra={})=>s.svc.japan(s.p,{account_id:s.account,mode,...extra})
+ t.mock.method(global,'fetch',async(url,options)=>{
+    const u=new URL(url)
+    requests.push(u.pathname)
+    assert.equal(options.redirect,'error')
+    if(u.hostname==='api.amazon.com')return Response.json({access_token:'mock-token'})
+    if(u.hostname==='api.easypost.com'){
+        const post=options.method==='POST'
+        if(post)assert.deepEqual(JSON.parse(options.body),{tracker:{tracking_code:'JP1234567',carrier:'DHLExpress'}})
+        return Response.json({mode:'production',carrier:'DHLExpress',tracking_code:'JP1234567',id:'trk_1234',status:post?'in_transit':'delivered'})
+    }
+    assert.equal(u.hostname,'jp.business-api.amazon.com')
+    assert.equal(options.headers['x-amz-user-email'],buyer.email)
+    if(options.method==='POST'){
+        posted.push(JSON.parse(options.body))
+        if(switches.lose)throw Error('network failure')
+        return Response.json(amazonResult(0))
+    }
+    if(u.pathname.startsWith('/ab-tracking/')){
+        assert.equal(u.searchParams.get('region'),'JP')
+        return Response.json({packageTrackingDetails:{trackingStatus:'DELIVERED',carrierDetails:{localizedCarrierName:'Amazon',carrierTrackingId:'TBA000'+u.pathname.at(-1)}}})
+    }
+    return Response.json(amazonResult(2))
+ })
+ const connect=()=>act('connect',{revision:0,buyer,confirmed:true,safeguards:true})
+ const command=row=>({id:row.id,expected_revision:row.revision,confirmed:true,safeguards:true,revision:1,limits})
+ const pointer=()=>[...s.store.rows.values()].find(r=>r.key.startsWith('jp_buy_watch_v1:'))
+ return {...s,act,posted,requests,switches,connect,command,pointer}
+}
+test('Amazon JP settings and purchase protect addresses, scope and zero tolerance expectations',async t=>{
+ const s=buyFixture(t)
+ await assert.rejects(s.act('connect',{buyer,revision:0,confirmed:true,safeguards:false}))
+ assert.equal(s.requests.length,0)
+ const connected=await s.connect()
+ const row=await saved(s),r=await s.act('buy',s.command(row))
+ assert.equal(r.item.purchase.state,'accepted');assert.equal(r.item.purchase.gross,45000)
+ assert.equal(s.posted.length,1)
+ const body=s.posted[0],address=body.attributes.find(a=>a.attributeType==='ShippingAddress').address
+ assert.equal(address.countryCode,'JP');assert.equal(address.fullName,buyer.fullName)
+ assert.ok(!JSON.stringify(body).includes(receiver().name))
+ assert.deepEqual(body.expectations.map(x=>x.amount.amount),[3600,100,200])
+ assert.equal(body.lineItems[0].attributes[0].productReference.id,asin)
+ assert.equal(body.externalId.length<=30,true)
+ assert.ok(!JSON.stringify([connected,...s.store.rows.values()]).includes(buyer.clientSecret))
+ await assert.rejects(s.act('buy',s.command(r.item)))
+ assert.equal(s.posted.length,1)
+})
+test('ambiguous POST stays single across concurrent requests, recovery and split shipment delivery',async t=>{
+ const s=buyFixture(t);await s.connect()
+ const row=await saved(s);s.switches.lose=true
+ const results=await Promise.allSettled([s.act('buy',s.command(row)),s.act('buy',s.command(row))])
+ assert.equal(s.posted.length,1)
+ const pending=results.find(r=>r.status==='fulfilled').value.item
+ assert.equal(pending.jp.buy.state,'unknown')
+ const read=(await s.act('sync',s.command(pending))).item
+ assert.equal(read.jp.buy.boxes.length,2)
+ assert.ok(read.jp.buy.boxes.every(x=>x.status==='DELIVERED'))
+ assert.equal(read.jp.buy.next,null);assert.equal(s.posted.length,1);assert.equal(read.purchase.state,'accepted')
+ assert.equal(s.calls.includes('dispatch'),false)
+})
+test('Naver fresh read blocks claim and stale quantity before Amazon POST, scope cannot cross owners',async t=>{
+ const s=buyFixture(t);await s.connect()
+ const row=await saved(s)
+ s.remote.claim=true;await assert.rejects(s.act('buy',s.command(row)))
+ s.remote.claim=false;s.remote.items[0].quantity=1;await assert.rejects(s.act('buy',s.command(row)))
+ await assert.rejects(s.svc.japan({...s.p,owner:'other'},{account_id:s.account,mode:'state'}))
+ assert.equal(s.posted.length,0)
+})
+test('new orders only, capped rule, replay and disconnect',async t=>{
+ const s=buyFixture(t);await s.connect()
+ const state=await s.act('enable',{limits,revision:1,count:1,confirmed:true,safeguards:true})
+ assert.equal(state.rules.length,1)
+ await saved(s);await s.svc.japanTick(s.pointer());assert.equal(s.posted.length,0)
+ await new Promise(r=>setTimeout(r,3));s.remote.placed_at=new Date().toISOString()
+ s.remote.remote_id=s.remote.items[0].id='2026122100000071'
+ await saved(s);await s.svc.japanTick(s.pointer());assert.equal(s.posted.length,1)
+ const next=await s.act('state')
+ assert.equal(next.rules[0].remaining,0)
+ s.remote.remote_id=s.remote.items[0].id='2026122100000091'
+ await saved(s);await s.svc.japanTick(s.pointer());await s.svc.japanTick(s.pointer());assert.equal(s.posted.length,1)
+ assert.equal((await s.act('disconnect',{revision:next.revision,confirmed:true})).connected,false)
+})
+test('forwarding tracking uses separate ID; no order, label purchase or SmartStore dispatch',async t=>{
+ const s=buyFixture(t);await s.connect()
+ const r=await saved(s),parcel={number:'JP1234567',carrier:'DHLExpress'}
+ const paired=(await s.act('parcel',{...s.command(r),parcel})).item
+ assert.equal(paired.jp.parcel.status,'in_transit')
+ const updated=(await s.act('sync',s.command(paired))).item
+ assert.equal(updated.jp.parcel.status,'delivered');assert.equal(updated.jp.parcel.next,null)
+ assert.equal(s.posted.length,0);assert.ok(!s.calls.includes('dispatch'))
+})
+test('rejections and partial responses cannot mark a full purchase',()=>{
+ const r=amazonResult(0);r.lineItems[0].rejectedItems=[{quantity:1}]
+ assert.equal(jpModel.parseBuyingResult(r,3).state,'partial')
+ r.lineItems[0].acceptedItems=[]
+ assert.equal(jpModel.parseBuyingResult(r,3).state,'rejected')
 })

@@ -9,6 +9,7 @@ function japanCode(row:any){
 export function PurchaseForm({row,disabled,save}:{row:any;disabled:boolean;save:(input:any)=>void}){
     const asin=japanCode(row)
     const old=row.purchase,options=purchaseOptions(old),[state,pick]=useState<PurchaseState>(options[0])
+    if(row.jp?.buy&&row.jp.buy.state!=='accepted')return <p className="text-xs text-amber-200">아마존 구매 처리 내역을 확인하세요. 중복 발주 방지를 위해 수동 발주를 보류합니다.</p>
     return <details className="my-3 rounded-lg border border-white/15 p-3 text-xs">
         <summary className="cursor-pointer">공급처 발주 · 정산　{old?old.supplier+' · '+purchaseNames[old.state as PurchaseState]:'미기록'}</summary>
         {asin&&<p className="my-2"><a href={'https://www.amazon.co.jp/dp/'+asin} target="_blank" rel="noreferrer" className="text-amber-200 underline">일본 아마존 {asin} 원본 확인</a> · 주문 수량 {row.items[0].quantity}개 · 실제 구매 후 접수번호와 국내 송장을 기록하세요.</p>}
@@ -30,7 +31,7 @@ export function PurchaseForm({row,disabled,save}:{row:any;disabled:boolean;save:
     </details>
 }
 export function PurchaseTotals({items}:{items:any[]}){
-    const approved=items.filter(o=>o.purchase?.state==='approved'&&!o.claim&&!o.unsupported.length&&['ACCEPT','INSTRUCT','PAYED'].includes(o.status)&&!o.items.some((i:any)=>i.cancelled||i.held))
+    const approved=items.filter(o=>!o.jp?.buy&&o.purchase?.state==='approved'&&!o.claim&&!o.unsupported.length&&['ACCEPT','INSTRUCT','PAYED'].includes(o.status)&&!o.items.some((i:any)=>i.cancelled||i.held))
     const settled=items.filter(o=>o.purchase?.state==='settled')
     const byAsin=new Map<string,{sales:number;net:number;cost:number;count:number}>()
     for(const row of settled){
