@@ -1,4 +1,5 @@
 'use client'
+import JapanInventoryPanel from './JapanInventoryPanel'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {PRICING_FIELDS,type CommercePricing} from '@/lib/commercePricing'
 import {DOMESTIC_MARKETS,type DomesticMarket} from '@/lib/domesticMarketCatalog'
@@ -23,6 +24,7 @@ export default function DomesticInventoryPanel({productId,market,headers,catalog
         <p className="text-xs leading-6 text-gray-400">{DOMESTIC_MARKETS[market].name}의 기존 상품번호·SKU를 조회해 연결한 뒤 변경합니다. 새 판매글은 만들지 않습니다. 재고 0은 품절로 반영하며 판매자센터에서 따로 중지한 상품은 임의로 재개하지 않습니다.</p>
         {!data||!pricing?<p className="text-xs text-gray-400">상품·동기화 설정을 불러오고 있습니다.</p>:<>
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400"><span>상품 v{data.product_revision} · 설정 v{data.revision} · {data.enabled?'자동 모드 켜짐':'자동 모드 꺼짐'}</span><button type="button" disabled={busy||processing} className={button} onClick={()=>void perform(async()=>{await refresh(true);setPreview(null)})}>최신 상품·설정 불러오기</button></div>
+            {market==='naver'&&data.product?.external_id?.startsWith('amazon-jp-')&&<JapanInventoryPanel productId={productId} headers={headers} disabled={busy||processing} onChange={async()=>{setPreview(null);await refresh()}}/>}
             {catalogRevision!==undefined&&catalogRevision!==data.product_revision&&<p className="text-xs text-amber-200">상품원장이 변경됐습니다. 최신 설정을 불러와 확인하세요.</p>}
             {data.pause_reason&&<p role="status" className="break-words text-xs text-amber-200">자동 동기화 확인 필요: {data.pause_reason}</p>}
             <fieldset disabled={busy||processing} className="space-y-3 rounded-lg border border-white/10 p-3"><legend className="px-1 text-sm">1. 수수료·원가와 판매가 계산</legend>

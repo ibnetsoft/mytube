@@ -24,6 +24,13 @@ export async function runDomeme(){
     const {DomemeService}=await import('./domemeService')
     return {state:await new DomemeService().scheduled(row)}
 }
+export async function runJapanInventory(){
+    const rows=await queue('japan_sync_watch_v1:',4)
+    if(!rows.length)return []
+    const {JapanSyncService}=await import('./japanSyncService')
+    const service=new JapanSyncService()
+    return Promise.all(rows.map(row=>service.scheduled(row).catch(()=>'held')))
+}
 export async function runDomesticSync(){
     const first=await queue('domestic_sync_queue_v1:',1)
     const scan:Record<string,any[]>={'domestic_sync_queue_v1:':first}

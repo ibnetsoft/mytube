@@ -70,6 +70,14 @@ export default function JapanCategoryPanel({connectionId,headers,onStage,disable
     function update(asin:string,changes:Partial<Candidate>){
         setConfirmed(false);setRows(v=>v.map(x=>x.asin===asin?{...x,...changes}:x))
     }
+    async function draft(x:Candidate){
+        const facts=[x.title,x.brand,x.model,x.description].filter(Boolean).join('\n')
+        const r=await fetch('/api/commerce/copy',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({connection_id:connectionId,title:x.ko||x.title.slice(0,300),facts})})
+        const answer=await r.json()
+        if(!r.ok)throw Error(answer.error||'상세 문구를 작성하지 못했습니다.')
+        update(x.asin,{ko:x.ko||answer.headline,description:[x.description,answer.intro].filter(Boolean).join('\n').slice(0,1500)})
+        setMessage('AI 초안을 추가했습니다. 상품 원문과 대조한 뒤 검토하세요.')
+    }
     async function stage(){
         const args={url,rules,rights,confirmed,profile,rows:selected}
         if(new Blob([JSON.stringify(args)]).size>250000)throw Error('선택 자료가 큽니다. 수량을 나눠 접수하세요.')
@@ -129,6 +137,7 @@ export default function JapanCategoryPanel({connectionId,headers,onStage,disable
             <label>모델명<input className={input} value={x.model} maxLength={50} onChange={e=>update(x.asin,{model:e.target.value})}/></label>
             <label>확인한 판매 가능 수량<input className={input} type="number" min="1" value={x.stock??''} onChange={e=>update(x.asin,{stock:Number(e.target.value)||null})}/></label>
             <label className="sm:col-span-2">상세 설명 · 비우면 상품명과 확인한 정보로 생성<textarea className={input} value={x.description} maxLength={1500} onChange={e=>update(x.asin,{description:e.target.value})}/></label>
+            <button type="button" className={btn} disabled={!rights||x.description.length>1100} onClick={()=>void run(()=>draft(x))}>AI 상세 문구 추가 · 원문·브랜드·모델·설명 제공</button>
             <label className="sm:col-span-2">판매 허가를 받은 원본 사진 URL<input className={input} value={x.image} onChange={e=>update(x.asin,{image:e.target.value})}/></label>
             </div>}
             </div>

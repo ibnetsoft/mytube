@@ -26,6 +26,7 @@ export function japanImport(b:any){
         if(reason)throw Error('선택한 상품 확인 필요 · '+x.asin+' · '+reason)
         const image=commercePublicUrl(x.image),external_id='amazon-jp-'+x.asin,{price}=japanPrice(x.yen,rules)
         const facts={reference_url:'https://www.amazon.co.jp/dp/'+x.asin,source_category_url:url,source_title:x.title,source_cost_jpy:String(x.yen),
+            source_jp_shipping:String(rules.shipping),source_jp_fee:String(rules.fee),source_jp_margin:String(rules.margin),source_jp_profit:String(rules.minProfit),
             source_krw_per_jpy:String(rules.fx),source_jp_review:'confirmed',source_options_status:'complete',source_detail_theme:'forest',...(x.model?{model:x.model}:{})}
         const product=validatedCommerceProduct({contract:'commerce_product/v1',external_id,name:x.ko,brand:x.brand,category:'',
             description:x.description||[x.ko,x.brand&&'브랜드 · '+x.brand,x.model&&'모델 · '+x.model,'일본 해외구매대행 상품',profile.origin&&'원산지 · '+profile.origin].filter(Boolean).join('\n'),
