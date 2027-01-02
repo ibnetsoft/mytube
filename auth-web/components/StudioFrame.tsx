@@ -1,6 +1,6 @@
 'use client'
-import {useState, type ReactNode} from 'react'
-import {LayoutDashboard,Clapperboard,FolderOpen,CalendarClock,Radio,SlidersHorizontal,MessagesSquare,Settings2,Menu,X,Play,ChevronRight,PanelsTopLeft,PanelsLeftBottom,ShoppingBag,PenTool,FileText} from 'lucide-react'
+import {useEffect, useState, type ReactNode} from 'react'
+import {Sun, Moon, LayoutDashboard,Clapperboard,FolderOpen,CalendarClock,Radio,SlidersHorizontal,MessagesSquare,Settings2,Menu,X,Play,ChevronRight,PanelsTopLeft,PanelsLeftBottom,ShoppingBag,PenTool,FileText} from 'lucide-react'
 import ui from './StudioFrame.module.css'
 
 const entries = [
@@ -27,12 +27,32 @@ export function initialSetting():Setting {
 export function sectionFor(id:Setting){
     return (Object.keys(groups) as Array<keyof typeof groups>).find(key=>groups[key].includes(id)) || 'account'
 }
-export function StudioNav({active,go,account}:{active:Section;go:(to:Destination)=>void;account:ReactNode}){
+const themeKey='air-studio-theme'
+export function useStudioTheme(){
+    const [theme,setTheme]=useState<'light'|'dark'>('dark')
+    useEffect(()=>{
+        try {
+            if(localStorage.getItem(themeKey)==='light')setTheme('light')
+        } catch { /* Storage can be disabled in private browsing. */ }
+    },[])
+    function toggleTheme(){
+        const next=theme==='dark'?'light':'dark'
+        setTheme(next)
+        try { localStorage.setItem(themeKey,next) } catch { /* Keep the selection in memory. */ }
+    }
+    return {theme,toggleTheme}
+}
+
+export function StudioNav({active,go,account,theme,toggleTheme}:ReturnType<typeof useStudioTheme> & {active:Section;go:(to:Destination)=>void;account:ReactNode}){
     const [expanded,setExpanded]=useState(false)
+    const label=theme==='dark'?'라이트 모드로 전환':'다크 모드로 전환'
     const choose=(to:Section)=>{setExpanded(false); go(to)}
     return <aside className={ui.rail} aria-label="제작 공간" data-open={expanded} onKeyDown={e=>{if(e.key==='Escape')setExpanded(false)}}>
         <div className={ui.brandRow}>
             <button type="button" className={ui.brand} onClick={()=>choose('overview')}><i><Play size={17} fill="currentColor"/></i>AIR Studio</button>
+            <button type="button" className={ui.theme} onClick={toggleTheme} title={label} aria-label={label}>
+                {theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}
+            </button>
             <button type="button" className={ui.menu} onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded} aria-controls="studio-menu">
                 {entries.find(([id])=>id===active)?.[1]} {expanded?<X size={20}/>:<Menu size={20}/>}
             </button>

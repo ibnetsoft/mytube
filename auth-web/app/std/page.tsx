@@ -1,5 +1,5 @@
 'use client'
-import {StudioNav,ToolsHome,initialSetting,groups,sectionFor,type Destination,type Setting} from '@/components/StudioFrame'
+import {StudioNav,useStudioTheme,ToolsHome,initialSetting,groups,sectionFor,type Destination,type Setting} from '@/components/StudioFrame'
 import StudioOverview from '@/components/StudioOverview'
 import studio from '@/components/StudioFrame.module.css'
 import { stdRenderDisplay } from '@/lib/stdRenderVersion'
@@ -1127,6 +1127,7 @@ export default function StdPortalPage() {
     const workspaceMain=useRef<HTMLElement>(null)
     const [catalogVisit,setCatalogVisit]=useState(0)
     const catalogOpen=currentNav==='topic_submissions'||currentNav==='travel_shorts'||currentNav==='travel_longform'
+    const studioTheme=useStudioTheme()
     const workspaceOpen=currentNav==='shopping_ops'||catalogOpen||overviewOpen||currentNav==='tools'||currentNav==='settings'
     function goStudio(to:Destination){
         if(to==='chat'){openAiChat();return}
@@ -9246,7 +9247,7 @@ export default function StdPortalPage() {
                     setSilentScenePreview({ sceneNumber: scene, start: recordedClocks.get(scene)?.start || 0,
                         duration: sceneEditorSeconds(record, scene, 5) || 5, elapsed: 0 })
                 }
-            }} className={`h-[100dvh] overflow-hidden bg-[#11141a] text-gray-200 flex flex-col font-sans text-xs select-none ${currentNav === 'subtitle_vrew' && selectedProject ? `std-subtitle-workspace ${portraitOutput ? 'std-portrait-workspace' : ''}` : ''}`}>
+            }} className={`${studioTheme.theme==='dark'?studio.dark:''} h-[100dvh] overflow-hidden bg-[#11141a] text-gray-200 flex flex-col font-sans text-xs select-none ${currentNav === 'subtitle_vrew' && selectedProject ? `std-subtitle-workspace ${portraitOutput ? 'std-portrait-workspace' : ''}` : ''}`}>
             {subtitleNavigationBusy && <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label={ui('변경사항 저장 중')} aria-busy="true" tabIndex={-1} ref={navigationBusyPanelRef} onKeyDown={event => { if (event.key === 'Tab') event.preventDefault() }}>
                 <div role="status" aria-live="polite" className="rounded-xl border border-white/20 bg-[#1c2027] p-6 text-sm text-white">{ui('변경사항을 저장한 뒤 이동합니다. 잠시 기다려 주세요.')}</div>
             </div>}
@@ -9812,7 +9813,7 @@ export default function StdPortalPage() {
                 )}
 
                 {/* 데스크톱 좌측 고정 사이드바 (md 이상에서만 표시) */}
-                {workspaceOpen ? <StudioNav go={goStudio} account={sidebarAccount}
+                {workspaceOpen ? <StudioNav {...studioTheme} go={goStudio} account={sidebarAccount}
                     active={currentNav==='shopping_ops'?'shopping_ops':currentNav==='settings'?settingsGroup:currentNav==='overview'||currentNav==='work'?currentNav:
                         currentNav==='tools'||catalogTools?'tools':'create'}/> : <StdCollapsibleSidebar locale={currentLocale}>
                     <div className="p-3 border-b border-white/10">{sidebarAccount}</div>

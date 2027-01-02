@@ -67,6 +67,12 @@
 
 - For unspecified camera direction, prefer a fixed camera or a visible shot accent with a short movement window and holds. Preserve uploaded footage. Apply the later 111-based continuous profile when the user chooses continuous camera motion.
 
+## 승인된 자동 제작 예약의 회차별 승인 예외 · 2027-01-02 사용자 지시
+
+- 사용자가 승인하고 현재 활성화한 자동 제작 예약의 유효한 제작 회차는 예약 자체가 새 대본 설정 확인과 제작 시작 승인이다. 개별 장르의 새 대본 확인 규칙보다 이 예외를 우선한다. 기존 제작 지침과 예약 범위에서 소재를 선정하고 적용 설정을 기록한 뒤 회차마다 재승인이나 시작 응답을 기다리지 않고 대본부터 완성본 검수까지 진행한다.
+- 현재 예약과 회차 원장을 우선하고 실행 대상과 중복 여부를 먼저 확인한다. 진행 중인 작업은 기존 자료와 설정으로 이어간다. 중지·보류·취소, 중복 방지, 채널 확인, 게시 전 검사 및 별도 공개 승인 조건은 유지한다. 이 예외로 누락 회차를 임의로 추가하거나 예약 시각·채널·게시 권한을 변경하지 않는다.
+- 예약 밖의 새 대본과 승인 범위를 벗어나는 변경에는 기존 확인 절차를 적용한다.
+
 ## Confirm settings before new scripts
 
 - Before starting a new script, ask the user to choose or confirm the production/script type, subject/category/reference, duration/chapter length, language/country/era, image/direction style, parallax/layer/video-scene scope, scene-state changes, and music-prompt/additional requests. Show the final effective settings and wait for an explicit start action. Saved defaults alone are not confirmation.
