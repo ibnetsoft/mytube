@@ -1,3 +1,4 @@
+import {weeklyDesign,weeklyCell,weeklyFrame,openingMotion} from './dailyFortuneWeekly'
 import sharp from 'sharp'
 import {parse} from 'opentype.js'
 import {readFileSync,existsSync,mkdtempSync,writeFileSync,unlinkSync,rmdirSync} from 'node:fs'
@@ -46,36 +47,41 @@ async function icons(){
         }))
     })();return iconCache
 }
-export async function renderFortuneImage(content:FortuneContent,emphasis?:'sign'|'lead'){
+export async function renderFortuneImage(content:FortuneContent,emphasis?:'sign'|'lead',weekly=false){
+    const design=weekly?weeklyDesign(content.day):undefined, theme=design?.theme
+    const start=theme?78:72
     if(content.contract!==FORTUNE_VERSION||content.cards.length!==12||content.cards.some((c,i)=>c.sign!==FORTUNE_SIGNS[i]||c.sha256!==fortuneHash(c.text)))throw Error('운세 순서·본문 원본이 다릅니다.')
     const gridTop=160,rowHeight=278,colWidth=504,gridLeft=36
     let size=27,lines:string[][]=[]
     for(;size>=23;size-=.5){
         lines=content.cards.map(c=>wrap(c.text,size,464))
-        if(lines.every(rows=>rows.length<=9&&72+(rows.length-1)*(size+1.4)+5<=rowHeight-4))break
+        if(lines.every(rows=>rows.length<=9&&start+(rows.length-1)*(size+1.4)+5<=rowHeight-4))break
     }
     if(size<23)throw Error('운세 본문이 칸을 넘습니다. 글을 줄이거나 잘라내지 않고 다시 구성해야 합니다.')
     const marks:string[]=[]
     const layout:any[]=[]
     for(let i=0;i<12;i++){
         const x=gridLeft+(i%2)*colWidth,y=gridTop+Math.floor(i/2)*rowHeight
-        marks.push(outline(content.cards[i].sign,x+80,y+44,39,emphasis?'#005b58':ink).svg)
-        if(emphasis==='sign')marks.push(`<rect x="${x+61}" y="${y+9}" height="38" width="6" rx="3" fill="#00746b"/>`)
+        if(theme)marks.push(weeklyCell(theme,x,y))
+        marks.push(outline(content.cards[i].sign,x+80,y+44,39,theme?.dark??(emphasis?'#005b58':ink)).svg)
+        if(emphasis==='sign')marks.push(`<rect x="${x+(theme?73:61)}" y="${y+9}" height="38" width="${theme?4:6}" rx="${theme?2:3}" fill="${theme?.accent??'#00746b'}"/>`)
         const bounds=[]
         for(let n=0;n<lines[i].length;n++){
-            const p=outline(lines[i][n],x+18,y+72+n*(size+1.4),size,emphasis==='lead'&&n===0?'#00605b':ink)
+            const p=outline(lines[i][n],x+18,y+start+n*(size+1.4),size,emphasis==='lead'&&n===0?(theme?.accent??'#00605b'):ink)
             if(p.bounds.x1<x+15||p.bounds.x2>x+colWidth-15||p.bounds.y2>y+rowHeight-4)throw Error('운세 글자가 칸 경계를 넘습니다.')
             bounds.push(p.bounds);marks.push(p.svg)
         }
-        layout.push({emphasis,sign:content.cards[i].sign,text:content.cards[i].text,font_size:size,lines:lines[i],cell:{x,y,width:colWidth,height:rowHeight},bounds,icon:{x:x+18,y:y+3,width:48,height:48}})
+        layout.push({...(design?{theme:design.theme.name,motion_slot:design.order.indexOf(i)}:{}),emphasis,sign:content.cards[i].sign,text:content.cards[i].text,font_size:size,lines:lines[i],cell:{x,y,width:colWidth,height:rowHeight},bounds,icon:{x:x+18,y:y+(theme?4:3),width:48,height:48}})
     }
     const grid=Array.from({length:7},(_,r)=>`<path d="M36 ${gridTop+r*rowHeight}H1044" stroke="${gold}" stroke-width="1.5"/>`).join('')+`<path d="M36 ${gridTop}V${gridTop+6*rowHeight}M540 ${gridTop}V${gridTop+6*rowHeight}M1044 ${gridTop}V${gridTop+6*rowHeight}" stroke="${gold}" stroke-width="1.5"/>`
     const corners=Array.from({length:4},(_,i)=>{const x=i%2?1014:18,y=i<2?20:1854;return`<g transform="translate(${x},${y})" fill="none" stroke="${gold}" stroke-width="2"><path d="M0 0h48v24H24v24H0ZM12 12h24v24H12Z"/></g>`}).join('')
-    const bg=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><defs><pattern id="paper" width="13" height="13" patternUnits="userSpaceOnUse"><rect width="13" height="13" fill="#fbf3e2"/><path d="M0 2h3M7 8h2" stroke="#dbcaac" opacity=".18" stroke-width=".7"/></pattern></defs><rect width="1080" height="1920" fill="url(#paper)"/><rect x="28" y="28" width="1024" height="1864" fill="none" stroke="${gold}" stroke-width="2"/>${corners}${centered(content.title,105,65)}${centered(content.day.replaceAll('-','.'),141,23,gold)}${grid}${marks.join('')}${centered('가볍게 참고하는 일반 운세',1882,23,gold)}</svg>`)
+    const bg=theme?Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920">${weeklyFrame(theme)}${centered(content.title,81,68,'#fffdf3')}${centered(content.day.replaceAll('-','.'),131,32,theme.gold)}${marks.join('')}${centered('가볍게 참고하는 일반 운세',1882,24,theme.dark)}</svg>`):Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><defs><pattern id="paper" width="13" height="13" patternUnits="userSpaceOnUse"><rect width="13" height="13" fill="#fbf3e2"/><path d="M0 2h3M7 8h2" stroke="#dbcaac" opacity=".18" stroke-width=".7"/></pattern></defs><rect width="1080" height="1920" fill="url(#paper)"/><rect x="28" y="28" width="1024" height="1864" fill="none" stroke="${gold}" stroke-width="2"/>${corners}${centered(content.title,105,65)}${centered(content.day.replaceAll('-','.'),141,23,gold)}${grid}${marks.join('')}${centered('가볍게 참고하는 일반 운세',1882,23,gold)}</svg>`)
     const art=await icons()
-    const png=await sharp(bg,{limitInputPixels:3_000_000}).composite(layout.map((r,i)=>({input:art[i],left:r.icon.x,top:r.icon.y}))).png().toBuffer()
+    const background=theme?await sharp(bg,{limitInputPixels:3_000_000}).png().toBuffer():bg
+    const png=await sharp(background).composite(layout.map((r,i)=>({input:art[i],left:r.icon.x,top:r.icon.y}))).png().toBuffer()
     const jpeg=await sharp(png).jpeg({quality:94,chromaSubsampling:'4:4:4'}).toBuffer()
-    return{png,jpeg,layout,width:1080,height:1920,template:'zodiac_grid_2x6/v1',sha256:fortuneHash(png)}
+    const motion=design?await openingMotion(background,art,layout.map(r=>r.icon),design):undefined
+    return{png,jpeg,layout,motion,width:1080,height:1920,template:theme?'zodiac_grid_2x6/weekly-v1':'zodiac_grid_2x6/v1',sha256:fortuneHash(png)}
 }
 
 /** Original, locally composed soft pad/bell score; no vocals, sampled recording or paid API. */
@@ -100,7 +106,8 @@ export function fortuneMusicWav(seconds:number){
     for(let i=0;i<n;i++)data.writeInt16LE(Math.round(Math.max(-.9,Math.min(.9,samples[i]*gain))*32767),44+i*2)
     return data
 }
-export async function renderFortuneVideo(png:Buffer,settings:FortuneSettings,intro?:{png:Buffer;seconds:number},score?:Buffer){
+export async function renderFortuneVideo(png:Buffer,settings:FortuneSettings,intro?:{png:Buffer;seconds:number},score?:Buffer,motion?:Awaited<ReturnType<typeof openingMotion>>){
+    if(intro&&motion)throw Error('운세 시작 화면을 하나만 선택하세요.')
     if(intro&&(!Number.isFinite(intro.seconds)||intro.seconds<1||intro.seconds>settings.duration-5))throw Error('카드 선택 화면의 길이를 확인하세요.')
     const binary=process.env.FFMPEG_PATH||ffmpeg
     if(!binary)throw Error('운세 영상 출력기를 확인하세요.')
@@ -109,11 +116,17 @@ export async function renderFortuneVideo(png:Buffer,settings:FortuneSettings,int
         const picture=join(home,'image.png'),audio=join(home,'music.wav'),target=join(home,'fortune.mp4');writeFileSync(picture,png)
         const command=['-v','error','-y','-loop','1','-framerate','24','-i',picture]
         if(intro){const cover=join(home,'intro.png');writeFileSync(cover,intro.png);command.push('-loop','1','-framerate','24','-i',cover)}
+        if(motion){
+            const tiles=join(home,'motion.rgba')
+            writeFileSync(tiles,motion.pixels)
+            command.push('-f','rawvideo','-pixel_format','rgba','-video_size',`${motion.width}x${motion.height}`,'-framerate','24','-i',tiles)
+        }
         if(settings.music==='gentle'){writeFileSync(audio,score||fortuneMusicWav(settings.duration));command.push('-i',audio,'-af',`volume=${settings.music_volume},afade=t=in:d=0.6,afade=t=out:st=${settings.duration-1.2}:d=1.2`,'-c:a','aac','-b:a','128k')}
         else command.push('-f','lavfi','-i','anullsrc=r=32000:cl=mono','-c:a','aac','-b:a','32k')
         if(intro)command.push('-filter_complex',`[1:v]trim=duration=${intro.seconds},setpts=PTS-STARTPTS[a];[0:v]trim=duration=${settings.duration-intro.seconds},setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]`,'-map','[v]','-map','2:a:0')
+        if(motion)command.push('-force_key_frames','6','-filter_complex',`[0:v]format=yuv420p[paper];[1:v]format=yuva420p[tile];[paper][tile]overlay=x='${motion.x}':y='${motion.y}':eof_action=pass:repeatlast=0[v]`,'-map','[v]','-map','2:a:0')
         command.push('-t',String(settings.duration),'-r','24','-c:v','libx264','-preset','veryfast','-tune','stillimage','-crf','21','-pix_fmt','yuv420p','-threads','2','-movflags','+faststart',target)
         await execute(binary,command,{timeout:120000,maxBuffer:512000,windowsHide:true})
         return readFileSync(target)
-    }finally{if(home.startsWith(resolve(tmpdir())+sep)&&basename(home).startsWith('air-fortune-')){for(const name of ['image.png','music.wav','fortune.mp4','intro.png']){const file=join(home,name);if(existsSync(file))unlinkSync(file)}rmdirSync(home)}}
+    }finally{if(home.startsWith(resolve(tmpdir())+sep)&&basename(home).startsWith('air-fortune-')){for(const name of ['image.png','music.wav','fortune.mp4','intro.png','motion.rgba']){const file=join(home,name);if(existsSync(file))unlinkSync(file)}rmdirSync(home)}}
 }

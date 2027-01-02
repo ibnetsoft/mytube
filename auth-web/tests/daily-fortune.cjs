@@ -23,6 +23,20 @@ test('production fortune applies layout only to the bound public channel and mat
  assert.equal(seen,'sign')
  assert.equal(f.sends(),0)
 })
+test('enable weekly openings only for the connected Announcer Kim YouTube channel',async()=>{
+ for(const [id,channels,expected] of [['UC6_1ylSQQ5oTEMHEibaleww',['youtube'],true],['other',['youtube'],false],['UC6_1ylSQQ5oTEMHEibaleww',['threads'],false]]){
+  const f=fixture()
+  f.account.id=id
+  await configure(f,{channels,privacy:'public'})
+  const create=f.media.create
+  let weekly
+  f.media.create=async(...args)=>{weekly=args[5];return create(...args)}
+  f.setTime('2026-12-22T20:51:00Z')
+  await tick(f,2)
+  assert.equal(weekly,expected)
+  assert.equal(f.sends(),0)
+ }
+})
 test('365 daily editions preserve exact 12-sign order and avoid recent full-text repeats',()=>{let history=[];for(let d=0;d<365;d++){const day=new Date(Date.UTC(2026,0,1+d)).toISOString().slice(0,10),c=fortune.fortuneContent(day,'test-owner',history);assert.deepEqual(c.cards.map(c=>c.sign),fortune.FORTUNE_SIGNS);for(const card of c.cards){assert(card.text.length>=125&&card.text.length<=170);assert(!history.includes(card.sha256))}history=[...history,...c.cards.map(c=>c.sha256)].slice(-240)}assert.deepEqual(fortune.fortuneContent('2026-12-22','same'),fortune.fortuneContent('2026-12-22','same'))})
 test('06:00 Seoul, midnight preparation and non-retroactive opt-in use local dates',()=>{const s={...fortune.fortuneDefaults(),enabled:true};assert.equal(new Date(fortune.fortuneDueAt('2026-12-23','06:00','Asia/Seoul')).toISOString(),'2026-12-22T21:00:00.000Z');assert.equal(fortune.fortuneDatesDue(s,0,Date.parse('2026-12-22T20:50:00Z')).length,1);assert.equal(fortune.fortuneDatesDue(s,Date.parse('2026-12-22T21:01:00Z'),Date.parse('2026-12-22T21:02:00Z')).length,0);assert.equal(fortune.fortuneDatesDue({...s,time:'00:05'},0,Date.parse('2026-12-22T14:56:00Z'))[0].day,'2026-12-23')})
 test('DST missing hour is skipped; repeated hour has a single stable daily slot',()=>{assert.throws(()=>fortune.fortuneDueAt('2026-03-08','02:30','America/New_York'));const t=fortune.fortuneDueAt('2026-11-01','01:30','America/New_York');assert.equal(fortune.localFortuneDate(t,'America/New_York').time,'01:30')})

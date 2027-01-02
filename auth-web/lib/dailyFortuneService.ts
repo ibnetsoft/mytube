@@ -28,8 +28,8 @@ export function nextFortuneSlot(settings:FortuneSettings,after:number,startDay?:
 const scheduleKey=(owner:string,revision:number,due:number)=>`air_fortune_schedule_v1:${String(Math.floor((due-600000)/60000)).padStart(12,'0')}:${fortuneHash(owner)}:${revision}`
 const queueKey=(owner:string,id:string)=>'air_fortune_queue_v1:'+fortuneHash([owner,id])
 export class FortuneMedia {
-    async create(owner:string,id:string,content:FortuneContent,settings:FortuneSettings,emphasis?:'sign'|'lead'):Promise<Files>{
-        const image=await renderFortuneImage(content,emphasis),video=await renderFortuneVideo(image.png,settings),info=shoppingMp4Info(video)
+    async create(owner:string,id:string,content:FortuneContent,settings:FortuneSettings,emphasis?:'sign'|'lead',weekly=false):Promise<Files>{
+        const image=await renderFortuneImage(content,emphasis,weekly),video=await renderFortuneVideo(image.png,settings,undefined,undefined,image.motion),info=shoppingMp4Info(video)
         if(info.width!==1080||info.height!==1920||Math.abs(info.duration_seconds-settings.duration)>.1)throw Error('운세 영상의 규격·길이가 다릅니다.')
         const upload=async(bytes:Buffer,name:string,mime:string):Promise<Asset>=>{
             const sha256=fortuneHash(bytes),stored=await uploadGcsBuffer({objectPath:`daily-fortune/${fortuneHash(owner)}/${id}/${sha256}.${name}`,data:bytes,contentType:mime})
@@ -134,7 +134,8 @@ export class DailyFortuneService {
                     emphasis=fortuneVariant(performance,signal)
                 }
                 const content=this.buildContent(v.day,owner,previous);await save({performance,emphasis,state:'generating',detail:'운세 본문·글자 조판·배경음 영상 제작 중'})
-                const files=await this.media.create(owner,id,content,v.settings,emphasis),current=await this.profile(owner)
+                const weekly=channel===directions.fortune.channel&&v.settings.channels.includes('youtube')
+                const files=await this.media.create(owner,id,content,v.settings,emphasis,weekly),current=await this.profile(owner)
                 if(current.revision!==v.profile_revision){await save({state:'cancelled',detail:'제작 중 설정이 바뀌어 새 파일은 게시하지 않았습니다.'});return{job:this.publicJob(v)}}
                 await save({content,files,state:v.kind==='preview'?'preview_ready':v.settings.channels.length?'waiting':'ready',detail:v.kind==='preview'?'이미지·배경음 영상 미리보기 저장 완료 · 외부 게시 없음':v.settings.channels.length?'이미지·영상 준비 완료 · 예약 시간 대기':'이미지·영상 준비 완료 · 게시 채널 선택 대기',attempts:0})
                 return{job:this.publicJob(v)}
