@@ -8,13 +8,13 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
   const [url, setUrl] = useState(''),
     [jobs, setJobs] = useState<Card[]>([]),
     [error, setError] = useState('')
-  const [connections, setConnections] = useState({ youtube: false, blogger: false })
+  const [connections, setConnections] = useState({ youtube: false })
   const [notice, setNotice] = useState('')
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const result = q.get('travel_oauth')
     if (!result) return
-    const provider = q.get('provider') === 'blogger' ? 'Blogger' : 'YouTube'
+    const provider = 'YouTube'
     const reasons: Record<string, string> = {
       connected: provider + ' API 연결을 확인했습니다.',
       expired: '연결 요청이 만료되었습니다. 다시 연결해 주세요.',
@@ -22,8 +22,6 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       cancelled: 'Google 연결을 취소했습니다.',
       scope: 'Google에서 필요한 게시 권한을 모두 승인해 주세요.',
       wrong_channel: '결심트래블 유튜브 채널을 선택하세요.',
-      wrong_blog: '결심트래블 블로그에 글을 쓸 수 있는 Google 계정을 선택하세요.',
-      blog_permission: '블로그를 확인하지 못했습니다. Blogger API 사용 설정과 글 작성 권한을 확인하세요.',
       channel_permission: '채널을 확인하지 못했습니다. YouTube Data API와 채널 권한을 확인하세요.',
     }
     setNotice(reasons[result] || 'Google 앱 설정과 게시 권한을 확인하세요.')
@@ -59,7 +57,7 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       const data = await api()
       if (n === last.current) {
         setJobs(data.items)
-        setConnections(data.connections || { youtube: false, blogger: false })
+        setConnections(data.connections || { youtube: false })
         setBlogId(data.blogId || '')
         setCanPublish(data.canPublish === true)
       }
@@ -77,7 +75,7 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
     }
   }, [refresh, active])
   async function act(body: {
-    provider?: 'youtube' | 'blogger'
+    provider?: 'youtube'
     action: string
     id: string
     file?: string
@@ -194,51 +192,44 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
       {canPublish && (
         <section className="space-y-3 rounded-xl border border-teal-400/25 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold">결심트래블 자동 게시 · Google API</h2>
+            <h2 className="font-bold">결심트래블 자동 게시</h2>
             <a className="text-sm text-teal-200 underline" href="/std?tab=settings&settings_tab=travel_google">
-              API 설정 및 연결 검사
+              YouTube API 설정 및 연결 검사
             </a>
           </div>
           <p className="text-sm text-slate-300">
-            유튜브는 결심트래블 채널을, Blogger는 해당 블로그의 작성자 계정을 선택하세요. 연결 후에는 브라우저를
-            닫아도 게시됩니다.
+            YouTube는 API로 전체 공개합니다. 블로그 글은 제작 PC에서 Chrome으로 게시합니다. PC와 Codex를 켜고
+            Chrome에서 결심트래블 Blogger 로그인을 유지하세요.
           </p>
           {notice && (
             <p role="status" className="text-sm text-teal-100">
               {notice}
             </p>
           )}
-          {(['youtube', 'blogger'] as const).map((provider) => {
-            const name = provider === 'youtube' ? 'YouTube' : 'Blogger'
-            return (
-              <div key={provider} className="flex flex-wrap items-center gap-3">
-                <span className="grow text-sm">
-                  {name} · {connections[provider] ? 'API 연결됨' : '최초 승인 필요'}
-                </span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void act({ action: 'connect', id: '', provider })}
-                  className="rounded-lg bg-teal-200 px-3 py-2 text-sm font-bold text-slate-950"
-                >
-                  {name} {connections[provider] ? '다시 연결' : 'API 연결'}
-                </button>
-                {connections[provider] && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={name + ' API 연결 해제'}
-                    onClick={() => void act({ action: 'disconnect', id: '', provider })}
-                    className="text-sm underline"
-                  >
-                    연결 해제
-                  </button>
-                )}
-              </div>
-            )
-          })}
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="grow text-sm">YouTube · {connections.youtube ? 'API 연결됨' : '최초 승인 필요'}</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void act({ action: 'connect', id: '', provider: 'youtube' })}
+              className="rounded-lg bg-teal-200 px-3 py-2 text-sm font-bold text-slate-950"
+            >
+              YouTube {connections.youtube ? '다시 연결' : 'API 연결'}
+            </button>
+            {connections.youtube && (
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="YouTube API 연결 해제"
+                onClick={() => void act({ action: 'disconnect', id: '', provider: 'youtube' })}
+                className="text-sm underline"
+              >
+                연결 해제
+              </button>
+            )}
+          </div>
           <p className="text-xs text-slate-400">
-            연결 해제는 에어스튜디오 여행롱폼의 API 사용을 중지합니다. 대기 중인 게시물은 재연결 후 이어집니다.
+            YouTube 연결을 해제하면 대기 중인 영상 업로드가 멈춥니다. 블로그 게시 설정은 아래에서 변경하세요.
           </p>
         </section>
       )}
@@ -250,7 +241,7 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
           <div className="mt-3 space-y-3 text-sm">
             <p>
               여행 코스와 촬영 팁, 숙소 정보에 유튜브 영상과 장면별 바로가기를 넣습니다. 유튜브의 전체 공개를
-              확인한 뒤 Blogger API로 게시합니다.
+              확인한 뒤 Chrome에서 약 10분마다 게시할 글이 있는지 확인합니다. Blogger API 키는 필요하지 않습니다.
             </p>
             <div className="flex flex-wrap items-center gap-4">
               <a className="underline" target="_blank" rel="noreferrer" href="https://gyulsimtravel.blogspot.com/">
@@ -330,16 +321,14 @@ export default function TravelLongformStudio({ headers }: { headers: Record<stri
                 <a className="underline" target="_blank" rel="noreferrer" href={j.blog.url}>
                   공개 완료 · 여행 글 보기
                 </a>
-              ) : !connections.blogger && ['waiting', 'ready', 'writing'].includes(j.blog.status) ? (
-                'Blogger API 연결 대기'
               ) : j.delivery && ['blocked', 'review'].includes(j.delivery.status) ? (
                 '유튜브 공개 확인 전까지 보류'
               ) : (
                 {
                   waiting: '유튜브 공개 후 여행 글 작성 예정',
                   writing: '여행 글 작성 중',
-                  ready: '여행 글 게시 대기',
-                  sending: '게시 확인 중',
+                  ready: 'Chrome 게시 대기 · Blogger 로그인 필요',
+                  sending: 'Chrome에서 게시 및 공개 확인 중',
                   review: '중복 방지를 위해 게시 결과 확인 필요',
                   blocked: '글 작성 또는 블로그 연결 확인 필요',
                   public: '공개 확인 중',

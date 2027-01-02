@@ -1,16 +1,17 @@
 'use client'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 
-type Provider = 'youtube' | 'blogger'
+type Provider = 'youtube'
 type Source = 'manual' | 'server' | 'none'
 type Settings = {
+  blogId?: string
   app: Source
   project: string
   redirect: string
   revision: string
   connections: Record<Provider, boolean>
 } & Record<Provider, Source>
-const names = { youtube: 'YouTube', blogger: 'Blogger', app: 'Google OAuth' }
+const names = { youtube: 'YouTube', app: 'Google OAuth' }
 const labels = { server: '서버 기본값', manual: '직접 입력', none: '미등록' }
 const btn =
   'min-h-10 rounded-lg bg-teal-200 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-teal-100 disabled:opacity-50'
@@ -67,7 +68,7 @@ export default function TravelGoogleSettings({ headers }: { headers: Record<stri
         return
       }
       if (action === 'googleSave') {
-        set(result)
+        set({ ...result, blogId: settings.blogId })
         form?.reset()
       }
       const text =
@@ -78,7 +79,7 @@ export default function TravelGoogleSettings({ headers }: { headers: Record<stri
           : args.mode === 'reset'
             ? '수동 설정을 해제했습니다.'
             : provider === 'app'
-              ? '앱을 저장했습니다. 각 서비스에서 계정 연결을 완료하세요.'
+              ? '앱을 저장했습니다. YouTube 계정 연결을 완료하세요.'
               : '결심트래블 조회에 성공해 키를 저장했습니다.'
       notify({ ok: true, text: names[provider] + ' · ' + text })
     } catch (e) {
@@ -95,7 +96,8 @@ export default function TravelGoogleSettings({ headers }: { headers: Record<stri
     for (const k of p === 'app' ? ['clientId', 'clientSecret'] : ['apiKey']) args[k] = String(values.get(k) || '')
     void run('googleSave', p, args, form)
   }
-  const locked = settings?.connections.youtube || settings?.connections.blogger
+  const p = 'youtube' as const
+  const locked = settings?.connections.youtube
   return (
     <section
       className="mx-auto grid max-w-4xl gap-4 text-slate-100"
@@ -106,7 +108,7 @@ export default function TravelGoogleSettings({ headers }: { headers: Record<stri
         <div>
           <h2 className="text-xl font-bold">결심트래블 자동 게시</h2>
           <p className="mt-1 text-sm text-slate-300">
-            영상과 글을 공개하려면 각 서비스에서 Google 계정을 연결하세요.
+            영상은 YouTube API로, 블로그 글은 제작 PC의 Chrome에서 게시합니다.
           </p>
         </div>
         <a className="text-sm font-semibold text-teal-200 underline" href="/std?tab=travel_longform">
@@ -130,82 +132,102 @@ export default function TravelGoogleSettings({ headers }: { headers: Record<stri
       {settings && (
         <>
           <div className="grid gap-4 md:grid-cols-2">
-            {(['youtube', 'blogger'] as const).map((p) => (
-              <article key={p} className="min-w-0 space-y-4 rounded-2xl border border-white/15 bg-[#14212d] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-lg font-bold">{names[p]}</h3>
-                  <span className={settings.connections[p] ? 'text-sm text-teal-200' : 'text-sm text-amber-200'}>
-                    {settings.connections[p] ? '게시 계정 연결됨' : '게시 권한 필요'}
-                  </span>
+            <article className="min-w-0 space-y-4 rounded-2xl border border-white/15 bg-[#14212d] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-bold">{names[p]}</h3>
+                <span className={settings.connections[p] ? 'text-sm text-teal-200' : 'text-sm text-amber-200'}>
+                  {settings.connections[p] ? '게시 계정 연결됨' : '게시 권한 필요'}
+                </span>
+              </div>
+              <p className="text-sm text-slate-300">결심트래블 채널에 영상 전체 공개</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className={btn}
+                  type="button"
+                  disabled={busy || settings.app === 'none'}
+                  onClick={() => void run('connect', p)}
+                >
+                  {names[p]} {settings.connections[p] ? '다시 연결' : 'API 연결'}
+                </button>
+                <button
+                  className={secondary}
+                  type="button"
+                  disabled={busy || !settings.connections[p]}
+                  onClick={() => void run('googleVerify', p, { kind: 'publish' })}
+                >
+                  게시 권한 검사
+                </button>
+              </div>
+              <div className="border-t border-white/15 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <strong>공개 조회 키 · 선택</strong>
+                  <span>{labels[settings[p]]}</span>
                 </div>
-                <p className="text-sm text-slate-300">
-                  {p === 'youtube' ? '결심트래블 채널에 영상 전체 공개' : 'gyulsimtravel.blogspot.com에 글 게시'}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    className={btn}
-                    type="button"
-                    disabled={busy || settings.app === 'none'}
-                    onClick={() => void run('connect', p)}
-                  >
-                    {names[p]} {settings.connections[p] ? '다시 연결' : 'API 연결'}
-                  </button>
-                  <button
-                    className={secondary}
-                    type="button"
-                    disabled={busy || !settings.connections[p]}
-                    onClick={() => void run('googleVerify', p, { kind: 'publish' })}
-                  >
-                    게시 권한 검사
-                  </button>
-                </div>
-                <div className="border-t border-white/15 pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <strong>공개 조회 키 · 선택</strong>
-                    <span>{labels[settings[p]]}</span>
-                  </div>
-                  <form className="mt-3 grid gap-2" autoComplete="off" onSubmit={(e) => submit(e, p)}>
-                    <input
-                      type="password"
-                      name="apiKey"
-                      autoComplete="new-password"
-                      className={field}
-                      maxLength={96}
-                      required
-                      aria-label={names[p] + ' API 키'}
-                      placeholder="새 API 키 입력"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button className={secondary} disabled={busy}>
-                        검사 후 저장
-                      </button>
+                <form className="mt-3 grid gap-2" autoComplete="off" onSubmit={(e) => submit(e, p)}>
+                  <input
+                    type="password"
+                    name="apiKey"
+                    autoComplete="new-password"
+                    className={field}
+                    maxLength={96}
+                    required
+                    aria-label={names[p] + ' API 키'}
+                    placeholder="새 API 키 입력"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button className={secondary} disabled={busy}>
+                      검사 후 저장
+                    </button>
+                    <button
+                      type="button"
+                      className={secondary}
+                      disabled={busy || settings[p] === 'none'}
+                      onClick={() => void run('googleVerify', p, { kind: 'public' })}
+                    >
+                      현재 키 검사
+                    </button>
+                    {settings[p] === 'manual' && (
                       <button
                         type="button"
-                        className={secondary}
-                        disabled={busy || settings[p] === 'none'}
-                        onClick={() => void run('googleVerify', p, { kind: 'public' })}
+                        disabled={busy}
+                        className="text-sm underline"
+                        onClick={() => void run('googleSave', p, { mode: 'reset' })}
                       >
-                        현재 키 검사
+                        수동 키 해제
                       </button>
-                      {settings[p] === 'manual' && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className="text-sm underline"
-                          onClick={() => void run('googleSave', p, { mode: 'reset' })}
-                        >
-                          수동 키 해제
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                </div>
-              </article>
-            ))}
+                    )}
+                  </div>
+                </form>
+              </div>
+            </article>
+            <article className="min-w-0 space-y-4 rounded-2xl border border-white/15 bg-[#14212d] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-bold">Blogger</h3>
+                <span className="text-sm text-teal-200">
+                  Chrome 자동 게시 · {settings.blogId ? '켜짐' : '꺼짐'}
+                </span>
+              </div>
+              <p className="break-all text-sm text-slate-300">gyulsimtravel.blogspot.com</p>
+              <a
+                className={secondary + ' inline-flex items-center'}
+                href="https://www.blogger.com/blog/posts/8987526875352567547"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Blogger 글 관리 열기
+              </a>
+              <div className="space-y-2 border-t border-white/15 pt-4 text-sm leading-6 text-slate-300">
+                <p>블로그 API 키 없이 YouTube 전체 공개 후 여행 글과 영상을 함께 올립니다.</p>
+                <p>
+                  제작 PC에서 Codex를 실행하고 Chrome에 결심트래블 작성자 계정으로 로그인해 두세요. 자동 게시
+                  설정은 여행롱폼에서 변경할 수 있습니다.
+                </p>
+              </div>
+            </article>
           </div>
           <p className="text-sm leading-6 text-slate-300">
-            API 키는 공개 채널과 블로그 조회에만 사용합니다. 게시 권한 검사는 영상이나 글을 올리지 않습니다. 계정을
-            연결하면 공개 대기 중인 작업이 이어집니다.
+            API 키는 공개 채널 조회에만 사용합니다. 게시 권한 검사는 영상이나 글을 올리지 않습니다. 계정을 연결하면
+            공개 대기 중인 작업이 이어집니다.
           </p>
           <details className="min-w-0 rounded-2xl border border-white/15 bg-slate-900/60 p-5">
             <summary className="cursor-pointer font-semibold">
@@ -230,7 +252,7 @@ export default function TravelGoogleSettings({ headers }: { headers: Record<stri
               <p>승인된 리디렉션 URI</p>
               <code className="break-all rounded-lg bg-black/30 p-3">{settings.redirect}</code>
               {locked ? (
-                <p>다른 앱으로 변경하려면 여행롱폼에서 기존 게시 계정 연결을 먼저 해제하세요.</p>
+                <p>다른 앱으로 변경하려면 여행롱폼에서 YouTube 연결을 먼저 해제하세요.</p>
               ) : (
                 <form autoComplete="off" className="grid gap-3" onSubmit={(e) => submit(e, 'app')}>
                   <label>

@@ -40,24 +40,20 @@ function fixture(t) {
   }
   const queue = new TripQueue(store)
   queue.rows = async (p) => [...rows.values()].filter((r) => r.key.startsWith(p))
-  const io = { channel: cid, role: 'AUTHOR', created: 0, uploads: 0, privacy: 'public' }
+  const io = { channel: cid, uploads: 0, privacy: 'public' }
   const vid = 'demo1234567',
     pid = '12345678901',
     url = origin + '/2026/12/travel.html'
   const json = (data) => Response.json(data)
-  let post
   const fetcher = async (u, init = {}) => {
     if (u.includes('oauth2.googleapis.com/token'))
       return json({
         access_token: 'test-access',
         refresh_token: 'test-refresh',
-        scope:
-          'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/blogger',
+        scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly',
       })
     assert.equal(init.headers.Authorization, 'Bearer test-access')
     if (u.includes('/channels?')) return json({ items: [{ id: io.channel }] })
-    if (u.includes('/users/self/blogs/'))
-      return json({ blog: { id: bid, url: origin + '/' }, blog_user_info: { role: io.role, blogId: bid } })
     if (u.includes('/upload/youtube') && init.method === 'POST') {
       io.uploads++
       io.video = JSON.parse(init.body)
@@ -80,15 +76,6 @@ function fixture(t) {
           },
         ],
       })
-    if (u.includes('/posts?isDraft=false')) {
-      io.created++
-      const b = JSON.parse(init.body)
-      post = { id: pid, blog: b.blog, title: b.title, url, content: b.content, status: 'LIVE' }
-      if (io.drop) throw Error('post response lost')
-      return json(post)
-    }
-    if (u.endsWith('/posts/' + pid + '?view=READER')) return json(post)
-    if (u.includes('/posts?view=AUTHOR')) return json({ items: post ? [post] : [] })
     throw Error('Unexpected URL')
   }
   const google = new TravelGoogle(store, fetcher, async () => ({ client_id: 'test', client_secret: 'mock' }))
@@ -112,20 +99,19 @@ function fixture(t) {
   }
   return { io, queue, store, google, grant, rows, fetcher, vid, pid, url, request }
 }
-test('separate single-use grants reject other owner, wrong channel and read-only blog', async (t) => {
+test('single-use grants reject other owner, wrong channel and Blogger API requests', async (t) => {
   const { google, grant, io, request } = fixture(t)
   await assert.rejects(google.begin(request, 'youtube', 'guest', 'profile'))
   io.channel = 'wrong'
   assert.equal(await grant('youtube'), 'wrong_channel')
-  io.role = 'READER'
-  assert.equal(await grant('blogger'), 'wrong_blog')
-  assert.deepEqual(await google.status(), { youtube: false, blogger: false })
+  await assert.rejects(grant('blogger'))
+  assert.deepEqual(await google.status(), { youtube: false })
   io.channel = cid
   assert.equal(await grant('youtube'), 'connected')
   await google.clear('youtube')
   await assert.rejects(google.access('youtube'))
 })
-for (const mode of ['normal', 'lost-response', 'private'])
+for (const mode of ['normal', 'lost-response', 'private', 'disabled', 'pilot'])
   test('travel API queue ' + mode, async (t) => {
     const { google, queue: q, store, io, grant, rows, fetcher, url, vid, pid } = fixture(t)
     const { TravelApi } = require('../../scripts/travel_longform_api.cjs')
@@ -207,26 +193,59 @@ for (const mode of ['normal', 'lost-response', 'private'])
     assert.equal(io.uploads, 0)
     assert.equal(await grant('youtube'), 'connected')
     io.privacy = mode === 'private' ? 'private' : 'public'
-    io.drop = mode === 'lost-response'
+    const { browserStep } = require('../../scripts/travel_longform_browser.cjs')
+    const next = () => browserStep(pub, 'next')
+    const step = (action, ...args) => browserStep(pub, action, id, vid, bid, ...args)
+    assert.equal((await next()).action, 'idle')
     await run()
     assert.equal(io.uploads, 1)
     assert.equal(io.video.status.privacyStatus, 'public')
     assert.equal(io.video.status.containsSyntheticMedia, true)
     assert.equal(io.video.snippet.categoryId, '19')
     assert.equal(card().delivery.videoId, vid)
-    assert.equal(io.created, 0)
+    assert.equal((await google.status()).youtube, true)
     await run()
     if (mode === 'private') {
       assert.equal(card().delivery.status, 'review')
-      assert.equal(io.created, 0)
+      assert.equal((await next()).action, 'idle')
       return
     }
     assert.equal(card().delivery.status, 'public')
-    assert.equal(io.created, 0)
-    assert.equal(await grant('blogger'), 'connected')
+    assert.equal((await google.status()).youtube, true)
+    assert.equal(card().blog.status, 'ready')
+    if (mode === 'pilot') {
+      card().delivery.videoId = 'rwbhOkGBMfk'
+      assert.equal((await next()).action, 'idle')
+      assert.equal(card().blog.status, 'public')
+      return
+    }
+    assert.equal((await next()).action, 'check-blog')
+    await assert.rejects(browserStep(pub, 'begin', id, vid, '11111'))
+    await assert.rejects(browserStep(pub, 'begin', id, 'wrongvideo0', bid))
+    const draft = await step('begin')
+    assert.equal(draft.action, 'write-once')
+    assert.equal(draft.html, html)
+    await assert.rejects(step('begin'))
+    assert.equal((await next()).action, 'idle')
     await run()
-    await run()
-    assert.equal(io.created, 1)
+    await step('record', pid)
+    await assert.rejects(step('confirm', '12345678'))
+    if (mode === 'disabled') {
+      await q.connectBlog('owner', 'profile', false, bid)
+      await assert.rejects(step('confirm', pid))
+      return
+    }
+    assert.equal((await step('confirm', pid)).action, 'publish-once')
+    await assert.rejects(step('confirm', pid))
+    if (mode === 'lost-response') {
+      rows.get(finishedTravel + id).updated_at = new Date(Date.now() - 31 * 60000).toISOString()
+      await run()
+      assert.equal((await next()).action, 'blog-verify-only')
+      await assert.rejects(step('begin'))
+    }
+    await assert.rejects(step('published', pid, 'https://example.com/2026/12/blog-post.html'))
+    await step('published', pid, url)
+    assert.equal((await next()).action, 'idle')
     assert.equal(io.uploads, 1)
     assert.equal(card().blog.url, url)
     assert.equal(card().blog.status, 'public')
@@ -258,16 +277,15 @@ test('manual public keys stay server-side, validated before replacement and sepa
   assert.equal(JSON.stringify(state).includes(key), false)
   await assert.rejects(update('blogger', '', key), /설정이 변경/)
   await assert.rejects(update('youtube', state.revision, key.replace('A'.repeat(35), 'B'.repeat(35))), /거부/)
-  const both = await update('blogger', state.revision, key)
-  assert.equal(both.blogger, 'manual')
-  assert.equal(both.app, 'none')
+  await assert.rejects(update('blogger', state.revision, key))
+  assert.equal(state.bloggerMode, 'chrome')
+  assert.equal(state.app, 'none')
   await google.verify('youtube', 'public')
-  await google.verify('blogger', 'public')
   await assert.rejects(google.verify('youtube', 'publish'))
-  assert.deepEqual(both.connections, { youtube: false, blogger: false })
-  const reset = await google.configure({ provider: 'youtube', mode: 'reset', revision: both.revision })
+  assert.deepEqual(state.connections, { youtube: false })
+  const reset = await google.configure({ provider: 'youtube', mode: 'reset', revision: state.revision })
   assert.notEqual(reset.youtube, 'manual')
-  assert.equal(reset.blogger, 'manual')
+  assert.equal(reset.bloggerMode, 'chrome')
 })
 test('manual OAuth credentials take effect during consent and refresh, cannot override connected app', async (t) => {
   const { google, request, grant } = fixture(t)

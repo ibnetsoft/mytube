@@ -32,6 +32,8 @@ export function canPublishTravel(owner: string, profileId: string) {
   )
 }
 export type TravelBlog = {
+  browser?: boolean
+  confirmed?: boolean
   blogId: string
   status: 'waiting' | 'writing' | 'ready' | 'sending' | 'review' | 'public' | 'blocked'
   url?: string

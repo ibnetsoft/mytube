@@ -13,28 +13,19 @@
 
 auth-web 의존성 설치와 FFmpeg, Python 3.13의 requests, beautifulsoup4, av, numpy, scipy, opencv-python, pillow가 필요하다. 기본 NVENC 사용, CPU 전용은 TRAVEL_CPU=1 설정. 기존 프로젝트와 같은 Supabase 서비스 및 채널 암호화 설정, GCS, 유료 Gemini 검색 설정, ElevenLabs 설정을 사용한다.
 
-웹은 연결된 main 배포를 따른다. 별도 Windows 제작 워커는 scripts/start_travel_longform_worker.ps1 -ConfigPath <운영용 auth-web/.env.local 경로>로 시작한다. 실행 중인 워커가 있으면 중복 시작하지 않는다. 재부팅 후에는 이 워커도 다시 실행해야 한다. 게시에는 Chrome 로그인이나 Codex 자동화가 필요 없다. 작업 경로 기본값은 G:/AIRStudio/WorkData/Productions/TravelLongform 이다. 작업 중인 원본이나 설정을 삭제하지 않는다.
+웹은 연결된 main 배포를 따른다. 별도 Windows 제작 워커는 scripts/start_travel_longform_worker.ps1 -ConfigPath <운영용 auth-web/.env.local 경로>로 시작한다. 실행 중인 워커가 있으면 중복 시작하지 않는다. 재부팅 후에는 이 워커도 다시 실행해야 한다. 영상은 API로 전송한다. 블로그에는 이 PC의 Codex 자동화와 로그인된 Chrome이 필요하다. 작업 경로 기본값은 G:/AIRStudio/WorkData/Productions/TravelLongform 이다. 작업 중인 원본이나 설정을 삭제하지 않는다.
 
-## Google API 연결
+## YouTube와 Blogger 연결
 
-[채널 관리 → 여행롱폼 API](https://studio.airing.work/std?tab=settings&settings_tab=travel_google)에서 계정 연결 상태와 조회 키를 확인한다. 결심트래블 소유자 계정만 설정을 조회하거나 수정할 수 있다. 여행롱폼 제작 화면의 ‘API 설정 및 연결 검사’에서도 같은 설정을 연다.
+[채널 관리 → 여행롱폼 API](https://studio.airing.work/std?tab=settings&settings_tab=travel_google) 또는 [여행롱폼](https://studio.airing.work/std?tab=travel_longform)에서 결심트래블 소유자 계정으로 설정한다. 다른 계정이나 대리 로그인으로 게시 권한을 부여할 수 없다.
 
-- 공개 조회 키는 선택 사항이다. 운영 서버의 YOUTUBE_API_KEY 및 BLOGGER_API_KEY보다 수동 키가 우선한다. 수동 입력 후 대상 채널 또는 블로그 조회에 성공해야 저장된다. 수동 키를 해제하면 서버 기본값으로 돌아간다. 이 키로 동영상이나 글을 게시할 수 없다.
-- Google OAuth 앱을 별도로 지정하려면 웹 애플리케이션의 클라이언트 ID와 보안 비밀번호를 함께 입력한다. 여행롱폼의 두 게시 연결이 해제된 경우에만 교체할 수 있다. 저장 시 형식을 검사하고 계정 연결 시 Google에서 인증을 확인한다. 수동 설정은 여행롱폼 전용 암호화 레코드로 저장하며 저장된 비밀값을 브라우저로 반환하지 않는다.
-- 현재 키 검사는 공개 정보만 읽는다. 게시 권한 검사는 Google 인증을 갱신하고 대상 채널 또는 글 작성 권한을 확인한다. 두 검사 모두 영상과 글을 새로 올리지 않는다.
-
-여행롱폼 전용 Google 앱 연결은 기본적으로 기존 운영 앱의 클라이언트 ID와 시크릿, 등록된 /api/admin/google-drive/oauth/callback 경로를 사용한다. 기존 Drive 권한, 다른 채널과 정기 시리즈의 토큰은 사용하지 않는다. 운영 앱 프로젝트에서 YouTube Data API v3와 Blogger API v3를 사용할 수 있어야 한다.
-
-1. 연결된 본인 계정으로 [여행롱폼](https://studio.airing.work/std?tab=travel_longform)을 연다.
-2. YouTube API 연결에서 결심트래블 채널을 선택해 업로드와 읽기 권한을 승인한다. 채널 ID UCbdwwit92CBfyTwR40Wv65A 하나만 허용한다.
-3. Blogger API 연결에서 결심트래블 블로그의 관리자 또는 작성자 계정을 선택한다. 블로그 ID 8987526875352567547과 gyulsimtravel.blogspot.com 주소를 확인한다.
-4. 두 항목의 API 연결됨 표시를 확인한다. 동영상만 게시하려면 블로그 체크를 해제한다. 유튜브 공개를 끄면 파일만 저장한다. API 권한을 연결하면 이전에 공개를 선택하고 대기하던 요청도 이어서 진행한다.
-
-여행용 OAuth는 PKCE, 브라우저별 HttpOnly 쿠키와 10분짜리 일회성 요청을 사용한다. 저장소에는 계정별 암호화된 갱신 토큰을 저장한다. 연결 해제는 여행롱폼에 저장한 권한을 지우며 Google 계정의 다른 앱 연결은 유지한다.
+- YouTube API 연결에서 채널 UCbdwwit92CBfyTwR40Wv65A를 선택해 읽기와 업로드 권한을 승인한다. 공개 조회 키는 선택 사항이며 수동 키가 YOUTUBE_API_KEY에 우선한다. 키 검사는 공개 정보만 읽고 게시 권한 검사는 인증과 대상 채널을 확인한다.
+- 기본 앱 또는 여행롱폼 전용 웹 클라이언트 ID와 보안 비밀번호를 사용한다. 앱 교체는 YouTube 연결 해제 후 가능하다. 기존 /api/admin/google-drive/oauth/callback 경로, PKCE와 10분짜리 일회성 요청을 사용한다. 갱신 토큰과 수동 설정은 암호화하고 브라우저로 반환하지 않는다.
+- Chrome에서 [결심트래블 글 관리](https://www.blogger.com/blog/posts/8987526875352567547)에 작성 권한이 있는 계정으로 로그인해 둔다. 여행롱폼에서 블로그 자동 게시와 해당 제작 건의 블로그 체크가 모두 필요하다. 체크를 해제하면 동영상만 게시한다. 유튜브 공개를 끄면 파일만 저장한다. 블로그에는 API 키와 OAuth를 사용하지 않는다.
 
 ## 자동 공개
 
-- 제작 워커가 최종 재생과 저장 검사를 마치면 scripts/travel_longform_api.cjs가 즉시 게시를 시작한다. 20초마다 대기·중단된 작업을 확인하고 다시 실행한다. 매번 실제 채널과 블로그 작성 권한을 확인한다. PC가 꺼져 있으면 제작과 게시가 대기한다.
-- YouTube Data API로 한국어 여행 동영상과 출처 및 챕터를 전체 공개로 보낸다. 아동용 아님과 변경·합성 콘텐츠를 지정한다. 8MiB 단위로 전송하고 기존 업로드 세션과 처리 상태를 복원한다. 접수된 영상 ID의 채널, 처리 완료와 전체 공개를 확인해야 다음 단계로 넘어간다. 공개 범위가 다르거나 결과가 불확실하면 새 영상으로 전송하지 않는다.
-- scripts/travel_longform_article.cjs는 최종 대본, 경유지 정보와 음성 시점을 바탕으로 글과 촬영 팁을 만든다. 숙소 상호와 상품 링크는 제외한다. 유튜브 플레이어, 장면별 링크와 여행 정보 고지를 포함한다. Blogger API에서 기존 게시물을 확인한 뒤 같은 영상에 한 번만 생성 요청을 보낸다. 글 ID, 공개 주소, 영상과 실제 공개 페이지를 재확인한다. 전송 응답이 끊기면 재게시하지 않고 기존 결과만 조회한다.
-- 유튜브와 블로그 게시 상태는 별개이며 다운로드는 유지된다. 구버전의 Chrome 업로드 자동화나 수동 브리지는 사용하지 않는다. 기존 [제주 영상](https://youtu.be/rwbhOkGBMfk)과 [여행 글](https://gyulsimtravel.blogspot.com/2026/12/blog-post.html)은 재게시하지 않는다.
+- 워커는 제작 완료 즉시 YouTube API 전송을 시작하고 20초 간격으로 중단된 작업을 확인한다. 영상은 한국어 여행, 전체 공개, 아동용 아님과 합성 콘텐츠를 지정하고 8MiB 단위로 이어서 보낸다. 확인한 영상의 채널과 처리 완료 및 실제 전체 공개가 일치해야 한다.
+- scripts/travel_longform_article.cjs에서 여행 글과 영상 삽입 HTML을 만들면 Chrome 게시 대기로 바뀐다. 이 PC의 Codex 예약이 약 10분마다 scripts/travel_longform_browser.cjs next로 대기 중인 글 한 건을 확인한다. 대기 글이 없으면 브라우저를 열지 않는다. 로그인이나 권한 확인이 안 되면 새 글을 만들지 않는다.
+- Chrome에서 블로그 번호, 공개 도메인, 제목과 동영상 중복 여부를 확인한다. begin에서 영상별로 한 번만 글 작성을 허용한다. record로 초안 ID를 기록하고 confirm에서 설정과 글 ID를 다시 검사한다. publish-once 결과에만 게시 버튼을 한 번 누른다. published는 공개 페이지에서 대상 블로그, 글 ID 및 YouTube 플레이어를 검증한다. 30분 이상 중단된 건은 기존 게시 결과만 확인한다. 불명확한 결과는 hold로 보류하고 다시 작성하지 않는다.
+- 블로그 게시에는 PC와 Codex가 실행 중이어야 한다. 별도의 네이버 여행 예약과 작업을 공유하지 않는다. 기존 [제주 영상](https://youtu.be/rwbhOkGBMfk)과 [여행 글](https://gyulsimtravel.blogspot.com/2026/12/blog-post.html)은 다시 게시하지 않는다.

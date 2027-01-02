@@ -1,4 +1,4 @@
-# Read-only health check. All delivery is handled by travel_longform_worker.cjs.
+# Read-only health check. YouTube is handled by the worker and Blogger by the Chrome schedule.
 param(
     [ValidateSet('status')]
     [string]$Action='status',

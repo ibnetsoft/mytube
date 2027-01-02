@@ -3,21 +3,14 @@ import { socialGoogleApp } from './socialGoogleApp'
 import { socialOrigin, socialRequest, SOCIAL_SCOPES, SocialRemoteError } from './socialPublishingOAuth'
 import { SocialError } from './socialPublishing'
 import { socialHash } from './socialPublishingStore'
-import {
-  TripStore,
-  travelOwner,
-  travelChannel,
-  travelBlogId,
-  travelBlogOrigin,
-  canPublishTravel,
-} from './travelLongform'
+import { TripStore, travelOwner, travelChannel, canPublishTravel } from './travelLongform'
 
-type Platform = 'youtube' | 'blogger'
-const targets = { youtube: travelChannel, blogger: travelBlogId }
-const scopes = { youtube: SOCIAL_SCOPES.youtube, blogger: ['https://www.googleapis.com/auth/blogger'] }
+type Platform = 'youtube'
+const targets = { youtube: travelChannel }
+const scopes = { youtube: SOCIAL_SCOPES.youtube }
 const base = 'air_trip_v1:oauth:' + travelOwner + ':'
 const configKey = base + 'settings'
-type Config = { app?: { client_id: string; client_secret: string }; youtube?: string; blogger?: string }
+type Config = { app?: { client_id: string; client_secret: string }; youtube?: string }
 const callback = '/api/admin/google-drive/oauth/callback'
 const tokenUrl = 'https://oauth2.googleapis.com/token'
 const nonce = () => randomBytes(32).toString('base64url')
@@ -34,7 +27,7 @@ const protect = (ok: unknown, code: string) => {
   if (!ok) throw new SocialRemoteError(code)
 }
 export function travelPlatform(p: unknown): Platform {
-  if (p === 'youtube' || p === 'blogger') return p
+  if (p === 'youtube') return p
   throw new SocialError('연결할 API를 확인하세요.')
 }
 export function travelAccount(owner: string, profileId: string) {
@@ -56,7 +49,7 @@ export class TravelGoogle {
     return app
   }
   private key(data: Config, p: Platform) {
-    return data[p] || (p === 'youtube' ? process.env.YOUTUBE_API_KEY : process.env.BLOGGER_API_KEY)?.trim() || ''
+    return data[p] || process.env.YOUTUBE_API_KEY?.trim() || ''
   }
   async settings() {
     const { row, data } = await this.config()
@@ -67,7 +60,7 @@ export class TravelGoogle {
       app: data.app ? 'manual' : app ? 'server' : 'none',
       project: app?.client_id.match(/^\d+(?=-)/)?.[0] || '',
       youtube: source('youtube'),
-      blogger: source('blogger'),
+      bloggerMode: 'chrome',
       connections: await this.status(),
       redirect: socialOrigin() + callback,
     }
@@ -75,18 +68,11 @@ export class TravelGoogle {
   private async checkKey(p: Platform, value: string) {
     if (!value) throw new SocialError('저장된 조회 키가 없습니다.')
     const url =
-      p === 'youtube'
-        ? 'https://www.googleapis.com/youtube/v3/channels?part=snippet&fields=items(id,snippet/title)&id=' +
-          travelChannel
-        : 'https://www.googleapis.com/blogger/v3/blogs/' + travelBlogId + '?fields=id,name,url'
+      'https://www.googleapis.com/youtube/v3/channels?part=snippet&fields=items(id,snippet/title)&id=' +
+      travelChannel
     try {
       const data = await socialRequest(url, { headers: { 'X-Goog-Api-Key': value } }, this.fetcher)
-      if (
-        p === 'youtube'
-          ? data.items?.[0]?.id === travelChannel
-          : data.id === travelBlogId && new URL(data.url).hostname === new URL(travelBlogOrigin).hostname
-      )
-        return
+      if (data.items?.[0]?.id === travelChannel) return
     } catch (e) {
       if (e instanceof SocialRemoteError && e.code === 'provider_403')
         throw new SocialError('Google에서 조회를 거부했습니다. API 사용 설정과 키 제한을 확인하세요.')
@@ -101,8 +87,8 @@ export class TravelGoogle {
     const reset = body.mode === 'reset'
     if (!reset && body.mode !== 'save') throw new SocialError('설정 동작을 확인하세요.')
     if (body.provider === 'app') {
-      if ((await this.status()).youtube || (await this.status()).blogger)
-        throw new SocialError('게시 권한이 연결되어 있습니다. 앱 교체 전 두 연결을 해제하세요.', 409)
+      if ((await this.status()).youtube)
+        throw new SocialError('게시 권한이 연결되어 있습니다. 앱 교체 전 YouTube 연결을 해제하세요.', 409)
       if (reset) {
         if (!(await this.managed())) throw new SocialError('기본 Google 앱이 없습니다.')
         delete next.app
@@ -147,7 +133,7 @@ export class TravelGoogle {
       const data = row && this.store.unpack(row)
       return !!(data?.target === targets[p] && data?.refresh && !data?.invalid)
     }
-    return { youtube: await state('youtube'), blogger: await state('blogger') }
+    return { youtube: await state('youtube') }
   }
   async clear(p: Platform) {
     const r = await this.store.get(base + p)
@@ -155,6 +141,7 @@ export class TravelGoogle {
   }
   async begin(req: Request, p: Platform, owner: string, profileId: string) {
     travelAccount(owner, profileId)
+    travelPlatform(p)
     const app = await this.app(),
       origin = socialOrigin(req)
     const verifier = nonce(),
@@ -202,29 +189,12 @@ export class TravelGoogle {
         this.fetcher,
       )
       protect(data.items?.length === 1 && data.items[0]?.id === travelChannel, 'wrong_channel')
-    } else {
-      const data = await socialRequest(
-        'https://www.googleapis.com/blogger/v3/users/self/blogs/' + travelBlogId,
-        { headers },
-        this.fetcher,
-      )
-      const blog = data.blog,
-        info = data.blog_user_info || data.blogUserInfo
-      protect(
-        blog?.id === travelBlogId &&
-          new URL(blog.url).hostname === new URL(travelBlogOrigin).hostname &&
-          info?.blogId === travelBlogId &&
-          ['ADMIN', 'AUTHOR'].includes(info.role),
-        'wrong_blog',
-      )
     }
   }
   async finish(req: Request) {
     const u = new URL(req.url),
       origin = socialOrigin(req)
-    const match = /(?:^|;\s*)air_trip_oauth=(youtube|blogger)\.([\w-]{43})(?:;|$)/.exec(
-      req.headers.get('cookie') || '',
-    )
+    const match = /(?:^|;\s*)air_trip_oauth=(youtube)\.([\w-]{43})(?:;|$)/.exec(req.headers.get('cookie') || '')
     const p = match?.[1] as Platform | undefined
     let result = 'expired'
     try {
@@ -269,7 +239,7 @@ export class TravelGoogle {
         !scopes[p].every((s) => String(token.scope).split(/\s+/).includes(s))
       )
         throw Error()
-      result = p === 'blogger' ? 'blog_permission' : 'channel_permission'
+      result = 'channel_permission'
       await this.identity(p, token.access_token)
       result = 'changed'
       const key = base + p,
@@ -284,7 +254,7 @@ export class TravelGoogle {
       if (!(old ? await this.store.cas(old, grant) : await this.store.insert(key, grant))) throw Error()
       result = 'connected'
     } catch (e) {
-      if (e instanceof SocialRemoteError && ['wrong_channel', 'wrong_blog'].includes(e.code)) result = e.code
+      if (e instanceof SocialRemoteError && e.code === 'wrong_channel') result = e.code
     }
     const dest = new URL('/std?tab=travel_longform', origin)
     dest.searchParams.set('travel_oauth', result)
@@ -300,6 +270,7 @@ export class TravelGoogle {
     })
   }
   async access(p: Platform, markInvalid = true) {
+    travelPlatform(p)
     const key = base + p,
       row = await this.store.get(key),
       grant = row && this.store.unpack(row)
@@ -329,7 +300,6 @@ export class TravelGoogle {
           'provider_401',
           'provider_403',
           'wrong_channel',
-          'wrong_blog',
           'travel_client',
         ].includes(e.code)
       ) {

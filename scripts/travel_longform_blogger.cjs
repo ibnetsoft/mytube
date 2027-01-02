@@ -79,7 +79,13 @@ async function blogger(pub, job, action = 'blog-next', observedId, observedVideo
     }
     if (j.blog.status === 'sending') {
       if (Date.now() - Date.parse(row.updated_at) < 30 * 60000) return
-      return { ...common, action: 'blog-verify-only', title: j.blog.draft.title, postId: j.blog.postId }
+      return {
+        ...common,
+        action: 'blog-verify-only',
+        title: j.blog.draft.title,
+        postId: j.blog.postId,
+        admin: 'https://www.blogger.com/blog/posts/' + travelBlogId,
+      }
     }
     if (!(await connected())) {
       await save({ status: 'blocked' })
@@ -130,7 +136,7 @@ async function blogger(pub, job, action = 'blog-next', observedId, observedVideo
     verify(j.blog.status === 'ready' && (await connected()) && (await store.get(pendingTravel + j.id)))
     // The immutable claim prevents parallel workers creating two posts.
     verify(await store.insert(receipt, { id: j.id }))
-    await save({ status: 'sending' })
+    await save({ status: 'sending', browser: true })
     return { ...common, action: 'write-once', ...j.blog.draft }
   }
   verify(
@@ -138,6 +144,19 @@ async function blogger(pub, job, action = 'blog-next', observedId, observedVideo
       postPattern.test(postId) &&
       store.unpack(await store.get(receipt)).id === j.id,
   )
+  if (action === 'blog-confirm') {
+    // A single publish click, only for the recorded draft, while the owner still opts in.
+    verify(
+      j.blog.status === 'sending' &&
+        j.blog.browser &&
+        !j.blog.confirmed &&
+        j.blog.postId === postId &&
+        (await connected()) &&
+        (await store.get(pendingTravel + j.id)),
+    )
+    await save({ confirmed: true })
+    return { ...common, postId, action: 'publish-once' }
+  }
   if (action === 'blog-record') {
     verify(!j.blog.postId || j.blog.postId === postId)
     await save({ postId })

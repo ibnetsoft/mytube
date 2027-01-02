@@ -6,11 +6,9 @@ const { lib } = require('./travel_longform_content.cjs')
 const { brief, TravelPublisher } = require('./travel_longform_publish.cjs')
 const { TravelGoogle } = lib('travelGoogle')
 const { SocialTransport } = lib('socialPublishingTransport')
-const { socialRequest, SocialRemoteError } = lib('socialPublishingOAuth')
+const { SocialRemoteError } = lib('socialPublishingOAuth')
 const { socialHash } = lib('socialPublishingStore')
-const { travelOwner, travelChannel, travelBlogId, travelBlogSetting, pendingTravel, deliveredTravel } =
-  lib('travelLongform')
-const posts = 'https://www.googleapis.com/blogger/v3/blogs/' + travelBlogId + '/posts'
+const { travelOwner, travelChannel, travelBlogId, pendingTravel, deliveredTravel } = lib('travelLongform')
 const journalPrefix = 'air_trip_v1:transfer:' + travelOwner + ':'
 const guard = (ok) => {
   if (!ok) throw Error('Travel transfer changed')
@@ -38,6 +36,8 @@ class TravelApi {
     const { pub, google } = this,
       store = pub.store
     let { j } = await pub.load(id)
+    // Once ready, only the browser can claim or verify this post.
+    if (j.delivery.status === 'public' && ['ready', 'sending'].includes(j.blog?.status)) return
     const key = journalPrefix + id
     let row = await store.get(key)
     let state = row ? store.unpack(row) : { sha: j.delivery.sha, remote: {} }
@@ -63,7 +63,7 @@ class TravelApi {
     await save({ next: 0 })
     let phase = j.delivery.status === 'public' ? 'blogger' : 'youtube'
     const checkGrant = async (auth) => {
-      if (!(await google.current(phase, auth.revision))) throw new SocialRemoteError('travel_auth')
+      if (!(await google.current('youtube', auth.revision))) throw new SocialRemoteError('travel_auth')
       guard(await store.get(pendingTravel + id))
     }
     try {
@@ -141,81 +141,8 @@ class TravelApi {
         return
       }
       guard(j.blog.blogId === travelBlogId && j.delivery.status === 'public')
-      const video = j.delivery.videoId
-      const blog = (a, postId, url) => cmd('blog-' + a, video, travelBlogId, postId, url)
-      const connected = async () => {
-        const r = await store.get(travelBlogSetting)
-        return r && store.unpack(r).blogId === travelBlogId
-      }
-      if (!(await connected()) && j.blog.status !== 'sending') {
-        await blog('next')
-        return await pause()
-      }
-      const auth = await google.access('blogger')
-      guard(auth.id === travelBlogId)
-      const api = (suffix, body) =>
-        socialRequest(
-          posts + suffix,
-          {
-            headers: {
-              Authorization: 'Bearer ' + auth.access_token,
-              ...(body ? { 'Content-Type': 'application/json; charset=utf-8' } : {}),
-            },
-            ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-          },
-          this.fetcher,
-        )
-      if (j.blog.status !== 'sending') {
-        const info = await blog('next')
-        if (info.action !== 'check-blog') return await pause()
-        await save({ apiBlog: true })
-        await blog('begin')
-        j = await read()
-      }
-      guard(state.apiBlog && j.blog.status === 'sending' && j.blog.draft?.videoId === video)
-      let postId = j.blog.postId || state.postId
-      const matches = (p) =>
-        p?.blog?.id === travelBlogId &&
-        typeof p.content === 'string' &&
-        p.content.includes('youtube.com/embed/' + video)
-      if (!postId) {
-        const recent = await api(
-          '?view=AUTHOR&maxResults=40&fetchBodies=true&fields=items(id,blog/id,title,content,status,url)',
-        )
-        const found = (recent.items || []).filter(matches)
-        if (found.length === 1) postId = found[0].id
-        else if (
-          state.blogIntent ||
-          found.length ||
-          (recent.items || []).some((p) => p.title === j.blog.draft.title)
-        ) {
-          await blog('hold')
-          await finish()
-          return
-        } else {
-          const { title, html, labels } = j.blog.draft
-          await checkGrant(auth)
-          guard(await connected())
-          await save({ blogIntent: true })
-          const created = await api('?isDraft=false', {
-            kind: 'blogger#post',
-            blog: { id: travelBlogId },
-            title,
-            content: html,
-            labels,
-          })
-          guard(created.blog?.id === travelBlogId)
-          postId = created.id
-        }
-        guard(/^[1-9]\d{4,20}$/.test(postId))
-        await save({ postId })
-      }
-      if (!j.blog.postId) await blog('record', postId)
-      const live = await api('/' + postId + '?view=READER')
-      guard(live.id === postId && matches(live) && (!live.status || live.status === 'LIVE') && live.url)
-      const link = new URL(live.url)
-      if (link.protocol === 'http:') link.protocol = 'https:'
-      await blog('published', postId, link.href)
+      if (['waiting', 'writing'].includes(j.blog.status)) await cmd('blog-next')
+      await pause()
     } catch (e) {
       if (e.code === 'travel_auth') return await pause(30000)
       const attempts = (state.attempts || 0) + 1
@@ -232,7 +159,7 @@ class TravelApi {
       if (phase === 'youtube') {
         if (cur.delivery.status === 'sending') await cmd('hold')
         else if (cur.delivery.status === 'queued') await cmd('blocked')
-      } else if (['ready', 'sending'].includes(cur.blog?.status)) await cmd('blog-hold')
+      } else if (['ready', 'sending'].includes(cur.blog?.status)) return await pause()
       else if (cur.blog && !['blocked', 'review', 'public'].includes(cur.blog.status)) {
         const fresh = await pub.load(id)
         guard(await store.cas(fresh.row, { ...fresh.j, blog: { ...fresh.j.blog, status: 'blocked' } }))
@@ -252,7 +179,9 @@ if (require.main === module && process.argv[2] === 'status') {
     api.pub.queue.rows('air_trip_v1:active:', true),
   ])
     .then(([connections, pending, active]) =>
-      console.log(JSON.stringify({ connections, pending: pending.length, active: active.length })),
+      console.log(
+        JSON.stringify({ connections, bloggerMode: 'chrome', pending: pending.length, active: active.length }),
+      ),
     )
     .catch(() => {
       console.error('Travel API status unavailable')
