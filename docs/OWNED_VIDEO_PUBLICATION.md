@@ -27,3 +27,14 @@ Task originals: G:/AIRStudio/WorkData/Productions/AnnouncerKim-NewYear2027-20261
 Preparation: G:/AIRStudio/WorkData/Temp/CodexPrep/AnnouncerKim-NewYear2027-20261231.
 QA: G:/AIRStudio/WorkData/TestOutputs/AnnouncerKim-NewYear2027-20261231.
 Local render/tests and remote publication are distinct evidence states.
+
+An explicit `thumbnail_only:true` recovery request must name the same already
+completed, remotely verified video and carry its own stable thumbnail request ID.
+It never creates or resumes a video upload. The completed video's journal and
+approved file remain intact; a fresh grant for that same actual channel can be
+pinned only for this new thumbnail action. The receipt captures the exact safe
+YouTube error reason/message and eligibility/scope metadata, or successful image
+response plus fresh video readback confirming title/description/privacy unchanged.
+Duplicate recovery IDs do not send the image again. Channel verification and new
+OAuth consent, when required by YouTube, remain the user's normal authorization
+steps; the worker does not change access or bypass platform restrictions.
